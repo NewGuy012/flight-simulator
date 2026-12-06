@@ -60,13 +60,9 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
   },
 ];
 
-export const THERMAL_RADIUS_M = 340;
-export const THERMAL_CEILING_M = 820;
+const THERMAL_RADIUS_M = 340;
+const THERMAL_CEILING_M = 820;
 
-/**
- * Computes the local 3D wind vector (including gusts and hawk-marked thermal updrafts)
- * and returns normalized thermal lift strength in 0..1.
- */
 export function sampleLocalWind(
   preset: WeatherPreset,
   elapsedSec: number,

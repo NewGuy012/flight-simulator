@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { clamp, RAD2DEG } from './math';
+import { clamp, MPS_TO_KNOTS, normalizeDeg, projectHeadingCoords, RAD2DEG } from './math';
 import type { AirfieldDef } from './terrain';
 
 export const CARRIER_ID = 'CVN';
@@ -22,28 +22,25 @@ export interface CarrierState {
   readonly angularSpeed: number;
 }
 
-export interface MeatballView {
+interface MeatballView {
   readonly visible: boolean;
   readonly errorNorm: number; // -1 (low/red) .. 0 (on 3.5 deg slope) .. +1 (high)
 }
 
+export type MutableAirfieldDef = { -readonly [K in keyof AirfieldDef]: AirfieldDef[K] };
+
 function syncCarrierKinematics(c: CarrierState): void {
   const cosP = Math.cos(c.phase);
   const sinP = Math.sin(c.phase);
-  const x = c.centerX + c.radiusX * cosP;
-  const z = c.centerZ + c.radiusZ * sinP;
   const vx = -c.radiusX * c.angularSpeed * sinP;
   const vz = c.radiusZ * c.angularSpeed * cosP;
 
-  c.position.set(x, 0, z);
+  c.position.set(c.centerX + c.radiusX * cosP, 0, c.centerZ + c.radiusZ * sinP);
   c.velocity.set(vx, 0, vz);
   c.headingRad = Math.atan2(vx, -vz);
-  let deg = c.headingRad * RAD2DEG;
-  if (deg < 0) deg += 360;
-  c.headingDeg = deg;
+  c.headingDeg = normalizeDeg(c.headingRad * RAD2DEG);
 }
 
-/** Creates the steaming CVN-71 aircraft carrier cruising deep water in North Valley Bay. */
 export function createCarrierState(): CarrierState {
   const c: CarrierState = {
     position: new Vector3(),
@@ -86,14 +83,14 @@ export function getCarrierLocalCoords(
   z: number,
   carrier: CarrierState,
 ): { along: number; lateral: number } {
-  const sinH = Math.sin(carrier.headingRad);
-  const cosH = Math.cos(carrier.headingRad);
-  const dx = x - carrier.position.x;
-  const dz = z - carrier.position.z;
-  return {
-    along: dx * sinH - dz * cosH,
-    lateral: dx * cosH + dz * sinH,
-  };
+  return projectHeadingCoords(
+    x,
+    z,
+    carrier.position.x,
+    carrier.position.z,
+    Math.sin(carrier.headingRad),
+    Math.cos(carrier.headingRad),
+  );
 }
 
 export function isOnCarrierDeck(x: number, z: number, carrier: CarrierState): boolean {
@@ -101,7 +98,6 @@ export function isOnCarrierDeck(x: number, z: number, carrier: CarrierState): bo
   return Math.abs(along) <= CARRIER_LENGTH / 2 && Math.abs(lateral) <= CARRIER_WIDTH / 2;
 }
 
-/** Returns caught arresting wire 1..4 for a deck touchdown along-coordinate, or null. */
 export function detectCarrierWire(along: number): 1 | 2 | 3 | 4 | null {
   if (along < -96 || along > -34) return null;
   let bestWire: 1 | 2 | 3 | 4 = 3;
@@ -131,12 +127,10 @@ export function computeMeatballOffset(
   }
   const heightAboveDeck = Math.max(0, acY - gearHeight - CARRIER_DECK_Y);
   const slopeDeg = Math.atan2(heightAboveDeck, distBehindAim) * RAD2DEG;
-  const errorNorm = clamp((slopeDeg - 3.5) / 1.5, -1, 1);
-  return { visible: true, errorNorm };
+  return { visible: true, errorNorm: clamp((slopeDeg - 3.5) / 1.5, -1, 1) };
 }
 
-/** Projects moving carrier state into an AirfieldDef for unified ILS, HUD, and waypoint navigation. */
-export function carrierToAirfieldDef(carrier: CarrierState): AirfieldDef {
+export function carrierToAirfieldDef(carrier: CarrierState): MutableAirfieldDef {
   return {
     id: CARRIER_ID,
     name: 'CVN-71 Carrier',
@@ -149,4 +143,19 @@ export function carrierToAirfieldDef(carrier: CarrierState): AirfieldDef {
     startAlong: -10,
     hasTower: false,
   };
+}
+
+export function syncCarrierAirfieldDef(carrier: CarrierState, target: MutableAirfieldDef): AirfieldDef {
+  target.cx = carrier.position.x;
+  target.cz = carrier.position.z;
+  target.headingDeg = carrier.headingDeg;
+  return target;
+}
+
+export function getRelativeDeckSpeedKt(
+  state: { readonly onCarrier: boolean; readonly velocity: Vector3; readonly groundspeedKnots: number },
+  carrier?: CarrierState,
+): number {
+  if (!state.onCarrier || !carrier) return state.groundspeedKnots;
+  return Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * MPS_TO_KNOTS;
 }

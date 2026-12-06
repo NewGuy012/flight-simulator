@@ -14,11 +14,12 @@ const PITCH_DOWN_KEYS = ['KeyW', 'ArrowUp'] as const;
 const PITCH_UP_KEYS = ['KeyS', 'ArrowDown'] as const;
 const ROLL_LEFT_KEYS = ['KeyA', 'ArrowLeft'] as const;
 const ROLL_RIGHT_KEYS = ['KeyD', 'ArrowRight'] as const;
-const YAW_LEFT_KEYS = ['KeyQ'] as const;
-const YAW_RIGHT_KEYS = ['KeyE'] as const;
 const THROTTLE_UP_KEYS = ['KeyX', 'ShiftLeft', 'ShiftRight', 'Equal', 'NumpadAdd', 'PageUp'] as const;
 const THROTTLE_DOWN_KEYS = ['KeyZ', 'ControlLeft', 'ControlRight', 'Minus', 'NumpadSubtract', 'PageDown'] as const;
-const BRAKE_KEYS = ['KeyB'] as const;
+
+function sanitizeAxis(v: number, min = -1): number {
+  return Number.isFinite(v) ? clamp(v, min, 1) : 0;
+}
 
 export interface GamepadInput {
   roll: number;
@@ -245,13 +246,15 @@ export function createFlightController(): FlightController {
 
       const kbPitchTarget = (hasAnyKey(keys, PITCH_UP_KEYS) ? 1 : 0) - (hasAnyKey(keys, PITCH_DOWN_KEYS) ? 1 : 0);
       const kbRollTarget = (hasAnyKey(keys, ROLL_RIGHT_KEYS) ? 1 : 0) - (hasAnyKey(keys, ROLL_LEFT_KEYS) ? 1 : 0);
-      const kbYawTarget = (hasAnyKey(keys, YAW_RIGHT_KEYS) ? 1 : 0) - (hasAnyKey(keys, YAW_LEFT_KEYS) ? 1 : 0);
+      const kbYawTarget = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
       const trimDir = (keys.has('BracketRight') ? 1 : 0) - (keys.has('BracketLeft') ? 1 : 0);
 
       const thrUp = hasAnyKey(keys, THROTTLE_UP_KEYS) ? 1 : 0;
       const thrDown = hasAnyKey(keys, THROTTLE_DOWN_KEYS) ? 1 : 0;
-      const padThrUp = pad && pad.throttleUp > 0.1 ? pad.throttleUp : 0;
-      const padThrDown = pad && pad.throttleDown > 0.1 ? pad.throttleDown : 0;
+      const rawPadThrUp = pad ? sanitizeAxis(pad.throttleUp, 0) : 0;
+      const rawPadThrDown = pad ? sanitizeAxis(pad.throttleDown, 0) : 0;
+      const padThrUp = rawPadThrUp > 0.1 ? rawPadThrUp : 0;
+      const padThrDown = rawPadThrDown > 0.1 ? rawPadThrDown : 0;
       input.throttle = clamp(
         input.throttle + (Math.max(thrUp, padThrUp) - Math.max(thrDown, padThrDown)) * THROTTLE_RATE * dt,
         0,
@@ -260,11 +263,15 @@ export function createFlightController(): FlightController {
 
       input.trim = clamp((input.trim ?? 0) + trimDir * 0.35 * dt, -1, 1);
       input.flaps = moveToward(input.flaps, targetFlaps, 1.5 * dt);
-      input.brake = hasAnyKey(keys, BRAKE_KEYS) || Boolean(pad?.brake);
+      input.brake = keys.has('KeyB') || Boolean(pad?.brake);
+
+      const padPitch = pad ? sanitizeAxis(pad.pitch) : 0;
+      const padRoll = pad ? sanitizeAxis(pad.roll) : 0;
+      const padYaw = pad ? sanitizeAxis(pad.yaw) : 0;
 
       if (!pad || kbPitchTarget !== 0 || kbRollTarget !== 0 || kbYawTarget !== 0 || trimDir !== 0) {
         activeSource = 'keyboard';
-      } else if (Math.abs(pad.pitch) > 0 || Math.abs(pad.roll) > 0 || Math.abs(pad.yaw) > 0) {
+      } else if (Math.abs(padPitch) > 0 || Math.abs(padRoll) > 0 || Math.abs(padYaw) > 0) {
         activeSource = 'gamepad';
       }
 
@@ -273,9 +280,9 @@ export function createFlightController(): FlightController {
       kbYaw = stepKeyboardAxis(kbYaw, kbYawTarget, YAW_RAMP_IN_RATE, dt);
 
       if (activeSource === 'gamepad' && pad) {
-        input.pitch = pad.pitch;
-        input.roll = pad.roll;
-        input.yaw = pad.yaw;
+        input.pitch = padPitch;
+        input.roll = padRoll;
+        input.yaw = padYaw;
         pitchHold = 'off';
         return;
       }

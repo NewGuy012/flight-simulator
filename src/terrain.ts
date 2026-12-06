@@ -1,4 +1,4 @@
-import { clamp, DEG2RAD } from './math';
+import { clamp, DEG2RAD, projectHeadingCoords } from './math';
 
 export const WORLD_SIZE = 4400;
 
@@ -42,14 +42,14 @@ export const AIRFIELDS: readonly AirfieldDef[] = [
   },
 ];
 
-export interface AirfieldSpawn {
+interface AirfieldSpawn {
   x: number;
   y: number;
   z: number;
   headingRad: number;
 }
 
-export interface ActiveRunwayEnd {
+interface ActiveRunwayEnd {
   isReciprocal: boolean;
   runwayNumber: string;
   activeAlong: number;
@@ -83,6 +83,12 @@ export function getRunwayNumber(headingDeg: number): string {
   return String(num === 0 ? 36 : num).padStart(2, '0');
 }
 
+export function getTowerPosition(af: AirfieldDef): [number, number, number] {
+  return af.hasTower
+    ? [af.cx + 62, af.elevation + 27, af.cz + 160]
+    : [af.cx - 40, af.elevation + 18, af.cz - 75];
+}
+
 // Projects world (x, z) into local runway coords (+along = toward departure end, +lateral = right)
 export function getLocalRunwayCoords(
   x: number,
@@ -90,12 +96,7 @@ export function getLocalRunwayCoords(
   af: AirfieldDef,
 ): { lateral: number; along: number } {
   const { sinH, cosH } = getHeadingBasis(af.headingDeg);
-  const dx = x - af.cx;
-  const dz = z - af.cz;
-  return {
-    along: dx * sinH - dz * cosH,
-    lateral: dx * cosH + dz * sinH,
-  };
+  return projectHeadingCoords(x, z, af.cx, af.cz, sinH, cosH);
 }
 
 export function getAirfieldSpawn(af: AirfieldDef): AirfieldSpawn {
