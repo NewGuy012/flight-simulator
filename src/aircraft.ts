@@ -2,6 +2,11 @@ import { DEG2RAD } from './math';
 
 export type AircraftId = 'prop' | 'jet';
 
+export interface WeaponHardpoint {
+  readonly offset: readonly [number, number, number]; // local meters relative to CG
+  readonly railDrop: boolean; // false for wingtip rails, true for underwing pylons
+}
+
 export interface AircraftDef {
   readonly id: AircraftId;
   readonly name: string;
@@ -64,6 +69,7 @@ export interface AircraftDef {
   readonly cockpitBasePitch: number;
   readonly shadowRadius: number;
   readonly windAudioRefKt: number;
+  readonly missileHardpoints: readonly WeaponHardpoint[];
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -129,6 +135,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     cockpitBasePitch: Math.atan2(0.28 - 0.42, 22 - 0.75),
     shadowRadius: 3.8,
     windAudioRefKt: 110,
+    missileHardpoints: [],
   },
   {
     id: 'jet',
@@ -192,6 +199,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     cockpitBasePitch: Math.atan2(-0.22, 24),
     shadowRadius: 4.9,
     windAudioRefKt: 420,
+    missileHardpoints: [
+      { offset: [-5.08, 0.02, 1.15], railDrop: false },
+      { offset: [5.08, 0.02, 1.15], railDrop: false },
+      { offset: [-3.35, -0.22, 1.05], railDrop: true },
+      { offset: [3.35, -0.22, 1.05], railDrop: true },
+      { offset: [-2.25, -0.24, 0.75], railDrop: true },
+      { offset: [2.25, -0.24, 0.75], railDrop: true },
+    ],
   },
 ];
 

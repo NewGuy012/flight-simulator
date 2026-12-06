@@ -13,6 +13,7 @@ declare module 'three' {
     add(v: Vector3): this;
     sub(v: Vector3): this;
     addScaledVector(v: Vector3, s: number): this;
+    multiplyScalar(s: number): this;
     divideScalar(s: number): this;
     length(): number;
     lengthSq(): number;
@@ -22,6 +23,8 @@ declare module 'three' {
     crossVectors(a: Vector3, b: Vector3): this;
     applyQuaternion(q: Quaternion): this;
     lerp(v: Vector3, alpha: number): this;
+    clone(): Vector3;
+    project?(camera: PerspectiveCamera): this;
   }
 
   export class Quaternion {
@@ -31,6 +34,7 @@ declare module 'three' {
     multiply(q: Quaternion): this;
     normalize(): this;
     setFromAxisAngle(axis: Vector3, angle: number): this;
+    setFromUnitVectors(vFrom: Vector3, vTo: Vector3): this;
   }
 
   export class Color {
