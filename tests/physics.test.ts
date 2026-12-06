@@ -204,4 +204,46 @@ describe('flight physics', () => {
     expect(state.crashed).toBe(true);
     expect(state.velocity.length()).toBe(0);
   });
+
+  test('ground steering and mildly banked landings keep wings level instead of flipping inverted', () => {
+    const taxi = createInitialState(VLY);
+    stepSeconds(taxi, 8, (t) => neutralInput({ throttle: 0.4, roll: t < 1.5 ? 0.8 : 0, yaw: t < 1.5 ? 0.5 : 0 }));
+    expect(taxi.onGround).toBe(true);
+    expect(taxi.crashed).toBe(false);
+    expect(Math.abs(taxi.rollDeg)).toBeLessThan(2);
+
+    const bankedLanding = airborneState(VLY.elevation + GEAR_HEIGHT + 1.5, -32, 0, 300);
+    bankedLanding.velocity.y = -1.2;
+    bankedLanding.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), (-10 * Math.PI) / 180);
+    stepSeconds(bankedLanding, 4, () => neutralInput({ throttle: 0, flaps: 1 }));
+    expect(bankedLanding.onGround).toBe(true);
+    expect(bankedLanding.crashed).toBe(false);
+    expect(Math.abs(bankedLanding.rollDeg)).toBeLessThan(2);
+  });
+
+  test('inverted or excessive bank attitudes crash both on touchdown and while on ground', () => {
+    const invertedTouchdown = airborneState(VLY.elevation + GEAR_HEIGHT + 0.5, -35, 0, 200);
+    invertedTouchdown.velocity.y = -1.2;
+    invertedTouchdown.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
+    stepSeconds(invertedTouchdown, 1, () => neutralInput());
+    expect(invertedTouchdown.crashed).toBe(true);
+    expect(invertedTouchdown.lastTouchdown).toBeNull();
+    expect(invertedTouchdown.velocity.length()).toBe(0);
+
+    const invertedOnGround = createInitialState(VLY);
+    invertedOnGround.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
+    stepPhysics(invertedOnGround, neutralInput(), DT);
+    expect(invertedOnGround.crashed).toBe(true);
+    expect(invertedOnGround.lastTouchdown).toBeNull();
+    expect(invertedOnGround.velocity.length()).toBe(0);
+
+    const rolloverAfterTouchdown = airborneState(VLY.elevation + GEAR_HEIGHT + 0.01, -34, 0, 300);
+    rolloverAfterTouchdown.velocity.y = -1.5;
+    rolloverAfterTouchdown.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), (-40 * Math.PI) / 180);
+    rolloverAfterTouchdown.angularVel.set(0, 0, -3.5);
+    stepSeconds(rolloverAfterTouchdown, 0.25, () => neutralInput());
+    expect(rolloverAfterTouchdown.onGround).toBe(true);
+    expect(rolloverAfterTouchdown.crashed).toBe(true);
+    expect(rolloverAfterTouchdown.lastTouchdown).toBeNull();
+  });
 });

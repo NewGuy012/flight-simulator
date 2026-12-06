@@ -65,6 +65,9 @@ const SCALE_HEIGHT = 8500; // m
 const MAX_THRUST = 3700; // N
 const GROUND_EFFECT_SPAN = 11; // m (~wingspan)
 export const GEAR_HEIGHT = 1.35; // m from CG to wheels
+const MAX_SAFE_ROLL_DEG = 42;
+const MIN_SAFE_PITCH_DEG = -18;
+const MAX_SAFE_PITCH_DEG = 45;
 
 const CL0 = 0.24;
 const CL_ALPHA = 5.2; // per rad
@@ -106,6 +109,14 @@ function getPitchRad(): number {
 
 function getRollRad(): number {
   return Math.atan2(-_right.y, _up.y);
+}
+
+/** Returns true when roll or pitch exceeds safe ground-contact attitude limits. */
+function isUnsafeAttitude(q: Quaternion): boolean {
+  setBodyAxes(q);
+  const pitchDeg = getPitchRad() * RAD2DEG;
+  const rollDeg = getRollRad() * RAD2DEG;
+  return Math.abs(rollDeg) > MAX_SAFE_ROLL_DEG || pitchDeg < MIN_SAFE_PITCH_DEG || pitchDeg > MAX_SAFE_PITCH_DEG;
 }
 
 function crashAircraft(state: FlightState, y: number): void {
@@ -296,7 +307,7 @@ export function stepPhysics(
     if (pitchRad > 0.23 && pitchTorque > 0) pitchTorque = -4.0 * (pitchRad - 0.23);
     if (pitchRad < -0.04 && pitchTorque < 0) pitchTorque = -8.0 * (pitchRad + 0.04);
 
-    const rollTorque = -18.0 * rollRad - 8.5 * state.angularVel.z;
+    const rollTorque = 18.0 * rollRad - 8.5 * state.angularVel.z;
     const steerInput = clamp(input.yaw + input.roll * 0.65, -1, 1);
     const steerAuthority = clamp(groundSpeed / 8, 0, 1.2);
     const yawTorque = -steerInput * 1.25 * steerAuthority - 6.0 * state.angularVel.y;
@@ -368,7 +379,9 @@ export function stepPhysics(
 
     const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
     const nextMinY = Math.max(0, nextTerrainY) + GEAR_HEIGHT;
-    if (lifting && state.position.y > nextMinY + 0.02) {
+    if (isUnsafeAttitude(state.quaternion)) {
+      crashAircraft(state, nextMinY);
+    } else if (lifting && state.position.y > nextMinY + 0.02) {
       state.onGround = false;
     } else if (nextTerrainY < 0) {
       crashAircraft(state, GEAR_HEIGHT);
@@ -386,12 +399,7 @@ export function stepPhysics(
     if (state.position.y <= nextMinY) {
       const descentMps = Math.max(0, -state.velocity.y);
       const fpm = Math.round(descentMps * MPS_TO_FPM);
-
-      setBodyAxes(state.quaternion);
-      const pitchDeg = getPitchRad() * RAD2DEG;
-      const rollDeg = getRollRad() * RAD2DEG;
-      const crashed =
-        nextTerrainY < 0 || descentMps > 7.5 || Math.abs(rollDeg) > 42 || pitchDeg < -18 || pitchDeg > 45;
+      const crashed = nextTerrainY < 0 || descentMps > 7.5 || isUnsafeAttitude(state.quaternion);
 
       if (crashed) {
         crashAircraft(state, nextMinY);
