@@ -214,20 +214,20 @@ function createAircraftModel(): {
 
   // High wing & tips
   const wing = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.14, 1.45), white);
-  wing.position.set(0, 0.62, -0.2);
+  wing.position.set(0, 0.68, -0.2);
   root.add(wing);
 
   const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(10.42, 0.15, 0.22), accent);
-  wingStripe.position.set(0, 0.62, -0.75);
+  wingStripe.position.set(0, 0.68, -0.75);
   root.add(wingStripe);
 
   // Wingtip nav lights
   const navGeo = new THREE.SphereGeometry(0.08, 8, 8);
   const leftNav = new THREE.Mesh(navGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-  leftNav.position.set(-5.2, 0.62, -0.4);
+  leftNav.position.set(-5.2, 0.68, -0.4);
   root.add(leftNav);
   const rightNav = new THREE.Mesh(navGeo, new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-  rightNav.position.set(5.2, 0.62, -0.4);
+  rightNav.position.set(5.2, 0.68, -0.4);
   root.add(rightNav);
 
   // Empennage (vertical + horizontal stabilizer)
@@ -352,7 +352,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       if (inCockpit) {
-        desiredCamPos.set(0, 0.42, -0.58).applyQuaternion(state.quaternion).add(state.position);
+        desiredCamPos.set(0, 0.42, -0.75).applyQuaternion(state.quaternion).add(state.position);
         desiredLookAt.set(0, 0.28, -22).applyQuaternion(state.quaternion).add(state.position);
         upVec.set(0, 1, 0).applyQuaternion(state.quaternion);
 
