@@ -8,6 +8,7 @@ export interface AudioController {
   update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void;
   playMissileLaunch(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
+  playBirdScatter(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -321,6 +322,43 @@ export function createAudio(): AudioController {
       rGain.connect(master);
       rumble.start(now);
       rumble.stop(now + 1.2);
+    },
+
+    playBirdScatter(): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master, noiseBuffer } = graph;
+      const now = ctx.currentTime;
+
+      // Subtle airy wing-flutter rustle + two brief distant seabird chirps
+      const flutter = ctx.createBufferSource();
+      flutter.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1400, now);
+      filter.Q.value = 1.6;
+      const fGain = ctx.createGain();
+      fGain.gain.setValueAtTime(0.055, now);
+      fGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      flutter.connect(filter);
+      filter.connect(fGain);
+      fGain.connect(master);
+      flutter.start(now);
+      flutter.stop(now + 0.3);
+
+      for (let i = 0; i < 2; i++) {
+        const t0 = now + i * 0.11;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(2200 + i * 260, t0);
+        osc.frequency.exponentialRampToValueAtTime(1480 + i * 180, t0 + 0.09);
+        g.gain.setValueAtTime(0.032, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + 0.11);
+      }
     },
 
     update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {

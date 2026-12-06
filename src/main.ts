@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { AIRCRAFT } from './aircraft';
+import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
@@ -104,6 +105,8 @@ function main(): void {
   let aircraftIdx = 0;
   let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
+  const ambient = createAmbientState();
+  let lastBirdAudioMs = 0;
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
@@ -127,6 +130,7 @@ function main(): void {
   const keys = new Set<string>();
   const ac = new AbortController();
   const pendingWeaponEvents: WeaponEvent[] = [];
+  const pendingAmbientEvents: AmbientEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -175,7 +179,9 @@ function main(): void {
     airfieldIdx = foundAf >= 0 ? foundAf : 0;
 
     resetWeapons(weapons, state.aircraftId);
+    resetAmbient(ambient);
     pendingWeaponEvents.length = 0;
+    pendingAmbientEvents.length = 0;
     controller.reset({ throttle: spawned.initialThrottle, flaps: spawned.initialFlaps });
     audio.reset();
     world.resetEffects();
@@ -202,7 +208,9 @@ function main(): void {
     }
     state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
     resetWeapons(weapons, AIRCRAFT[aircraftIdx].id);
+    resetAmbient(ambient);
     pendingWeaponEvents.length = 0;
+    pendingAmbientEvents.length = 0;
     controller.reset();
     audio.reset();
     world.resetEffects();
@@ -300,6 +308,9 @@ function main(): void {
   bindHudButton('hud-gfx', () => {
     quality = quality === 'simple' ? 'advanced' : 'simple';
   });
+  bindHudButton('hud-traffic', () => {
+    ambient.enabled = !ambient.enabled;
+  });
   bindHudButton('hud-help-btn', () => {
     hud.toggleHelp();
   });
@@ -390,6 +401,9 @@ function main(): void {
           break;
         case 'KeyV':
           windIdx = (windIdx + 1) % WIND_PRESETS.length;
+          break;
+        case 'KeyU':
+          ambient.enabled = !ambient.enabled;
           break;
         case 'KeyN':
           airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
@@ -511,9 +525,12 @@ function main(): void {
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: windPreset.vector });
         const stepEvents = stepWeapons(weapons, state, FIXED_DT, windPreset.vector);
+        let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
           pendingWeaponEvents.push(ev);
+          if (ev.type === 'impact') stepBlastPos = ev.position;
         }
+        stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
         if (activeMission && !activeMission.completed) {
           const mRes = stepMission(activeMission, state, prevX, prevY, prevZ, FIXED_DT, stepEvents);
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
@@ -548,6 +565,14 @@ function main(): void {
         audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
       }
     }
+    if (pendingAmbientEvents.length > 0) {
+      const nowMs = performance.now();
+      if (nowMs - lastBirdAudioMs >= 3000) {
+        audio.playBirdScatter();
+        lastBirdAudioMs = nowMs;
+      }
+      pendingAmbientEvents.length = 0;
+    }
 
     const missionObjective = activeMission ? getMissionObjectiveView(activeMission, state, weapons) : null;
     const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
@@ -577,6 +602,7 @@ function main(): void {
       snapCamera: snapNextCamera,
       weapons,
       weaponEvents: pendingWeaponEvents,
+      ambient,
       windVector: windPreset.vector,
       quality,
       targetAirfield,
@@ -621,6 +647,7 @@ function main(): void {
       brake: controller.input.brake,
       controlMode: controller.getControlMode(),
       weapons,
+      ambient,
       targetCue: cueToPass,
       waypointCue,
       mission: activeMission,

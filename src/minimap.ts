@@ -1,3 +1,4 @@
+import type { AmbientState } from './ambient';
 import { DEG2RAD } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -33,6 +34,7 @@ export interface MinimapViewState {
   orient: MinimapOrient;
   targetAirfield: AirfieldDef;
   weapons?: WeaponSystemState;
+  ambient?: AmbientState;
   missionObjective?: MissionObjectiveView | null;
 }
 
@@ -483,6 +485,59 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.fillStyle = '#fde047';
           ctx.fill();
         }
+      }
+
+      // Ambient civilian / patrol air traffic (TCAS hollow cyan diamonds)
+      if (view.ambient?.enabled) {
+        for (const t of view.ambient.traffic) {
+          const pt = worldToMinimap(
+            t.position.x,
+            t.position.z,
+            acX,
+            acZ,
+            state.headingDeg,
+            view.orient,
+            cx,
+            cy,
+            radiusPx - 3,
+            rangeMeters,
+          );
+          if (!pt.inRange) continue;
+
+          const relAltHundreds = Math.round(((t.position.y - state.position.y) * 3.28084) / 100);
+          const nearTraffic = t.position.distanceTo(state.position) < 1852;
+          const tfcColor = nearTraffic ? '#67e8f9' : 'rgba(148, 197, 255, 0.85)';
+          const relRot = t.headingRad + mapRotRad;
+
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(relRot);
+          ctx.strokeStyle = tfcColor;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(0, -3.5);
+          ctx.lineTo(3.2, 0);
+          ctx.lineTo(0, 3.5);
+          ctx.lineTo(-3.2, 0);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, -3.5);
+          ctx.lineTo(0, -6.5);
+          ctx.stroke();
+          ctx.restore();
+
+          if (Math.abs(relAltHundreds) <= 99) {
+            const sign = relAltHundreds > 0 ? '+' : relAltHundreds < 0 ? '-' : '';
+            const altStr = `${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`;
+            ctx.font = '700 7.5px ui-monospace, monospace';
+            ctx.fillStyle = tfcColor;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(altStr, pt.x + 5, pt.y - 3);
+          }
+        }
+        ctx.textAlign = 'center';
       }
 
       // Active Mission Checkpoint & dashed leg

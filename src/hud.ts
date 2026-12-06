@@ -1,4 +1,5 @@
 import { getAircraftDef } from './aircraft';
+import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { ControlMode } from './controls';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
 import { clamp, RAD2DEG } from './math';
@@ -49,6 +50,7 @@ export interface HudViewState {
   brake: boolean;
   controlMode: ControlMode;
   weapons?: WeaponSystemState;
+  ambient?: AmbientState;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
@@ -145,6 +147,8 @@ export function createHud(): HudController {
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
   const assistEl = getEl('hud-assist');
+  const trafficBtnEl = getEl('hud-traffic');
+  const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
   const killsEl = getEl('hud-kills');
@@ -242,6 +246,7 @@ export function createHud(): HudController {
         brake,
         controlMode,
         weapons,
+        ambient,
         targetCue,
         waypointCue,
         mission,
@@ -272,6 +277,26 @@ export function createHud(): HudController {
         controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL';
       assistEl.classList.toggle('active', controlMode === 'assist');
       assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
+
+      const trafficOn = ambient?.enabled ?? false;
+      trafficBtnEl.textContent = trafficOn ? 'TFC: ON' : 'TFC: OFF';
+      trafficBtnEl.classList.toggle('on', trafficOn);
+      trafficBtnEl.classList.toggle('muted', !trafficOn);
+
+      const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;
+      if (prox && prox.isFormation) {
+        advisoryEl.hidden = false;
+        advisoryEl.className = 'pill formation';
+        advisoryEl.textContent = `FORM · ${prox.aircraft.callsign} · ${Math.round(prox.distanceM)}m`;
+      } else if (prox && !state.onGround && prox.distanceM <= TRAFFIC_ADVISORY_RANGE_M) {
+        const altHundreds = Math.round(prox.relAltFt / 100);
+        const altStr = altHundreds === 0 ? 'LVL' : `${altHundreds > 0 ? '+' : '-'}${Math.abs(altHundreds) * 100}FT`;
+        advisoryEl.hidden = false;
+        advisoryEl.className = prox.distanceM < 450 ? 'pill active' : 'pill advisory';
+        advisoryEl.textContent = `TFC ${prox.clockPos} O'CK · ${altStr}`;
+      } else {
+        advisoryEl.hidden = true;
+      }
 
       weaponsEl.hidden = !isJet || !weapons;
       pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
@@ -394,7 +419,7 @@ export function createHud(): HudController {
           lastMinimapRange = rangeNm;
           lastMinimapOrient = orient;
           lastMissionRenderId = mission?.mission.id ?? null;
-          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, missionObjective });
+          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, ambient, missionObjective });
         }
       }
 

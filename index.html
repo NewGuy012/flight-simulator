@@ -313,6 +313,20 @@
         background: rgba(248, 113, 113, 0.14);
       }
 
+      .pill.advisory {
+        color: var(--cyan);
+        border-color: rgba(103, 232, 249, 0.55);
+        background: rgba(103, 232, 249, 0.12);
+        font-weight: 700;
+      }
+
+      .pill.formation {
+        color: #0b121c;
+        font-weight: 700;
+        background: var(--green);
+        border-color: var(--green);
+      }
+
       .weapons-row {
         display: flex;
         gap: 6px;
@@ -863,6 +877,8 @@
           <span id="hud-brk" class="pill">BRK</span>
           <span id="hud-wind" class="pill">CALM</span>
           <span id="hud-assist" class="pill active">ASSIST</span>
+          <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
+          <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
           <div id="hud-weapons" class="weapons-row" hidden style="margin-top:0">
             <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
             <span id="hud-kills" class="pill">TGT 0</span>
@@ -973,6 +989,7 @@
             <span class="help-item"><kbd>N</kbd> Airfield</span>
             <span class="help-item"><kbd>T</kbd> Time</span>
             <span class="help-item"><kbd>V</kbd> Wind</span>
+            <span class="help-item"><kbd>U</kbd> Traffic</span>
           </div>
           <div class="help-group">
             <span class="help-cat">SIM</span>

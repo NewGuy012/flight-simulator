@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getAircraftDef } from './aircraft';
+import type { AmbientState } from './ambient';
 import { clamp } from './math';
 import type { FlightState } from './physics';
 import type { ProceduralTextures } from './textures';
@@ -76,6 +77,7 @@ export interface EffectsManager {
     dt: number,
     elapsed: number,
     env?: EffectsEnvParams,
+    ambient?: AmbientState,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -546,7 +548,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, _cameraPos, dt, elapsed, env): void {
+    update(weapons, state, _cameraPos, dt, elapsed, env, ambient): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -698,6 +700,34 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             c1: [0.85, 0.9, 0.96],
             drag: 1.2,
             buoyancy: 0.15,
+          });
+        }
+      }
+
+      if (ambient?.enabled && stepDt > 0) {
+        const trafficInterval = simple ? 0.42 : 0.18;
+        for (const t of ambient.traffic) {
+          if (!t.hasContrail) continue;
+          t.contrailAcc += stepDt;
+          if (t.contrailAcc < trafficInterval) continue;
+          t.contrailAcc = 0;
+          const invSpd = 1 / Math.max(1, t.speedMps);
+          const trailBack = t.kind === 'airliner' ? 14.5 : 6.4;
+          spawnPuff({
+            x: t.position.x - t.velocity.x * invSpd * trailBack,
+            y: t.position.y - t.velocity.y * invSpd * trailBack,
+            z: t.position.z - t.velocity.z * invSpd * trailBack,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            life: t.kind === 'airliner' ? 5.5 : 3.8,
+            startScale: t.kind === 'airliner' ? 0.95 : 0.5,
+            endScale: t.kind === 'airliner' ? 5.2 : 3.2,
+            startAlpha: 0.34,
+            c0: [0.96, 0.98, 1.0],
+            c1: [0.84, 0.9, 0.96],
+            drag: 1.1,
+            buoyancy: 0.12,
           });
         }
       }

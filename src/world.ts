@@ -5,6 +5,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { getAircraftDef, type AircraftId } from './aircraft';
+import type { AmbientState } from './ambient';
+import { createAmbientVisuals } from './ambientVisuals';
 import {
   createJetCockpit,
   createPropCockpit,
@@ -90,6 +92,7 @@ export interface WorldUpdateOptions {
   snapCamera?: boolean;
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
+  ambient?: AmbientState;
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
@@ -1671,6 +1674,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(aircraftModels.prop.root, aircraftModels.jet.root);
 
   const effects = createEffectsManager(scene, textures);
+  const ambientVisuals = createAmbientVisuals(scene, textures);
 
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
@@ -2036,12 +2040,23 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.weapons) {
         const p = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
-        effects.update(updateOpts.weapons, state, camera.position, dt, elapsedVisualTime, {
-          tintHex: p.cloudMid,
-          fogColorHex: p.fog,
-          fogDensity: p.fogDensity,
-          simpleGraphics: isSimple,
-        });
+        effects.update(
+          updateOpts.weapons,
+          state,
+          camera.position,
+          dt,
+          elapsedVisualTime,
+          {
+            tintHex: p.cloudMid,
+            fogColorHex: p.fog,
+            fogDensity: p.fogDensity,
+            simpleGraphics: isSimple,
+          },
+          updateOpts.ambient,
+        );
+      }
+      if (updateOpts?.ambient) {
+        ambientVisuals.update(updateOpts.ambient, isSimple);
       }
 
       const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
@@ -2073,6 +2088,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts?.waypoint,
           isSimple,
           performance.now(),
+          updateOpts?.ambient,
         );
       }
 
@@ -2224,6 +2240,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       aircraftModels.prop.cockpit.dispose();
       aircraftModels.jet.cockpit.dispose();
       effects.dispose();
+      ambientVisuals.dispose();
       gateGeo.dispose();
       activeGateMat.dispose();
       nextGateMat.dispose();

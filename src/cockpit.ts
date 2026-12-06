@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AmbientState } from './ambient';
 import { clamp, DEG2RAD, RAD2DEG } from './math';
 import type { ControlInput, FlightState } from './physics';
 import { AIRFIELDS, type AirfieldDef } from './terrain';
@@ -22,6 +23,7 @@ export interface CockpitInterior {
     waypoint: CockpitWaypointInfo | undefined,
     simpleGraphics: boolean,
     nowMs: number,
+    ambient?: AmbientState,
   ): void;
   dispose(): void;
 }
@@ -126,6 +128,7 @@ function drawMiniRadar(
   targetAirfield: AirfieldDef,
   weapons: WeaponSystemState | undefined,
   waypoint: CockpitWaypointInfo | undefined,
+  ambient?: AmbientState,
 ): void {
   ctx.save();
   ctx.beginPath();
@@ -200,6 +203,22 @@ function drawMiniRadar(
       ctx.beginPath();
       ctx.arc(tx, ty, locked ? 4 : 2.8, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  // Ambient traffic diamonds
+  if (ambient?.enabled) {
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 1.4;
+    for (const t of ambient.traffic) {
+      const [tx, ty] = projectPt(t.position.x, t.position.z);
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - 4);
+      ctx.lineTo(tx + 4, ty);
+      ctx.lineTo(tx, ty + 4);
+      ctx.lineTo(tx - 4, ty);
+      ctx.closePath();
+      ctx.stroke();
     }
   }
 
@@ -320,7 +339,7 @@ export function createPropCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, _weapons, waypoint, simpleGraphics, nowMs): void {
+    update(state, input, targetAirfield, _weapons, waypoint, simpleGraphics, nowMs, ambient): void {
       if (!group.visible) return;
 
       // Animate flight yokes & center pedestal controls smoothly every frame
@@ -376,7 +395,7 @@ export function createPropCockpit(): CockpitInterior {
       if (mCtx) {
       mCtx.fillStyle = '#070e18';
       mCtx.fillRect(0, 0, 320, 220);
-      drawMiniRadar(mCtx, 110, 110, 92, state, targetAirfield, undefined, waypoint);
+      drawMiniRadar(mCtx, 110, 110, 92, state, targetAirfield, undefined, waypoint, ambient);
 
       mCtx.fillStyle = '#0f172a';
       mCtx.fillRect(216, 12, 94, 196);
@@ -491,7 +510,7 @@ export function createJetCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs): void {
+    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -605,7 +624,7 @@ export function createJetCockpit(): CockpitInterior {
       if (rCtx) {
       rCtx.fillStyle = '#060c14';
       rCtx.fillRect(0, 0, 256, 256);
-      drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint);
+      drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint, ambient);
       rCtx.fillStyle = '#67e8f9';
       rCtx.font = '700 11px ui-monospace, monospace';
       rCtx.textAlign = 'center';
