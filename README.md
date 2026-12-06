@@ -24,10 +24,10 @@ bun run dev
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
 | `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes |
-| `A` / `D` or `←` / `→` | Roll left / right | `C` | Chase / Cockpit / Tower |
-| `Q` / `E` | Rudder left / right | `T` / `V` / `N` | Time / Wind / Airfield |
-| `Shift` / `Ctrl` or `=` / `-` | Throttle up / down | `M` | Mute / unmute audio |
-| `[` / `]` (`\`) | Elevator trim (reset) | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help |
+| `A` / `D` or `←` / `→` | Roll left / right | `L` | Toggle Flight Assist / Manual |
+| `Q` / `E` | Rudder left / right | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=` | Throttle down / up | `M` | Mute / unmute audio |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake, `B` flaps, `Y` camera).
 

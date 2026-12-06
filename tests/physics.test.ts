@@ -161,6 +161,22 @@ describe('flight physics', () => {
     expect(state.headingDeg).toBeLessThan(180);
   });
 
+  test('positive dihedral gently resists spiral divergence in neutral unassisted flight', () => {
+    const state = createInitialState();
+    state.onGround = false;
+    state.position.set(0, 400, 0);
+    state.velocity.set(0, 0, -54);
+
+    stepSeconds(state, 0.8, () => neutralInput({ throttle: 0.65, roll: 0.6 }));
+    stepSeconds(state, 0.7, () => neutralInput({ throttle: 0.65 }));
+    const settledBank = state.rollDeg;
+    expect(settledBank).toBeGreaterThan(18);
+
+    stepSeconds(state, 4, () => neutralInput({ throttle: 0.65 }));
+    expect(state.rollDeg).toBeLessThan(settledBank);
+    expect(state.rollDeg).toBeGreaterThan(0);
+  });
+
   test('gentle touchdown lands safely while steep dive crashes', () => {
     // Gentle flared landing on runway
     const safeState = createInitialState();

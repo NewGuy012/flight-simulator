@@ -317,9 +317,10 @@ export function stepPhysics(
       2.3 * (alpha - alphaTrim) * airFactor -
       3.5 * state.angularVel.x * (0.25 + 0.75 * airFactor);
 
+    // Positive dihedral (+sin(rollRad)) gently restores wings toward level
     const rollTorque =
-      -input.roll * 2.8 * ctrlAuth -
-      0.12 * Math.sin(rollRad) * airFactor -
+      -input.roll * 2.8 * ctrlAuth +
+      0.14 * Math.sin(rollRad) * airFactor -
       4.1 * state.angularVel.z * (0.25 + 0.75 * airFactor);
 
     const yawTorque =

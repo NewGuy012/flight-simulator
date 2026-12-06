@@ -13,6 +13,7 @@ export interface HudViewState {
   muted: boolean;
   paused: boolean;
   brake: boolean;
+  assist: boolean;
 }
 
 export interface HudController {
@@ -66,6 +67,7 @@ export function createHud(): HudController {
   const flapsEl = getEl('hud-flaps');
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
+  const assistEl = getEl('hud-assist');
   const camEl = getEl('hud-cam');
   const todEl = getEl('hud-tod');
   const sfxEl = getEl('hud-sfx');
@@ -84,7 +86,7 @@ export function createHud(): HudController {
 
   return {
     update(state: FlightState, view: HudViewState): void {
-      const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake } = view;
+      const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake, assist } = view;
 
       iasEl.textContent = String(Math.round(state.airspeedKnots));
       gsEl.textContent = `GS ${Math.round(state.groundspeedKnots)} KT`;
@@ -118,6 +120,8 @@ export function createHud(): HudController {
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
       windEl.classList.toggle('active', windLabel !== 'CALM');
+      assistEl.textContent = assist ? 'ASSIST' : 'MANUAL';
+      assistEl.classList.toggle('active', assist);
 
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
       todEl.textContent = timeOfDay.toUpperCase();
