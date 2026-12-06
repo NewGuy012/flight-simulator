@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { getAircraftDef } from '../src/aircraft';
 import { computeIlsGuidance, formatHeadingDeg } from '../src/hud';
 import { wrapAngleRad, wrapCoord } from '../src/math';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
@@ -70,6 +71,16 @@ describe('bidirectional ILS & PAPI guidance', () => {
     expect(overRunway.visible).toBe(true);
     expect(overRunway.showGlideslope).toBe(false);
     expect(Math.abs(overRunway.locPx)).toBeLessThan(0.5);
+
+    // Jet fighter uses its own gear height for ILS glideslope reference
+    const jetState = createInitialState(VLY, 'jet');
+    jetState.onGround = false;
+    jetState.headingDeg = 360;
+    const jetGear = getAircraftDef('jet').gearHeight;
+    jetState.position.set(0, VLY.elevation + jetGear + 1000 * Math.tan((3 * Math.PI) / 180), 1460);
+    const jetIls = computeIlsGuidance(jetState, VLY);
+    expect(jetIls.visible).toBe(true);
+    expect(Math.abs(jetIls.gsPx)).toBeLessThan(0.5);
   });
 
   test('maps ICAO PAPI order and disables lights behind aiming point', () => {

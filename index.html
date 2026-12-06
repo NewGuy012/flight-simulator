@@ -106,6 +106,32 @@
         color: var(--amber);
       }
 
+      .hud-btn {
+        pointer-events: auto;
+        cursor: pointer;
+        background: rgba(148, 197, 255, 0.12);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 2px 8px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        color: var(--text);
+        transition: background 0.12s, border-color 0.12s, color 0.12s;
+      }
+
+      .hud-btn:hover {
+        background: rgba(103, 232, 249, 0.2);
+        border-color: var(--cyan);
+      }
+
+      .hud-btn.jet {
+        color: var(--amber);
+        border-color: rgba(251, 191, 36, 0.55);
+        background: rgba(251, 191, 36, 0.14);
+      }
+
       .hud-center {
         position: absolute;
         top: 50%;
@@ -170,6 +196,15 @@
         height: 100%;
         width: 0%;
         background: linear-gradient(90deg, #38bdf8, #4ade80);
+      }
+
+      #hud-thr-fill.afterburner {
+        background: linear-gradient(90deg, #fbbf24, #f97316, #ef4444);
+      }
+
+      #hud-thr-val.afterburner {
+        color: var(--amber);
+        font-weight: 700;
       }
 
       .pill-row {
@@ -288,6 +323,7 @@
 
     <div class="hud">
       <div class="hud-top panel">
+        <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
         <span class="label">HDG</span>
         <span id="hud-hdg" class="hdg-readout">360°</span>
         <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
@@ -369,8 +405,8 @@
         <kbd>←</kbd>/<kbd>→</kbd> Roll · <kbd>Q</kbd>/<kbd>E</kbd> Yaw · <kbd>Z</kbd>/<kbd>X</kbd> or
         <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle · <kbd>L</kbd> Assist · <kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim ·
         <kbd>F</kbd> Flaps · <kbd>Space</kbd>/<kbd>B</kbd> Brake · <kbd>C</kbd> Cam · <kbd>Drag</kbd> Look ·
-        <kbd>Dbl-Click</kbd> Center · <kbd>T</kbd> Time · <kbd>V</kbd> Wind · <kbd>N</kbd> Airfield ·
-        <kbd>M</kbd> Audio · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
+        <kbd>Dbl-Click</kbd> Center · <kbd>J</kbd> Jet/Prop · <kbd>T</kbd> Time · <kbd>V</kbd> Wind ·
+        <kbd>N</kbd> Airfield · <kbd>M</kbd> Audio · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
       </div>
     </div>
 

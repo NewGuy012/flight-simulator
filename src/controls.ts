@@ -1,3 +1,4 @@
+import { getAircraftDef, type AircraftDef } from './aircraft';
 import { clamp, DEG2RAD } from './math';
 import type { ControlInput, FlightState } from './physics';
 
@@ -7,10 +8,6 @@ const YAW_RAMP_IN_RATE = 3.4;
 const RELEASE_RATE = 18.0;
 const THROTTLE_RATE = 0.65;
 
-const SOFT_BANK_START_RAD = 28 * DEG2RAD;
-const MAX_ASSIST_BANK_RAD = 38 * DEG2RAD;
-const SOFT_PITCH_START_RAD = 12 * DEG2RAD;
-const MAX_ASSIST_PITCH_RAD = 18 * DEG2RAD;
 const INVERTED_GUARD_RAD = 75 * DEG2RAD;
 
 const PITCH_DOWN_KEYS = ['KeyW', 'ArrowUp'] as const;
@@ -110,19 +107,24 @@ export function createFlightController(): FlightController {
   let targetPitchRad = 0;
   let pitchHold: 'off' | 'settling' | 'active' = 'off';
 
-  function clampAssistPitch(rad: number): number {
-    return clamp(rad, -MAX_ASSIST_PITCH_RAD, MAX_ASSIST_PITCH_RAD);
+  function clampAssistPitch(rad: number, aircraft: AircraftDef): number {
+    return clamp(rad, -aircraft.assistMaxPitchRad, aircraft.assistMaxPitchRad);
   }
 
-  function computeAssistRoll(rollOut: number, kbRollTarget: number, state: FlightState): number {
+  function computeAssistRoll(
+    rollOut: number,
+    kbRollTarget: number,
+    state: FlightState,
+    aircraft: AircraftDef,
+  ): number {
     const rollRad = state.rollDeg * DEG2RAD;
     if (kbRollTarget !== 0) {
       return applySoftLimit(
         rollOut,
         rollRad,
         -state.angularVel.z,
-        SOFT_BANK_START_RAD,
-        MAX_ASSIST_BANK_RAD,
+        aircraft.assistSoftBankRad,
+        aircraft.assistMaxBankRad,
         1.5,
       );
     }
@@ -135,31 +137,33 @@ export function createFlightController(): FlightController {
     kbPitchTarget: number,
     trimDir: number,
     state: FlightState,
+    aircraft: AircraftDef,
     dt: number,
   ): number {
     const pitchRad = state.pitchDeg * DEG2RAD;
     const rollRad = state.rollDeg * DEG2RAD;
+    const invertedGuard = Math.max(INVERTED_GUARD_RAD, aircraft.assistMaxBankRad + 12 * DEG2RAD);
 
     // Suppress attitude hold while deeply inverted until auto-level recovers wings
-    if (Math.abs(rollRad) > INVERTED_GUARD_RAD) {
+    if (Math.abs(rollRad) > invertedGuard) {
       pitchHold = 'off';
       return clamp(pitchOut - 0.5 * state.angularVel.x, -1, 1);
     }
 
     if (kbPitchTarget !== 0) {
       pitchHold = 'settling';
-      targetPitchRad = clampAssistPitch(pitchRad);
+      targetPitchRad = clampAssistPitch(pitchRad, aircraft);
       return applySoftLimit(
         pitchOut,
         pitchRad,
         state.angularVel.x,
-        SOFT_PITCH_START_RAD,
-        MAX_ASSIST_PITCH_RAD,
+        aircraft.assistSoftPitchRad,
+        aircraft.assistMaxPitchRad,
       );
     }
 
     if (pitchHold === 'settling') {
-      targetPitchRad = clampAssistPitch(pitchRad);
+      targetPitchRad = clampAssistPitch(pitchRad, aircraft);
       if (Math.abs(state.angularVel.x) < 0.04 && Math.abs(kbPitch) < 0.02) {
         pitchHold = 'active';
       } else {
@@ -168,11 +172,11 @@ export function createFlightController(): FlightController {
     }
 
     if (pitchHold === 'off') {
-      targetPitchRad = clampAssistPitch(pitchRad);
+      targetPitchRad = clampAssistPitch(pitchRad, aircraft);
       pitchHold = 'active';
     }
     if (trimDir !== 0) {
-      targetPitchRad = clampAssistPitch(targetPitchRad + trimDir * (8 * DEG2RAD) * dt);
+      targetPitchRad = clampAssistPitch(targetPitchRad + trimDir * (8 * DEG2RAD) * dt, aircraft);
     }
 
     const pitchErr = targetPitchRad - pitchRad;
@@ -181,8 +185,11 @@ export function createFlightController(): FlightController {
     let holdCmd = clamp(2.8 * pitchErr * bankGain + turnLiftComp - 0.72 * state.angularVel.x, -0.65, 0.65);
 
     // AoA protection yields pitch hold near stall
-    if (state.aoaDeg > 13.0) {
-      holdCmd = Math.min(holdCmd, -0.35 * ((state.aoaDeg - 13.0) / 3.0));
+    if (state.aoaDeg > aircraft.assistAoaProtectDeg) {
+      holdCmd = Math.min(
+        holdCmd,
+        -0.35 * ((state.aoaDeg - aircraft.assistAoaProtectDeg) / aircraft.assistAoaProtectSpanDeg),
+      );
       targetPitchRad = Math.min(targetPitchRad, pitchRad - 1.5 * DEG2RAD);
     }
     return clamp(pitchOut + holdCmd, -1, 1);
@@ -286,8 +293,9 @@ export function createFlightController(): FlightController {
         return;
       }
 
-      input.roll = computeAssistRoll(rollOut, kbRollTarget, state);
-      input.pitch = computeAssistPitch(pitchOut, kbPitchTarget, trimDir, state, dt);
+      const aircraft = getAircraftDef(state.aircraftId);
+      input.roll = computeAssistRoll(rollOut, kbRollTarget, state, aircraft);
+      input.pitch = computeAssistPitch(pitchOut, kbPitchTarget, trimDir, state, aircraft, dt);
       input.yaw = yawOut;
     },
   };

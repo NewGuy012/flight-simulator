@@ -1,4 +1,7 @@
 declare module 'three' {
+  export const AdditiveBlending: number;
+  export const DoubleSide: number;
+
   export class Vector3 {
     x: number;
     y: number;
@@ -14,6 +17,7 @@ declare module 'three' {
     length(): number;
     lengthSq(): number;
     distanceTo(v: Vector3): number;
+    dot(v: Vector3): number;
     normalize(): this;
     crossVectors(a: Vector3, b: Vector3): this;
     applyQuaternion(q: Quaternion): this;
@@ -65,9 +69,21 @@ declare module 'three' {
   export class BufferGeometry {
     attributes: Record<string, BufferAttribute>;
     rotateX(angle: number): this;
+    rotateY(angle: number): this;
     rotateZ(angle: number): this;
+    translate(x: number, y: number, z: number): this;
     setAttribute(name: string, attribute: BufferAttribute): this;
     computeVertexNormals(): void;
+  }
+
+  export class Shape {
+    moveTo(x: number, y: number): this;
+    lineTo(x: number, y: number): this;
+    closePath(): this;
+  }
+
+  export class ExtrudeGeometry extends BufferGeometry {
+    constructor(shapes: Shape | Shape[], options?: { depth?: number; bevelEnabled?: boolean });
   }
 
   export class PlaneGeometry extends BufferGeometry {
@@ -98,21 +114,38 @@ declare module 'three' {
 
   export class MeshBasicMaterial extends Material {
     color: Color;
-    constructor(params?: { color?: number; transparent?: boolean; opacity?: number });
+    constructor(params?: {
+      color?: number;
+      transparent?: boolean;
+      opacity?: number;
+      blending?: number;
+      depthWrite?: boolean;
+      side?: number;
+    });
   }
   export class MeshLambertMaterial extends Material {
     color: Color;
     constructor(params?: {
       color?: number;
+      emissive?: number;
+      emissiveIntensity?: number;
       vertexColors?: boolean;
       flatShading?: boolean;
       transparent?: boolean;
       opacity?: number;
+      side?: number;
     });
   }
   export class MeshPhongMaterial extends Material {
     color: Color;
-    constructor(params?: { color?: number; shininess?: number; transparent?: boolean; opacity?: number });
+    constructor(params?: {
+      color?: number;
+      emissive?: number;
+      shininess?: number;
+      transparent?: boolean;
+      opacity?: number;
+      side?: number;
+    });
   }
 
   export class Mesh extends Object3D {
@@ -167,6 +200,13 @@ declare module 'three' {
       penumbra?: number,
       decay?: number,
     );
+  }
+  export class PointLight extends Object3D {
+    color: Color;
+    intensity: number;
+    distance: number;
+    decay: number;
+    constructor(color?: number, intensity?: number, distance?: number, decay?: number);
   }
 
   export class WebGLRenderer {

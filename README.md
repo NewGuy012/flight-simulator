@@ -27,14 +27,15 @@ bun run dev
 
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes |
+| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes / Jet airbrake |
 | `A` / `D` or `←` / `→` | Roll left / right | `L` | Toggle Flight Assist / Manual |
-| `Q` / `E` | Rudder left / right | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up | `M` | Mute / unmute audio |
-| `[` / `]` (`\`) | Pitch trim (reset / level) | `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `Dbl` / `Right` / `Mid-Click` | Recenter camera look |
+| `Q` / `E` | Rudder left / right | `J` | Switch aircraft (`C172 Prop` / `F-16 Jet`) |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `M` | Mute / unmute audio |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help |
+| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | | |
 
-Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake, `B` flaps, `Y` camera).
+Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `X` switch aircraft, `Y` camera).
 
 ## Scripts
 

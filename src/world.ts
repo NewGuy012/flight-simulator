@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getAircraftDef, type AircraftId } from './aircraft';
 import { clamp, DEG2RAD, RAD2DEG, wrapAngleRad, wrapCoord } from './math';
 import { GEAR_HEIGHT, type ControlInput, type FlightState } from './physics';
 import {
@@ -46,7 +47,6 @@ const PAPI_COLORS: Record<PapiLightState, number> = {
   off: 0x1e293b,
 };
 
-const CHASE_BASE_DIST = Math.hypot(3.1, 11.2);
 const CHASE_BASE_ELEV = Math.atan2(3.1, 11.2);
 const CHASE_MIN_ELEV = -0.35;
 const CHASE_MAX_ELEV = 1.15;
@@ -58,7 +58,6 @@ const CHASE_MAX_ZOOM = 2.0;
 const COCKPIT_MAX_YAW = 115 * DEG2RAD;
 const COCKPIT_MIN_PITCH = -35 * DEG2RAD;
 const COCKPIT_MAX_PITCH = 55 * DEG2RAD;
-const COCKPIT_BASE_PITCH = Math.atan2(0.28 - 0.42, 22 - 0.75);
 const LOOK_SENSITIVITY = 0.0055;
 
 // ICAO PAPI order (outer-left -> inner-right from pilot perspective), 'off' past aiming point
@@ -452,18 +451,40 @@ function createClouds(): { group: THREE.Group; clusters: THREE.Group[] } {
   return { group, clusters };
 }
 
-function createAircraftModel(): {
+interface AircraftVisual {
   root: THREE.Group;
-  propeller: THREE.Group;
   cabinHideable: THREE.Object3D[];
   landingLight: THREE.SpotLight;
-  leftAileron: THREE.Group;
-  rightAileron: THREE.Group;
-  leftFlap: THREE.Group;
-  rightFlap: THREE.Group;
-  elevator: THREE.Group;
-  rudder: THREE.Group;
-} {
+  updateVisuals(state: FlightState, input: ControlInput | undefined, dt: number, elapsed: number): void;
+}
+
+function createExtrudedHorizontal(points: readonly (readonly [number, number])[], thickness: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0][0], -points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    shape.lineTo(points[i][0], -points[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -thickness / 2, 0);
+  return geo;
+}
+
+function createExtrudedVertical(points: readonly (readonly [number, number])[], thickness: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    shape.lineTo(points[i][0], points[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(thickness / 2, 0, 0);
+  return geo;
+}
+
+function createPropModel(): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
 
@@ -550,15 +571,399 @@ function createAircraftModel(): {
 
   return {
     root,
-    propeller,
     cabinHideable,
     landingLight,
-    leftAileron,
-    rightAileron,
-    leftFlap,
-    rightFlap,
-    elevator,
-    rudder,
+    updateVisuals(state, input, dt): void {
+      const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
+      propeller.rotation.z += propRps * Math.PI * 2 * dt;
+
+      const pitchDefl = input?.pitch ?? 0;
+      const rollDefl = input?.roll ?? 0;
+      const yawDefl = input?.yaw ?? 0;
+      leftFlap.rotation.x = state.flaps * 0.55;
+      rightFlap.rotation.x = state.flaps * 0.55;
+      leftAileron.rotation.x = rollDefl * 0.42;
+      rightAileron.rotation.x = -rollDefl * 0.42;
+      elevator.rotation.x = -pitchDefl * 0.42;
+      rudder.rotation.y = yawDefl * 0.4;
+    },
+  };
+}
+
+function createJetModel(): AircraftVisual {
+  const root = new THREE.Group();
+  const cabinHideable: THREE.Object3D[] = [];
+  const jetGearHeight = getAircraftDef('jet').gearHeight;
+
+  const bodyLight = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+  const bodyMid = new THREE.MeshLambertMaterial({ color: 0x64748b });
+  const radomeMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const darkMetal = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+  const brakeInnerMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+  const missileMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const canopyMat = new THREE.MeshPhongMaterial({
+    color: 0x3b6380,
+    emissive: 0x162436,
+    shininess: 110,
+    transparent: true,
+    opacity: 0.74,
+  });
+  const hudGlassMat = new THREE.MeshBasicMaterial({
+    color: 0x4ade80,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  // Sleek needle radome nose + pitot boom (visible ahead of cockpit)
+  const nose = addMesh(root, new THREE.ConeGeometry(0.56, 2.55, 12), radomeMat, 0, -0.05, -6.18);
+  nose.rotation.x = -Math.PI / 2;
+  const pitot = addMesh(root, new THREE.CylinderGeometry(0.022, 0.032, 0.75, 6), darkMetal, 0, -0.05, -7.75);
+  pitot.rotation.x = -Math.PI / 2;
+
+  // Forward fuselage ahead of canopy
+  const fwdBody = addMesh(root, new THREE.CylinderGeometry(0.56, 0.72, 2.35, 12), bodyLight, 0, -0.02, -3.73);
+  fwdBody.rotation.x = -Math.PI / 2;
+  fwdBody.scale.set(1.06, 1, 0.9);
+
+  // Center blended fuselage + aft taper (hidden in cockpit camera)
+  const midBody = addMesh(root, new THREE.CylinderGeometry(0.74, 0.78, 5.2, 12), bodyLight, 0, -0.04, 0.05);
+  midBody.rotation.x = -Math.PI / 2;
+  midBody.scale.set(1.18, 1, 0.86);
+  cabinHideable.push(midBody);
+
+  const aftBody = addMesh(root, new THREE.CylinderGeometry(0.78, 0.56, 2.15, 12), bodyMid, 0, -0.02, 3.72);
+  aftBody.rotation.x = -Math.PI / 2;
+  aftBody.scale.set(1.12, 1, 0.88);
+  cabinHideable.push(aftBody);
+
+  // Dorsal spine behind canopy
+  const spine = addBox(root, 0.48, 0.34, 5.4, bodyMid, 0, 0.5, 1.35);
+  cabinHideable.push(spine);
+
+  // Ventral chin air intake
+  addBox(root, 0.92, 0.44, 3.8, bodyLight, 0, -0.58, -1.65);
+  addBox(root, 0.84, 0.34, 0.14, darkMetal, 0, -0.58, -3.56);
+  addBox(root, 0.96, 0.08, 0.55, bodyMid, 0, -0.35, -3.55);
+
+  // Frameless bubble canopy, cockpit coaming, HUD glass & headrest
+  const canopy = addMesh(root, new THREE.SphereGeometry(0.6, 14, 10), canopyMat, 0, 0.5, -2.55);
+  canopy.scale.set(0.92, 0.78, 2.85);
+  cabinHideable.push(canopy);
+  cabinHideable.push(addBox(root, 0.32, 0.44, 0.18, darkMetal, 0, 0.54, -2.0));
+
+  addBox(root, 0.78, 0.16, 0.65, darkMetal, 0, 0.34, -3.88);
+  const hudCombiner = addMesh(root, new THREE.PlaneGeometry(0.3, 0.24), hudGlassMat, 0, 0.58, -3.72);
+  hudCombiner.rotation.x = -0.35;
+
+  // Swept delta main wings + LERX strakes
+  const wingGeo = createExtrudedHorizontal(
+    [
+      [-0.62, -3.85],
+      [-1.08, -1.55],
+      [-4.95, 1.05],
+      [-4.95, 1.95],
+      [-1.02, 1.95],
+      [-0.78, 2.35],
+      [0.78, 2.35],
+      [1.02, 1.95],
+      [4.95, 1.95],
+      [4.95, 1.05],
+      [1.08, -1.55],
+      [0.62, -3.85],
+    ],
+    0.12,
+  );
+  addMesh(root, wingGeo, bodyLight, 0, 0.02, 0);
+
+  // Squadron tactical amber accent markings on wings
+  addBox(root, 0.55, 0.13, 0.78, accentMat, -4.45, 0.02, 1.48);
+  addBox(root, 0.55, 0.13, 0.78, accentMat, 4.45, 0.02, 1.48);
+
+  // Animated trailing-edge flaps and flaperons/ailerons
+  function createWingHinge(width: number, chord: number, x: number, mat: THREE.Material): THREE.Group {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0.02, 1.95);
+    addBox(pivot, width, 0.08, chord, mat, 0, 0, chord / 2);
+    root.add(pivot);
+    return pivot;
+  }
+
+  const leftFlap = createWingHinge(1.38, 0.42, -1.82, bodyMid);
+  const rightFlap = createWingHinge(1.38, 0.42, 1.82, bodyMid);
+  const leftAileron = createWingHinge(1.98, 0.36, -3.65, bodyLight);
+  const rightAileron = createWingHinge(1.98, 0.36, 3.65, bodyLight);
+
+  // Wingtip rails, AIM-9 Sidewinder missiles, and navigation lights
+  const missileBodyGeo = new THREE.CylinderGeometry(0.065, 0.065, 2.35, 8);
+  missileBodyGeo.rotateX(-Math.PI / 2);
+  const missileNoseGeo = new THREE.ConeGeometry(0.065, 0.28, 8);
+  missileNoseGeo.rotateX(-Math.PI / 2);
+  const navGeo = new THREE.SphereGeometry(0.08, 8, 8);
+
+  for (const side of [-1, 1] as const) {
+    addBox(root, 0.08, 0.12, 1.85, darkMetal, side * 4.98, 0.02, 1.38);
+    addMesh(root, missileBodyGeo, missileMat, side * 5.08, 0.02, 1.15);
+    addMesh(root, missileNoseGeo, darkMetal, side * 5.08, 0.02, -0.16);
+    addBox(root, 0.28, 0.025, 0.24, darkMetal, side * 5.08, 0.02, 2.1);
+    addBox(root, 0.025, 0.28, 0.24, darkMetal, side * 5.08, 0.02, 2.1);
+    addMesh(
+      root,
+      navGeo,
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xef4444 : 0x22c55e }),
+      side * 5.08,
+      0.11,
+      0.85,
+    );
+  }
+
+  // All-moving swept horizontal stabilators
+  const elevator = new THREE.Group();
+  elevator.position.set(0, -0.04, 3.85);
+  const leftStabGeo = createExtrudedHorizontal(
+    [
+      [-0.72, -0.58],
+      [-2.85, 0.58],
+      [-2.85, 1.24],
+      [-0.72, 0.92],
+    ],
+    0.09,
+  );
+  const rightStabGeo = createExtrudedHorizontal(
+    [
+      [0.72, -0.58],
+      [0.72, 0.92],
+      [2.85, 1.24],
+      [2.85, 0.58],
+    ],
+    0.09,
+  );
+  addMesh(elevator, leftStabGeo, bodyMid, 0, 0, 0);
+  addMesh(elevator, rightStabGeo, bodyMid, 0, 0, 0);
+  root.add(elevator);
+
+  // Tall swept vertical tail fin + squadron cap stripe + animated rudder
+  const vTailGeo = createExtrudedVertical(
+    [
+      [1.45, 0.52],
+      [3.78, 3.25],
+      [4.55, 3.25],
+      [4.55, 0.45],
+    ],
+    0.13,
+  );
+  addMesh(root, vTailGeo, bodyMid, 0, 0, 0);
+  const tailCapGeo = createExtrudedVertical(
+    [
+      [3.52, 2.95],
+      [3.78, 3.25],
+      [4.55, 3.25],
+      [4.55, 2.95],
+    ],
+    0.145,
+  );
+  addMesh(root, tailCapGeo, accentMat, 0, 0, 0);
+
+  const rudder = new THREE.Group();
+  rudder.position.set(0, 0, 4.55);
+  const rudderGeo = createExtrudedVertical(
+    [
+      [0, 0.58],
+      [0, 3.12],
+      [0.52, 3.0],
+      [0.58, 0.64],
+    ],
+    0.09,
+  );
+  addMesh(rudder, rudderGeo, bodyLight, 0, 0, 0);
+  root.add(rudder);
+
+  // Twin ventral strakes under aft fuselage
+  for (const side of [-1, 1] as const) {
+    const strake = addBox(root, 0.06, 0.48, 1.65, bodyMid, side * 0.44, -0.56, 3.55);
+    strake.rotation.z = side * 0.42;
+  }
+
+  // Split rear fuselage speedbrakes / airbrakes
+  function createAirbrake(side: -1 | 1): THREE.Group {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.62, 0.02, 3.92);
+    addBox(pivot, 0.07, 0.34, 0.88, bodyMid, 0, 0, 0.44);
+    addBox(pivot, 0.02, 0.28, 0.78, brakeInnerMat, -side * 0.035, 0, 0.44);
+    root.add(pivot);
+    return pivot;
+  }
+  const leftAirbrake = createAirbrake(-1);
+  const rightAirbrake = createAirbrake(1);
+
+  // Exhaust nozzle + glowing inner turbine + dynamic afterburner plume & shock diamonds
+  const nozzle = addMesh(root, new THREE.CylinderGeometry(0.56, 0.45, 0.95, 12), darkMetal, 0, -0.02, 5.12);
+  nozzle.rotation.x = -Math.PI / 2;
+
+  const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  addMesh(root, new THREE.CircleGeometry(0.4, 12), nozzleGlowMat, 0, -0.02, 5.61);
+
+  const abOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b1a,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const abInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const afterburnerGroup = new THREE.Group();
+  afterburnerGroup.position.set(0, -0.02, 5.56);
+  afterburnerGroup.visible = false;
+
+  const outerFlameGeo = new THREE.ConeGeometry(0.41, 4.9, 12);
+  outerFlameGeo.rotateX(Math.PI / 2);
+  outerFlameGeo.translate(0, 0, 2.45);
+  addMesh(afterburnerGroup, outerFlameGeo, abOuterMat, 0, 0, 0);
+
+  const innerFlameGeo = new THREE.ConeGeometry(0.24, 3.1, 10);
+  innerFlameGeo.rotateX(Math.PI / 2);
+  innerFlameGeo.translate(0, 0, 1.55);
+  addMesh(afterburnerGroup, innerFlameGeo, abInnerMat, 0, 0, 0);
+
+  const diamondGeo = new THREE.IcosahedronGeometry(0.16, 0);
+  for (const [zPos, s] of [
+    [0.85, 1.0],
+    [1.75, 0.84],
+    [2.65, 0.65],
+  ] as const) {
+    const diamond = addMesh(afterburnerGroup, diamondGeo, abInnerMat, 0, 0, zPos);
+    diamond.scale.set(s, s, s * 1.9);
+  }
+  root.add(afterburnerGroup);
+
+  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 42, 1.4);
+  afterburnerLight.position.set(0, 0.1, 7.2);
+  root.add(afterburnerLight);
+
+  // High-G wingtip condensation trails
+  const vaporMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const vaporGeo = new THREE.ConeGeometry(0.11, 5.8, 6);
+  vaporGeo.rotateX(Math.PI / 2);
+  vaporGeo.translate(0, 0, 2.9);
+  const leftVapor = addMesh(root, vaporGeo, vaporMat, -5.08, 0.02, 2.35);
+  const rightVapor = addMesh(root, vaporGeo, vaporMat, 5.08, 0.02, 2.35);
+  leftVapor.visible = false;
+  rightVapor.visible = false;
+
+  // Retractable tricycle landing gear (touches y = -jetGearHeight = -1.55)
+  const landingGear = new THREE.Group();
+  const noseStrut = new THREE.CylinderGeometry(0.045, 0.045, 0.96, 8);
+  const noseWheel = new THREE.CylinderGeometry(0.23, 0.23, 0.14, 10);
+  noseWheel.rotateZ(Math.PI / 2);
+  addMesh(landingGear, noseStrut, darkMetal, 0, -0.84, -3.25);
+  addMesh(landingGear, noseWheel, darkMetal, 0, -jetGearHeight + 0.23, -3.25);
+
+  const mainStrut = new THREE.CylinderGeometry(0.055, 0.055, 1.15, 8);
+  const mainWheel = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10);
+  mainWheel.rotateZ(Math.PI / 2);
+  for (const side of [-1, 1] as const) {
+    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.12, -0.82, 0.85);
+    strut.rotation.z = side * 0.34;
+    addMesh(landingGear, mainWheel, darkMetal, side * 1.32, -jetGearHeight + 0.28, 0.85);
+  }
+  root.add(landingGear);
+
+  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 300, Math.PI / 7, 0.45, 1.1);
+  landingLight.position.set(0, -0.72, -3.55);
+  const target = new THREE.Object3D();
+  target.position.set(0, -3.4, -46);
+  root.add(target);
+  landingLight.target = target;
+  root.add(landingLight);
+
+  let gearDeploy = 1;
+  let airbrakeDeploy = 0;
+
+  return {
+    root,
+    cabinHideable,
+    landingLight,
+    updateVisuals(state, input, dt, elapsed): void {
+      const pitchDefl = input?.pitch ?? 0;
+      const rollDefl = input?.roll ?? 0;
+      const yawDefl = input?.yaw ?? 0;
+
+      leftFlap.rotation.x = state.flaps * 0.5;
+      rightFlap.rotation.x = state.flaps * 0.5;
+      leftAileron.rotation.x = rollDefl * 0.4;
+      rightAileron.rotation.x = -rollDefl * 0.4;
+      elevator.rotation.x = -pitchDefl * 0.34;
+      rudder.rotation.y = yawDefl * 0.38;
+
+      // Smooth split speedbrake animation
+      const abBrakeTarget = state.airbrake ? 1 : 0;
+      const stepDt = dt > 0 ? dt : 1 / 60;
+      airbrakeDeploy += (abBrakeTarget - airbrakeDeploy) * (1 - Math.exp(-10 * stepDt));
+      leftAirbrake.rotation.y = -airbrakeDeploy * 0.65;
+      rightAirbrake.rotation.y = airbrakeDeploy * 0.65;
+
+      // Auto-retract landing gear cleanly once climbing away from runway
+      const wantGear = state.onGround || state.aglFeet < 75 || state.flaps > 0.25;
+      gearDeploy += ((wantGear ? 1 : 0) - gearDeploy) * (1 - Math.exp(-4.5 * stepDt));
+      landingGear.visible = gearDeploy > 0.03;
+      landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
+
+      // Nozzle glow & afterburner plume
+      if (state.afterburner && !state.crashed) {
+        const abFrac = clamp((state.throttle - 0.8) / 0.2, 0.15, 1);
+        const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
+        afterburnerGroup.visible = true;
+        afterburnerGroup.scale.set(
+          0.88 + 0.16 * abFrac,
+          0.88 + 0.16 * abFrac,
+          (0.65 + 0.65 * abFrac) * flicker,
+        );
+        nozzleGlowMat.color.setHex(0xe0f2fe);
+        afterburnerLight.intensity = (6 + 8 * abFrac) * flicker;
+      } else {
+        afterburnerGroup.visible = false;
+        afterburnerLight.intensity = 0;
+        if (state.crashed || state.throttle < 0.05) {
+          nozzleGlowMat.color.setHex(0x1e293b);
+        } else if (state.throttle < 0.45) {
+          nozzleGlowMat.color.setHex(0x7c2d12);
+        } else {
+          nozzleGlowMat.color.setHex(0xf97316);
+        }
+      }
+
+      // High-G wingtip condensation trails
+      const vaporIntensity =
+        !state.onGround && !state.crashed && state.airspeedKnots > 170
+          ? clamp((Math.abs(state.gForce) - 3.6) / 3.8, 0, 0.52)
+          : 0;
+      vaporMat.opacity = vaporIntensity;
+      const showVapor = vaporIntensity > 0.02;
+      leftVapor.visible = showVapor;
+      rightVapor.visible = showVapor;
+      if (showVapor) {
+        const lenScale = 0.6 + vaporIntensity * 1.4;
+        leftVapor.scale.set(1, 1, lenScale);
+        rightVapor.scale.set(1, 1, lenScale);
+      }
+    },
   };
 }
 
@@ -601,11 +1006,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const clouds = createClouds();
   scene.add(clouds.group);
 
-  const aircraft = createAircraftModel();
-  scene.add(aircraft.root);
+  const aircraftModels: Record<AircraftId, AircraftVisual> = {
+    prop: createPropModel(),
+    jet: createJetModel(),
+  };
+  aircraftModels.jet.root.visible = false;
+  scene.add(aircraftModels.prop.root, aircraftModels.jet.root);
 
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 });
-  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(3.8, 16), shadowMat);
+  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 16), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
 
@@ -620,11 +1029,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   let initializedCam = false;
   let activeTod: TimeOfDay | null = null;
+  let activeAircraftId: AircraftId = 'prop';
   let activeCamMode: CameraMode = 'chase';
   let activePointerId: number | null = null;
   let isDragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
+  let elapsedVisualTime = 0;
 
   function applyTimeOfDay(tod: TimeOfDay): void {
     if (tod === activeTod) return;
@@ -640,7 +1051,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     sun.intensity = p.sunIntensity;
     sun.position.set(...p.sunPos);
     oceanMat.color.setHex(p.oceanColor);
-    aircraft.landingLight.intensity = p.landingLight;
+    aircraftModels.prop.landingLight.intensity = p.landingLight;
+    aircraftModels.jet.landingLight.intensity = p.landingLight;
   }
 
   applyTimeOfDay('day');
@@ -718,11 +1130,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   canvas.addEventListener('webglcontextlost', (e) => e.preventDefault(), opts);
   syncCanvasCursor();
 
-  function updatePapiLights(state: FlightState): void {
+  function updatePapiLights(state: FlightState, gearHeight: number): void {
     for (const av of airfieldVisuals) {
       const af = av.def;
       const { along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
-      const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - af.elevation);
+      const heightAbove = Math.max(0, state.position.y - gearHeight - af.elevation);
       const aimOffset = getAimOffset(af);
 
       const primaryLights = computePapiLights(heightAbove, -aimOffset - along);
@@ -738,6 +1150,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     update(state: FlightState, cameraMode: CameraMode, dt: number, updateOpts?: WorldUpdateOptions): void {
       const snapCamera = updateOpts?.snapCamera ?? false;
       const input = updateOpts?.input;
+      const acDef = getAircraftDef(state.aircraftId);
+
+      if (state.aircraftId !== activeAircraftId) {
+        aircraftModels[activeAircraftId].root.visible = false;
+        activeAircraftId = state.aircraftId;
+        aircraftModels[activeAircraftId].root.visible = true;
+      }
+      const activeVisual = aircraftModels[activeAircraftId];
 
       if (cameraMode !== activeCamMode) {
         activeCamMode = cameraMode;
@@ -752,6 +1172,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         applyTimeOfDay(updateOpts.timeOfDay);
       }
 
+      elapsedVisualTime += dt;
+
       terrain.recenterIfNeeded(state.position.x, state.position.z);
       ocean.position.set(state.position.x, 0, state.position.z);
       for (const c of clouds.clusters) {
@@ -759,50 +1181,44 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         c.position.z = wrapCoord(c.position.z, state.position.z, 3800);
       }
 
-      updatePapiLights(state);
+      updatePapiLights(state, acDef.gearHeight);
 
-      aircraft.root.position.copy(state.position);
-      aircraft.root.quaternion.copy(state.quaternion);
-
-      const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
-      aircraft.propeller.rotation.z += propRps * Math.PI * 2 * dt;
-
-      const pitchDefl = input?.pitch ?? 0;
-      const rollDefl = input?.roll ?? 0;
-      const yawDefl = input?.yaw ?? 0;
-      aircraft.leftFlap.rotation.x = state.flaps * 0.55;
-      aircraft.rightFlap.rotation.x = state.flaps * 0.55;
-      aircraft.leftAileron.rotation.x = rollDefl * 0.42;
-      aircraft.rightAileron.rotation.x = -rollDefl * 0.42;
-      aircraft.elevator.rotation.x = -pitchDefl * 0.42;
-      aircraft.rudder.rotation.y = yawDefl * 0.4;
+      activeVisual.root.position.copy(state.position);
+      activeVisual.root.quaternion.copy(state.quaternion);
+      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime);
 
       const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
-      const aglMeters = Math.max(0, state.position.y - GEAR_HEIGHT - groundY);
+      const aglMeters = Math.max(0, state.position.y - acDef.gearHeight - groundY);
       shadowDisc.position.set(state.position.x, groundY + 0.08, state.position.z);
       const shadowScale = Math.max(0.4, 1 - aglMeters / 120);
-      shadowDisc.scale.setScalar(shadowScale);
+      shadowDisc.scale.setScalar(acDef.shadowRadius * shadowScale);
       shadowMat.opacity = Math.max(0.05, 0.38 * shadowScale);
 
       const lookDt = dt > 0 ? dt : 1 / 60;
       stepCameraLook(cameraLook, lookDt);
 
       const inCockpit = cameraMode === 'cockpit';
-      for (const obj of aircraft.cabinHideable) {
+      for (const obj of activeVisual.cabinHideable) {
         obj.visible = !inCockpit;
       }
 
-      let desiredFov = baseFov;
+      const speedFovBoost =
+        acDef.afterburnerThrust > 0
+          ? clamp((state.airspeedKnots - 220) / 500, 0, 1) * 9 + (state.afterburner ? 3 : 0)
+          : 0;
+      let desiredFov = baseFov + speedFovBoost;
+
       if (inCockpit) {
-        const pitch = COCKPIT_BASE_PITCH + cameraLook.pitch;
+        const pitch = acDef.cockpitBasePitch + cameraLook.pitch;
         const cosP = Math.cos(pitch);
         const dirX = cosP * Math.sin(cameraLook.yaw);
         const dirY = Math.sin(pitch);
         const dirZ = -cosP * Math.cos(cameraLook.yaw);
+        const [eyeX, eyeY, eyeZ] = acDef.cockpitEye;
 
-        desiredCamPos.set(0, 0.42, -0.75).applyQuaternion(state.quaternion).add(state.position);
+        desiredCamPos.set(eyeX, eyeY, eyeZ).applyQuaternion(state.quaternion).add(state.position);
         desiredLookAt
-          .set(dirX * 22, 0.42 + dirY * 22, -0.75 + dirZ * 22)
+          .set(eyeX + dirX * 22, eyeY + dirY * 22, eyeZ + dirZ * 22)
           .applyQuaternion(state.quaternion)
           .add(state.position);
         upVec.set(0, 1, 0).applyQuaternion(state.quaternion);
@@ -824,8 +1240,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.lookAt(state.position);
         currentLookAt.copy(state.position);
       } else {
-        const r = CHASE_BASE_DIST * cameraLook.chaseZoom;
-        const elev = clamp(CHASE_BASE_ELEV - cameraLook.pitch, CHASE_MIN_ELEV, CHASE_MAX_ELEV);
+        const r = acDef.chaseDist * cameraLook.chaseZoom;
+        const elev = clamp(acDef.chaseElev - cameraLook.pitch, CHASE_MIN_ELEV, CHASE_MAX_ELEV);
         const az = -cameraLook.yaw;
         const cosE = Math.cos(elev);
         chaseOffset
@@ -855,9 +1271,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.lookAt(currentLookAt);
       }
 
-      if (Math.abs(camera.fov - desiredFov) > 0.05) {
-        camera.fov = desiredFov;
-        camera.updateProjectionMatrix();
+      if (snapCamera) {
+        if (Math.abs(camera.fov - desiredFov) > 0.05) {
+          camera.fov = desiredFov;
+          camera.updateProjectionMatrix();
+        }
+      } else {
+        const fovAlpha = 1 - Math.exp(-6 * lookDt);
+        const nextFov = camera.fov + (desiredFov - camera.fov) * fovAlpha;
+        if (Math.abs(camera.fov - nextFov) > 0.02) {
+          camera.fov = nextFov;
+          camera.updateProjectionMatrix();
+        }
       }
 
       renderer.render(scene, camera);

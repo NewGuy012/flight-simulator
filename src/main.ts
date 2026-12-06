@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { AIRCRAFT } from './aircraft';
 import { createAudio } from './audio';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
 import { createHud } from './hud';
@@ -41,7 +42,8 @@ function main(): void {
   const audio = createAudio();
   const controller = createFlightController();
 
-  let state = createInitialState();
+  let aircraftIdx = 0;
+  let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
@@ -49,6 +51,7 @@ function main(): void {
   let paused = false;
   let snapNextCamera = true;
   let prevPadFlaps = false;
+  let prevPadAircraft = false;
   let prevPadCam = false;
   let rafId = 0;
   let disposed = false;
@@ -56,10 +59,37 @@ function main(): void {
   const keys = new Set<string>();
   const ac = new AbortController();
 
+  function resetFlight(): void {
+    state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
+    controller.reset();
+    audio.reset();
+    world.resetCameraLook(true);
+    paused = false;
+    snapNextCamera = true;
+  }
+
+  function cycleAircraft(): void {
+    aircraftIdx = (aircraftIdx + 1) % AIRCRAFT.length;
+    resetFlight();
+  }
+
   function cycleCamera(): void {
     cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
     world.resetCameraLook(true);
     snapNextCamera = true;
+  }
+
+  const aircraftBtn = document.getElementById('hud-aircraft');
+  if (aircraftBtn instanceof HTMLButtonElement) {
+    aircraftBtn.addEventListener(
+      'click',
+      () => {
+        audio.unlock();
+        cycleAircraft();
+        aircraftBtn.blur();
+      },
+      { signal: ac.signal },
+    );
   }
 
   function cleanup(): void {
@@ -95,6 +125,9 @@ function main(): void {
         case 'KeyC':
           cycleCamera();
           break;
+        case 'KeyJ':
+          cycleAircraft();
+          break;
         case 'KeyT':
           timeIdx = (timeIdx + 1) % TIME_MODES.length;
           break;
@@ -117,12 +150,7 @@ function main(): void {
           hud.toggleHelp();
           break;
         case 'KeyR':
-          state = createInitialState(AIRFIELDS[airfieldIdx]);
-          controller.reset();
-          audio.reset();
-          world.resetCameraLook(true);
-          paused = false;
-          snapNextCamera = true;
+          resetFlight();
           break;
         default:
           handled = false;
@@ -155,6 +183,7 @@ function main(): void {
     }
     if (!pad) {
       prevPadFlaps = false;
+      prevPadAircraft = false;
       prevPadCam = false;
       return undefined;
     }
@@ -162,6 +191,10 @@ function main(): void {
     const padFlaps = Boolean(pad.buttons[1]?.pressed);
     if (padFlaps && !prevPadFlaps) controller.toggleFlaps();
     prevPadFlaps = padFlaps;
+
+    const padAircraft = Boolean(pad.buttons[2]?.pressed);
+    if (padAircraft && !prevPadAircraft) cycleAircraft();
+    prevPadAircraft = padAircraft;
 
     const padCam = Boolean(pad.buttons[3]?.pressed);
     if (padCam && !prevPadCam) cycleCamera();

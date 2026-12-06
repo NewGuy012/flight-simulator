@@ -1,0 +1,207 @@
+import { DEG2RAD } from './math';
+
+export type AircraftId = 'prop' | 'jet';
+
+export interface AircraftDef {
+  readonly id: AircraftId;
+  readonly name: string;
+  readonly hudLabel: string;
+  readonly mass: number; // kg
+  readonly wingArea: number; // m^2
+  readonly groundEffectSpan: number; // m
+  readonly gearHeight: number; // m from CG to wheels
+  readonly maxThrust: number; // N (dry/max thrust for prop, dry military thrust for jet)
+  readonly afterburnerThrust: number; // additional N at full afterburner (0 for prop)
+  readonly afterburnerThreshold: number; // throttle fraction where AB engages (1 for prop)
+  readonly thrustSpeedFalloff: number;
+  readonly thrustSpeedRef: number; // m/s
+  readonly thrustFactorMin: number;
+  readonly thrustFactorMax: number;
+  readonly thrustAltitudeExp: number; // density exponent for altitude thrust lapse (0 = sea-level curve)
+  readonly cl0: number;
+  readonly clAlpha: number; // per rad
+  readonly clFlaps: number;
+  readonly stallAoaRad: number;
+  readonly stallFalloffRate: number;
+  readonly stallMinFactor: number;
+  readonly stallDragCoeff: number;
+  readonly cd0: number;
+  readonly cdFlaps: number;
+  readonly cdAirbrake: number;
+  readonly inducedK: number;
+  readonly sideForceCoeff: number;
+  readonly waveDragMachStart: number;
+  readonly waveDragCoeff: number;
+  readonly qDynRef: number; // Pa
+  readonly groundElevSpeedStart: number; // m/s
+  readonly groundElevSpeedSpan: number; // m/s
+  readonly groundPitchTorque: number;
+  readonly groundMaxPitchRad: number;
+  readonly alphaTrimBase: number; // rad
+  readonly alphaTrimSpan: number; // rad
+  readonly pitchAuth: number;
+  readonly pitchStab: number;
+  readonly pitchDamp: number;
+  readonly rollAuth: number;
+  readonly dihedral: number;
+  readonly rollDamp: number;
+  readonly yawAuth: number;
+  readonly yawStab: number;
+  readonly bankYawCoupling: number;
+  readonly yawDamp: number;
+  readonly maxG: number | null; // optional fly-by-wire high-speed G limiter
+  readonly brakeMu: number;
+  readonly maxSafeDescentMps: number;
+  readonly assistSoftBankRad: number;
+  readonly assistMaxBankRad: number;
+  readonly assistSoftPitchRad: number;
+  readonly assistMaxPitchRad: number;
+  readonly assistAoaProtectDeg: number;
+  readonly assistAoaProtectSpanDeg: number;
+  readonly chaseDist: number;
+  readonly chaseElev: number;
+  readonly cockpitEye: readonly [number, number, number];
+  readonly cockpitBasePitch: number;
+  readonly shadowRadius: number;
+  readonly windAudioRefKt: number;
+}
+
+export const AIRCRAFT: readonly AircraftDef[] = [
+  {
+    id: 'prop',
+    name: 'Skyhawk 172',
+    hudLabel: 'C172 PROP',
+    mass: 1100,
+    wingArea: 16.2,
+    groundEffectSpan: 11,
+    gearHeight: 1.35,
+    maxThrust: 3700,
+    afterburnerThrust: 0,
+    afterburnerThreshold: 1,
+    thrustSpeedFalloff: 0.55,
+    thrustSpeedRef: 85,
+    thrustFactorMin: 0.15,
+    thrustFactorMax: 1.15,
+    thrustAltitudeExp: 0,
+    cl0: 0.24,
+    clAlpha: 5.2,
+    clFlaps: 0.45,
+    stallAoaRad: 16 * DEG2RAD,
+    stallFalloffRate: 2.4,
+    stallMinFactor: 0.25,
+    stallDragCoeff: 0.35,
+    cd0: 0.042,
+    cdFlaps: 0.045,
+    cdAirbrake: 0,
+    inducedK: 0.054,
+    sideForceCoeff: 0.75,
+    waveDragMachStart: 2,
+    waveDragCoeff: 0,
+    qDynRef: 420,
+    groundElevSpeedStart: 14,
+    groundElevSpeedSpan: 14,
+    groundPitchTorque: 1.8,
+    groundMaxPitchRad: 0.23,
+    alphaTrimBase: 0.024,
+    alphaTrimSpan: 0.09,
+    pitchAuth: 1.95,
+    pitchStab: 2.3,
+    pitchDamp: 3.5,
+    rollAuth: 2.8,
+    dihedral: 0.14,
+    rollDamp: 4.1,
+    yawAuth: 1.2,
+    yawStab: 2.9,
+    bankYawCoupling: 0.32,
+    yawDamp: 3.2,
+    maxG: null,
+    brakeMu: 0.36,
+    maxSafeDescentMps: 7.5,
+    assistSoftBankRad: 28 * DEG2RAD,
+    assistMaxBankRad: 38 * DEG2RAD,
+    assistSoftPitchRad: 12 * DEG2RAD,
+    assistMaxPitchRad: 18 * DEG2RAD,
+    assistAoaProtectDeg: 13,
+    assistAoaProtectSpanDeg: 3,
+    chaseDist: Math.hypot(3.1, 11.2),
+    chaseElev: Math.atan2(3.1, 11.2),
+    cockpitEye: [0, 0.42, -0.75],
+    cockpitBasePitch: Math.atan2(0.28 - 0.42, 22 - 0.75),
+    shadowRadius: 3.8,
+    windAudioRefKt: 110,
+  },
+  {
+    id: 'jet',
+    name: 'Viper F-16',
+    hudLabel: 'F-16 JET',
+    mass: 9500,
+    wingArea: 28.0,
+    groundEffectSpan: 10.0,
+    gearHeight: 1.55,
+    maxThrust: 58000,
+    afterburnerThrust: 64000,
+    afterburnerThreshold: 0.8,
+    thrustSpeedFalloff: 0.08,
+    thrustSpeedRef: 420,
+    thrustFactorMin: 0.85,
+    thrustFactorMax: 1.12,
+    thrustAltitudeExp: 0.65,
+    cl0: 0.03,
+    clAlpha: 3.8,
+    clFlaps: 0.62,
+    stallAoaRad: 24 * DEG2RAD,
+    stallFalloffRate: 1.9,
+    stallMinFactor: 0.3,
+    stallDragCoeff: 0.42,
+    cd0: 0.028,
+    cdFlaps: 0.065,
+    cdAirbrake: 0.11,
+    inducedK: 0.11,
+    sideForceCoeff: 0.85,
+    waveDragMachStart: 0.8,
+    waveDragCoeff: 0.032,
+    qDynRef: 1800,
+    groundElevSpeedStart: 36,
+    groundElevSpeedSpan: 26,
+    groundPitchTorque: 2.2,
+    groundMaxPitchRad: 0.22,
+    alphaTrimBase: 0.008,
+    alphaTrimSpan: 0.08,
+    pitchAuth: 3.2,
+    pitchStab: 2.6,
+    pitchDamp: 3.8,
+    rollAuth: 6.2,
+    dihedral: 0.04,
+    rollDamp: 4.6,
+    yawAuth: 1.5,
+    yawStab: 3.4,
+    bankYawCoupling: 0.22,
+    yawDamp: 3.6,
+    maxG: 9.0,
+    brakeMu: 0.54,
+    maxSafeDescentMps: 8.5,
+    assistSoftBankRad: 52 * DEG2RAD,
+    assistMaxBankRad: 68 * DEG2RAD,
+    assistSoftPitchRad: 28 * DEG2RAD,
+    assistMaxPitchRad: 42 * DEG2RAD,
+    assistAoaProtectDeg: 19,
+    assistAoaProtectSpanDeg: 5,
+    chaseDist: Math.hypot(3.6, 15.2),
+    chaseElev: Math.atan2(3.6, 15.2),
+    cockpitEye: [0, 0.78, -2.75],
+    cockpitBasePitch: Math.atan2(-0.22, 24),
+    shadowRadius: 4.9,
+    windAudioRefKt: 420,
+  },
+];
+
+export const DEFAULT_AIRCRAFT: AircraftDef = AIRCRAFT[0];
+
+const AIRCRAFT_BY_ID: Record<AircraftId, AircraftDef> = {
+  prop: AIRCRAFT[0],
+  jet: AIRCRAFT[1],
+};
+
+export function getAircraftDef(id: AircraftId): AircraftDef {
+  return AIRCRAFT_BY_ID[id];
+}

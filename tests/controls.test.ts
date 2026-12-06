@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createFlightController, shapeKeyboardAxis } from '../src/controls';
 import { createInitialState, stepPhysics } from '../src/physics';
+import { AIRFIELDS } from '../src/terrain';
 
 const DT = 1 / 120;
 
@@ -159,5 +160,27 @@ describe('keyboard flight controller', () => {
 
     ctrl.step(state, new Set(), DT, undefined);
     expect(ctrl.getControlMode()).toBe('assist');
+  });
+
+  test('jet fighter assist envelope supports steep fighter bank and auto-levels smoothly', () => {
+    const ctrl = createFlightController();
+    const jet = createInitialState(AIRFIELDS[0], 'jet');
+    jet.onGround = false;
+    jet.position.set(0, 1000, 0);
+    jet.velocity.set(0, 0, -210);
+    ctrl.input.throttle = 0.65;
+
+    stepFlight(ctrl, jet, 3.0, () => ['KeyD']);
+    expect(jet.rollDeg).toBeGreaterThan(55);
+    expect(jet.rollDeg).toBeLessThan(72);
+
+    stepFlight(ctrl, jet, 3.0, () => []);
+    expect(Math.abs(jet.rollDeg)).toBeLessThan(4);
+
+    // Steep fighter climb hold under afterburner
+    ctrl.input.throttle = 1.0;
+    stepFlight(ctrl, jet, 2.5, () => ['KeyS']);
+    expect(jet.pitchDeg).toBeGreaterThan(28);
+    expect(jet.pitchDeg).toBeLessThan(46);
   });
 });

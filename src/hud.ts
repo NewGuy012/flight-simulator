@@ -1,6 +1,7 @@
+import { getAircraftDef } from './aircraft';
 import type { ControlMode } from './controls';
 import { clamp, RAD2DEG } from './math';
-import { GEAR_HEIGHT, type FlightState } from './physics';
+import type { FlightState } from './physics';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { CameraMode, TimeOfDay } from './world';
 
@@ -62,7 +63,8 @@ export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuid
   const showGlideslope = approachDist >= 15;
   let gsPx = 0;
   if (showGlideslope) {
-    const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - af.elevation);
+    const gearHeight = getAircraftDef(state.aircraftId).gearHeight;
+    const heightAbove = Math.max(0, state.position.y - gearHeight - af.elevation);
     const gsErrDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG - 3.0;
     gsPx = clamp((gsErrDeg / 1.5) * 38, -38, 38);
   }
@@ -90,6 +92,7 @@ function saveBestScore(score: number): void {
 }
 
 export function createHud(): HudController {
+  const aircraftEl = getEl('hud-aircraft');
   const iasEl = getEl('hud-ias');
   const gsEl = getEl('hud-gs');
   const altEl = getEl('hud-alt');
@@ -124,9 +127,16 @@ export function createHud(): HudController {
   return {
     update(state: FlightState, view: HudViewState): void {
       const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake, controlMode } = view;
+      const acDef = getAircraftDef(state.aircraftId);
+
+      aircraftEl.textContent = acDef.hudLabel;
+      aircraftEl.classList.toggle('jet', state.aircraftId === 'jet');
 
       iasEl.textContent = String(Math.round(state.airspeedKnots));
-      gsEl.textContent = `GS ${Math.round(state.groundspeedKnots)} KT`;
+      gsEl.textContent =
+        state.aircraftId === 'jet'
+          ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G`
+          : `GS ${Math.round(state.groundspeedKnots)} KT`;
       altEl.textContent = String(Math.round(state.altitudeFeet));
       aglEl.textContent = `${Math.round(state.aglFeet)} AGL`;
 
@@ -146,11 +156,14 @@ export function createHud(): HudController {
 
       const thrPct = Math.round(state.throttle * 100);
       thrFillEl.style.width = `${thrPct}%`;
-      thrValEl.textContent = `${thrPct}%`;
+      thrFillEl.classList.toggle('afterburner', state.afterburner);
+      thrValEl.textContent = state.afterburner ? `${thrPct}% AB` : `${thrPct}%`;
+      thrValEl.classList.toggle('afterburner', state.afterburner);
       trimEl.textContent = `TRM ${Math.round(state.trim * 100)}%`;
 
       flapsEl.textContent = state.flaps > 0.5 ? 'FLAPS DOWN' : 'FLAPS UP';
       flapsEl.classList.toggle('active', state.flaps > 0.5);
+      brkEl.textContent = state.aircraftId === 'jet' && !state.onGround ? 'AIRBRK' : 'BRK';
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
       windEl.classList.toggle('active', windLabel !== 'CALM');

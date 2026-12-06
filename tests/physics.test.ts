@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
+import { getAircraftDef } from '../src/aircraft';
 import { createInitialState, GEAR_HEIGHT, stepPhysics, type ControlInput, type PhysicsEnv } from '../src/physics';
 import { AIRFIELDS, findRunwayAt, getLocalRunwayCoords, getTerrainHeight } from '../src/terrain';
 
@@ -245,5 +246,110 @@ describe('flight physics', () => {
     expect(rolloverAfterTouchdown.onGround).toBe(true);
     expect(rolloverAfterTouchdown.crashed).toBe(true);
     expect(rolloverAfterTouchdown.lastTouchdown).toBeNull();
+  });
+});
+
+describe('jet fighter physics', () => {
+  const JET_GEAR_HEIGHT = getAircraftDef('jet').gearHeight;
+
+  function airborneJet(y = 1000, vz = -220, x = 0, z = 0) {
+    const state = createInitialState(VLY, 'jet');
+    state.onGround = false;
+    state.position.set(x, y, z);
+    state.velocity.set(0, 0, vz);
+    return state;
+  }
+
+  test('spawns with jet gear height and launches rapidly under afterburner on VLY', () => {
+    const state = createInitialState(VLY, 'jet');
+    expect(state.aircraftId).toBe('jet');
+    expect(state.onGround).toBe(true);
+    expect(state.position.y).toBeCloseTo(VLY.elevation + JET_GEAR_HEIGHT, 4);
+    expect(state.afterburner).toBe(false);
+
+    stepSeconds(state, 12, () =>
+      neutralInput({
+        throttle: 1,
+        flaps: 0.5,
+        pitch: state.airspeedKnots > 130 && state.pitchDeg < 14 ? 0.65 : 0,
+      }),
+    );
+
+    expect(state.crashed).toBe(false);
+    expect(state.onGround).toBe(false);
+    expect(state.afterburner).toBe(true);
+    expect(state.airspeedKnots).toBeGreaterThan(220);
+    expect(state.aglFeet).toBeGreaterThan(300);
+    expect(state.vsiFpm).toBeGreaterThan(4000);
+  });
+
+  test('afterburner breaks Mach 1 while military dry throttle stays subsonic', () => {
+    const dry = airborneJet(1000, -250);
+    stepSeconds(dry, 25, () => neutralInput({ throttle: 0.8 }));
+    expect(dry.crashed).toBe(false);
+    expect(dry.afterburner).toBe(false);
+    expect(dry.mach).toBeGreaterThan(0.75);
+    expect(dry.mach).toBeLessThan(0.95);
+
+    const ab = airborneJet(1000, -250);
+    stepSeconds(ab, 25, () => neutralInput({ throttle: 1.0 }));
+    expect(ab.crashed).toBe(false);
+    expect(ab.afterburner).toBe(true);
+    expect(ab.mach).toBeGreaterThan(1.0);
+    expect(ab.airspeedKnots).toBeGreaterThan(dry.airspeedKnots + 80);
+  });
+
+  test('high-speed pull enforces G-limiter without stalling and airbrakes decelerate in flight', () => {
+    const pull = airborneJet(1500, -285);
+    let maxG = 0;
+    let sawStall = false;
+    stepSeconds(pull, 3, () => {
+      if (pull.gForce > maxG) maxG = pull.gForce;
+      if (pull.stalling) sawStall = true;
+      return neutralInput({ throttle: 0.9, pitch: 1 });
+    });
+    expect(maxG).toBeGreaterThan(6.5);
+    expect(maxG).toBeLessThan(10.5);
+    expect(sawStall).toBe(false);
+
+    const clean = airborneJet(1000, -230);
+    const braked = airborneJet(1000, -230);
+    stepSeconds(clean, 5, () => neutralInput({ throttle: 0, brake: false }));
+    stepSeconds(braked, 5, () => neutralInput({ throttle: 0, brake: true }));
+    expect(clean.airbrake).toBe(false);
+    expect(braked.airbrake).toBe(true);
+    expect(braked.airspeedKnots).toBeLessThan(clean.airspeedKnots - 45);
+  });
+
+  test('stalls at high AoA, recovers under afterburner, and lands cleanly on VLY', () => {
+    const stall = airborneJet(1500, -68);
+    let sawStall = false;
+    stepSeconds(stall, 6, () => {
+      if (stall.stalling) sawStall = true;
+      return neutralInput({ throttle: 0, pitch: 1 });
+    });
+    expect(sawStall).toBe(true);
+
+    stepSeconds(stall, 5, (t) => neutralInput({ throttle: 1, pitch: t < 1.5 ? -0.8 : 0 }));
+    expect(stall.stalling).toBe(false);
+    expect(stall.airspeedKnots).toBeGreaterThan(180);
+
+    const landing = airborneJet(VLY.elevation + JET_GEAR_HEIGHT + 2.2, -65, 0, 480);
+    landing.velocity.y = -1.2;
+    stepSeconds(landing, 14, () =>
+      neutralInput({
+        throttle: 0,
+        flaps: 1,
+        brake: landing.onGround,
+        pitch: landing.onGround ? 0 : landing.pitchDeg < 7 ? 0.35 : 0,
+      }),
+    );
+    expect(landing.onGround).toBe(true);
+    expect(landing.crashed).toBe(false);
+    expect(landing.airbrake).toBe(false);
+    expect(landing.lastTouchdown?.onRunway).toBe(true);
+    expect(landing.lastTouchdown?.airfieldId).toBe('VLY');
+    expect(landing.lastTouchdown!.score).toBeGreaterThanOrEqual(75);
+    expect(landing.airspeedKnots).toBeLessThan(20);
   });
 });
