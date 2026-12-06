@@ -64,6 +64,7 @@ export interface EffectsEnvParams {
   tintHex: number;
   fogColorHex: number;
   fogDensity: number;
+  simpleGraphics?: boolean;
 }
 
 export interface EffectsManager {
@@ -551,13 +552,15 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
         (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
       }
+      const simple = env?.simpleGraphics ?? false;
       const stepDt = dt > 0 ? dt : 0;
 
-      // Sync active missile meshes & spawn dense rocket smoke trail
+      // Sync active missile meshes & spawn rocket smoke trail
       let primaryBurning: THREE.Vector3 | null = null;
       const emitSmoke = stepDt > 0;
       missileSmokeAcc += stepDt;
-      const spawnSmokeThisFrame = emitSmoke && missileSmokeAcc >= 1 / 90;
+      const smokeInterval = simple ? 1 / 32 : 1 / 90;
+      const spawnSmokeThisFrame = emitSmoke && missileSmokeAcc >= smokeInterval;
       if (spawnSmokeThisFrame) missileSmokeAcc = 0;
 
       for (let i = 0; i < MAX_ACTIVE_MISSILES; i++) {
@@ -600,7 +603,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
-      if (primaryBurning) {
+      if (primaryBurning && !simple) {
         missileLight.position.copy(primaryBurning);
         missileLight.intensity = 7.5;
       } else {
@@ -625,7 +628,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             slot.prop.rotation.z += 36 * stepDt;
           }
           slot.smokeAcc += stepDt;
-          if (slot.smokeAcc >= 0.08) {
+          if (slot.smokeAcc >= (simple ? 0.24 : 0.08)) {
             slot.smokeAcc = 0;
             spawnPuff({
               x: t.position.x,
@@ -678,7 +681,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       if (state.aircraftId === 'jet' && !state.crashed && !state.onGround && state.altitudeFeet > 3800 && stepDt > 0) {
         contrailAcc += stepDt;
-        if (contrailAcc >= 0.045) {
+        if (contrailAcc >= (simple ? 0.14 : 0.045)) {
           contrailAcc = 0;
           _tmpVec.set(0, -0.02, 6.2).applyQuaternion(state.quaternion).add(state.position);
           spawnPuff({
@@ -760,7 +763,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           e.core.visible = coreFrac < 1;
           e.core.scale.setScalar(1.5 + coreFrac * 18);
           e.coreMat.opacity = (1 - coreFrac) * 0.95;
-          e.light.intensity = Math.max(0, 28 * (1 - frac * 2.2));
+          e.light.intensity = simple ? 0 : Math.max(0, 28 * (1 - frac * 2.2));
         }
 
         const ringFrac = clamp(frac / 0.75, 0, 1);

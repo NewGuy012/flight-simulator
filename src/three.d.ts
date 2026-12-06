@@ -106,6 +106,7 @@ declare module 'three' {
     needsUpdate: boolean;
     constructor(array: Float32Array, itemSize: number);
     getX(index: number): number;
+    getY(index: number): number;
     getZ(index: number): number;
     setY(index: number, y: number): this;
   }
@@ -179,6 +180,7 @@ declare module 'three' {
       map?: Texture;
       fog?: boolean;
       toneMapped?: boolean;
+      vertexColors?: boolean;
     });
   }
   export class MeshLambertMaterial extends Material {

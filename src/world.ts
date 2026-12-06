@@ -23,7 +23,52 @@ import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
-export type GraphicsQuality = 'high' | 'fast';
+export type GraphicsQuality = 'simple' | 'advanced';
+
+export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
+
+export interface QualityRenderConfig {
+  pixelRatio: number;
+  shadows: boolean;
+  bloom: boolean;
+  useSkyShader: boolean;
+  useOceanShader: boolean;
+  useTerrainPbr: boolean;
+  useIbl: boolean;
+  denseClouds: boolean;
+  minRenderIntervalSec: number;
+}
+
+export function getQualityRenderConfig(
+  quality: GraphicsQuality,
+  devicePixelRatio = 1,
+): QualityRenderConfig {
+  const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  if (quality === 'simple') {
+    return {
+      pixelRatio: 1,
+      shadows: false,
+      bloom: false,
+      useSkyShader: false,
+      useOceanShader: false,
+      useTerrainPbr: false,
+      useIbl: false,
+      denseClouds: false,
+      minRenderIntervalSec: 0.012, // Caps 120Hz displays to ~60fps without skipping 60Hz frames
+    };
+  }
+  return {
+    pixelRatio: Math.min(safeDpr, 2),
+    shadows: true,
+    bloom: true,
+    useSkyShader: true,
+    useOceanShader: true,
+    useTerrainPbr: true,
+    useIbl: true,
+    denseClouds: true,
+    minRenderIntervalSec: 0,
+  };
+}
 
 export interface ProjectedScreenPoint {
   x: number; // viewport CSS pixels from left
@@ -349,9 +394,66 @@ function setElevationColor(y: number, x: number, z: number, color: THREE.Color):
   color.multiplyScalar(0.92 + 0.08 * Math.sin(x * 0.03 + z * 0.025));
 }
 
+function createSimpleSkyDome(): {
+  mesh: THREE.Mesh;
+  setColors(zenithHex: number, horizonHex: number, nadirHex: number): void;
+  dispose(): void;
+} {
+  const geo = new THREE.SphereGeometry(4600, 16, 12);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const colAttr = new THREE.BufferAttribute(colors, 3);
+  geo.setAttribute('color', colAttr);
+
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+
+  const cZenith = new THREE.Color();
+  const cHorizon = new THREE.Color();
+  const cNadir = new THREE.Color();
+  const cTmp = new THREE.Color();
+
+  function setColors(zenithHex: number, horizonHex: number, nadirHex: number): void {
+    cZenith.setHex(zenithHex);
+    cHorizon.setHex(horizonHex);
+    cNadir.setHex(nadirHex);
+    for (let i = 0; i < pos.count; i++) {
+      const ny = clamp(pos.getY(i) / 4600, -1, 1);
+      if (ny >= 0) {
+        cTmp.copy(cHorizon).lerp(cZenith, Math.pow(ny, 0.55));
+      } else {
+        cTmp.copy(cHorizon).lerp(cNadir, Math.pow(-ny, 0.65));
+      }
+      colors[i * 3] = cTmp.r;
+      colors[i * 3 + 1] = cTmp.g;
+      colors[i * 3 + 2] = cTmp.b;
+    }
+    colAttr.needsUpdate = true;
+  }
+
+  setColors(0x2e78be, 0x9ac8e4, 0x456278);
+
+  return {
+    mesh,
+    setColors,
+    dispose(): void {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
 function createTerrainUpdater(): {
   mesh: THREE.Mesh;
   recenterIfNeeded(x: number, z: number): void;
+  setSimpleMode(simple: boolean): void;
+  dispose(): void;
 } {
   const geom = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, TERRAIN_SEGS, TERRAIN_SEGS);
   geom.rotateX(-Math.PI / 2);
@@ -366,16 +468,19 @@ function createTerrainUpdater(): {
   const colAttr = new THREE.BufferAttribute(colors, 3);
   geom.setAttribute('color', colAttr);
 
-  const mat = new THREE.MeshStandardMaterial({
+  const simpleMat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+  });
+  const advancedMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.9,
     metalness: 0.0,
     envMapIntensity: 0.45,
   });
-  enhanceTerrainMaterial(mat);
+  enhanceTerrainMaterial(advancedMat);
 
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Mesh(geom, simpleMat);
+  mesh.receiveShadow = false;
 
   const tmpColor = new THREE.Color();
   let anchorX = 0;
@@ -411,10 +516,23 @@ function createTerrainUpdater(): {
         rebuildAt(Math.round(x / TERRAIN_CELL) * TERRAIN_CELL, Math.round(z / TERRAIN_CELL) * TERRAIN_CELL);
       }
     },
+    setSimpleMode(simple: boolean): void {
+      mesh.material = simple ? simpleMat : advancedMat;
+      mesh.receiveShadow = !simple;
+    },
+    dispose(): void {
+      geom.dispose();
+      simpleMat.dispose();
+      advancedMat.dispose();
+    },
   };
 }
 
-function createTrees(): THREE.Group {
+function createTrees(): {
+  group: THREE.Group;
+  setSimpleMode(simple: boolean): void;
+  dispose(): void;
+} {
   const group = new THREE.Group();
   const candidates: Array<{ x: number; y: number; z: number; scale: number }> = [];
   const rand = createRng(1337);
@@ -451,27 +569,24 @@ function createTrees(): THREE.Group {
     }
   }
 
-  const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.28, 0.48, 3.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92, metalness: 0 }),
-    candidates.length,
-  );
-  const lowerCrowns = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(2.6, 5.8, 7),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 }),
-    candidates.length,
-  );
-  const upperCrowns = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(1.9, 5.2, 7),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 }),
-    candidates.length,
-  );
+  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 3.2, 6);
+  const lowerGeo = new THREE.ConeGeometry(2.6, 5.8, 7);
+  const upperGeo = new THREE.ConeGeometry(1.9, 5.2, 7);
 
-  trunks.castShadow = true;
-  lowerCrowns.castShadow = true;
-  lowerCrowns.receiveShadow = true;
-  upperCrowns.castShadow = true;
-  upperCrowns.receiveShadow = true;
+  const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+  const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92, metalness: 0 });
+  const crownSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const crownAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 });
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, candidates.length);
+  const lowerCrowns = new THREE.InstancedMesh(lowerGeo, crownSimpleMat, candidates.length);
+  const upperCrowns = new THREE.InstancedMesh(upperGeo, crownSimpleMat, candidates.length);
+
+  trunks.castShadow = false;
+  lowerCrowns.castShadow = false;
+  lowerCrowns.receiveShadow = false;
+  upperCrowns.castShadow = false;
+  upperCrowns.receiveShadow = false;
 
   const palette = [0x1f4527, 0x26522e, 0x2f5e35, 0x1b3b23];
   const dummy = new THREE.Object3D();
@@ -500,7 +615,29 @@ function createTrees(): THREE.Group {
   });
 
   group.add(trunks, lowerCrowns, upperCrowns);
-  return group;
+  return {
+    group,
+    setSimpleMode(simple: boolean): void {
+      trunks.material = simple ? trunkSimpleMat : trunkAdvMat;
+      const cm = simple ? crownSimpleMat : crownAdvMat;
+      lowerCrowns.material = cm;
+      upperCrowns.material = cm;
+      trunks.castShadow = !simple;
+      lowerCrowns.castShadow = !simple;
+      lowerCrowns.receiveShadow = !simple;
+      upperCrowns.castShadow = !simple;
+      upperCrowns.receiveShadow = !simple;
+    },
+    dispose(): void {
+      trunkGeo.dispose();
+      lowerGeo.dispose();
+      upperGeo.dispose();
+      trunkSimpleMat.dispose();
+      trunkAdvMat.dispose();
+      crownSimpleMat.dispose();
+      crownAdvMat.dispose();
+    },
+  };
 }
 
 function createAirfieldGroup(
@@ -689,12 +826,15 @@ function createAirfieldGroup(
 function createClouds(cloudPuff: THREE.CanvasTexture): {
   group: THREE.Group;
   clusters: THREE.Group[];
+  detailPuffs: THREE.Sprite[];
   topMat: THREE.SpriteMaterial;
   midMat: THREE.SpriteMaterial;
   baseMat: THREE.SpriteMaterial;
+  setSimpleMode(simple: boolean): void;
 } {
   const group = new THREE.Group();
   const clusters: THREE.Group[] = [];
+  const detailPuffs: THREE.Sprite[] = [];
 
   const topMat = new THREE.SpriteMaterial({
     map: cloudPuff,
@@ -733,6 +873,10 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
       const sx = 68 + rand() * 72;
       const sy = 32 + rand() * 28;
       puff.scale.set(sx, sy, 1);
+      if (p > 0) {
+        puff.visible = false;
+        detailPuffs.push(puff);
+      }
       cluster.add(puff);
     }
     cluster.position.set((rand() - 0.5) * 3800, 290 + rand() * 230, (rand() - 0.5) * 3800);
@@ -740,7 +884,19 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
     clusters.push(cluster);
   }
 
-  return { group, clusters, topMat, midMat, baseMat };
+  return {
+    group,
+    clusters,
+    detailPuffs,
+    topMat,
+    midMat,
+    baseMat,
+    setSimpleMode(simple: boolean): void {
+      for (const puff of detailPuffs) {
+        puff.visible = !simple;
+      }
+    },
+  };
 }
 
 interface AircraftVisual {
@@ -1320,17 +1476,18 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
 }
 
 export function createWorld(canvas: HTMLCanvasElement): WorldView {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
   let viewportW = window.innerWidth;
   let viewportH = window.innerHeight;
-  let activeQuality: GraphicsQuality = 'high';
+  let activeQuality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const initCfg = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(initCfg.pixelRatio);
   renderer.setSize(viewportW, viewportH);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.58;
+  renderer.toneMappingExposure = 0.96;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = initCfg.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -1340,45 +1497,77 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const baseFov = 65;
   const camera = new THREE.PerspectiveCamera(baseFov, viewportW / Math.max(1, viewportH), 0.15, 6200);
 
-  // HDR 4x MSAA post-processing composer
-  const renderTarget = new THREE.WebGLRenderTarget(viewportW, viewportH, {
-    type: THREE.HalfFloatType,
-    samples: 4,
-  });
-  const composer = new EffectComposer(renderer, renderTarget);
-  const renderPass = new RenderPass(scene, camera);
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.28, 0.45, 3.2);
-  const outputPass = new OutputPass();
-  composer.addPass(renderPass);
-  composer.addPass(bloomPass);
-  composer.addPass(outputPass);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(viewportW, viewportH);
+  // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active)
+  interface AdvancedPipeline {
+    renderTarget: THREE.WebGLRenderTarget;
+    composer: EffectComposer;
+    bloomPass: UnrealBloomPass;
+    outputPass: OutputPass;
+    sky: Sky;
+    pmremGenerator: THREE.PMREMGenerator;
+    pmremScene: THREE.Scene;
+    pmremSky: Sky;
+    envCache: Partial<Record<TimeOfDay, THREE.WebGLRenderTarget>>;
+  }
+  let adv: AdvancedPipeline | null = null;
+
+  function ensureAdvancedPipeline(): AdvancedPipeline {
+    if (adv) return adv;
+    const pr = getQualityRenderConfig('advanced', window.devicePixelRatio || 1).pixelRatio;
+    const renderTarget = new THREE.WebGLRenderTarget(viewportW, viewportH, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    const composer = new EffectComposer(renderer, renderTarget);
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.28, 0.45, 3.2);
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+    composer.setPixelRatio(pr);
+    composer.setSize(viewportW, viewportH);
+
+    const sky = new Sky();
+    sky.scale.setScalar(4600);
+    sky.frustumCulled = false;
+    sky.visible = false;
+    scene.add(sky);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const pmremScene = new THREE.Scene();
+    const pmremSky = new Sky();
+    pmremSky.scale.setScalar(50);
+    pmremScene.add(pmremSky);
+
+    adv = {
+      renderTarget,
+      composer,
+      bloomPass,
+      outputPass,
+      sky,
+      pmremGenerator,
+      pmremScene,
+      pmremSky,
+      envCache: {},
+    };
+    return adv;
+  }
 
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 4;
   const textures = createProceduralTextures(maxAniso);
 
-  // Preetham atmospheric Sky + night starfield/moon + cached PMREM IBL
-  const sky = new Sky();
-  sky.scale.setScalar(4600);
-  sky.frustumCulled = false;
-  scene.add(sky);
+  const simpleSky = createSimpleSkyDome();
+  scene.add(simpleSky.mesh);
 
   const nightSky = createNightSkyExtras(textures.glowHalo);
   scene.add(nightSky.group);
-
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const pmremScene = new THREE.Scene();
-  const pmremSky = new Sky();
-  pmremSky.scale.setScalar(50);
-  pmremScene.add(pmremSky);
-  const envCache: Partial<Record<TimeOfDay, THREE.WebGLRenderTarget>> = {};
 
   const hemi = new THREE.HemisphereLight(0, 0, 1);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight(0, 1);
-  sun.castShadow = true;
+  sun.castShadow = initCfg.shadows;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -SHADOW_EXTENT;
   sun.shadow.camera.right = SHADOW_EXTENT;
@@ -1395,11 +1584,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(terrain.mesh);
 
   const oceanCtrl = createOceanShader();
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE * 2.5, WORLD_SIZE * 2.5), oceanCtrl.material);
+  const simpleOceanMat = new THREE.MeshLambertMaterial({ color: 0x0e5a7f });
+  const oceanGeo = new THREE.PlaneGeometry(WORLD_SIZE * 2.5, WORLD_SIZE * 2.5);
+  const ocean = new THREE.Mesh(oceanGeo, simpleOceanMat);
   ocean.rotation.x = -Math.PI / 2;
   scene.add(ocean);
 
-  scene.add(createTrees());
+  const trees = createTrees();
+  scene.add(trees.group);
 
   const towerWindowMat = new THREE.MeshStandardMaterial({
     color: 0x1e3a5f,
@@ -1477,6 +1669,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
+  const SIMPLE_SKY_COLORS: Record<TimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiBoost: number; sunBoost: number }> = {
+    day: { zenith: 0x2f74c0, horizon: 0xa9d2ee, nadir: 0x3b5870, ocean: 0x105b84, exposure: 0.96, hemiBoost: 0.34, sunBoost: 0.25 },
+    sunset: { zenith: 0x323b66, horizon: 0xd87a4a, nadir: 0x3b2a30, ocean: 0x1b405a, exposure: 1.04, hemiBoost: 0.28, sunBoost: 0.25 },
+    night: { zenith: 0x040914, horizon: 0x0f1c34, nadir: 0x050a14, ocean: 0x07182c, exposure: 1.15, hemiBoost: 0.22, sunBoost: 0.1 },
+  };
+
   let initializedCam = false;
   let activeTod: TimeOfDay | null = null;
   let activeAircraftId: AircraftId = 'prop';
@@ -1486,6 +1684,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let lastPointerX = 0;
   let lastPointerY = 0;
   let elapsedVisualTime = 0;
+  let renderAccumSec = 0;
+  let hasRenderedOnce = false;
 
   function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
     const u = targetSky.material.uniforms;
@@ -1501,43 +1701,57 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     (u.sunPosition.value as THREE.Vector3).copy(skySunVec);
   }
 
-  function applyTimeOfDay(tod: TimeOfDay): void {
-    if (tod === activeTod) return;
+  function applyTimeOfDay(tod: TimeOfDay, force = false): void {
+    if (tod === activeTod && !force) return;
     activeTod = tod;
     const p = TIME_PRESETS[tod];
-    renderer.toneMappingExposure = p.exposure;
+    const isSimple = activeQuality === 'simple';
+    const simpleSpec = SIMPLE_SKY_COLORS[tod];
 
-    configureSkyUniforms(sky, p, p.showSunDisc);
+    renderer.toneMappingExposure = isSimple ? simpleSpec.exposure : p.exposure;
     lightDirVec.set(...p.lightDir).normalize();
     nightSky.setMode(tod, lightDirVec);
 
-    let envRT = envCache[tod];
-    if (!envRT) {
-      configureSkyUniforms(pmremSky, p, 0);
-      envRT = pmremGenerator.fromScene(pmremScene, 0.04, 0.1, 100);
-      envCache[tod] = envRT;
+    simpleSky.mesh.visible = isSimple;
+    if (isSimple) {
+      simpleSky.setColors(simpleSpec.zenith, simpleSpec.horizon, simpleSpec.nadir);
+      simpleOceanMat.color.setHex(simpleSpec.ocean);
+      if (adv) adv.sky.visible = false;
+      scene.environment = null;
+      scene.environmentIntensity = 0;
+    } else {
+      const pipeline = ensureAdvancedPipeline();
+      pipeline.sky.visible = true;
+      configureSkyUniforms(pipeline.sky, p, p.showSunDisc);
+
+      let envRT = pipeline.envCache[tod];
+      if (!envRT) {
+        configureSkyUniforms(pipeline.pmremSky, p, 0);
+        envRT = pipeline.pmremGenerator.fromScene(pipeline.pmremScene, 0.04, 0.1, 100);
+        pipeline.envCache[tod] = envRT;
+      }
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = p.envIntensity;
+
+      oceanCtrl.update(elapsedVisualTime, lightDirVec, {
+        deepColor: p.oceanDeep,
+        shallowColor: p.oceanShallow,
+        skyColor: p.oceanSky,
+        horizonColor: p.oceanHorizon,
+        fogColor: p.fog,
+        fogDensity: p.fogDensity,
+        sunColor: p.sunColor,
+        sunGlitterScale: p.oceanGlitter,
+      });
     }
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = p.envIntensity;
 
     fog.color.setHex(p.fog);
     fog.density = p.fogDensity;
     hemi.color.setHex(p.hemiSky);
     hemi.groundColor.setHex(p.hemiGround);
-    hemi.intensity = p.hemiIntensity;
+    hemi.intensity = isSimple ? p.hemiIntensity + simpleSpec.hemiBoost : p.hemiIntensity;
     sun.color.setHex(p.sunColor);
-    sun.intensity = p.sunIntensity;
-
-    oceanCtrl.update(elapsedVisualTime, lightDirVec, {
-      deepColor: p.oceanDeep,
-      shallowColor: p.oceanShallow,
-      skyColor: p.oceanSky,
-      horizonColor: p.oceanHorizon,
-      fogColor: p.fog,
-      fogDensity: p.fogDensity,
-      sunColor: p.sunColor,
-      sunGlitterScale: p.oceanGlitter,
-    });
+    sun.intensity = isSimple ? p.sunIntensity + simpleSpec.sunBoost : p.sunIntensity;
 
     clouds.topMat.color.setHex(p.cloudTop);
     clouds.midMat.color.setHex(p.cloudMid);
@@ -1559,20 +1773,33 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     aircraftModels.jet.landingLight.intensity = p.landingLight;
   }
 
-  applyTimeOfDay('day');
+  applyTimeOfDay('day', true);
 
   function applyQuality(quality: GraphicsQuality): void {
     if (quality === activeQuality) return;
     activeQuality = quality;
-    const isHigh = quality === 'high';
-    renderer.shadowMap.enabled = isHigh;
-    sun.castShadow = isHigh;
-    const pr = Math.min(window.devicePixelRatio || 1, isHigh ? 2 : 1.25);
-    renderer.setPixelRatio(pr);
+    const cfg = getQualityRenderConfig(quality, window.devicePixelRatio || 1);
+    const isSimple = quality === 'simple';
+
+    renderer.shadowMap.enabled = cfg.shadows;
+    sun.castShadow = cfg.shadows;
+    renderer.setPixelRatio(cfg.pixelRatio);
     renderer.setSize(viewportW, viewportH);
-    composer.setPixelRatio(pr);
-    composer.setSize(viewportW, viewportH);
-    bloomPass.enabled = isHigh;
+
+    terrain.setSimpleMode(isSimple);
+    trees.setSimpleMode(isSimple);
+    clouds.setSimpleMode(!cfg.denseClouds);
+    ocean.material = cfg.useOceanShader ? oceanCtrl.material : simpleOceanMat;
+
+    if (!isSimple) {
+      const pipeline = ensureAdvancedPipeline();
+      pipeline.composer.setPixelRatio(cfg.pixelRatio);
+      pipeline.composer.setSize(viewportW, viewportH);
+      pipeline.bloomPass.enabled = cfg.bloom;
+    }
+
+    hasRenderedOnce = false;
+    applyTimeOfDay(activeTod ?? 'day', true);
   }
 
   function syncCanvasCursor(): void {
@@ -1706,11 +1933,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       elapsedVisualTime += dt;
-      (sky.material.uniforms.time.value as number) = elapsedVisualTime;
+      const isSimple = activeQuality === 'simple';
+      if (!isSimple && adv) {
+        (adv.sky.material.uniforms.time.value as number) = elapsedVisualTime;
+      }
 
       terrain.recenterIfNeeded(state.position.x, state.position.z);
       ocean.position.set(state.position.x, 0, state.position.z);
-      oceanCtrl.update(elapsedVisualTime, lightDirVec);
+      if (!isSimple) {
+        oceanCtrl.update(elapsedVisualTime, lightDirVec);
+      }
 
       for (const c of clouds.clusters) {
         c.position.x = wrapCoord(c.position.x, state.position.x, 3800);
@@ -1718,12 +1950,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       // Snap directional shadow camera box to world texel grid around aircraft
-      sun.target.position.set(
-        Math.round(state.position.x / SHADOW_TEXEL) * SHADOW_TEXEL,
-        Math.round(state.position.y / SHADOW_TEXEL) * SHADOW_TEXEL,
-        Math.round(state.position.z / SHADOW_TEXEL) * SHADOW_TEXEL,
-      );
-      sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
+      if (!isSimple) {
+        sun.target.position.set(
+          Math.round(state.position.x / SHADOW_TEXEL) * SHADOW_TEXEL,
+          Math.round(state.position.y / SHADOW_TEXEL) * SHADOW_TEXEL,
+          Math.round(state.position.z / SHADOW_TEXEL) * SHADOW_TEXEL,
+        );
+        sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
+      }
 
       // Animate windsocks & tower rotating beacon
       const windVec = updateOpts?.windVector;
@@ -1755,12 +1989,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           tintHex: p.cloudMid,
           fogColorHex: p.fog,
           fogDensity: p.fogDensity,
+          simpleGraphics: isSimple,
         });
       }
 
       const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
       const aglMeters = Math.max(0, state.position.y - acDef.gearHeight - groundY);
-      const showShadowBlob = activeQuality === 'fast' || aglMeters > 35;
+      const showShadowBlob = isSimple || aglMeters > 35;
       shadowDisc.visible = showShadowBlob;
       if (showShadowBlob) {
         shadowDisc.position.set(state.position.x, groundY + 0.08, state.position.z);
@@ -1851,7 +2086,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       // Keep sky dome and stars centered on camera
-      sky.position.copy(camera.position);
+      simpleSky.mesh.position.copy(camera.position);
+      if (adv) adv.sky.position.copy(camera.position);
       nightSky.group.position.copy(camera.position);
 
       if (snapCamera) {
@@ -1868,10 +2104,21 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         }
       }
 
-      if (activeQuality === 'high') {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
+      const cfg = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1);
+      renderAccumSec += dt;
+      if (
+        !hasRenderedOnce ||
+        snapCamera ||
+        cfg.minRenderIntervalSec <= 0 ||
+        renderAccumSec >= cfg.minRenderIntervalSec
+      ) {
+        renderAccumSec = 0;
+        hasRenderedOnce = true;
+        if (!isSimple && adv) {
+          adv.composer.render();
+        } else {
+          renderer.render(scene, camera);
+        }
       }
     },
 
@@ -1900,13 +2147,21 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       camera.aspect = width / viewportH;
       camera.updateProjectionMatrix();
       renderer.setSize(width, viewportH);
-      composer.setSize(width, viewportH);
+      if (adv) {
+        adv.composer.setSize(width, viewportH);
+      }
+      hasRenderedOnce = false;
     },
 
     dispose(): void {
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
       effects.dispose();
+      simpleSky.dispose();
+      terrain.dispose();
+      trees.dispose();
+      oceanGeo.dispose();
+      simpleOceanMat.dispose();
       nightSky.dispose();
       textures.dispose();
       haloMaterials.white.dispose();
@@ -1916,14 +2171,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       edgeLightMaterials.green.dispose();
       edgeLightMaterials.red.dispose();
       towerWindowMat.dispose();
-      pmremGenerator.dispose();
-      for (const key of Object.keys(envCache) as TimeOfDay[]) {
-        envCache[key]?.dispose();
+      if (adv) {
+        adv.pmremGenerator.dispose();
+        for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
+          adv.envCache[key]?.dispose();
+        }
+        adv.composer.dispose();
+        adv.renderTarget.dispose();
+        adv.bloomPass.dispose();
+        adv.outputPass.dispose();
       }
-      composer.dispose();
-      renderTarget.dispose();
-      bloomPass.dispose();
-      outputPass.dispose();
       renderer.dispose();
     },
   };

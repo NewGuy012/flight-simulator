@@ -158,13 +158,16 @@ export function createHud(): HudController {
   let wasOnGround = true;
   let touchdownBannerUntil = 0;
   let bestScore = loadBestScore();
+  let lastMinimapDrawAt = 0;
+  let lastMinimapRange = -1;
+  let lastMinimapOrient: MinimapOrient | null = null;
 
   return {
     update(state: FlightState, view: HudViewState): void {
       const {
         cameraMode,
         timeOfDay,
-        quality = 'high',
+        quality = 'simple',
         targetAirfield,
         windLabel,
         muted,
@@ -292,12 +295,25 @@ export function createHud(): HudController {
         const orient = view.minimapOrient ?? 'heading';
         minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
         minimapZoomEl.textContent = `${rangeNm} NM`;
-        minimap.update(state, { rangeNm, orient, targetAirfield, weapons });
+        const nowMs = performance.now();
+        const minimapIntervalMs = quality === 'simple' ? 65 : 0;
+        if (
+          nowMs - lastMinimapDrawAt >= minimapIntervalMs ||
+          rangeNm !== lastMinimapRange ||
+          orient !== lastMinimapOrient
+        ) {
+          lastMinimapDrawAt = nowMs;
+          lastMinimapRange = rangeNm;
+          lastMinimapOrient = orient;
+          minimap.update(state, { rangeNm, orient, targetAirfield, weapons });
+        }
       }
 
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
       todEl.textContent = timeOfDay.toUpperCase();
-      gfxEl.textContent = `GFX: ${quality.toUpperCase()}`;
+      gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
+      gfxEl.classList.toggle('on', quality === 'advanced');
+      document.body.classList.toggle('gfx-advanced', quality === 'advanced');
       sfxEl.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
       sfxEl.classList.toggle('muted', muted);
       sfxEl.classList.toggle('on', !muted);

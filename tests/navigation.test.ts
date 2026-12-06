@@ -10,6 +10,8 @@ import {
   applyFreeLookDrag,
   computePapiLights,
   createCameraLookState,
+  DEFAULT_GRAPHICS_QUALITY,
+  getQualityRenderConfig,
   recenterFreeLook,
   stepCameraLook,
 } from '../src/world';
@@ -176,5 +178,33 @@ describe('minimap projection', () => {
     expect(farSouth.inRange).toBe(false);
     expect(farSouth.clampedX).toBeCloseTo(cx, 5);
     expect(farSouth.clampedY).toBeCloseTo(cy + r, 5);
+  });
+});
+
+describe('graphics quality presets', () => {
+  test('defaults to simple mode with low-overhead render config and enables full pipeline in advanced mode', () => {
+    expect(DEFAULT_GRAPHICS_QUALITY).toBe('simple');
+
+    const simpleCfg = getQualityRenderConfig('simple', 2);
+    expect(simpleCfg.pixelRatio).toBe(1);
+    expect(simpleCfg.shadows).toBe(false);
+    expect(simpleCfg.bloom).toBe(false);
+    expect(simpleCfg.useSkyShader).toBe(false);
+    expect(simpleCfg.useOceanShader).toBe(false);
+    expect(simpleCfg.useTerrainPbr).toBe(false);
+    expect(simpleCfg.useIbl).toBe(false);
+    expect(simpleCfg.denseClouds).toBe(false);
+    expect(simpleCfg.minRenderIntervalSec).toBeGreaterThan(0);
+
+    const advCfg = getQualityRenderConfig('advanced', 3);
+    expect(advCfg.pixelRatio).toBe(2);
+    expect(advCfg.shadows).toBe(true);
+    expect(advCfg.bloom).toBe(true);
+    expect(advCfg.useSkyShader).toBe(true);
+    expect(advCfg.useOceanShader).toBe(true);
+    expect(advCfg.useTerrainPbr).toBe(true);
+    expect(advCfg.useIbl).toBe(true);
+    expect(advCfg.denseClouds).toBe(true);
+    expect(advCfg.minRenderIntervalSec).toBe(0);
   });
 });

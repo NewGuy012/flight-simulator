@@ -23,6 +23,7 @@ import {
 } from './weapons';
 import {
   createWorld,
+  DEFAULT_GRAPHICS_QUALITY,
   type CameraMode,
   type GraphicsQuality,
   type ProjectedScreenPoint,
@@ -72,7 +73,7 @@ function main(): void {
   let timeIdx = 0;
   let windIdx = 0;
   let airfieldIdx = 0;
-  let quality: GraphicsQuality = 'high';
+  let quality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
   let minimapVisible = true;
   let minimapRangeIdx = DEFAULT_MINIMAP_RANGE_IDX;
   let minimapOrient: MinimapOrient = 'heading';
@@ -145,6 +146,9 @@ function main(): void {
   });
   bindHudButton('hud-sfx', () => {
     audio.toggleMute();
+  });
+  bindHudButton('hud-gfx', () => {
+    quality = quality === 'simple' ? 'advanced' : 'simple';
   });
   bindHudButton('hud-target-mode', (e) => {
     if (state.aircraftId !== 'jet' || state.crashed) return;
@@ -229,7 +233,7 @@ function main(): void {
           airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
           break;
         case 'KeyK':
-          quality = quality === 'high' ? 'fast' : 'high';
+          quality = quality === 'simple' ? 'advanced' : 'simple';
           break;
         case 'KeyG':
           minimapVisible = !minimapVisible;

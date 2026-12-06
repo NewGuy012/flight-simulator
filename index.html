@@ -64,9 +64,13 @@
       }
 
       .panel {
-        background: var(--panel);
+        background: rgba(11, 18, 28, 0.78);
         border: 1px solid var(--border);
         border-radius: 8px;
+      }
+
+      body.gfx-advanced .panel {
+        background: var(--panel);
         backdrop-filter: blur(4px);
       }
 
@@ -534,7 +538,7 @@
         <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
         <span id="hud-cam" class="hud-chip">CAM: CHASE</span>
         <span id="hud-tod" class="hud-chip">DAY</span>
-        <span id="hud-gfx" class="hud-chip" title="Toggle Graphics Quality (K)">GFX: HIGH</span>
+        <button type="button" id="hud-gfx" class="hud-btn" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
         <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
       </div>
 
