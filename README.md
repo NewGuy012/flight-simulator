@@ -27,15 +27,16 @@ bun run dev
 
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes / Jet airbrake |
-| `A` / `D` or `←` / `→` | Roll left / right | `L` | Toggle Flight Assist / Manual |
-| `Q` / `E` | Rudder left / right | `J` | Switch aircraft (`C172 Prop` / `F-16 Jet`) |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
-| `[` / `]` (`\`) | Pitch trim (reset / level) | `M` | Mute / unmute audio |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help |
-| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | | |
+| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Wheel brakes / Jet airbrake |
+| `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` | Fire AIM-9 missile (`F-16 Jet`) |
+| `Q` / `E` | Rudder left / right | `Backspace` | Rearm F-16 missiles (or stop on runway) |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` | Toggle Flight Assist / Manual |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `J` | Switch aircraft (`C172 Prop` / `F-16 Jet`) |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
+| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` | Toggle Graphics Quality / Mute audio |
+| `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help | | |
 
-Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `X` switch aircraft, `Y` camera).
+Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
 ## Scripts
 
