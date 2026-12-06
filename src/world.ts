@@ -1117,8 +1117,6 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   landingLight.target = target;
   root.add(landingLight);
 
-  const turret = createAircraftTurretVisual(root, getAircraftDef('prop').turretMount, accent, dark);
-
   const cockpit = createPropCockpit();
   root.add(cockpit.group);
 
@@ -1128,7 +1126,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
     cockpit,
     landingLight,
     missileSlots: [],
-    updateVisuals(state, input, dt, elapsed, weapons): void {
+    updateVisuals(state, input, dt, elapsed): void {
       const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
       tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
@@ -1142,7 +1140,6 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
       rightAileron.rotation.x = -rollDefl * 0.42;
       elevator.rotation.x = -pitchDefl * 0.42;
       rudder.rotation.y = yawDefl * 0.4;
-      updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
     },
   };
 }
@@ -1463,7 +1460,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   let gearDeploy = 1;
   let airbrakeDeploy = 0;
 
-  const turret = createAircraftTurretVisual(root, jetDef.turretMount, bodyMid, darkMetal);
+  const turret = jetDef.turretMount ? createAircraftTurretVisual(root, jetDef.turretMount, bodyMid, darkMetal) : null;
 
   const cockpit = createJetCockpit();
   root.add(cockpit.group);
@@ -1486,7 +1483,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       elevator.rotation.x = -pitchDefl * 0.34;
       rudder.rotation.y = yawDefl * 0.38;
       dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
-      updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
+      if (turret) updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
 
       if (weapons && weapons.aircraftId === 'jet') {
         for (let i = 0; i < missileSlots.length; i++) {

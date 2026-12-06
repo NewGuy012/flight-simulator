@@ -70,7 +70,9 @@ export interface AircraftDef {
   readonly shadowRadius: number;
   readonly windAudioRefKt: number;
   readonly missileHardpoints: readonly WeaponHardpoint[];
-  readonly turretMount: readonly [number, number, number]; // local dorsal turret pivot offset
+  readonly turretMount: readonly [number, number, number] | null; // local dorsal turret pivot offset (null for civilian)
+  readonly flareCapacity: number; // countermeasure salvos (0 if unequipped)
+  readonly flareDispensers: readonly (readonly [number, number, number])[]; // local aft dispenser offsets
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -137,7 +139,9 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     shadowRadius: 3.8,
     windAudioRefKt: 110,
     missileHardpoints: [],
-    turretMount: [0, 0.80, -0.05],
+    turretMount: null,
+    flareCapacity: 0,
+    flareDispensers: [],
   },
   {
     id: 'jet',
@@ -210,6 +214,11 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [2.25, -0.24, 0.75], railDrop: true },
     ],
     turretMount: [0, 0.72, -0.35],
+    flareCapacity: 12,
+    flareDispensers: [
+      [-0.52, -0.28, 3.45],
+      [0.52, -0.28, 3.45],
+    ],
   },
 ];
 

@@ -14,7 +14,9 @@ import {
   clearTargetDesignation,
   createWeaponState,
   cycleTarget,
+  deployFlares,
   fireMissile,
+  FLARE_COOLDOWN_SEC,
   getLockedTarget,
   hasTargetLineOfSight,
   MAX_ACTIVE_MISSILES,
@@ -250,11 +252,16 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.lockedTargetId).toBeNull();
     expect(selectHudTargetCue(weapons, attacker, true)).toBeNull();
 
-    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+    for (let i = 0; i < Math.round(1.5 / DT); i++) {
       stepWeapons(weapons, attacker, DT, undefined, carrier, false);
     }
     expect(weapons.lockedTargetId).toBe(CARRIER_TARGET_ID);
     expect(weapons.lockStrength).toBe(1);
+    // CVN-71 must NOT fire or go hostile from radar lock alone until fired upon
+    expect(weapons.carrierHostile).toBe(false);
+    expect(carrier.alertTimer).toBe(0);
+    expect(carrier.ciwsFiring).toBe(false);
+    expect(weapons.enemyMissiles.length).toBe(0);
 
     // Single long-range shot provokes CVN-71 and gets intercepted by Phalanx CIWS
     fireMissile(weapons, attacker);
@@ -344,46 +351,117 @@ describe('F-16 weapons & missile system', () => {
     expect(freshCarrier.hp).toBe(3);
   });
 
-  test('dorsal turret works on Prop and Jet in manual and auto modes, and damages targets & CVN-71', () => {
+  test('F-16 flares spoof inbound CVN-71 Sea Sparrow SAMs while Prop has no flares', () => {
     const prop = createInitialState(VLY, 'prop');
     prop.onGround = false;
-    prop.velocity.set(0, 0, -55);
+    const propWeapons = createWeaponState('prop');
+    expect(propWeapons.maxFlares).toBe(0);
+    expect(deployFlares(propWeapons, prop)).toBe(false);
 
-    const weapons = createWeaponState('prop');
+    // Ground safety, cooldown, dual salvo spawn, and rearm
+    const groundedJet = createInitialState(VLY, 'jet');
+    const weapons = createWeaponState('jet');
+    expect(weapons.maxFlares).toBe(12);
+    expect(deployFlares(weapons, groundedJet)).toBe(false);
+
     for (const t of weapons.targets) {
       t.alive = false;
       t.respawnTimer = 999;
     }
+    const carrier = createCarrierState();
+    syncCarrierTarget(weapons, carrier);
 
-    // Position Prop so a real orbiting drone sits off to the right-front and above
+    // Provoke CVN-71 with a missile shot and wait for defensive Sea Sparrow SAM launch
+    const jet = airborneJet(carrier.position.x, 360, carrier.position.z + 1800, -100);
+    fireMissile(weapons, jet);
+    let samLaunched = false;
+    for (let i = 0; i < Math.round(4 / DT) && !samLaunched; i++) {
+      stepCarrier(carrier, DT);
+      const evs = stepWeapons(weapons, jet, DT, undefined, carrier);
+      if (evs.some((e) => e.type === 'launch' && e.hostile)) samLaunched = true;
+    }
+    expect(samLaunched).toBe(true);
+    expect(weapons.missileWarning).toBe(true);
+
+    // Deploy flares: spawns 2 decoys, enforces cooldown, seduces SAM away from jet
+    const flareEvents: WeaponEvent[] = [];
+    expect(deployFlares(weapons, jet, flareEvents)).toBe(true);
+    expect(weapons.flaresRemaining).toBe(11);
+    expect(weapons.flares.length).toBe(2);
+    expect(flareEvents[0]?.type).toBe('flare-deploy');
+    expect(deployFlares(weapons, jet)).toBe(false);
+
+    let seduced = false;
+    let decoyHit = false;
+    let clearedWarning = false;
+    for (let i = 0; i < Math.round(4.5 / DT); i++) {
+      stepCarrier(carrier, DT);
+      const evs = stepWeapons(weapons, jet, DT, undefined, carrier);
+      if (weapons.enemyMissiles.some((m) => m.targetId?.startsWith('flare:'))) seduced = true;
+      if (evs.some((e) => e.type === 'impact' && e.kind === 'decoy')) decoyHit = true;
+      if (!weapons.missileWarning) clearedWarning = true;
+    }
+    expect(seduced || decoyHit).toBe(true);
+    expect(clearedWarning).toBe(true);
+    expect(jet.crashed).toBe(false);
+    expect(weapons.missileWarning).toBe(false);
+
+    // Cooldown expires and rearm restores full flare count
+    stepWeapons(weapons, jet, FLARE_COOLDOWN_SEC + 0.05);
+    expect(deployFlares(weapons, jet)).toBe(true);
+    expect(weapons.flaresRemaining).toBe(10);
+    rearmWeapons(weapons, 'jet');
+    expect(weapons.flaresRemaining).toBe(12);
+  });
+
+  test('civilian Prop has no turret; F-16 dorsal turret tracks & fires in manual/auto modes and respects peaceful CVN-71', () => {
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.velocity.set(0, 0, -55);
+    const propWeapons = createWeaponState('prop');
+    const propDrone = propWeapons.targets.find((t) => t.kind === 'drone')!;
+    prop.position.set(propDrone.position.x - 420, propDrone.position.y - 120, propDrone.position.z + 580);
+    expect(propWeapons.maxAmmo).toBe(0);
+    expect(fireMissile(propWeapons, prop)).toBeNull();
+    expect(cycleTarget(propWeapons, prop)).toBeNull();
+    toggleTurretMode(propWeapons);
+    const propEvs = stepWeapons(propWeapons, prop, DT, undefined, undefined, false, true);
+    expect(propWeapons.turretTargetId).toBeNull();
+    expect(propWeapons.turretFiring).toBe(false);
+    expect(propEvs.length).toBe(0);
+    expect(selectHudTargetCue(propWeapons, prop)).toBeNull();
+
+    // F-16 Jet dorsal turret tracks off-axis target and destroys it in manual burst mode
+    const jet = airborneJet(0, 500, 0, -180);
+    const weapons = createWeaponState('jet');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
     const drone = weapons.targets.find((t) => t.kind === 'drone')!;
     drone.alive = true;
-    prop.position.set(drone.position.x - 420, drone.position.y - 120, drone.position.z + 580);
+    jet.position.set(drone.position.x - 420, drone.position.y - 120, drone.position.z + 580);
 
-    expect(weapons.maxAmmo).toBe(0);
-    expect(fireMissile(weapons, prop)).toBeNull();
-    expect(cycleTarget(weapons, prop)?.id).toBe(drone.id);
-    expect(drone.position.distanceTo(prop.position)).toBeLessThan(TURRET_MAX_RANGE_M);
+    expect(cycleTarget(weapons, jet)?.id).toBe(drone.id);
+    expect(drone.position.distanceTo(jet.position)).toBeLessThan(TURRET_MAX_RANGE_M);
 
-    // Slew turret to off-axis target without firing
     for (let i = 0; i < Math.round(1.0 / DT); i++) {
-      stepWeapons(weapons, prop, DT);
+      stepWeapons(weapons, jet, DT);
     }
     expect(weapons.turretTargetId).toBe(drone.id);
     expect(weapons.turretYaw).toBeGreaterThan(0.25);
     expect(weapons.turretPitch).toBeGreaterThan(0.05);
     expect(weapons.turretFiring).toBe(false);
 
-    const cue = selectHudTargetCue(weapons, prop);
+    const cue = selectHudTargetCue(weapons, jet);
     expect(cue?.target.id).toBe(drone.id);
     expect(cue?.turretTracked).toBe(true);
     expect(cue?.locked).toBe(false);
 
-    // Manual burst fire tracks and destroys the moving drone
     let turretShots = 0;
     let killEv: WeaponEvent | undefined;
     for (let i = 0; i < Math.round(5.0 / DT) && drone.alive; i++) {
-      const evs = stepWeapons(weapons, prop, DT, undefined, undefined, false, true);
+      const evs = stepWeapons(weapons, jet, DT, undefined, undefined, false, true);
       for (const ev of evs) {
         if (ev.type === 'turret-fire') turretShots++;
         if (ev.type === 'impact' && ev.destroyed && ev.targetKind === 'drone') killEv = ev;
@@ -394,8 +472,8 @@ describe('F-16 weapons & missile system', () => {
     expect(killEv).toBeDefined();
     expect(weapons.kills).toBe(1);
 
-    // Auto mode toggles cleanly, stays safe onGround, and engages automatically once airborne
-    const jet = createInitialState(VLY, 'jet');
+    // Auto mode stays safe on ground and engages drones automatically once airborne
+    const jet2 = createInitialState(VLY, 'jet');
     const jetWeapons = createWeaponState('jet');
     for (const t of jetWeapons.targets) {
       t.alive = false;
@@ -403,32 +481,35 @@ describe('F-16 weapons & missile system', () => {
     }
     const targetB = jetWeapons.targets.find((t) => t.kind === 'drone')!;
     targetB.alive = true;
-    jet.position.set(targetB.position.x, targetB.position.y - 80, targetB.position.z + 700);
+    jet2.position.set(targetB.position.x, targetB.position.y - 80, targetB.position.z + 700);
 
     expect(toggleTurretMode(jetWeapons)).toBe('auto');
-    stepWeapons(jetWeapons, jet, 0.5);
+    stepWeapons(jetWeapons, jet2, 0.5);
     expect(jetWeapons.turretFiring).toBe(false);
 
-    jet.onGround = false;
-    jet.velocity.set(0, 0, -180);
+    jet2.onGround = false;
+    jet2.velocity.set(0, 0, -180);
     for (let i = 0; i < Math.round(5.0 / DT) && targetB.alive; i++) {
-      stepWeapons(jetWeapons, jet, DT);
+      stepWeapons(jetWeapons, jet2, DT);
     }
     expect(targetB.alive).toBe(false);
     expect(jetWeapons.kills).toBe(1);
 
-    // Turret bullets provoke and damage CVN-71
-    resetWeapons(jetWeapons, 'prop');
+    // Auto turret does NOT fire unprovoked on peaceful CVN-71; manual turret fire provokes & damages CVN-71
+    resetWeapons(jetWeapons, 'jet');
     for (const t of jetWeapons.targets) {
       t.alive = false;
       t.respawnTimer = 999;
     }
     const carrier = createCarrierState();
     syncCarrierTarget(jetWeapons, carrier);
-    const shipAttacker = createInitialState(VLY, 'prop');
-    shipAttacker.onGround = false;
-    shipAttacker.position.set(carrier.position.x, CARRIER_DECK_Y + 90, carrier.position.z + 650);
-    shipAttacker.velocity.set(0, 0, -60);
+    const shipAttacker = airborneJet(carrier.position.x, CARRIER_DECK_Y + 90, carrier.position.z + 650, -140);
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepCarrier(carrier, DT);
+      stepWeapons(jetWeapons, shipAttacker, DT, undefined, carrier, false, false);
+    }
+    expect(jetWeapons.turretFiring).toBe(false);
+    expect(jetWeapons.carrierHostile).toBe(false);
 
     let bulletHits = 0;
     for (let i = 0; i < Math.round(5.0 / DT) && carrier.hp === 3; i++) {
@@ -445,43 +526,40 @@ describe('F-16 weapons & missile system', () => {
     expect(carrier.hp).toBeLessThan(3);
   });
 
-  test('ambient traffic can be shot down manually by turret or unlocked missile, locks out weapons, and stays safe from auto-fire', () => {
+  test('ambient traffic can be shot down manually by jet turret or unlocked missile, locks out weapons, and stays safe from auto-fire', () => {
     const ambient = createAmbientState();
     const targetTraffic = ambient.traffic[0]; // N172V ga-prop
-    const weapons = createWeaponState('prop');
+    const weapons = createWeaponState('jet');
     for (const t of weapons.targets) {
       t.alive = false;
       t.respawnTimer = 999;
     }
 
-    // Put airborne Prop 300m directly behind N172V pointing straight at it
-    const prop = createInitialState(VLY, 'prop');
-    prop.onGround = false;
-    const toTraffic = new Vector3().copy(targetTraffic.position);
-    prop.position.set(toTraffic.x, toTraffic.y, toTraffic.z + 300);
-    const dirToT = new Vector3().copy(targetTraffic.position).sub(prop.position).normalize();
-    prop.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
-    prop.velocity.copy(dirToT).multiplyScalar(55);
+    // Put airborne Jet 300m behind N172V pointing straight at it
+    const jetShooter = airborneJet(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 300, -120);
+    const dirToT = new Vector3().copy(targetTraffic.position).sub(jetShooter.position).normalize();
+    jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
+    jetShooter.velocity.copy(dirToT).multiplyScalar(120);
 
     // TURRET: AUTO must NEVER auto-engage ambient traffic
     toggleTurretMode(weapons);
     for (let i = 0; i < Math.round(1.0 / DT); i++) {
-      stepAmbient(ambient, prop, DT);
-      stepWeapons(weapons, prop, DT, undefined, undefined, false, false, ambient);
+      stepAmbient(ambient, jetShooter, DT);
+      stepWeapons(weapons, jetShooter, DT, undefined, undefined, false, false, ambient);
     }
     expect(targetTraffic.alive).toBe(true);
     expect(weapons.turretFiring).toBe(false);
     expect(weapons.friendlyFirePenalty).toBeNull();
 
     // Manual burst fire (/ or 4) tracks and shoots down ambient traffic without adding combat kills
-    prop.position.set(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 280);
-    dirToT.copy(targetTraffic.position).sub(prop.position).normalize();
-    prop.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
+    jetShooter.position.set(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 280);
+    dirToT.copy(targetTraffic.position).sub(jetShooter.position).normalize();
+    jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
 
     let trafficDownEv: WeaponEvent | undefined;
     for (let i = 0; i < Math.round(4.0 / DT) && targetTraffic.alive; i++) {
-      stepAmbient(ambient, prop, DT);
-      const evs = stepWeapons(weapons, prop, DT, undefined, undefined, false, true, ambient);
+      stepAmbient(ambient, jetShooter, DT);
+      const evs = stepWeapons(weapons, jetShooter, DT, undefined, undefined, false, true, ambient);
       const hit = evs.find((e) => e.type === 'impact' && e.kind === 'traffic');
       if (hit) trafficDownEv = hit;
     }
