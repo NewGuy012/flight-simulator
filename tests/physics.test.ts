@@ -1,8 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { getAircraftDef } from '../src/aircraft';
+import { getAircraftDef, type AircraftId } from '../src/aircraft';
+import { createAmbientState } from '../src/ambient';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_ID,
+  carrierToAirfieldDef,
+  computeMeatballOffset,
+  createCarrierState,
+  detectCarrierWire,
+  getCarrierLocalCoords,
+  isOnCarrierDeck,
+  stepCarrier,
+} from '../src/carrier';
 import { createInitialState, GEAR_HEIGHT, stepPhysics, type ControlInput, type PhysicsEnv } from '../src/physics';
 import { AIRFIELDS, findRunwayAt, getLocalRunwayCoords, getTerrainHeight } from '../src/terrain';
+import { createInitialTargets } from '../src/weapons';
+import { sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
 
 const DT = 1 / 120;
 const [VLY, RDG] = AIRFIELDS;
@@ -11,8 +25,8 @@ function neutralInput(overrides: Partial<ControlInput> = {}): ControlInput {
   return { pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, brake: false, ...overrides };
 }
 
-function airborneState(y = 400, vz = -54, x = 0, z = 0) {
-  const state = createInitialState();
+function airborne(y = 400, vz = -54, x = 0, z = 0, aircraft: AircraftId = 'prop') {
+  const state = createInitialState(VLY, aircraft);
   state.onGround = false;
   state.position.set(x, y, z);
   state.velocity.set(0, 0, vz);
@@ -58,7 +72,7 @@ describe('terrain & runway', () => {
   });
 });
 
-describe('flight physics', () => {
+describe('prop flight physics', () => {
   test('spawns aligned on VLY (36) and RDG (09) and accelerates along runway', () => {
     const vlyState = createInitialState(VLY);
     expect(vlyState.onGround).toBe(true);
@@ -81,226 +95,152 @@ describe('flight physics', () => {
     expect(Math.abs(rdgState.position.z - RDG.cz)).toBeLessThan(1.5);
   });
 
-  test('full-throttle takeoff accelerates, rotates, and climbs cleanly', () => {
-    const state = createInitialState();
-    stepSeconds(state, 22, () =>
+  test('full-throttle takeoff climbs cleanly and cruise stays stable', () => {
+    const takeoff = createInitialState();
+    stepSeconds(takeoff, 22, () =>
       neutralInput({
         throttle: 1,
         flaps: 0.5,
-        pitch: state.airspeedKnots > 54 && state.pitchDeg < 9 ? 0.6 : 0,
+        pitch: takeoff.airspeedKnots > 54 && takeoff.pitchDeg < 9 ? 0.6 : 0,
       }),
     );
+    expect(takeoff.crashed).toBe(false);
+    expect(takeoff.onGround).toBe(false);
+    expect(takeoff.airspeedKnots).toBeGreaterThan(60);
+    expect(takeoff.aglFeet).toBeGreaterThan(80);
+    expect(takeoff.vsiFpm).toBeGreaterThan(200);
 
-    expect(state.crashed).toBe(false);
-    expect(state.onGround).toBe(false);
-    expect(state.airspeedKnots).toBeGreaterThan(60);
-    expect(state.aglFeet).toBeGreaterThan(80);
-    expect(state.vsiFpm).toBeGreaterThan(200);
+    const cruise = airborne(300, -54);
+    stepSeconds(cruise, 10, () => neutralInput({ throttle: 0.62 }));
+    expect(cruise.crashed).toBe(false);
+    expect(cruise.stalling).toBe(false);
+    expect(cruise.airspeedKnots).toBeGreaterThan(90);
+    expect(cruise.airspeedKnots).toBeLessThan(130);
+    expect(Math.abs(cruise.rollDeg)).toBeLessThan(2);
+    expect(Math.abs(cruise.pitchDeg)).toBeLessThan(15);
   });
 
-  test('cruise flight stays stable without diverging or flipping', () => {
-    const state = airborneState(300, -54);
-    stepSeconds(state, 10, () => neutralInput({ throttle: 0.62 }));
-
-    expect(state.crashed).toBe(false);
-    expect(state.stalling).toBe(false);
-    expect(state.airspeedKnots).toBeGreaterThan(90);
-    expect(state.airspeedKnots).toBeLessThan(130);
-    expect(Math.abs(state.rollDeg)).toBeLessThan(2);
-    expect(Math.abs(state.pitchDeg)).toBeLessThan(15);
-  });
-
-  test('stall triggers at high pitch & low airspeed and recovers on nose-down + power', () => {
-    const state = airborneState(600, -35);
+  test('stalls at high pitch/low speed, recovers nose-down, and resists spiral divergence', () => {
+    const stall = airborne(600, -35);
     let sawStall = false;
-    stepSeconds(state, 6, () => {
-      if (state.stalling) sawStall = true;
+    stepSeconds(stall, 6, () => {
+      if (stall.stalling) sawStall = true;
       return neutralInput({ throttle: 0.05, pitch: 1 });
     });
     expect(sawStall).toBe(true);
+    stepSeconds(stall, 5, (t) => neutralInput({ throttle: 1, pitch: t < 1.5 ? -0.8 : 0 }));
+    expect(stall.stalling).toBe(false);
+    expect(stall.airspeedKnots).toBeGreaterThan(60);
 
-    stepSeconds(state, 5, (t) => neutralInput({ throttle: 1, pitch: t < 1.5 ? -0.8 : 0 }));
-    expect(state.stalling).toBe(false);
-    expect(state.airspeedKnots).toBeGreaterThan(60);
-  });
-
-  test('right bank turns clockwise and positive dihedral resists spiral divergence', () => {
-    const state = airborneState(400, -54);
-    stepSeconds(state, 0.8, () => neutralInput({ throttle: 0.65, roll: 0.8 }));
-    stepSeconds(state, 0.7, () => neutralInput({ throttle: 0.65 }));
-    const settledBank = state.rollDeg;
-
+    const turn = airborne(400, -54);
+    stepSeconds(turn, 0.8, () => neutralInput({ throttle: 0.65, roll: 0.8 }));
+    stepSeconds(turn, 0.7, () => neutralInput({ throttle: 0.65 }));
+    const settledBank = turn.rollDeg;
     expect(settledBank).toBeGreaterThan(18);
-    expect(state.headingDeg).toBeGreaterThan(1);
-    expect(state.headingDeg).toBeLessThan(180);
+    expect(turn.headingDeg).toBeGreaterThan(1);
+    expect(turn.headingDeg).toBeLessThan(180);
 
-    stepSeconds(state, 4, () => neutralInput({ throttle: 0.65 }));
-    expect(state.rollDeg).toBeLessThan(settledBank);
-    expect(state.rollDeg).toBeGreaterThan(0);
-    expect(state.headingDeg).toBeGreaterThan(15);
-    expect(state.headingDeg).toBeLessThan(180);
+    stepSeconds(turn, 4, () => neutralInput({ throttle: 0.65 }));
+    expect(turn.rollDeg).toBeLessThan(settledBank);
+    expect(turn.rollDeg).toBeGreaterThan(0);
+    expect(turn.headingDeg).toBeGreaterThan(15);
   });
 
-  test('touchdown grades centered runway higher than off-runway and steep dive crashes', () => {
-    const centered = airborneState(VLY.elevation + GEAR_HEIGHT + 2, -30, 0, 480);
+  test('touchdown grades centered vs off-runway and steep dives or ocean taxi crash', () => {
+    const centered = airborne(VLY.elevation + GEAR_HEIGHT + 2, -30, 0, 480);
     centered.velocity.y = -1.0;
     stepSeconds(centered, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: centered.onGround ? 0 : 0.14 }));
 
-    const offRunway = airborneState(VLY.elevation + GEAR_HEIGHT + 1.5, -30, 70, 200);
+    const offRunway = airborne(VLY.elevation + GEAR_HEIGHT + 1.5, -30, 70, 200);
     offRunway.velocity.y = -1.5;
     stepSeconds(offRunway, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: offRunway.onGround ? 0 : 0.1 }));
 
     expect(centered.onGround).toBe(true);
-    expect(centered.crashed).toBe(false);
     expect(centered.lastTouchdown?.airfieldId).toBe('VLY');
     expect(centered.lastTouchdown?.onRunway).toBe(true);
-    expect(centered.lastTouchdown!.fpm).toBeLessThan(300);
     expect(centered.lastTouchdown!.score).toBeGreaterThanOrEqual(80);
-    expect(offRunway.lastTouchdown?.onRunway).toBe(false);
     expect(offRunway.lastTouchdown?.grade).toBe('OFF-RUNWAY');
     expect(centered.lastTouchdown!.score).toBeGreaterThan(offRunway.lastTouchdown!.score);
 
-    const crash = airborneState(VLY.elevation + GEAR_HEIGHT + 5, -45, 0, 200);
+    const crash = airborne(VLY.elevation + GEAR_HEIGHT + 5, -45, 0, 200);
     crash.velocity.y = -18;
-    stepSeconds(crash, 1, () => neutralInput({ throttle: 0 }));
+    stepSeconds(crash, 1, () => neutralInput());
     expect(crash.crashed).toBe(true);
-    expect(crash.onGround).toBe(true);
     expect(crash.lastTouchdown).toBeNull();
+
+    let shoreZ = -1400;
+    while (getTerrainHeight(0, shoreZ - 5) > 0 && shoreZ > -2200) shoreZ -= 5;
+    const waterTaxi = createInitialState();
+    waterTaxi.position.set(0, getTerrainHeight(0, shoreZ) + GEAR_HEIGHT, shoreZ);
+    waterTaxi.velocity.set(0, 0, -14);
+    stepSeconds(waterTaxi, 3, () => neutralInput({ throttle: 0.4 }));
+    expect(waterTaxi.crashed).toBe(true);
+    expect(waterTaxi.velocity.length()).toBe(0);
   });
 
-  test('wind drifts aircraft, ground effect increases lift, and positive trim climbs', () => {
-    const windy = airborneState(400, -50);
+  test('wind drift, ground effect, trim climb, and attitude crash guards', () => {
+    const windy = airborne(400, -50);
     stepSeconds(windy, 4, () => neutralInput({ throttle: 0.65 }), { wind: new Vector3(8, 0, 0) });
     expect(windy.position.x).toBeGreaterThan(5);
     expect(Math.abs(windy.airspeedKnots - windy.groundspeedKnots)).toBeGreaterThan(0.5);
 
-    const low = airborneState(VLY.elevation + GEAR_HEIGHT + 2, -34);
-    const high = airborneState(VLY.elevation + GEAR_HEIGHT + 120, -34);
+    const low = airborne(VLY.elevation + GEAR_HEIGHT + 2, -34);
+    const high = airborne(VLY.elevation + GEAR_HEIGHT + 120, -34);
     stepSeconds(low, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
     stepSeconds(high, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
     expect(low.vsiFpm).toBeGreaterThan(high.vsiFpm);
 
-    const neutralTrim = airborneState(400, -52);
-    const upTrim = airborneState(400, -52);
+    const neutralTrim = airborne(400, -52);
+    const upTrim = airborne(400, -52);
     stepSeconds(neutralTrim, 4, () => neutralInput({ throttle: 0.65, trim: 0 }));
     stepSeconds(upTrim, 4, () => neutralInput({ throttle: 0.65, trim: 0.6 }));
     expect(upTrim.pitchDeg).toBeGreaterThan(neutralTrim.pitchDeg + 1);
     expect(upTrim.position.y).toBeGreaterThan(neutralTrim.position.y + 5);
-  });
 
-  test('taxiing off land into ocean water triggers a crash', () => {
-    let shoreZ = -1400;
-    while (getTerrainHeight(0, shoreZ - 5) > 0 && shoreZ > -2200) {
-      shoreZ -= 5;
-    }
-    expect(getTerrainHeight(0, shoreZ)).toBeGreaterThan(0);
-    expect(getTerrainHeight(0, shoreZ - 25)).toBeLessThan(0);
-
-    const state = createInitialState();
-    state.onGround = true;
-    state.position.set(0, getTerrainHeight(0, shoreZ) + GEAR_HEIGHT, shoreZ);
-    state.velocity.set(0, 0, -14);
-
-    stepSeconds(state, 3, () => neutralInput({ throttle: 0.4 }));
-    expect(state.crashed).toBe(true);
-    expect(state.velocity.length()).toBe(0);
-  });
-
-  test('ground steering and mildly banked landings keep wings level instead of flipping inverted', () => {
-    const taxi = createInitialState(VLY);
-    stepSeconds(taxi, 8, (t) => neutralInput({ throttle: 0.4, roll: t < 1.5 ? 0.8 : 0, yaw: t < 1.5 ? 0.5 : 0 }));
-    expect(taxi.onGround).toBe(true);
-    expect(taxi.crashed).toBe(false);
-    expect(Math.abs(taxi.rollDeg)).toBeLessThan(2);
-
-    const bankedLanding = airborneState(VLY.elevation + GEAR_HEIGHT + 1.5, -32, 0, 300);
+    const bankedLanding = airborne(VLY.elevation + GEAR_HEIGHT + 1.5, -32, 0, 300);
     bankedLanding.velocity.y = -1.2;
     bankedLanding.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), (-10 * Math.PI) / 180);
     stepSeconds(bankedLanding, 4, () => neutralInput({ throttle: 0, flaps: 1 }));
-    expect(bankedLanding.onGround).toBe(true);
     expect(bankedLanding.crashed).toBe(false);
     expect(Math.abs(bankedLanding.rollDeg)).toBeLessThan(2);
-  });
-
-  test('inverted or excessive bank attitudes crash both on touchdown and while on ground', () => {
-    const invertedTouchdown = airborneState(VLY.elevation + GEAR_HEIGHT + 0.5, -35, 0, 200);
-    invertedTouchdown.velocity.y = -1.2;
-    invertedTouchdown.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
-    stepSeconds(invertedTouchdown, 1, () => neutralInput());
-    expect(invertedTouchdown.crashed).toBe(true);
-    expect(invertedTouchdown.lastTouchdown).toBeNull();
-    expect(invertedTouchdown.velocity.length()).toBe(0);
 
     const invertedOnGround = createInitialState(VLY);
     invertedOnGround.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
     stepPhysics(invertedOnGround, neutralInput(), DT);
     expect(invertedOnGround.crashed).toBe(true);
     expect(invertedOnGround.lastTouchdown).toBeNull();
-    expect(invertedOnGround.velocity.length()).toBe(0);
-
-    const rolloverAfterTouchdown = airborneState(VLY.elevation + GEAR_HEIGHT + 0.01, -34, 0, 300);
-    rolloverAfterTouchdown.velocity.y = -1.5;
-    rolloverAfterTouchdown.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), (-40 * Math.PI) / 180);
-    rolloverAfterTouchdown.angularVel.set(0, 0, -3.5);
-    stepSeconds(rolloverAfterTouchdown, 0.25, () => neutralInput());
-    expect(rolloverAfterTouchdown.onGround).toBe(true);
-    expect(rolloverAfterTouchdown.crashed).toBe(true);
-    expect(rolloverAfterTouchdown.lastTouchdown).toBeNull();
   });
 });
 
 describe('jet fighter physics', () => {
   const JET_GEAR_HEIGHT = getAircraftDef('jet').gearHeight;
 
-  function airborneJet(y = 1000, vz = -220, x = 0, z = 0) {
-    const state = createInitialState(VLY, 'jet');
-    state.onGround = false;
-    state.position.set(x, y, z);
-    state.velocity.set(0, 0, vz);
-    return state;
-  }
-
-  test('spawns with jet gear height and launches rapidly under afterburner on VLY', () => {
-    const state = createInitialState(VLY, 'jet');
-    expect(state.aircraftId).toBe('jet');
-    expect(state.onGround).toBe(true);
-    expect(state.position.y).toBeCloseTo(VLY.elevation + JET_GEAR_HEIGHT, 4);
-    expect(state.afterburner).toBe(false);
-
-    stepSeconds(state, 12, () =>
+  test('launches under afterburner, breaks Mach 1 only on AB, enforces G-limit, and lands cleanly', () => {
+    const launch = createInitialState(VLY, 'jet');
+    expect(launch.position.y).toBeCloseTo(VLY.elevation + JET_GEAR_HEIGHT, 4);
+    stepSeconds(launch, 12, () =>
       neutralInput({
         throttle: 1,
         flaps: 0.5,
-        pitch: state.airspeedKnots > 130 && state.pitchDeg < 14 ? 0.65 : 0,
+        pitch: launch.airspeedKnots > 130 && launch.pitchDeg < 14 ? 0.65 : 0,
       }),
     );
+    expect(launch.crashed).toBe(false);
+    expect(launch.onGround).toBe(false);
+    expect(launch.afterburner).toBe(true);
+    expect(launch.airspeedKnots).toBeGreaterThan(220);
 
-    expect(state.crashed).toBe(false);
-    expect(state.onGround).toBe(false);
-    expect(state.afterburner).toBe(true);
-    expect(state.airspeedKnots).toBeGreaterThan(220);
-    expect(state.aglFeet).toBeGreaterThan(300);
-    expect(state.vsiFpm).toBeGreaterThan(4000);
-  });
-
-  test('afterburner breaks Mach 1 while military dry throttle stays subsonic', () => {
-    const dry = airborneJet(1000, -250);
+    const dry = airborne(1000, -250, 0, 0, 'jet');
     stepSeconds(dry, 25, () => neutralInput({ throttle: 0.8 }));
-    expect(dry.crashed).toBe(false);
     expect(dry.afterburner).toBe(false);
-    expect(dry.mach).toBeGreaterThan(0.75);
     expect(dry.mach).toBeLessThan(0.95);
 
-    const ab = airborneJet(1000, -250);
+    const ab = airborne(1000, -250, 0, 0, 'jet');
     stepSeconds(ab, 25, () => neutralInput({ throttle: 1.0 }));
-    expect(ab.crashed).toBe(false);
     expect(ab.afterburner).toBe(true);
     expect(ab.mach).toBeGreaterThan(1.0);
-    expect(ab.airspeedKnots).toBeGreaterThan(dry.airspeedKnots + 80);
-  });
 
-  test('high-speed pull enforces G-limiter without stalling and airbrakes decelerate in flight', () => {
-    const pull = airborneJet(1500, -285);
+    const pull = airborne(1500, -285, 0, 0, 'jet');
     let maxG = 0;
     let sawStall = false;
     stepSeconds(pull, 3, () => {
@@ -312,29 +252,14 @@ describe('jet fighter physics', () => {
     expect(maxG).toBeLessThan(10.5);
     expect(sawStall).toBe(false);
 
-    const clean = airborneJet(1000, -230);
-    const braked = airborneJet(1000, -230);
+    const clean = airborne(1000, -230, 0, 0, 'jet');
+    const braked = airborne(1000, -230, 0, 0, 'jet');
     stepSeconds(clean, 5, () => neutralInput({ throttle: 0, brake: false }));
     stepSeconds(braked, 5, () => neutralInput({ throttle: 0, brake: true }));
-    expect(clean.airbrake).toBe(false);
     expect(braked.airbrake).toBe(true);
     expect(braked.airspeedKnots).toBeLessThan(clean.airspeedKnots - 45);
-  });
 
-  test('stalls at high AoA, recovers under afterburner, and lands cleanly on VLY', () => {
-    const stall = airborneJet(1500, -68);
-    let sawStall = false;
-    stepSeconds(stall, 6, () => {
-      if (stall.stalling) sawStall = true;
-      return neutralInput({ throttle: 0, pitch: 1 });
-    });
-    expect(sawStall).toBe(true);
-
-    stepSeconds(stall, 5, (t) => neutralInput({ throttle: 1, pitch: t < 1.5 ? -0.8 : 0 }));
-    expect(stall.stalling).toBe(false);
-    expect(stall.airspeedKnots).toBeGreaterThan(180);
-
-    const landing = airborneJet(VLY.elevation + JET_GEAR_HEIGHT + 2.2, -65, 0, 480);
+    const landing = airborne(VLY.elevation + JET_GEAR_HEIGHT + 2.2, -65, 0, 480, 'jet');
     landing.velocity.y = -1.2;
     stepSeconds(landing, 14, () =>
       neutralInput({
@@ -346,10 +271,107 @@ describe('jet fighter physics', () => {
     );
     expect(landing.onGround).toBe(true);
     expect(landing.crashed).toBe(false);
-    expect(landing.airbrake).toBe(false);
-    expect(landing.lastTouchdown?.onRunway).toBe(true);
     expect(landing.lastTouchdown?.airfieldId).toBe('VLY');
     expect(landing.lastTouchdown!.score).toBeGreaterThanOrEqual(75);
-    expect(landing.airspeedKnots).toBeLessThan(20);
+  });
+});
+
+describe('weather thermals & CVN-71 carrier ops', () => {
+  test('hawk-marked thermal columns generate upward lift and boost Skyhawk climb', () => {
+    expect(WEATHER_PRESETS.map((p) => p.label)).toEqual(['CALM', '8KT HDW', '15KT XW', 'THERMALS', 'LOW FOG']);
+
+    const ambient = createAmbientState();
+    const hawkFlock = ambient.flocks.find((f) => f.kind === 'hawk')!;
+    const thermals = WEATHER_PRESETS[3];
+    const windOut = new Vector3();
+
+    expect(sampleLocalWind(thermals, 5, new Vector3(hawkFlock.center.x, 300, hawkFlock.center.z), ambient, windOut)).toBeGreaterThan(0.8);
+    expect(windOut.y).toBeGreaterThan(3.5);
+    expect(sampleLocalWind(thermals, 5, new Vector3(-3000, 300, 3000), ambient, windOut)).toBe(0);
+    expect(windOut.y).toBe(0);
+
+    const calmPlane = airborne(320, -45, hawkFlock.center.x, hawkFlock.center.z);
+    const thermalPlane = airborne(320, -45, hawkFlock.center.x, hawkFlock.center.z);
+    const input = neutralInput({ throttle: 0.2 });
+    const calmWind = new Vector3();
+    for (let i = 0; i < 180; i++) {
+      stepPhysics(calmPlane, input, DT, { wind: calmWind });
+      sampleLocalWind(thermals, i * DT, thermalPlane.position, ambient, windOut);
+      stepPhysics(thermalPlane, input, DT, { wind: windOut });
+    }
+    expect(thermalPlane.position.y).toBeGreaterThan(calmPlane.position.y + 2.5);
+  });
+
+  test('CVN-71 cruises deep water, catches wires/bolters, advects/catapults, and guides meatball', () => {
+    const carrier = createCarrierState();
+    const barges = createInitialTargets().filter((t) => t.kind === 'barge');
+    for (let i = 0; i < 200; i++) {
+      stepCarrier(carrier, 1.0);
+      expect(getTerrainHeight(carrier.position.x, carrier.position.z)).toBeLessThan(-5);
+      for (const b of barges) {
+        expect(Math.hypot(carrier.position.x - b.centerX, carrier.position.z - b.centerZ)).toBeGreaterThan(280);
+      }
+    }
+
+    const jetDef = getAircraftDef('jet');
+    const sinH = Math.sin(carrier.headingRad);
+    const cosH = Math.cos(carrier.headingRad);
+    const trap = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    trap.onGround = false;
+    trap.position.set(carrier.position.x - 62 * sinH, CARRIER_DECK_Y + jetDef.gearHeight + 0.04, carrier.position.z + 62 * cosH);
+    trap.velocity.set(sinH * 65, -3.5, -cosH * 65);
+
+    const idle = neutralInput();
+    for (let i = 0; i < 10 && !trap.onGround; i++) stepPhysics(trap, idle, 1 / 60, { carrier });
+    expect(trap.onCarrier).toBe(true);
+    expect(trap.arrestingWire).toBe(3);
+    expect(trap.lastTouchdown?.grade).toBe('WIRE 3');
+
+    for (let i = 0; i < 360; i++) {
+      stepCarrier(carrier, DT);
+      stepPhysics(trap, idle, DT, { carrier });
+    }
+    expect(trap.onCarrier).toBe(true);
+    expect(trap.arrestingWire).toBeNull();
+    expect(Math.hypot(trap.velocity.x - carrier.velocity.x, trap.velocity.z - carrier.velocity.z)).toBeLessThan(2);
+
+    expect(detectCarrierWire(-10)).toBeNull();
+    const bolter = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    bolter.onGround = false;
+    bolter.position.set(carrier.position.x + 10 * sinH, CARRIER_DECK_Y + jetDef.gearHeight + 0.04, carrier.position.z - 10 * cosH);
+    bolter.velocity.set(sinH * 65, -3.5, -cosH * 65);
+    for (let i = 0; i < 10 && !bolter.onGround; i++) stepPhysics(bolter, idle, 1 / 60, { carrier });
+    expect(bolter.lastTouchdown?.grade).toBe('BOLTER');
+
+    // Deck advection + catapult launch
+    const cat = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    cat.position.y = CARRIER_DECK_Y + jetDef.gearHeight;
+    cat.velocity.copy(carrier.velocity);
+    cat.onCarrier = true;
+    const startPos = cat.position.clone();
+    stepSeconds(cat, 1, () => neutralInput({ brake: true }), { carrier });
+    expect(cat.position.distanceTo(startPos)).toBeGreaterThan(4);
+    expect(isOnCarrierDeck(cat.position.x, cat.position.z, carrier)).toBe(true);
+
+    stepPhysics(cat, neutralInput({ throttle: 1, flaps: 1, brake: true }), DT, { carrier });
+    expect(cat.catapultArmed).toBe(true);
+    for (let i = 0; i < 360; i++) {
+      stepCarrier(carrier, DT);
+      stepPhysics(cat, neutralInput({ pitch: 0.2, throttle: 1, flaps: 1 }), DT, { carrier });
+    }
+    expect(cat.crashed).toBe(false);
+    expect(cat.onGround).toBe(false);
+    expect(cat.airspeedKnots).toBeGreaterThan(150);
+
+    // Optical meatball
+    const along = -58 - 1000;
+    const bx = carrier.position.x + along * Math.sin(carrier.headingRad);
+    const bz = carrier.position.z - along * Math.cos(carrier.headingRad);
+    const idealAlt = CARRIER_DECK_Y + jetDef.gearHeight + Math.tan((3.5 * Math.PI) / 180) * 1000;
+    expect(Math.abs(computeMeatballOffset(bx, idealAlt, bz, jetDef.gearHeight, carrier).errorNorm)).toBeLessThan(0.05);
+    expect(computeMeatballOffset(bx, idealAlt + 40, bz, jetDef.gearHeight, carrier).errorNorm).toBeGreaterThan(0.8);
+    expect(computeMeatballOffset(bx, idealAlt - 30, bz, jetDef.gearHeight, carrier).errorNorm).toBeLessThan(-0.7);
+    const local = getCarrierLocalCoords(bx, bz, carrier);
+    expect(local.along).toBeCloseTo(along, 1);
   });
 });

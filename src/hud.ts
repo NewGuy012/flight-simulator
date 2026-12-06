@@ -24,8 +24,6 @@ import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
 
-export { formatHeadingDeg };
-
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
 export interface TargetHudCue {

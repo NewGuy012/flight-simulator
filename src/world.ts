@@ -40,14 +40,11 @@ export type GraphicsQuality = 'simple' | 'advanced';
 
 export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
 
-export interface QualityRenderConfig {
+interface QualityRenderConfig {
   pixelRatio: number;
   shadows: boolean;
   bloom: boolean;
-  useSkyShader: boolean;
   useOceanShader: boolean;
-  useTerrainPbr: boolean;
-  useIbl: boolean;
   denseClouds: boolean;
   minRenderIntervalSec: number;
 }
@@ -62,10 +59,7 @@ export function getQualityRenderConfig(
       pixelRatio: 1,
       shadows: false,
       bloom: false,
-      useSkyShader: false,
       useOceanShader: false,
-      useTerrainPbr: false,
-      useIbl: false,
       denseClouds: false,
       minRenderIntervalSec: 0.012, // Caps 120Hz displays to ~60fps without skipping 60Hz frames
     };
@@ -74,10 +68,7 @@ export function getQualityRenderConfig(
     pixelRatio: Math.min(safeDpr, 2),
     shadows: true,
     bloom: true,
-    useSkyShader: true,
     useOceanShader: true,
-    useTerrainPbr: true,
-    useIbl: true,
     denseClouds: true,
     minRenderIntervalSec: 0,
   };

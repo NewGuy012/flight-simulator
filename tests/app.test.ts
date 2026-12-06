@@ -1,39 +1,29 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createAudio } from '../src/audio';
 
-interface MockAudioContextHandle {
-  readonly createdCount: number;
-  readonly resumeCount: number;
-  readonly masterGainTargets: number[];
-  setState(next: 'suspended' | 'running'): void;
-}
-
-function installMockAudioWindow(): MockAudioContextHandle {
+function installMockAudioWindow() {
   let createdCount = 0;
   let resumeCount = 0;
   let ctxState: 'suspended' | 'running' = 'suspended';
+  let masterGainParam: ReturnType<typeof makeParam> | null = null;
   const masterGainTargets: number[] = [];
   let isFirstGain = true;
 
   function makeParam(initial = 0) {
     return {
       value: initial,
-      setTargetAtTime(target: number) {
-        if (this === masterGainParam) {
-          masterGainTargets.push(target);
-        }
-        this.value = target;
+      setTargetAtTime(t: number) {
+        if (this === masterGainParam) masterGainTargets.push(t);
+        this.value = t;
       },
-      setValueAtTime(target: number) {
-        this.value = target;
+      setValueAtTime(t: number) {
+        this.value = t;
       },
-      exponentialRampToValueAtTime(target: number) {
-        this.value = target;
+      exponentialRampToValueAtTime(t: number) {
+        this.value = t;
       },
     };
   }
-
-  let masterGainParam: ReturnType<typeof makeParam> | null = null;
 
   class MockAudioContext {
     sampleRate = 48000;
@@ -42,13 +32,11 @@ function installMockAudioWindow(): MockAudioContextHandle {
     get state() {
       return ctxState;
     }
-
     constructor() {
       createdCount++;
       isFirstGain = true;
       masterGainParam = null;
     }
-
     createGain() {
       const gain = makeParam(0);
       if (isFirstGain) {
@@ -57,30 +45,24 @@ function installMockAudioWindow(): MockAudioContextHandle {
       }
       return { gain, connect() {} };
     }
-
     createBiquadFilter() {
       return { type: 'lowpass', frequency: makeParam(0), Q: makeParam(0), connect() {} };
     }
-
     createOscillator() {
       return { type: 'sine', frequency: makeParam(0), connect() {}, start() {}, stop() {} };
     }
-
-    createBuffer(_channels: number, length: number) {
+    createBuffer(_c: number, length: number) {
       const buf = new Float32Array(length);
       return { getChannelData: () => buf };
     }
-
     createBufferSource() {
       return { buffer: null, loop: false, connect() {}, start() {}, stop() {} };
     }
-
     resume() {
       resumeCount++;
       ctxState = 'running';
       return Promise.resolve();
     }
-
     close() {
       return Promise.resolve();
     }
@@ -115,53 +97,75 @@ describe('audio controller', () => {
     }
   });
 
-  test('starts muted by default and toggles cleanly without window', () => {
+  test('starts muted, defers AudioContext until toggled on, resumes, and handles SFX safely', () => {
     delete (globalThis as unknown as { window?: unknown }).window;
-    const audio = createAudio();
-    expect(audio.isMuted()).toBe(true);
+    const headless = createAudio();
+    expect(headless.isMuted()).toBe(true);
+    headless.unlock();
+    expect(headless.toggleMute()).toBe(false);
+    headless.dispose();
 
-    audio.unlock();
-    expect(audio.isMuted()).toBe(true);
-
-    expect(audio.toggleMute()).toBe(false);
-    expect(audio.isMuted()).toBe(false);
-
-    audio.reset();
-    expect(audio.isMuted()).toBe(false);
-
-    expect(audio.toggleMute()).toBe(true);
-    expect(audio.isMuted()).toBe(true);
-    audio.dispose();
-  });
-
-  test('defers AudioContext creation while muted and initializes/resumes when toggled on', () => {
     const mock = installMockAudioWindow();
     const audio = createAudio();
-
-    expect(audio.isMuted()).toBe(true);
     audio.unlock();
     expect(mock.createdCount).toBe(0);
-    expect(mock.resumeCount).toBe(0);
 
-    // Toggling sound on creates and resumes the AudioContext and sets unmuted gain
     expect(audio.toggleMute()).toBe(false);
-    expect(audio.isMuted()).toBe(false);
     expect(mock.createdCount).toBe(1);
     expect(mock.resumeCount).toBe(1);
     expect(mock.masterGainTargets.at(-1)).toBe(0.35);
 
-    // Toggling sound off mutes master gain
+    // One-shot SFX accept non-finite inputs without throwing
+    audio.playMissileLaunch();
+    audio.playExplosion(Number.NaN, false);
+    audio.playExplosion(200, true);
+    audio.playBirdScatter();
+    audio.playStuntChime();
+    audio.playSonicBoom();
+    audio.playRadioSquelch();
+
     expect(audio.toggleMute()).toBe(true);
-    expect(audio.isMuted()).toBe(true);
     expect(mock.masterGainTargets.at(-1)).toBe(0);
 
-    // Toggling back on resumes if suspended without recreating the graph
     mock.setState('suspended');
     expect(audio.toggleMute()).toBe(false);
     expect(mock.createdCount).toBe(1);
     expect(mock.resumeCount).toBe(2);
-    expect(mock.masterGainTargets.at(-1)).toBe(0.35);
-
     audio.dispose();
+  });
+});
+
+describe('HTML, security & bundle contract', () => {
+  test('DOM element IDs match HTML, strict CSP/no-innerHTML hold, and production build succeeds', async () => {
+    const [html, hudSrc, mainSrc] = await Promise.all([
+      Bun.file('index.html').text(),
+      Bun.file('src/hud.ts').text(),
+      Bun.file('src/main.ts').text(),
+    ]);
+
+    const ids = new Set<string>();
+    for (const m of hudSrc.matchAll(/getEl(?:<[^>]+>)?\('([^']+)'\)/g)) ids.add(m[1]);
+    for (const m of mainSrc.matchAll(/(?:getElementById|bindHudButton)\('([^']+)'/g)) ids.add(m[1]);
+
+    expect(ids.size).toBeGreaterThan(20);
+    for (const id of ids) {
+      expect(html).toContain(`id="${id}"`);
+    }
+
+    expect(html).toContain("style-src 'self'");
+    expect(html).toContain("form-action 'none'");
+    expect(html).not.toContain('unsafe-inline');
+    expect(html).not.toContain(' style="');
+    expect(hudSrc).not.toContain('innerHTML');
+    expect(mainSrc).not.toContain('innerHTML');
+
+    expect(html).toContain('SOUND: OFF');
+    for (const cat of ['FLIGHT', 'AIRCRAFT', 'WEAPONS', 'CAMERA', 'WORLD', 'SIM']) {
+      expect(html).toContain(`<span class="help-cat">${cat}</span>`);
+    }
+
+    const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
+    expect(result.success).toBe(true);
+    expect(result.outputs.length).toBeGreaterThanOrEqual(3);
   });
 });

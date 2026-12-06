@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { AmbientState } from './ambient';
 import { CARRIER_ID, type CarrierState } from './carrier';
 import { clamp, DEG2RAD, formatHeadingDeg } from './math';
-export { computeBearingDeg } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { AIRFIELDS, type AirfieldDef } from './terrain';

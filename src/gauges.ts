@@ -42,9 +42,6 @@ const COMPASS_LABELS = new Map<number, string>([
   [330, '33'],
 ]);
 
-export const normalizeCompassDeg = normalizeDeg;
-export const formatCompassReadout = formatHeadingDeg;
-
 export function getAirspeedTapeStep(isJet: boolean): { major: number; minor: number; pxPerKt: number } {
   return isJet
     ? { major: 50, minor: 25, pxPerKt: 0.72 }
@@ -185,7 +182,7 @@ export function createMsfsGauges(
     const cx = size * 0.5;
     const cy = size * 0.5 + 8;
     const r = 56;
-    const hdgDeg = normalizeCompassDeg(state.headingDeg);
+    const hdgDeg = normalizeDeg(state.headingDeg);
 
     // Soft radial disc background (MSFS translucent HSI style)
     const bg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
@@ -305,19 +302,18 @@ export function createMsfsGauges(
     ctx.font = '700 12px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${formatCompassReadout(hdgDeg)}°`, cx, 11.5);
+    ctx.fillText(`${formatHeadingDeg(hdgDeg)}°`, cx, 11.5);
 
-    // Corner HDG & CRS/WP tags
     ctx.font = '700 9px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('HDG', 4, 11);
     ctx.fillStyle = '#67e8f9';
-    ctx.fillText(formatCompassReadout(hdgDeg), 24, 11);
+    ctx.fillText(formatHeadingDeg(hdgDeg), 24, 11);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#e879f9';
-    ctx.fillText(formatCompassReadout(waypoint.bearingDeg), size - 4, 11);
+    ctx.fillText(formatHeadingDeg(waypoint.bearingDeg), size - 4, 11);
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('BRG', size - 25, 11);
 
