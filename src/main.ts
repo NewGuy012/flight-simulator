@@ -47,6 +47,7 @@ import {
   clearTargetDesignation,
   createWeaponState,
   cycleTarget,
+  deployFlares,
   fireMissile,
   rearmWeapons,
   resetWeapons,
@@ -169,6 +170,7 @@ function main(): void {
   let prevPadFlaps = false;
   let prevPadAircraft = false;
   let prevPadCam = false;
+  let prevPadFlare = false;
   let prevPadFire = false;
   let rafId = 0;
   let disposed = false;
@@ -319,8 +321,13 @@ function main(): void {
   }
 
   function triggerFireMissile(): void {
-    if (paused || state.crashed) return;
+    if (paused || replay.active || state.crashed) return;
     fireMissile(weapons, state, pendingWeaponEvents);
+  }
+
+  function triggerDeployFlares(): void {
+    if (paused || replay.active || state.crashed) return;
+    deployFlares(weapons, state, pendingWeaponEvents);
   }
 
   function bindHudButton(id: string, onClick: (e: MouseEvent) => void): void {
@@ -391,8 +398,12 @@ function main(): void {
   bindHudButton('hud-help-btn', () => {
     hud.toggleHelp();
   });
+  bindHudButton('hud-flares', () => {
+    audio.unlock();
+    triggerDeployFlares();
+  });
   bindHudButton('hud-target-mode', (e) => {
-    if (state.crashed || weapons.friendlyFirePenalty !== null) return;
+    if (state.aircraftId !== 'jet' || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
     if (e.shiftKey) {
       clearTargetDesignation(weapons);
     } else {
@@ -400,7 +411,7 @@ function main(): void {
     }
   });
   bindHudButton('hud-turret-mode', () => {
-    if (state.crashed || weapons.friendlyFirePenalty !== null) return;
+    if (state.aircraftId !== 'jet' || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
     toggleTurretMode(weapons);
   });
   bindHudButton('hud-minimap-orient', () => {
@@ -440,8 +451,12 @@ function main(): void {
         case 'Enter':
           triggerFireMissile();
           break;
+        case 'Digit5':
+        case 'Period':
+          triggerDeployFlares();
+          break;
         case 'Tab':
-          if (!state.crashed && weapons.friendlyFirePenalty === null) {
+          if (state.aircraftId === 'jet' && !state.crashed && !replay.active && weapons.friendlyFirePenalty === null) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -452,7 +467,7 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (state.aircraftId === 'jet' && !state.crashed && weapons.friendlyFirePenalty === null) {
+          if (state.aircraftId === 'jet' && !state.crashed && !replay.active && weapons.friendlyFirePenalty === null) {
             rearmWeapons(weapons, state.aircraftId);
           }
           break;
@@ -576,6 +591,7 @@ function main(): void {
       prevPadFlaps = false;
       prevPadAircraft = false;
       prevPadCam = false;
+      prevPadFlare = false;
       prevPadFire = false;
       return undefined;
     }
@@ -591,6 +607,10 @@ function main(): void {
     const padCam = Boolean(pad.buttons[3]?.pressed);
     if (padCam && !prevPadCam) cycleCamera();
     prevPadCam = padCam;
+
+    const padFlare = Boolean(pad.buttons[4]?.pressed);
+    if (padFlare && !prevPadFlare) triggerDeployFlares();
+    prevPadFlare = padFlare;
 
     const padFire = Boolean(pad.buttons[5]?.pressed);
     if (padFire && !prevPadFire) triggerFireMissile();
@@ -686,13 +706,15 @@ function main(): void {
       }
 
       // Auto-rearm when stopped cleanly on a runway or carrier deck
+      const needsRearm =
+        (weapons.maxAmmo > 0 && weapons.ammoRemaining < weapons.maxAmmo) ||
+        (weapons.maxFlares > 0 && weapons.flaresRemaining < weapons.maxFlares);
       if (
         state.onGround &&
         !state.crashed &&
         weapons.friendlyFirePenalty === null &&
         getRelativeDeckSpeedKt(state, carrier) < 2 &&
-        weapons.maxAmmo > 0 &&
-        weapons.ammoRemaining < weapons.maxAmmo &&
+        needsRearm &&
         (state.onCarrier || findRunwayAt(state.position.x, state.position.z) !== null)
       ) {
         rearmWeapons(weapons, state.aircraftId);
@@ -713,12 +735,16 @@ function main(): void {
         }
       } else if (ev.type === 'turret-fire') {
         audio.playTurretShot();
+      } else if (ev.type === 'flare-deploy') {
+        audio.playFlarePop();
       } else if (ev.type === 'impact') {
         if (ev.kind !== 'bullet-hit' || ev.destroyed) {
           audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
         }
         if (ev.kind === 'intercept') {
           sayRadio('intercept', 'AWACS', 'CVN-71 Phalanx CIWS intercepted inbound missile!', 4000);
+        } else if (ev.kind === 'decoy') {
+          sayRadio('decoy', 'AWACS', 'Flares out — hostile SAM decoyed!', 3500);
         } else if (ev.kind === 'player') {
           sayRadio('mayday', 'AWACS', 'Mayday! Aircraft hit by CVN-71 air defenses!', 4000);
         } else if (ev.kind === 'traffic') {

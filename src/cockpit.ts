@@ -300,14 +300,6 @@ function drawMiniRadar(
       ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (weapons?.turretTargetId) {
-    const tracked = weapons.targets.find((t) => t.id === weapons.turretTargetId && t.alive);
-    if (tracked) {
-      const [tx, ty] = projectPt(tracked.position.x, tracked.position.z);
-      ctx.strokeStyle = '#67e8f9';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(tx - 3.5, ty - 3.5, 7, 7);
-    }
   }
 
   if (ambient?.enabled) {
@@ -552,8 +544,8 @@ export function createPropCockpit(): CockpitInterior {
       ctx.fillText('NAV 113.8', 249, 113);
       ctx.fillStyle = '#d6d3d1';
       ctx.fillText(`FLP ${Math.round(state.flaps * 30)}°`, 249, 131);
-      ctx.fillStyle = weapons?.turretMode === 'auto' ? '#4ade80' : '#38bdf8';
-      ctx.fillText(`GUN ${weapons?.turretMode === 'auto' ? 'AUTO' : 'MAN'}`, 249, 148);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText('XPDR 1200', 249, 148);
 
       // Right Moving Map GPS Unit (beveled plastic bezel)
       ctx.fillStyle = '#27272a';
@@ -834,8 +826,9 @@ export function createJetCockpit(): CockpitInterior {
             : `AIM9 x${weapons.ammoRemaining}`
           : 'NAV';
         iCtx.fillText(`A-A  ${ammoStr}`, 16, 34);
-        iCtx.fillStyle = weapons?.turretMode === 'auto' ? '#67e8f9' : '#4ade80';
-        iCtx.fillText(`GUN  ${weapons?.turretMode === 'auto' ? 'AUTO' : 'MANUAL'}`, 16, 66);
+        iCtx.fillStyle = threatActive ? '#fbbf24' : weapons?.turretMode === 'auto' ? '#67e8f9' : '#4ade80';
+        const gunTag = weapons?.turretMode === 'auto' ? 'AUTO' : 'MAN';
+        iCtx.fillText(`GUN ${gunTag}  FLR ${weapons?.flaresRemaining ?? 0}`, 16, 66);
 
         iCtx.fillStyle = threatActive ? '#f87171' : '#4ade80';
         iCtx.fillText(
@@ -912,13 +905,13 @@ export function createJetCockpit(): CockpitInterior {
         lCtx.fillStyle = state.afterburner ? '#fbbf24' : '#4ade80';
         lCtx.fillText(`THR ${Math.round(state.throttle * 100)}% ${state.afterburner ? 'AB' : 'MIL'}`, 24, 190);
         lCtx.fillStyle = '#67e8f9';
-        lCtx.fillText(`AOA ${state.aoaDeg.toFixed(1)}°  SPLASH ${weapons?.kills ?? 0}`, 24, 212);
+        lCtx.fillText(`AOA ${state.aoaDeg.toFixed(1)}°  FLR ${weapons?.flaresRemaining ?? 0}`, 24, 212);
         if (weapons) {
           lCtx.fillStyle = weapons.lockedTargetId ? '#ef4444' : '#4ade80';
           lCtx.fillText(
             weapons.lockedTargetId
-              ? `TGT LOCK: ${weapons.lockedTargetId.toUpperCase()}`
-              : `TURRET: ${weapons.turretMode.toUpperCase()}`,
+              ? `LOCK ${weapons.lockedTargetId.toUpperCase()} · K${weapons.kills}`
+              : `GUN ${weapons.turretMode.toUpperCase()} · SPLASH ${weapons.kills}`,
             24,
             232,
           );

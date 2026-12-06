@@ -477,6 +477,16 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.fill();
         }
 
+        for (const f of weapons.flares) {
+          if (!f.active) continue;
+          const pt = project(f.position.x, f.position.z, 2);
+          if (!pt.inRange) continue;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#fef08a';
+          ctx.fill();
+        }
+
         for (const em of weapons.enemyMissiles) {
           if (!em.active) continue;
           const pt = project(em.position.x, em.position.z, 2);

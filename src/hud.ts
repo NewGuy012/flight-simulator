@@ -165,6 +165,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
+  const flaresBtnEl = getEl('hud-flares');
   const killsEl = getEl('hud-kills');
   const targetModeEl = getEl('hud-target-mode');
   const turretModeEl = getEl('hud-turret-mode');
@@ -335,29 +336,32 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         advisoryEl.hidden = true;
       }
 
-      weaponsEl.hidden = !weapons;
+      weaponsEl.hidden = !weapons || !isJet;
       pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
-      if (weapons) {
+      if (weapons && isJet) {
         const weaponsSafed = weapons.friendlyFirePenalty !== null;
-        ammoEl.hidden = !isJet;
-        if (isJet) {
-          const empty = weaponsSafed || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0);
-          ammoEl.textContent = weaponsSafed
-            ? 'SAFED'
-            : weapons.unlimitedAmmo
-              ? 'AIM-9 × ∞'
-              : empty
-                ? 'AIM-9 EMPTY'
-                : `AIM-9 × ${weapons.ammoRemaining}`;
-          ammoEl.classList.toggle('armed', !empty);
-          ammoEl.classList.toggle('empty', empty);
-        }
+        const empty = weaponsSafed || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0);
+        ammoEl.textContent = weaponsSafed
+          ? 'SAFED'
+          : weapons.unlimitedAmmo
+            ? 'AIM-9 × ∞'
+            : empty
+              ? 'AIM-9 EMPTY'
+              : `AIM-9 × ${weapons.ammoRemaining}`;
+        ammoEl.classList.toggle('armed', !empty);
+        ammoEl.classList.toggle('empty', empty);
+
+        const flaresEmpty = weapons.flaresRemaining <= 0;
+        const flaresUrgent = !flaresEmpty && weapons.missileWarning;
+        flaresBtnEl.textContent = flaresEmpty ? 'FLR EMPTY' : `FLR × ${weapons.flaresRemaining}`;
+        flaresBtnEl.classList.toggle('on', !flaresEmpty && !flaresUrgent);
+        flaresBtnEl.classList.toggle('jet', flaresUrgent);
+        flaresBtnEl.classList.toggle('empty', flaresEmpty);
+
         killsEl.textContent = `TGT ${weapons.kills}`;
         targetModeEl.textContent = weapons.designatedTargetId
           ? weapons.designatedTargetId.toUpperCase()
-          : isJet
-            ? 'SEEK: AUTO'
-            : 'TGT: AUTO';
+          : 'SEEK: AUTO';
         targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
         turretModeEl.textContent = weaponsSafed
           ? 'TURRET: LOCKED'
@@ -499,7 +503,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       rwrEl.hidden = !showMissileRwr && !showCiwsRwr;
       if (showMissileRwr) {
         rwrEl.className = 'hud-rwr';
-        rwrEl.textContent = 'MISSILE WARNING · BREAK!';
+        rwrEl.textContent =
+          isJet && (weapons?.flaresRemaining ?? 0) > 0
+            ? 'MISSILE WARNING · FLARES (5/.) & BREAK!'
+            : 'MISSILE WARNING · BREAK!';
       } else if (showCiwsRwr) {
         rwrEl.className = 'hud-rwr ciws';
         rwrEl.textContent = 'CIWS FIRE · EVADE!';
