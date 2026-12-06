@@ -4,6 +4,7 @@
   <p>Ultra-slim 3D 6-DOF flight simulator powered by Bun and Three.js.</p>
 
   <p>
+    <img src="https://img.shields.io/github/actions/workflow/status/NewGuy012/flight-simulator/ci.yml?style=for-the-badge&label=CI" alt="CI" />
     <img src="https://img.shields.io/badge/Bun-1.4+-000000?style=for-the-badge&logo=bun&logoColor=fbf0df" alt="Bun" />
     <img src="https://img.shields.io/badge/TypeScript-Strict-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Three.js-WebGL-049ef4?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js" />
@@ -22,16 +23,19 @@ bun run dev
 
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Pitch down / up | `F` | Toggle flaps |
-| `A` / `D` or `←` / `→` | Roll left / right | `B` / `Space` | Wheel brakes |
-| `Q` / `E` | Rudder left / right | `C` | Chase / Cockpit view |
-| `Shift` / `Ctrl` or `=` / `-` | Throttle up / down | `R` / `P` / `H` | Reset / Pause / Help |
+| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes |
+| `A` / `D` or `←` / `→` | Roll left / right | `C` | Chase / Cockpit / Tower |
+| `Q` / `E` | Rudder left / right | `T` / `V` / `N` | Time / Wind / Airfield |
+| `Shift` / `Ctrl` or `=` / `-` | Throttle up / down | `M` | Mute / unmute audio |
+| `[` / `]` (`\`) | Elevator trim (reset) | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help |
+
+Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake, `B` flaps, `Y` camera).
 
 ## Scripts
 
 ```bash
 bun run dev    # Start local HMR dev server
-bun test       # Run physics & terrain tests
+bun test       # Run physics, terrain & bundle tests
 bun check      # Strict TypeScript check
 bun run build  # Build production bundle to dist/
 ```
