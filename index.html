@@ -238,6 +238,76 @@
         border-color: var(--cyan);
       }
 
+      .pill.armed {
+        color: #0b121c;
+        font-weight: 700;
+        background: var(--green);
+        border-color: var(--green);
+      }
+
+      .pill.empty {
+        color: var(--red);
+        border-color: rgba(248, 113, 113, 0.55);
+        background: rgba(248, 113, 113, 0.14);
+      }
+
+      .weapons-row {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+        flex-wrap: wrap;
+      }
+
+      .target-box {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform: translate(-50%, -50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        pointer-events: none;
+      }
+
+      .target-reticle {
+        width: 24px;
+        height: 24px;
+        border: 1.8px dashed var(--cyan);
+        border-radius: 3px;
+        transition: border-color 0.08s, transform 0.08s;
+      }
+
+      .target-box.tracking .target-reticle {
+        border: 2px dashed var(--amber);
+        transform: rotate(45deg) scale(1.05);
+      }
+
+      .target-box.locked .target-reticle {
+        border: 2.2px solid var(--red);
+        box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+        transform: rotate(45deg) scale(0.92);
+      }
+
+      .target-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: rgba(11, 18, 28, 0.76);
+        color: var(--cyan);
+        white-space: nowrap;
+      }
+
+      .target-box.tracking .target-label {
+        color: var(--amber);
+      }
+
+      .target-box.locked .target-label {
+        color: var(--red);
+      }
+
       .hud-stall {
         position: absolute;
         top: 22%;
@@ -329,6 +399,7 @@
         <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
         <span id="hud-cam" class="hud-chip">CAM: CHASE</span>
         <span id="hud-tod" class="hud-chip">DAY</span>
+        <span id="hud-gfx" class="hud-chip" title="Toggle Graphics Quality (K)">GFX: HIGH</span>
         <span id="hud-sfx" class="hud-chip">SFX</span>
       </div>
 
@@ -350,6 +421,12 @@
           </g>
         </g>
         <circle cx="0" cy="0" r="78" fill="none" stroke="rgba(148,197,255,0.35)" stroke-width="1.2" />
+        <g id="hud-pipper" visibility="hidden">
+          <circle cx="0" cy="0" r="14" fill="none" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
+          <line x1="-22" y1="0" x2="-8" y2="0" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
+          <line x1="8" y1="0" x2="22" y2="0" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
+          <line x1="0" y1="-22" x2="0" y2="-8" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
+        </g>
         <polyline points="-22,0 -7,0 0,7 7,0 22,0" fill="none" stroke="#fbbf24" stroke-width="2.2" />
 
         <!-- ILS Localizer deviation scale (bottom) -->
@@ -387,6 +464,10 @@
           <span id="hud-wind" class="pill">CALM</span>
           <span id="hud-assist" class="pill active">ASSIST</span>
         </div>
+        <div id="hud-weapons" class="weapons-row" hidden>
+          <span id="hud-ammo" class="pill armed">AIM-9 × 6</span>
+          <span id="hud-kills" class="pill">TGT 0</span>
+        </div>
       </div>
 
       <div class="tape tape-right panel">
@@ -397,16 +478,21 @@
         <div id="hud-best" class="sub dim">BEST --</div>
       </div>
 
+      <div id="hud-target-box" class="target-box" hidden>
+        <div class="target-reticle"></div>
+        <span id="hud-target-label" class="target-label">TRK · 1.2 NM</span>
+      </div>
+
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
       <div id="hud-banner" class="hud-banner" hidden></div>
 
       <div id="hud-help" class="hud-help panel">
         <kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> Pitch · <kbd>A</kbd>/<kbd>D</kbd> or
         <kbd>←</kbd>/<kbd>→</kbd> Roll · <kbd>Q</kbd>/<kbd>E</kbd> Yaw · <kbd>Z</kbd>/<kbd>X</kbd> or
-        <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle · <kbd>L</kbd> Assist · <kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim ·
-        <kbd>F</kbd> Flaps · <kbd>Space</kbd>/<kbd>B</kbd> Brake · <kbd>C</kbd> Cam · <kbd>Drag</kbd> Look ·
-        <kbd>Dbl-Click</kbd> Center · <kbd>J</kbd> Jet/Prop · <kbd>T</kbd> Time · <kbd>V</kbd> Wind ·
-        <kbd>N</kbd> Airfield · <kbd>M</kbd> Audio · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
+        <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle · <kbd>Space</kbd>/<kbd>Enter</kbd> Missile · <kbd>Backspace</kbd> Rearm ·
+        <kbd>B</kbd> Brake/Airbrk · <kbd>F</kbd> Flaps · <kbd>L</kbd> Assist · <kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim ·
+        <kbd>C</kbd> Cam · <kbd>Drag</kbd> Look · <kbd>J</kbd> Jet/Prop · <kbd>T</kbd> Time · <kbd>V</kbd> Wind ·
+        <kbd>N</kbd> Airfield · <kbd>K</kbd> Quality · <kbd>M</kbd> Audio · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
       </div>
     </div>
 

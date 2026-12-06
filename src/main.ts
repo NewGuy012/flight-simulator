@@ -2,10 +2,25 @@ import { Vector3 } from 'three';
 import { AIRCRAFT } from './aircraft';
 import { createAudio } from './audio';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
-import { createHud } from './hud';
+import { createHud, type TargetHudCue } from './hud';
 import { createInitialState, stepPhysics } from './physics';
-import { AIRFIELDS } from './terrain';
-import { createWorld, type CameraMode, type TimeOfDay } from './world';
+import { AIRFIELDS, findRunwayAt } from './terrain';
+import {
+  createWeaponState,
+  fireMissile,
+  getLockedTarget,
+  rearmWeapons,
+  resetWeapons,
+  stepWeapons,
+  type WeaponEvent,
+} from './weapons';
+import {
+  createWorld,
+  type CameraMode,
+  type GraphicsQuality,
+  type ProjectedScreenPoint,
+  type TimeOfDay,
+} from './world';
 
 const FIXED_DT = 1 / 120;
 const MAX_FRAME_DT = 0.05;
@@ -24,6 +39,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'ArrowLeft',
   'ArrowRight',
   'Space',
+  'Backspace',
   'PageUp',
   'PageDown',
 ]);
@@ -44,25 +60,40 @@ function main(): void {
 
   let aircraftIdx = 0;
   let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
+  const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
   let airfieldIdx = 0;
+  let quality: GraphicsQuality = 'high';
   let paused = false;
   let snapNextCamera = true;
   let prevPadFlaps = false;
   let prevPadAircraft = false;
   let prevPadCam = false;
+  let prevPadFire = false;
   let rafId = 0;
   let disposed = false;
 
   const keys = new Set<string>();
   const ac = new AbortController();
+  const pendingWeaponEvents: WeaponEvent[] = [];
+  const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
+  const targetCue: TargetHudCue = {
+    kind: 'drone',
+    distNm: 0,
+    locked: false,
+    lockStrength: 0,
+    screen: targetScreen,
+  };
 
   function resetFlight(): void {
     state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
+    resetWeapons(weapons, AIRCRAFT[aircraftIdx].id);
+    pendingWeaponEvents.length = 0;
     controller.reset();
     audio.reset();
+    world.resetEffects();
     world.resetCameraLook(true);
     paused = false;
     snapNextCamera = true;
@@ -77,6 +108,11 @@ function main(): void {
     cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
     world.resetCameraLook(true);
     snapNextCamera = true;
+  }
+
+  function triggerFireMissile(): void {
+    if (paused || state.crashed) return;
+    fireMissile(weapons, state, pendingWeaponEvents);
   }
 
   const aircraftBtn = document.getElementById('hud-aircraft');
@@ -116,6 +152,15 @@ function main(): void {
 
       let handled = true;
       switch (e.code) {
+        case 'Space':
+        case 'Enter':
+          triggerFireMissile();
+          break;
+        case 'Backspace':
+          if (state.aircraftId === 'jet' && !state.crashed) {
+            rearmWeapons(weapons, state.aircraftId);
+          }
+          break;
         case 'KeyF':
           controller.toggleFlaps();
           break;
@@ -136,6 +181,9 @@ function main(): void {
           break;
         case 'KeyN':
           airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
+          break;
+        case 'KeyK':
+          quality = quality === 'high' ? 'fast' : 'high';
           break;
         case 'KeyM':
           audio.toggleMute();
@@ -185,6 +233,7 @@ function main(): void {
       prevPadFlaps = false;
       prevPadAircraft = false;
       prevPadCam = false;
+      prevPadFire = false;
       return undefined;
     }
 
@@ -199,6 +248,10 @@ function main(): void {
     const padCam = Boolean(pad.buttons[3]?.pressed);
     if (padCam && !prevPadCam) cycleCamera();
     prevPadCam = padCam;
+
+    const padFire = Boolean(pad.buttons[5]?.pressed);
+    if (padFire && !prevPadFire) triggerFireMissile();
+    prevPadFire = padFire;
 
     return {
       roll: deadzone(pad.axes[0] ?? 0),
@@ -229,7 +282,31 @@ function main(): void {
       while (accumulator >= FIXED_DT) {
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: windPreset.vector });
+        const stepEvents = stepWeapons(weapons, state, FIXED_DT, windPreset.vector);
+        for (const ev of stepEvents) {
+          pendingWeaponEvents.push(ev);
+        }
         accumulator -= FIXED_DT;
+      }
+
+      // Auto-rearm when stopped cleanly on a runway
+      if (
+        state.onGround &&
+        !state.crashed &&
+        state.groundspeedKnots < 2 &&
+        weapons.maxAmmo > 0 &&
+        weapons.ammoRemaining < weapons.maxAmmo &&
+        findRunwayAt(state.position.x, state.position.z) !== null
+      ) {
+        rearmWeapons(weapons, state.aircraftId);
+      }
+    }
+
+    for (const ev of pendingWeaponEvents) {
+      if (ev.type === 'launch') {
+        audio.playMissileLaunch();
+      } else if (ev.type === 'impact') {
+        audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
       }
     }
 
@@ -238,19 +315,52 @@ function main(): void {
       input: controller.input,
       timeOfDay,
       snapCamera: snapNextCamera,
+      weapons,
+      weaponEvents: pendingWeaponEvents,
+      windVector: windPreset.vector,
+      quality,
     });
+    pendingWeaponEvents.length = 0;
     snapNextCamera = false;
 
-    audio.update(state, paused, activeDt);
+    let cueToPass: TargetHudCue | null = null;
+    if (state.aircraftId === 'jet') {
+      let tracked = getLockedTarget(weapons);
+      let isLocked = tracked !== null;
+      if (!tracked) {
+        let bestDist = 7500;
+        for (const t of weapons.targets) {
+          if (!t.alive) continue;
+          const d = t.position.distanceTo(state.position);
+          if (d < bestDist) {
+            bestDist = d;
+            tracked = t;
+          }
+        }
+      }
+      if (tracked) {
+        world.projectToScreen(tracked.position, targetScreen);
+        targetCue.kind = tracked.kind;
+        targetCue.distNm = tracked.position.distanceTo(state.position) / 1852;
+        targetCue.locked = isLocked;
+        targetCue.lockStrength = isLocked ? weapons.lockStrength : 0;
+        cueToPass = targetCue;
+      }
+    }
+
+    audio.update(state, paused, activeDt, weapons);
     hud.update(state, {
       cameraMode,
       timeOfDay,
+      quality,
       targetAirfield,
       windLabel: windPreset.label,
       muted: audio.isMuted(),
       paused,
       brake: controller.input.brake,
       controlMode: controller.getControlMode(),
+      weapons,
+      targetCue: cueToPass,
     });
 
     rafId = requestAnimationFrame(frame);

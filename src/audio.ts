@@ -1,10 +1,13 @@
 import { getAircraftDef } from './aircraft';
 import { clamp } from './math';
 import type { FlightState } from './physics';
+import type { WeaponSystemState } from './weapons';
 
 export interface AudioController {
   unlock(): void;
-  update(state: FlightState, paused: boolean, dt: number): void;
+  update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void;
+  playMissileLaunch(): void;
+  playExplosion(distanceMeters: number, isWater: boolean): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -14,6 +17,7 @@ export interface AudioController {
 interface AudioGraph {
   ctx: AudioContext;
   master: GainNode;
+  noiseBuffer: AudioBuffer;
   engineOsc1: OscillatorNode;
   engineOsc2: OscillatorNode;
   engineFilter: BiquadFilterNode;
@@ -29,6 +33,8 @@ interface AudioGraph {
   windGain: GainNode;
   windFilter: BiquadFilterNode;
   stallGain: GainNode;
+  seekerOsc: OscillatorNode;
+  seekerGain: GainNode;
 }
 
 export function createAudio(): AudioController {
@@ -36,6 +42,7 @@ export function createAudio(): AudioController {
   let muted = false;
   let wasOnGround = true;
   let stallTimer = 0;
+  let seekerTimer = 0;
 
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
@@ -73,7 +80,7 @@ export function createAudio(): AudioController {
       engineOsc1.start();
       engineOsc2.start();
 
-      // Shared looped white noise source for wind rush & jet exhaust roar
+      // Shared looped white noise source for wind rush, jet exhaust roar, and weapon SFX
       const bufferSize = ctx.sampleRate * 2;
       const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
@@ -84,7 +91,6 @@ export function createAudio(): AudioController {
       noise.buffer = noiseBuffer;
       noise.loop = true;
 
-      // Wind rush (bandpass noise)
       const windFilter = ctx.createBiquadFilter();
       windFilter.type = 'bandpass';
       windFilter.frequency.value = 650;
@@ -97,7 +103,6 @@ export function createAudio(): AudioController {
       windFilter.connect(windGain);
       windGain.connect(master);
 
-      // Jet exhaust roar (lowpass noise)
       const jetRoarFilter = ctx.createBiquadFilter();
       jetRoarFilter.type = 'lowpass';
       jetRoarFilter.frequency.value = 340;
@@ -111,7 +116,6 @@ export function createAudio(): AudioController {
       jetRoarGain.connect(master);
       noise.start();
 
-      // Jet compressor / turbine whine
       const jetWhineFilter = ctx.createBiquadFilter();
       jetWhineFilter.type = 'bandpass';
       jetWhineFilter.frequency.value = 520;
@@ -135,7 +139,6 @@ export function createAudio(): AudioController {
       jetWhineOsc1.start();
       jetWhineOsc2.start();
 
-      // Afterburner deep sub-bass thunder
       const jetAbFilter = ctx.createBiquadFilter();
       jetAbFilter.type = 'lowpass';
       jetAbFilter.frequency.value = 145;
@@ -152,7 +155,6 @@ export function createAudio(): AudioController {
       jetAbGain.connect(master);
       jetAbOsc.start();
 
-      // Stall warning horn
       const stallOsc = ctx.createOscillator();
       stallOsc.type = 'square';
       stallOsc.frequency.value = 1040;
@@ -162,9 +164,25 @@ export function createAudio(): AudioController {
       stallGain.connect(master);
       stallOsc.start();
 
+      // AIM-9 Sidewinder IR seeker tone
+      const seekerOsc = ctx.createOscillator();
+      seekerOsc.type = 'sawtooth';
+      seekerOsc.frequency.value = 480;
+      const seekerFilter = ctx.createBiquadFilter();
+      seekerFilter.type = 'bandpass';
+      seekerFilter.frequency.value = 900;
+      seekerFilter.Q.value = 1.6;
+      const seekerGain = ctx.createGain();
+      seekerGain.gain.value = 0;
+      seekerOsc.connect(seekerFilter);
+      seekerFilter.connect(seekerGain);
+      seekerGain.connect(master);
+      seekerOsc.start();
+
       graph = {
         ctx,
         master,
+        noiseBuffer,
         engineOsc1,
         engineOsc2,
         engineFilter,
@@ -180,6 +198,8 @@ export function createAudio(): AudioController {
         windGain,
         windFilter,
         stallGain,
+        seekerOsc,
+        seekerGain,
       };
     } catch {
       if (ctx) void ctx.close().catch(() => {});
@@ -212,7 +232,94 @@ export function createAudio(): AudioController {
       }
     },
 
-    update(state: FlightState, paused: boolean, dt: number): void {
+    playMissileLaunch(): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master, noiseBuffer } = graph;
+      const now = ctx.currentTime;
+
+      const thump = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(160, now);
+      thump.frequency.exponentialRampToValueAtTime(36, now + 0.24);
+      thumpGain.gain.setValueAtTime(0.32, now);
+      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      thump.connect(thumpGain);
+      thumpGain.connect(master);
+      thump.start(now);
+      thump.stop(now + 0.28);
+
+      const whoosh = ctx.createBufferSource();
+      whoosh.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 0.85;
+      filter.frequency.setValueAtTime(1650, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + 1.05);
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.3, now);
+      wGain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+      whoosh.connect(filter);
+      filter.connect(wGain);
+      wGain.connect(master);
+      whoosh.start(now);
+      whoosh.stop(now + 1.15);
+    },
+
+    playExplosion(distanceMeters: number, isWater: boolean): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master, noiseBuffer } = graph;
+      const now = ctx.currentTime;
+      const atten = clamp(1 / (1 + distanceMeters * 0.0024), 0.1, 1.0);
+
+      if (isWater) {
+        const splash = ctx.createBufferSource();
+        splash.buffer = noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 0.7;
+        filter.frequency.setValueAtTime(1150, now);
+        filter.frequency.exponentialRampToValueAtTime(260, now + 0.85);
+        const sGain = ctx.createGain();
+        sGain.gain.setValueAtTime(0.3 * atten, now);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+        splash.connect(filter);
+        filter.connect(sGain);
+        sGain.connect(master);
+        splash.start(now);
+        splash.stop(now + 0.92);
+        return;
+      }
+
+      const boomOsc = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boomOsc.type = 'sawtooth';
+      boomOsc.frequency.setValueAtTime(92, now);
+      boomOsc.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+      boomGain.gain.setValueAtTime(0.36 * atten, now);
+      boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      boomOsc.connect(boomGain);
+      boomGain.connect(master);
+      boomOsc.start(now);
+      boomOsc.stop(now + 0.62);
+
+      const rumble = ctx.createBufferSource();
+      rumble.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(85, now + 1.1);
+      const rGain = ctx.createGain();
+      rGain.gain.setValueAtTime(0.34 * atten, now);
+      rGain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+      rumble.connect(filter);
+      filter.connect(rGain);
+      rGain.connect(master);
+      rumble.start(now);
+      rumble.stop(now + 1.2);
+    },
+
+    update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {
       if (!graph) {
         wasOnGround = state.onGround;
         return;
@@ -241,6 +348,8 @@ export function createAudio(): AudioController {
         windGain,
         windFilter,
         stallGain,
+        seekerOsc,
+        seekerGain,
       } = graph;
       const now = ctx.currentTime;
       const active = !paused && !state.crashed && ctx.state === 'running' && !muted;
@@ -254,6 +363,7 @@ export function createAudio(): AudioController {
         jetAbGain.gain.setTargetAtTime(0, now, 0.05);
         windGain.gain.setTargetAtTime(0, now, 0.05);
         stallGain.gain.setTargetAtTime(0, now, 0.03);
+        seekerGain.gain.setTargetAtTime(0, now, 0.03);
         return;
       }
 
@@ -278,10 +388,26 @@ export function createAudio(): AudioController {
 
         jetAbOsc.frequency.setTargetAtTime(62 + abNorm * 24, now, 0.08);
         jetAbGain.gain.setTargetAtTime(abNorm > 0 ? 0.14 + abNorm * 0.16 : 0, now, 0.07);
+
+        if (weapons && weapons.ammoRemaining > 0 && weapons.lockedTargetId !== null) {
+          seekerTimer += dt;
+          if (weapons.lockStrength >= 0.98) {
+            seekerOsc.frequency.setTargetAtTime(1120, now, 0.02);
+            seekerGain.gain.setTargetAtTime(0.032, now, 0.02);
+          } else {
+            const warble = 470 + weapons.lockStrength * 280 + Math.sin(seekerTimer * 32) * 35;
+            seekerOsc.frequency.setTargetAtTime(warble, now, 0.02);
+            seekerGain.gain.setTargetAtTime(0.02, now, 0.02);
+          }
+        } else {
+          seekerTimer = 0;
+          seekerGain.gain.setTargetAtTime(0, now, 0.03);
+        }
       } else {
         jetWhineGain.gain.setTargetAtTime(0, now, 0.04);
         jetRoarGain.gain.setTargetAtTime(0, now, 0.04);
         jetAbGain.gain.setTargetAtTime(0, now, 0.04);
+        seekerGain.gain.setTargetAtTime(0, now, 0.03);
 
         const rpmFreq = 42 + state.throttle * 74 + Math.min(24, state.airspeedKnots * 0.16);
         engineOsc1.frequency.setTargetAtTime(rpmFreq, now, 0.06);
@@ -317,6 +443,7 @@ export function createAudio(): AudioController {
     reset(): void {
       wasOnGround = true;
       stallTimer = 0;
+      seekerTimer = 0;
     },
 
     dispose(): void {

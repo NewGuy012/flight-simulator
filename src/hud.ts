@@ -3,19 +3,31 @@ import type { ControlMode } from './controls';
 import { clamp, RAD2DEG } from './math';
 import type { FlightState } from './physics';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
-import type { CameraMode, TimeOfDay } from './world';
+import type { TargetKind, WeaponSystemState } from './weapons';
+import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
 
 const BEST_SCORE_KEY = 'flight-sim-best-score';
+
+export interface TargetHudCue {
+  kind: TargetKind;
+  distNm: number;
+  locked: boolean;
+  lockStrength: number;
+  screen: ProjectedScreenPoint;
+}
 
 export interface HudViewState {
   cameraMode: CameraMode;
   timeOfDay: TimeOfDay;
+  quality?: GraphicsQuality;
   targetAirfield: AirfieldDef;
   windLabel: string;
   muted: boolean;
   paused: boolean;
   brake: boolean;
   controlMode: ControlMode;
+  weapons?: WeaponSystemState;
+  targetCue?: TargetHudCue | null;
 }
 
 export interface IlsGuidance {
@@ -108,14 +120,21 @@ export function createHud(): HudController {
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
   const assistEl = getEl('hud-assist');
+  const weaponsEl = getEl('hud-weapons');
+  const ammoEl = getEl('hud-ammo');
+  const killsEl = getEl('hud-kills');
   const camEl = getEl('hud-cam');
   const todEl = getEl('hud-tod');
+  const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
   const horizonEl = getEl<SVGGElement>('hud-horizon');
+  const pipperEl = getEl<SVGGElement>('hud-pipper');
   const locGroupEl = getEl<SVGGElement>('hud-loc-group');
   const locNeedleEl = getEl<SVGPolygonElement>('hud-loc-needle');
   const gsGroupEl = getEl<SVGGElement>('hud-gs-group');
   const gsNeedleEl = getEl<SVGPolygonElement>('hud-gs-needle');
+  const targetBoxEl = getEl('hud-target-box');
+  const targetLabelEl = getEl('hud-target-label');
   const stallEl = getEl('hud-stall');
   const bannerEl = getEl('hud-banner');
   const helpEl = getEl('hud-help');
@@ -126,17 +145,29 @@ export function createHud(): HudController {
 
   return {
     update(state: FlightState, view: HudViewState): void {
-      const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake, controlMode } = view;
+      const {
+        cameraMode,
+        timeOfDay,
+        quality = 'high',
+        targetAirfield,
+        windLabel,
+        muted,
+        paused,
+        brake,
+        controlMode,
+        weapons,
+        targetCue,
+      } = view;
       const acDef = getAircraftDef(state.aircraftId);
+      const isJet = state.aircraftId === 'jet';
 
       aircraftEl.textContent = acDef.hudLabel;
-      aircraftEl.classList.toggle('jet', state.aircraftId === 'jet');
+      aircraftEl.classList.toggle('jet', isJet);
 
       iasEl.textContent = String(Math.round(state.airspeedKnots));
-      gsEl.textContent =
-        state.aircraftId === 'jet'
-          ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G`
-          : `GS ${Math.round(state.groundspeedKnots)} KT`;
+      gsEl.textContent = isJet
+        ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G`
+        : `GS ${Math.round(state.groundspeedKnots)} KT`;
       altEl.textContent = String(Math.round(state.altitudeFeet));
       aglEl.textContent = `${Math.round(state.aglFeet)} AGL`;
 
@@ -163,7 +194,7 @@ export function createHud(): HudController {
 
       flapsEl.textContent = state.flaps > 0.5 ? 'FLAPS DOWN' : 'FLAPS UP';
       flapsEl.classList.toggle('active', state.flaps > 0.5);
-      brkEl.textContent = state.aircraftId === 'jet' && !state.onGround ? 'AIRBRK' : 'BRK';
+      brkEl.textContent = isJet && !state.onGround ? 'AIRBRK' : 'BRK';
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
       windEl.classList.toggle('active', windLabel !== 'CALM');
@@ -173,8 +204,63 @@ export function createHud(): HudController {
       assistEl.classList.toggle('active', controlMode === 'assist');
       assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
 
+      weaponsEl.hidden = !isJet || !weapons;
+      pipperEl.setAttribute('visibility', isJet && cameraMode !== 'tower' ? 'visible' : 'hidden');
+      if (isJet && weapons) {
+        const empty = weapons.ammoRemaining <= 0;
+        ammoEl.textContent = empty ? 'AIM-9 EMPTY' : `AIM-9 × ${weapons.ammoRemaining}`;
+        ammoEl.classList.toggle('armed', !empty);
+        ammoEl.classList.toggle('empty', empty);
+        killsEl.textContent = `TGT ${weapons.kills}`;
+      }
+
+      if (isJet && targetCue && !state.crashed && cameraMode !== 'tower') {
+        targetBoxEl.hidden = false;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        let sx = targetCue.screen.x;
+        let sy = targetCue.screen.y;
+        if (!targetCue.screen.inFront) {
+          sx = w - sx;
+          sy = h - sy;
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+          const vx = sx - cx;
+          const vy = sy - cy;
+          const len = Math.hypot(vx, vy) || 1;
+          sx = cx + (vx / len) * Math.max(w, h);
+          sy = cy + (vy / len) * Math.max(w, h);
+        }
+        const padX = 44;
+        const padTop = 58;
+        const padBottom = 68;
+        const clampedX = clamp(sx, padX, Math.max(padX, w - padX));
+        const clampedY = clamp(sy, padTop, Math.max(padTop, h - padBottom));
+        targetBoxEl.style.left = `${clampedX.toFixed(1)}px`;
+        targetBoxEl.style.top = `${clampedY.toFixed(1)}px`;
+
+        const fullLock = targetCue.locked && targetCue.lockStrength >= 0.98;
+        targetBoxEl.className = fullLock
+          ? 'target-box locked'
+          : targetCue.locked
+            ? 'target-box tracking'
+            : 'target-box';
+
+        const prefix = fullLock
+          ? 'LOCK'
+          : targetCue.locked
+            ? 'TRK'
+            : targetCue.kind === 'drone'
+              ? 'DRONE'
+              : 'BARGE';
+        targetLabelEl.textContent = `${prefix} · ${targetCue.distNm.toFixed(1)} NM`;
+      } else {
+        targetBoxEl.hidden = true;
+      }
+
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
       todEl.textContent = timeOfDay.toUpperCase();
+      gfxEl.textContent = `GFX: ${quality.toUpperCase()}`;
       sfxEl.textContent = muted ? 'MUTE' : 'SFX';
       sfxEl.classList.toggle('muted', muted);
 

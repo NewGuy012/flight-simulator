@@ -116,6 +116,12 @@ describe('keyboard flight controller', () => {
     expect(ctrl.input.pitch).toBeGreaterThan(0.5);
     ctrl.step(state, new Set(), 0.08);
     expect(ctrl.input.pitch).toBeCloseTo(0, 4);
+
+    // KeyB engages brakes/airbrake while Space is reserved for missile launch
+    ctrl.step(state, new Set(['KeyB']), DT);
+    expect(ctrl.input.brake).toBe(true);
+    ctrl.step(state, new Set(['Space']), DT);
+    expect(ctrl.input.brake).toBe(false);
   });
 
   test('gamepad input yields assist, reports mode, and resumes keyboard assist on input or disconnect', () => {

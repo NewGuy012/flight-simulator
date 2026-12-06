@@ -18,7 +18,7 @@ const YAW_LEFT_KEYS = ['KeyQ'] as const;
 const YAW_RIGHT_KEYS = ['KeyE'] as const;
 const THROTTLE_UP_KEYS = ['KeyX', 'ShiftLeft', 'ShiftRight', 'Equal', 'NumpadAdd', 'PageUp'] as const;
 const THROTTLE_DOWN_KEYS = ['KeyZ', 'ControlLeft', 'ControlRight', 'Minus', 'NumpadSubtract', 'PageDown'] as const;
-const BRAKE_KEYS = ['KeyB', 'Space'] as const;
+const BRAKE_KEYS = ['KeyB'] as const;
 
 export interface GamepadInput {
   roll: number;
