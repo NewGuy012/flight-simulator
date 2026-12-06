@@ -164,4 +164,33 @@ describe('keyboard flight controller', () => {
     expect(ctrl.input.roll).toBeGreaterThan(0);
     expect(ctrl.input.pitch).not.toBe(-0.2);
   });
+
+  test('reports accurate control mode across assist, manual, gamepad, and disconnect', () => {
+    const ctrl = createFlightController();
+    const state = createInitialState();
+    state.onGround = false;
+    state.position.set(0, 400, 0);
+    state.velocity.set(0, 0, -54);
+
+    expect(ctrl.getControlMode()).toBe('assist');
+    ctrl.toggleAssist();
+    expect(ctrl.getControlMode()).toBe('manual');
+    ctrl.toggleAssist();
+    expect(ctrl.getControlMode()).toBe('assist');
+
+    // Active gamepad switches reported mode to 'gamepad'
+    ctrl.step(state, new Set(), DT, {
+      roll: 0.35,
+      pitch: 0,
+      yaw: 0,
+      throttleUp: 0,
+      throttleDown: 0,
+      brake: false,
+    });
+    expect(ctrl.getControlMode()).toBe('gamepad');
+
+    // Disconnecting gamepad automatically falls back to keyboard assist mode
+    ctrl.step(state, new Set(), DT, undefined);
+    expect(ctrl.getControlMode()).toBe('assist');
+  });
 });

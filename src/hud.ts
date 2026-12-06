@@ -1,5 +1,6 @@
+import type { ControlMode } from './controls';
 import { GEAR_HEIGHT, type FlightState } from './physics';
-import { getLocalRunwayCoords, type AirfieldDef } from './terrain';
+import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { CameraMode, TimeOfDay } from './world';
 
 const RAD2DEG = 180 / Math.PI;
@@ -13,7 +14,15 @@ export interface HudViewState {
   muted: boolean;
   paused: boolean;
   brake: boolean;
-  assist: boolean;
+  controlMode: ControlMode;
+}
+
+export interface IlsGuidance {
+  visible: boolean;
+  showGlideslope: boolean;
+  runwayNumber: string;
+  locPx: number;
+  gsPx: number;
 }
 
 export interface HudController {
@@ -27,10 +36,56 @@ function getEl<T extends Element = HTMLElement>(id: string): T {
   return el as unknown as T;
 }
 
-function pad3(n: number): string {
-  const rounded = Math.round(n) % 360;
+/** Formats compass headings and bearings in aviation convention: 001°..360°. */
+export function formatHeadingDeg(deg: number): string {
+  const rounded = Math.round(deg) % 360;
   const norm = rounded < 0 ? rounded + 360 : rounded;
-  return String(norm).padStart(3, '0');
+  return String(norm === 0 ? 360 : norm).padStart(3, '0');
+}
+
+/**
+ * Computes bidirectional ILS localizer and glideslope deflections (in SVG px)
+ * for whichever runway end (primary or reciprocal) matches the active approach.
+ */
+export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuidance {
+  const dx = af.cx - state.position.x;
+  const dz = af.cz - state.position.z;
+  const distMeters = Math.hypot(dx, dz);
+  const active = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, af);
+  const visible = !state.onGround && distMeters < 5556;
+
+  if (!visible) {
+    return {
+      visible: false,
+      showGlideslope: false,
+      runwayNumber: active.runwayNumber,
+      locPx: 0,
+      gsPx: 0,
+    };
+  }
+
+  // Localizer antenna at departure end keeps lateral guidance smooth through touchdown
+  const distToLoc = Math.max(150, active.departureEndAlong - active.activeAlong);
+  const locAngleDeg = Math.atan2(active.activeLateral, distToLoc) * RAD2DEG;
+  const locPx = Math.max(-38, Math.min(38, (-locAngleDeg / 3.5) * 38));
+
+  const approachDist = active.aimAlong - active.activeAlong;
+  const showGlideslope = approachDist >= 15;
+  let gsPx = 0;
+  if (showGlideslope) {
+    const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - af.elevation);
+    const gsAngleDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG;
+    const gsErrDeg = gsAngleDeg - 3.0;
+    gsPx = Math.max(-38, Math.min(38, (gsErrDeg / 1.5) * 38));
+  }
+
+  return {
+    visible: true,
+    showGlideslope,
+    runwayNumber: active.runwayNumber,
+    locPx,
+    gsPx,
+  };
 }
 
 function loadBestScore(): number | null {
@@ -86,7 +141,7 @@ export function createHud(): HudController {
 
   return {
     update(state: FlightState, view: HudViewState): void {
-      const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake, assist } = view;
+      const { cameraMode, timeOfDay, targetAirfield, windLabel, muted, paused, brake, controlMode } = view;
 
       iasEl.textContent = String(Math.round(state.airspeedKnots));
       gsEl.textContent = `GS ${Math.round(state.groundspeedKnots)} KT`;
@@ -96,9 +151,9 @@ export function createHud(): HudController {
       const vsi = Math.round(state.vsiFpm / 10) * 10;
       vsiEl.textContent = `${vsi >= 0 ? '+' : ''}${vsi} FPM`;
 
-      hdgEl.textContent = `${pad3(state.headingDeg)}°`;
+      hdgEl.textContent = `${formatHeadingDeg(state.headingDeg)}°`;
 
-      // Target airfield bearing & distance
+      // Target airfield bearing, active runway designator & distance
       const dx = targetAirfield.cx - state.position.x;
       const dz = targetAirfield.cz - state.position.z;
       const distMeters = Math.hypot(dx, dz);
@@ -107,7 +162,8 @@ export function createHud(): HudController {
       if (rwyBrg < 0) rwyBrg += 360;
       const rel = ((rwyBrg - state.headingDeg + 540) % 360) - 180;
       const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
-      rwyEl.textContent = `${targetAirfield.id} ${pad3(rwyBrg)}° ${arrow} ${distNm} NM`;
+      const ils = computeIlsGuidance(state, targetAirfield);
+      rwyEl.textContent = `${targetAirfield.id} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${distNm} NM`;
 
       const thrPct = Math.round(state.throttle * 100);
       thrFillEl.style.width = `${thrPct}%`;
@@ -120,8 +176,10 @@ export function createHud(): HudController {
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
       windEl.classList.toggle('active', windLabel !== 'CALM');
-      assistEl.textContent = assist ? 'ASSIST' : 'MANUAL';
-      assistEl.classList.toggle('active', assist);
+      assistEl.textContent =
+        controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL';
+      assistEl.classList.toggle('active', controlMode === 'assist');
+      assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
 
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
       todEl.textContent = timeOfDay.toUpperCase();
@@ -135,26 +193,15 @@ export function createHud(): HudController {
         `rotate(${(-state.rollDeg).toFixed(2)}) translate(0, ${pitchPx.toFixed(2)})`,
       );
 
-      // ILS localizer & glideslope needles within 3 NM while airborne
-      const showIls = !state.onGround && distMeters < 5556;
-      const vis = showIls ? 'visible' : 'hidden';
-      locGroupEl.setAttribute('visibility', vis);
-      gsGroupEl.setAttribute('visibility', vis);
+      // Bidirectional ILS localizer & glideslope needles within 3 NM while airborne
+      locGroupEl.setAttribute('visibility', ils.visible ? 'visible' : 'hidden');
+      gsGroupEl.setAttribute('visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
 
-      if (showIls) {
-        const { lateral, along } = getLocalRunwayCoords(state.position.x, state.position.z, targetAirfield);
-        const aimAlong = -targetAirfield.length / 2 + 140;
-        const distToAim = Math.max(80, Math.abs(aimAlong - along));
-        const locAngleDeg = Math.atan2(lateral, distToAim) * RAD2DEG;
-        const locPx = Math.max(-38, Math.min(38, (-locAngleDeg / 5) * 38));
-        locNeedleEl.setAttribute('transform', `translate(${locPx.toFixed(1)}, 0)`);
-
-        const approachDist = Math.max(40, aimAlong - along);
-        const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - targetAirfield.elevation);
-        const gsAngleDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG;
-        const gsErrDeg = gsAngleDeg - 3.0;
-        const gsPx = Math.max(-38, Math.min(38, (gsErrDeg / 1.5) * 38));
-        gsNeedleEl.setAttribute('transform', `translate(0, ${gsPx.toFixed(1)})`);
+      if (ils.visible) {
+        locNeedleEl.setAttribute('transform', `translate(${ils.locPx.toFixed(1)}, 0)`);
+        if (ils.showGlideslope) {
+          gsNeedleEl.setAttribute('transform', `translate(0, ${ils.gsPx.toFixed(1)})`);
+        }
       }
 
       stallEl.hidden = !state.stalling;

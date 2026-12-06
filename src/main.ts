@@ -28,6 +28,11 @@ const PREVENT_DEFAULT_CODES = new Set([
   'Slash',
 ]);
 
+const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
+const IS_MAC_PLATFORM =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
 function main(): void {
   const canvas = document.getElementById('sim-canvas') as HTMLCanvasElement | null;
   if (!canvas) throw new Error('Missing #sim-canvas');
@@ -63,8 +68,10 @@ function main(): void {
     }
     keys.add(e.code);
 
-    if (e.repeat || e.ctrlKey) return;
+    if (e.repeat) return;
+    if (e.ctrlKey && !IS_MAC_PLATFORM && !NON_MAC_CTRL_SAFE_CODES.has(e.code)) return;
 
+    let handled = true;
     switch (e.code) {
       case 'KeyF':
         controller.toggleFlaps();
@@ -98,11 +105,18 @@ function main(): void {
         hud.toggleHelp();
         break;
       case 'KeyR':
-        state = createInitialState();
+        state = createInitialState(AIRFIELDS[airfieldIdx]);
         controller.reset();
+        audio.reset();
         paused = false;
         snapNextCamera = true;
         break;
+      default:
+        handled = false;
+        break;
+    }
+    if (handled && e.ctrlKey) {
+      e.preventDefault();
     }
   });
 
@@ -188,7 +202,7 @@ function main(): void {
       muted: audio.isMuted(),
       paused,
       brake: controller.input.brake,
-      assist: controller.isAssistEnabled(),
+      controlMode: controller.getControlMode(),
     });
 
     requestAnimationFrame(frame);

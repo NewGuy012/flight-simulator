@@ -5,6 +5,7 @@ export interface AudioController {
   update(state: FlightState, paused: boolean, dt: number): void;
   toggleMute(): boolean;
   isMuted(): boolean;
+  reset(): void;
   dispose(): void;
 }
 
@@ -167,6 +168,11 @@ export function createAudio(): AudioController {
 
     isMuted(): boolean {
       return muted;
+    },
+
+    reset(): void {
+      wasOnGround = true;
+      stallTimer = 0;
     },
 
     dispose(): void {

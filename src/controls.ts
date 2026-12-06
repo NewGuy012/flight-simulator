@@ -33,9 +33,12 @@ export interface GamepadInput {
   brake: boolean;
 }
 
+export type ControlMode = 'assist' | 'manual' | 'gamepad';
+
 export interface FlightController {
   readonly input: ControlInput;
   isAssistEnabled(): boolean;
+  getControlMode(): ControlMode;
   toggleAssist(): boolean;
   setAssist(enabled: boolean, state?: FlightState): void;
   toggleFlaps(): void;
@@ -223,6 +226,11 @@ export function createFlightController(): FlightController {
       return assistEnabled;
     },
 
+    getControlMode(): ControlMode {
+      if (activeSource === 'gamepad') return 'gamepad';
+      return assistEnabled ? 'assist' : 'manual';
+    },
+
     toggleAssist(): boolean {
       assistEnabled = !assistEnabled;
       resetPitchHold();
@@ -291,9 +299,9 @@ export function createFlightController(): FlightController {
       input.flaps = moveToward(input.flaps, targetFlaps, 1.5 * dt);
       input.brake = hasAnyKey(keys, BRAKE_KEYS) || Boolean(pad?.brake);
 
-      if (kbPitchTarget !== 0 || kbRollTarget !== 0 || kbYawTarget !== 0 || trimDir !== 0) {
+      if (!pad || kbPitchTarget !== 0 || kbRollTarget !== 0 || kbYawTarget !== 0 || trimDir !== 0) {
         activeSource = 'keyboard';
-      } else if (pad && (Math.abs(pad.pitch) > 0 || Math.abs(pad.roll) > 0 || Math.abs(pad.yaw) > 0)) {
+      } else if (Math.abs(pad.pitch) > 0 || Math.abs(pad.roll) > 0 || Math.abs(pad.yaw) > 0) {
         activeSource = 'gamepad';
       }
 
