@@ -12,9 +12,9 @@ import {
   findRunwayAt,
   getLocalRunwayCoords,
   getTerrainHeight,
-  isOnRunway,
-  RUNWAY,
 } from '../src/terrain';
+
+const VLY = AIRFIELDS[0];
 
 const DT = 1 / 120;
 
@@ -43,15 +43,15 @@ function stepSeconds(
 }
 
 describe('terrain & runway', () => {
-  test('runway surface is completely flat at RUNWAY.elevation', () => {
-    for (let z = -RUNWAY.length / 2; z <= RUNWAY.length / 2; z += 50) {
-      for (let x = -RUNWAY.width / 2; x <= RUNWAY.width / 2; x += 9) {
-        expect(isOnRunway(x, z)).toBe(true);
-        expect(getTerrainHeight(x, z)).toBe(RUNWAY.elevation);
+  test('runway surface is completely flat at VLY.elevation', () => {
+    for (let z = -VLY.length / 2; z <= VLY.length / 2; z += 50) {
+      for (let x = -VLY.width / 2; x <= VLY.width / 2; x += 9) {
+        expect(findRunwayAt(x, z)).not.toBeNull();
+        expect(getTerrainHeight(x, z)).toBe(VLY.elevation);
       }
     }
-    expect(isOnRunway(RUNWAY.width, 0)).toBe(false);
-    expect(isOnRunway(0, RUNWAY.length)).toBe(false);
+    expect(findRunwayAt(VLY.width, 0)).toBeNull();
+    expect(findRunwayAt(0, VLY.length)).toBeNull();
   });
 
   test('second airfield (RDG) is flat at 42m and rotated coords resolve cleanly', () => {
@@ -79,7 +79,7 @@ describe('flight physics', () => {
     expect(state.airspeedKnots).toBeCloseTo(0, 3);
     expect(state.headingDeg).toBeCloseTo(0, 3);
     expect(state.aglFeet).toBeCloseTo(0, 3);
-    expect(state.position.y).toBeCloseTo(RUNWAY.elevation + GEAR_HEIGHT, 4);
+    expect(state.position.y).toBeCloseTo(VLY.elevation + GEAR_HEIGHT, 4);
   });
 
   test('full-throttle takeoff accelerates, rotates, and climbs cleanly', () => {
@@ -181,7 +181,7 @@ describe('flight physics', () => {
     // Gentle flared landing on runway
     const safeState = createInitialState();
     safeState.onGround = false;
-    safeState.position.set(0, RUNWAY.elevation + GEAR_HEIGHT + 3, 200);
+    safeState.position.set(0, VLY.elevation + GEAR_HEIGHT + 3, 200);
     safeState.velocity.set(0, -1.5, -31);
 
     stepSeconds(safeState, 6, () =>
@@ -195,15 +195,15 @@ describe('flight physics', () => {
 
     expect(safeState.onGround).toBe(true);
     expect(safeState.crashed).toBe(false);
-    expect(safeState.lastTouchdownFpm).not.toBeNull();
-    expect(safeState.lastTouchdownFpm!).toBeLessThan(300);
+    expect(safeState.lastTouchdown).not.toBeNull();
+    expect(safeState.lastTouchdown!.fpm).toBeLessThan(300);
     expect(safeState.lastTouchdown?.airfieldId).toBe('VLY');
     expect(safeState.lastTouchdown?.score).toBeGreaterThanOrEqual(70);
 
     // Steep crash into runway
     const crashState = createInitialState();
     crashState.onGround = false;
-    crashState.position.set(0, RUNWAY.elevation + GEAR_HEIGHT + 5, 200);
+    crashState.position.set(0, VLY.elevation + GEAR_HEIGHT + 5, 200);
     crashState.velocity = new Vector3(0, -18, -45);
 
     stepSeconds(crashState, 1, () => neutralInput({ throttle: 0 }));
@@ -228,12 +228,12 @@ describe('flight physics', () => {
   test('ground effect increases lift close to the runway compared to altitude', () => {
     const lowState = createInitialState();
     lowState.onGround = false;
-    lowState.position.set(0, RUNWAY.elevation + GEAR_HEIGHT + 2, 0);
+    lowState.position.set(0, VLY.elevation + GEAR_HEIGHT + 2, 0);
     lowState.velocity.set(0, 0, -34);
 
     const highState = createInitialState();
     highState.onGround = false;
-    highState.position.set(0, RUNWAY.elevation + GEAR_HEIGHT + 120, 0);
+    highState.position.set(0, VLY.elevation + GEAR_HEIGHT + 120, 0);
     highState.velocity.set(0, 0, -34);
 
     stepSeconds(lowState, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
@@ -263,13 +263,13 @@ describe('flight physics', () => {
   test('landing score grades centered runway touchdown higher than off-runway field landing', () => {
     const centered = createInitialState();
     centered.onGround = false;
-    centered.position.set(0, RUNWAY.elevation + GEAR_HEIGHT + 2, 480);
+    centered.position.set(0, VLY.elevation + GEAR_HEIGHT + 2, 480);
     centered.velocity.set(0, -1.0, -30);
     stepSeconds(centered, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: centered.onGround ? 0 : 0.14 }));
 
     const offRunway = createInitialState();
     offRunway.onGround = false;
-    offRunway.position.set(70, RUNWAY.elevation + GEAR_HEIGHT + 1.5, 200);
+    offRunway.position.set(70, VLY.elevation + GEAR_HEIGHT + 1.5, 200);
     offRunway.velocity.set(0, -1.5, -30);
     stepSeconds(offRunway, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: offRunway.onGround ? 0 : 0.1 }));
 
