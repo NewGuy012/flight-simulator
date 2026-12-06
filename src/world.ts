@@ -1,7 +1,14 @@
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { getAircraftDef, type AircraftId } from './aircraft';
+import { createEffectsManager, createSidewinderVisual } from './effects';
 import { clamp, DEG2RAD, RAD2DEG, wrapAngleRad, wrapCoord } from './math';
 import { GEAR_HEIGHT, type ControlInput, type FlightState } from './physics';
+import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
   getAimOffset,
@@ -11,19 +18,35 @@ import {
   WORLD_SIZE,
   type AirfieldDef,
 } from './terrain';
+import { createProceduralTextures } from './textures';
+import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type GraphicsQuality = 'high' | 'fast';
+
+export interface ProjectedScreenPoint {
+  x: number; // viewport CSS pixels from left
+  y: number; // viewport CSS pixels from top
+  visible: boolean; // in front of camera and inside viewport
+  inFront: boolean;
+}
 
 export interface WorldUpdateOptions {
   input?: ControlInput;
   timeOfDay?: TimeOfDay;
   snapCamera?: boolean;
+  weapons?: WeaponSystemState;
+  weaponEvents?: readonly WeaponEvent[];
+  windVector?: THREE.Vector3;
+  quality?: GraphicsQuality;
 }
 
 export interface WorldView {
   update(state: FlightState, cameraMode: CameraMode, dt: number, opts?: WorldUpdateOptions): void;
   resetCameraLook(immediate?: boolean): void;
+  resetEffects(): void;
+  projectToScreen(worldPos: THREE.Vector3, out: ProjectedScreenPoint): void;
   resize(width: number, height: number): void;
   dispose(): void;
 }
@@ -37,8 +60,10 @@ export interface CameraLookState {
   recentering: boolean;
 }
 
-const TERRAIN_SEGS = 120;
+const TERRAIN_SEGS = 168;
 const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
+const SHADOW_EXTENT = 95;
+const SHADOW_TEXEL = (SHADOW_EXTENT * 2) / 2048;
 const PAPI_THRESHOLDS = [2.5, 2.83, 3.17, 3.5] as const;
 
 const PAPI_COLORS: Record<PapiLightState, number> = {
@@ -131,10 +156,23 @@ interface AirfieldVisual {
   def: AirfieldDef;
   primaryPapiMats: THREE.MeshBasicMaterial[];
   reciprocalPapiMats: THREE.MeshBasicMaterial[];
+  primaryPapiHalos: THREE.SpriteMaterial[];
+  reciprocalPapiHalos: THREE.SpriteMaterial[];
+  windsockPivot: THREE.Group;
+  windsockCone: THREE.Mesh;
+  beaconGroup: THREE.Group | null;
 }
 
 interface TimePreset {
-  sky: number;
+  skySunDir: [number, number, number];
+  lightDir: [number, number, number];
+  turbidity: number;
+  rayleigh: number;
+  mieCoefficient: number;
+  mieDirectionalG: number;
+  cloudCoverage: number;
+  cloudDensity: number;
+  showSunDisc: number;
   fog: number;
   fogDensity: number;
   hemiSky: number;
@@ -142,50 +180,114 @@ interface TimePreset {
   hemiIntensity: number;
   sunColor: number;
   sunIntensity: number;
-  sunPos: [number, number, number];
-  oceanColor: number;
+  envIntensity: number;
+  oceanDeep: number;
+  oceanShallow: number;
+  oceanSky: number;
+  oceanHorizon: number;
+  oceanGlitter: number;
+  cloudTop: number;
+  cloudMid: number;
+  cloudBase: number;
+  cloudOpacity: number;
   landingLight: number;
+  windowGlow: number;
+  runwayGlowBoost: number;
 }
 
 const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
   day: {
-    sky: 0x8bc8eb,
-    fog: 0x8bc8eb,
-    fogDensity: 0.00034,
+    skySunDir: [0.52, 0.72, 0.38],
+    lightDir: [0.52, 0.72, 0.38],
+    turbidity: 2.2,
+    rayleigh: 1.05,
+    mieCoefficient: 0.0045,
+    mieDirectionalG: 0.82,
+    cloudCoverage: 0.34,
+    cloudDensity: 0.42,
+    showSunDisc: 1,
+    fog: 0xa2cde8,
+    fogDensity: 0.00027,
     hemiSky: 0xdff2ff,
-    hemiGround: 0x475e3c,
-    hemiIntensity: 0.9,
+    hemiGround: 0x3b4d30,
+    hemiIntensity: 0.78,
     sunColor: 0xfff5e4,
-    sunIntensity: 1.35,
-    sunPos: [600, 950, 420],
-    oceanColor: 0x1c628f,
+    sunIntensity: 2.25,
+    envIntensity: 0.92,
+    oceanDeep: 0x0b3a5b,
+    oceanShallow: 0x156e91,
+    oceanSky: 0x5ca4da,
+    oceanHorizon: 0xb7dcf2,
+    oceanGlitter: 1.0,
+    cloudTop: 0xffffff,
+    cloudMid: 0xe6eff8,
+    cloudBase: 0xb7c9dc,
+    cloudOpacity: 0.62,
     landingLight: 0,
+    windowGlow: 0.15,
+    runwayGlowBoost: 0.3,
   },
   sunset: {
-    sky: 0xe88d5d,
-    fog: 0xd97d54,
-    fogDensity: 0.00042,
-    hemiSky: 0xffc699,
-    hemiGround: 0x3b2d2e,
-    hemiIntensity: 0.65,
-    sunColor: 0xff8c42,
-    sunIntensity: 1.1,
-    sunPos: [-950, 180, -320],
-    oceanColor: 0x264869,
-    landingLight: 1.2,
+    skySunDir: [-0.86, 0.095, -0.35],
+    lightDir: [-0.86, 0.16, -0.35],
+    turbidity: 8.5,
+    rayleigh: 2.75,
+    mieCoefficient: 0.008,
+    mieDirectionalG: 0.86,
+    cloudCoverage: 0.42,
+    cloudDensity: 0.46,
+    showSunDisc: 1,
+    fog: 0xc9764e,
+    fogDensity: 0.00033,
+    hemiSky: 0xffb380,
+    hemiGround: 0x2d2326,
+    hemiIntensity: 0.55,
+    sunColor: 0xff8a3c,
+    sunIntensity: 1.9,
+    envIntensity: 0.85,
+    oceanDeep: 0x0f273c,
+    oceanShallow: 0x26536b,
+    oceanSky: 0x624d6e,
+    oceanHorizon: 0xdf8252,
+    oceanGlitter: 1.4,
+    cloudTop: 0xffc08c,
+    cloudMid: 0xd67c6a,
+    cloudBase: 0x5f4d68,
+    cloudOpacity: 0.66,
+    landingLight: 1.4,
+    windowGlow: 1.6,
+    runwayGlowBoost: 1.0,
   },
   night: {
-    sky: 0x070d1a,
+    skySunDir: [-0.4, -0.22, -0.5],
+    lightDir: [-0.4, 0.72, -0.5],
+    turbidity: 2.0,
+    rayleigh: 0.6,
+    mieCoefficient: 0.003,
+    mieDirectionalG: 0.75,
+    cloudCoverage: 0.18,
+    cloudDensity: 0.28,
+    showSunDisc: 0,
     fog: 0x070d1a,
-    fogDensity: 0.00046,
-    hemiSky: 0x1e293b,
-    hemiGround: 0x0b1120,
-    hemiIntensity: 0.35,
-    sunColor: 0x7dd3fc,
-    sunIntensity: 0.25,
-    sunPos: [-400, 700, -500],
-    oceanColor: 0x081a2c,
-    landingLight: 4.5,
+    fogDensity: 0.00038,
+    hemiSky: 0x1e2d48,
+    hemiGround: 0x090f1d,
+    hemiIntensity: 0.42,
+    sunColor: 0x93c5fd,
+    sunIntensity: 0.55,
+    envIntensity: 0.52,
+    oceanDeep: 0x040d18,
+    oceanShallow: 0x0a2138,
+    oceanSky: 0x0b162a,
+    oceanHorizon: 0x13223b,
+    oceanGlitter: 0.45,
+    cloudTop: 0x475569,
+    cloudMid: 0x273549,
+    cloudBase: 0x141d2e,
+    cloudOpacity: 0.45,
+    landingLight: 4.8,
+    windowGlow: 2.2,
+    runwayGlowBoost: 1.6,
   },
 };
 
@@ -204,9 +306,13 @@ function addMesh(
   x: number,
   y: number,
   z: number,
+  castShadow = false,
+  receiveShadow = false,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
   parent.add(mesh);
   return mesh;
 }
@@ -220,14 +326,16 @@ function addBox(
   x: number,
   y: number,
   z: number,
+  castShadow = false,
+  receiveShadow = false,
 ): THREE.Mesh {
-  return addMesh(parent, new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+  return addMesh(parent, new THREE.BoxGeometry(w, h, d), mat, x, y, z, castShadow, receiveShadow);
 }
 
 function setElevationColor(y: number, x: number, z: number, color: THREE.Color): void {
-  if (y < 1.5) color.setHex(0xcab88c);
-  else if (y < 24) color.setHex(0x4b7740);
-  else if (y < 95) color.setHex(0x365b36);
+  if (y < 2.2) color.setHex(0xcab88c);
+  else if (y < 28) color.setHex(0x4b7740);
+  else if (y < 98) color.setHex(0x365b36);
   else if (y < 175) color.setHex(0x6d7076);
   else color.setHex(0xeef4f8);
   color.multiplyScalar(0.92 + 0.08 * Math.sin(x * 0.03 + z * 0.025));
@@ -250,10 +358,16 @@ function createTerrainUpdater(): {
   const colAttr = new THREE.BufferAttribute(colors, 3);
   geom.setAttribute('color', colAttr);
 
-  const mesh = new THREE.Mesh(
-    geom,
-    new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
-  );
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.0,
+    envMapIntensity: 0.45,
+  });
+  enhanceTerrainMaterial(mat);
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.receiveShadow = true;
 
   const tmpColor = new THREE.Color();
   let anchorX = 0;
@@ -298,8 +412,8 @@ function createTrees(): THREE.Group {
   const rand = createRng(1337);
 
   const boxes = [
-    { cx: 0, cz: 0, rx: 1650, rz: 1650, count: 420 },
-    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 900, rz: 800, count: 160 },
+    { cx: 0, cz: 0, rx: 1650, rz: 1650, count: 480 },
+    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 900, rz: 800, count: 180 },
   ];
 
   for (const box of boxes) {
@@ -324,23 +438,37 @@ function createTrees(): THREE.Group {
       }
       if (!clear) continue;
 
-      candidates.push({ x, y, z, scale: 0.75 + rand() * 0.75 });
+      candidates.push({ x, y, z, scale: 0.72 + rand() * 0.8 });
       placed++;
     }
   }
 
   const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.32, 0.52, 3.2, 5),
-    new THREE.MeshLambertMaterial({ color: 0x5c3a21 }),
+    new THREE.CylinderGeometry(0.28, 0.48, 3.2, 6),
+    new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92, metalness: 0 }),
     candidates.length,
   );
-  const crowns = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(2.5, 8.6, 6),
-    new THREE.MeshLambertMaterial({ color: 0x244a2a, flatShading: true }),
+  const lowerCrowns = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(2.6, 5.8, 7),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 }),
+    candidates.length,
+  );
+  const upperCrowns = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(1.9, 5.2, 7),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 }),
     candidates.length,
   );
 
+  trunks.castShadow = true;
+  lowerCrowns.castShadow = true;
+  lowerCrowns.receiveShadow = true;
+  upperCrowns.castShadow = true;
+  upperCrowns.receiveShadow = true;
+
+  const palette = [0x1f4527, 0x26522e, 0x2f5e35, 0x1b3b23];
   const dummy = new THREE.Object3D();
+  const c = new THREE.Color();
+
   candidates.forEach((t, i) => {
     dummy.position.set(t.x, t.y + 1.6 * t.scale, t.z);
     dummy.scale.setScalar(t.scale);
@@ -348,114 +476,301 @@ function createTrees(): THREE.Group {
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 6.4 * t.scale, t.z);
+    dummy.position.set(t.x, t.y + 4.8 * t.scale, t.z);
     dummy.updateMatrix();
-    crowns.setMatrixAt(i, dummy.matrix);
+    lowerCrowns.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(t.x, t.y + 7.6 * t.scale, t.z);
+    dummy.updateMatrix();
+    upperCrowns.setMatrixAt(i, dummy.matrix);
+
+    c.setHex(palette[i % palette.length]);
+    c.multiplyScalar(0.88 + 0.24 * ((i * 37) % 10) / 10);
+    lowerCrowns.setColorAt(i, c);
+    c.multiplyScalar(1.08);
+    upperCrowns.setColorAt(i, c);
   });
 
-  group.add(trunks, crowns);
+  group.add(trunks, lowerCrowns, upperCrowns);
   return group;
 }
 
-function createAirfieldGroup(af: AirfieldDef): { group: THREE.Group; visual: AirfieldVisual } {
+function createAirfieldGroup(
+  af: AirfieldDef,
+  textures: ReturnType<typeof createProceduralTextures>,
+  windowMat: THREE.MeshStandardMaterial,
+  edgeLightMaterials: { white: THREE.MeshBasicMaterial; green: THREE.MeshBasicMaterial; red: THREE.MeshBasicMaterial },
+): { group: THREE.Group; visual: AirfieldVisual } {
   const group = new THREE.Group();
   group.position.set(af.cx, af.elevation, af.cz);
   group.rotation.y = -af.headingDeg * DEG2RAD;
 
-  addBox(group, af.width, 0.08, af.length, new THREE.MeshLambertMaterial({ color: 0x262a30 }), 0, 0.02, 0);
+  const rwyMat = new THREE.MeshStandardMaterial({
+    map: textures.runwayAlbedo,
+    bumpMap: textures.runwayBump,
+    bumpScale: 0.06,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  const runwayBase = addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, 0.01, 0, false, true);
+  runwayBase.receiveShadow = true;
 
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+  const deckGeo = new THREE.PlaneGeometry(af.width, af.length);
+  deckGeo.rotateX(-Math.PI / 2);
+  const uv = deckGeo.attributes.uv;
+  const repeatY = Math.max(4, Math.round(af.length / 40));
+  for (let i = 0; i < uv.count; i++) {
+    uv.setY(i, i < 2 ? repeatY : 0);
+  }
+  uv.needsUpdate = true;
+  addMesh(group, deckGeo, rwyMat, 0, 0.055, 0, false, true);
+
+  // Rubber touchdown skid marks at both runway aiming points
+  const skidMat = new THREE.MeshBasicMaterial({
+    map: textures.runwaySkid,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const skidGeo = new THREE.PlaneGeometry(af.width * 0.65, 90);
+  skidGeo.rotateX(-Math.PI / 2);
+  const aimZ = getAimOffset(af);
+  addMesh(group, skidGeo, skidMat, 0, 0.062, aimZ);
+  const recSkid = addMesh(group, skidGeo, skidMat, 0, 0.062, -aimZ);
+  recSkid.rotation.y = Math.PI;
+
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78, metalness: 0 });
   const dashGeo = new THREE.PlaneGeometry(0.9, 18);
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
-    addMesh(group, dashGeo, stripeMat, 0, 0.07, z);
+    addMesh(group, dashGeo, stripeMat, 0, 0.072, z, false, true);
   }
 
   const keyGeo = new THREE.PlaneGeometry(1.5, 20);
   keyGeo.rotateX(-Math.PI / 2);
   for (const endZ of [-af.length / 2 + 24, af.length / 2 - 24]) {
     for (let x = -(af.width / 2 - 5); x <= af.width / 2 - 5; x += 4) {
-      if (Math.abs(x) >= 1) addMesh(group, keyGeo, stripeMat, x, 0.07, endZ);
+      if (Math.abs(x) >= 1) addMesh(group, keyGeo, stripeMat, x, 0.072, endZ, false, true);
     }
   }
 
-  const edgeGeo = new THREE.BoxGeometry(0.65, 0.45, 0.65);
-  const whiteLight = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
-  const greenLight = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-  const redLight = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const edgeGeo = new THREE.BoxGeometry(0.6, 0.42, 0.6);
+  const whiteHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0xffe4b5,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const greenHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0x22c55e,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const redHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   for (let z = -af.length / 2; z <= af.length / 2; z += 80) {
     for (const side of [-1, 1]) {
-      addMesh(group, edgeGeo, whiteLight, side * (af.width / 2 + 1), 0.25, z);
+      const lx = side * (af.width / 2 + 1);
+      addMesh(group, edgeGeo, edgeLightMaterials.white, lx, 0.25, z);
+      const halo = new THREE.Sprite(whiteHaloMat);
+      halo.position.set(lx, 0.45, z);
+      halo.scale.setScalar(3.4);
+      group.add(halo);
     }
   }
   for (let x = -af.width / 2; x <= af.width / 2; x += 6) {
-    addMesh(group, edgeGeo, greenLight, x, 0.3, af.length / 2 + 1);
-    addMesh(group, edgeGeo, redLight, x, 0.3, -af.length / 2 - 1);
+    addMesh(group, edgeGeo, edgeLightMaterials.green, x, 0.3, af.length / 2 + 1);
+    const gh = new THREE.Sprite(greenHaloMat);
+    gh.position.set(x, 0.48, af.length / 2 + 1);
+    gh.scale.setScalar(3.6);
+    group.add(gh);
+
+    addMesh(group, edgeGeo, edgeLightMaterials.red, x, 0.3, -af.length / 2 - 1);
+    const rh = new THREE.Sprite(redHaloMat);
+    rh.position.set(x, 0.48, -af.length / 2 - 1);
+    rh.scale.setScalar(3.6);
+    group.add(rh);
   }
 
-  // Dual-end ICAO PAPI bars on pilot's left of each aiming point
+  // Dual-end ICAO PAPI bars on pilot's left of each aiming point + glow halos
   const papiGeo = new THREE.BoxGeometry(1.6, 1.0, 1.4);
   const primaryPapiMats: THREE.MeshBasicMaterial[] = [];
   const reciprocalPapiMats: THREE.MeshBasicMaterial[] = [];
-  const aimZ = getAimOffset(af);
-  for (const [sign, zPos, initColor, mats] of [
-    [-1, aimZ, PAPI_COLORS.red, primaryPapiMats],
-    [1, -aimZ, PAPI_COLORS.off, reciprocalPapiMats],
+  const primaryPapiHalos: THREE.SpriteMaterial[] = [];
+  const reciprocalPapiHalos: THREE.SpriteMaterial[] = [];
+  for (const [sign, zPos, initColor, mats, halos] of [
+    [-1, aimZ, PAPI_COLORS.red, primaryPapiMats, primaryPapiHalos],
+    [1, -aimZ, PAPI_COLORS.off, reciprocalPapiMats, reciprocalPapiHalos],
   ] as const) {
     for (let i = 0; i < 4; i++) {
+      const px = sign * (af.width / 2 + 6.5 + (3 - i) * 3.4);
       const mat = new THREE.MeshBasicMaterial({ color: initColor });
-      addMesh(group, papiGeo, mat, sign * (af.width / 2 + 6.5 + (3 - i) * 3.4), 0.55, zPos);
+      addMesh(group, papiGeo, mat, px, 0.55, zPos);
       mats.push(mat);
+
+      const hMat = new THREE.SpriteMaterial({
+        map: textures.glowHalo,
+        color: initColor,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(hMat);
+      halo.position.set(px, 0.7, zPos);
+      halo.scale.setScalar(5.5);
+      group.add(halo);
+      halos.push(hMat);
     }
   }
 
+  // Windsock near runway midfield edge
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.5 });
+  const sockMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65, metalness: 0.05 });
+  const wsX = -(af.width / 2 + 12);
+  const wsZ = -80;
+  addMesh(group, new THREE.CylinderGeometry(0.08, 0.1, 4.5, 8), poleMat, wsX, 2.25, wsZ, true, false);
+  const windsockPivot = new THREE.Group();
+  windsockPivot.position.set(wsX, 4.4, wsZ);
+  const sockGeo = new THREE.ConeGeometry(0.38, 2.2, 10, 1, true);
+  sockGeo.rotateX(Math.PI / 2);
+  sockGeo.translate(0, 0, 1.1);
+  const windsockCone = new THREE.Mesh(sockGeo, sockMat);
+  windsockCone.castShadow = true;
+  windsockPivot.add(windsockCone);
+  group.add(windsockPivot);
+
+  let beaconGroup: THREE.Group | null = null;
   if (af.hasTower) {
-    const towerMat = new THREE.MeshLambertMaterial({ color: 0xd8dee9 });
-    const glassMat = new THREE.MeshLambertMaterial({ color: 0x1e3a5f });
-    const hangarMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
-    addBox(group, 6, 22, 6, towerMat, 62, 11, 160);
-    addMesh(group, new THREE.CylinderGeometry(5.5, 4.5, 4.5, 8), glassMat, 62, 24, 160);
-    addBox(group, 28, 10, 34, hangarMat, 68, 5, 220);
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.72, metalness: 0.08 });
+    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.35 });
+    addBox(group, 6, 22, 6, towerMat, 62, 11, 160, true, true);
+    addMesh(group, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, 62, 24, 160, true, false);
+    addMesh(group, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, 62, 26.3, 160, true, true);
+    addBox(group, 28, 10, 34, hangarMat, 68, 5, 220, true, true);
+
+    // Rotating dual-lens green/white airport beacon
+    beaconGroup = new THREE.Group();
+    beaconGroup.position.set(62, 27.3, 160);
+    const greenLens = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    greenLens.color.setRGB(0.6, 3.0, 1.1);
+    const whiteLens = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    whiteLens.color.setRGB(3.0, 3.0, 2.6);
+    addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), greenLens, 0, 0, 0.5);
+    addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), whiteLens, 0, 0, -0.5);
+    group.add(beaconGroup);
   } else {
-    addBox(group, 12, 4.5, 10, new THREE.MeshLambertMaterial({ color: 0x94a3b8 }), af.width / 2 + 16, 2.25, 40);
+    addBox(
+      group,
+      12,
+      4.5,
+      10,
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72, metalness: 0.2 }),
+      af.width / 2 + 16,
+      2.25,
+      40,
+      true,
+      true,
+    );
   }
 
-  return { group, visual: { def: af, primaryPapiMats, reciprocalPapiMats } };
+  return {
+    group,
+    visual: {
+      def: af,
+      primaryPapiMats,
+      reciprocalPapiMats,
+      primaryPapiHalos,
+      reciprocalPapiHalos,
+      windsockPivot,
+      windsockCone,
+      beaconGroup,
+    },
+  };
 }
 
-function createClouds(): { group: THREE.Group; clusters: THREE.Group[] } {
+function createClouds(cloudPuff: THREE.CanvasTexture): {
+  group: THREE.Group;
+  clusters: THREE.Group[];
+  topMat: THREE.SpriteMaterial;
+  midMat: THREE.SpriteMaterial;
+  baseMat: THREE.SpriteMaterial;
+} {
   const group = new THREE.Group();
   const clusters: THREE.Group[] = [];
-  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
-  const puffMat = new THREE.MeshLambertMaterial({
+
+  const topMat = new THREE.SpriteMaterial({
+    map: cloudPuff,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.84,
-    flatShading: true,
+    opacity: 0.62,
+    depthWrite: false,
+    fog: true,
+  });
+  const midMat = new THREE.SpriteMaterial({
+    map: cloudPuff,
+    color: 0xe6eff8,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    fog: true,
+  });
+  const baseMat = new THREE.SpriteMaterial({
+    map: cloudPuff,
+    color: 0xb7c9dc,
+    transparent: true,
+    opacity: 0.58,
+    depthWrite: false,
+    fog: true,
   });
 
   const rand = createRng(42);
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 38; i++) {
     const cluster = new THREE.Group();
-    const puffs = 3 + Math.floor(rand() * 3);
+    const puffs = 6 + Math.floor(rand() * 4);
     for (let p = 0; p < puffs; p++) {
-      const puff = addMesh(cluster, puffGeo, puffMat, (rand() - 0.5) * 45, (rand() - 0.5) * 8, (rand() - 0.5) * 35);
-      puff.scale.set(24 + rand() * 30, 10 + rand() * 10, 20 + rand() * 26);
+      const yOff = (rand() - 0.35) * 26;
+      const mat = yOff > 8 ? topMat : yOff > -4 ? midMat : baseMat;
+      const puff = new THREE.Sprite(mat);
+      puff.position.set((rand() - 0.5) * 90, yOff, (rand() - 0.5) * 70);
+      const sx = 68 + rand() * 72;
+      const sy = 32 + rand() * 28;
+      puff.scale.set(sx, sy, 1);
+      cluster.add(puff);
     }
-    cluster.position.set((rand() - 0.5) * 3600, 270 + rand() * 210, (rand() - 0.5) * 3600);
+    cluster.position.set((rand() - 0.5) * 3800, 290 + rand() * 230, (rand() - 0.5) * 3800);
     group.add(cluster);
     clusters.push(cluster);
   }
 
-  return { group, clusters };
+  return { group, clusters, topMat, midMat, baseMat };
 }
 
 interface AircraftVisual {
   root: THREE.Group;
   cabinHideable: THREE.Object3D[];
   landingLight: THREE.SpotLight;
-  updateVisuals(state: FlightState, input: ControlInput | undefined, dt: number, elapsed: number): void;
+  missileSlots: THREE.Group[];
+  updateVisuals(
+    state: FlightState,
+    input: ControlInput | undefined,
+    dt: number,
+    elapsed: number,
+    weapons?: WeaponSystemState,
+    inCockpit?: boolean,
+  ): void;
 }
 
 function createExtrudedHorizontal(points: readonly (readonly [number, number])[], thickness: number): THREE.ExtrudeGeometry {
@@ -484,30 +799,46 @@ function createExtrudedVertical(points: readonly (readonly [number, number])[], 
   return geo;
 }
 
-function createPropModel(): AircraftVisual {
+function createPropModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
 
-  const white = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
-  const accent = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
-  const surfaceMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const glass = new THREE.MeshLambertMaterial({ color: 0x334155, transparent: true, opacity: 0.72 });
+  const white = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.42,
+    metalness: 0.14,
+    bumpMap: textures.aircraftPanelBump,
+    bumpScale: 0.015,
+    roughnessMap: textures.aircraftPanelRoughness,
+  });
+  const accent = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.12 });
+  const surfaceMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.18 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.65 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.9 });
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x334155,
+    roughness: 0.08,
+    metalness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    transparent: true,
+    opacity: 0.58,
+  });
 
-  addBox(root, 0.96, 0.78, 1.4, white, 0, -0.04, -1.75);
-  addBox(root, 1.0, 0.14, 1.42, accent, 0, -0.08, -1.75);
+  addBox(root, 0.96, 0.78, 1.4, white, 0, -0.04, -1.75, true, true);
+  addBox(root, 1.0, 0.14, 1.42, accent, 0, -0.08, -1.75, true, true);
 
-  cabinHideable.push(addBox(root, 1.05, 0.96, 2.0, white, 0, 0.06, -0.05));
-  const windshield = addBox(root, 0.94, 0.45, 0.9, glass, 0, 0.42, -0.92);
+  cabinHideable.push(addBox(root, 1.05, 0.96, 2.0, white, 0, 0.06, -0.05, true, true));
+  const windshield = addBox(root, 0.94, 0.45, 0.9, glass, 0, 0.42, -0.92, false, false);
   windshield.rotation.x = -0.38;
   cabinHideable.push(windshield);
 
-  const tailCone = addMesh(root, new THREE.CylinderGeometry(0.2, 0.48, 2.4, 8), white, 0, 0.04, 2.1);
+  const tailCone = addMesh(root, new THREE.CylinderGeometry(0.2, 0.48, 2.4, 10), white, 0, 0.04, 2.1, true, true);
   tailCone.rotation.x = Math.PI / 2;
   cabinHideable.push(tailCone);
 
-  addBox(root, 10.4, 0.14, 1.35, white, 0, 0.68, -0.25);
-  addBox(root, 10.42, 0.15, 0.22, accent, 0, 0.68, -0.78);
+  addBox(root, 10.4, 0.14, 1.35, white, 0, 0.68, -0.25, true, true);
+  addBox(root, 10.42, 0.15, 0.22, accent, 0, 0.68, -0.78, true, true);
 
   function createTrailingHinge(
     width: number,
@@ -519,7 +850,7 @@ function createPropModel(): AircraftVisual {
   ): THREE.Group {
     const pivot = new THREE.Group();
     pivot.position.set(x, y, z);
-    addBox(pivot, width, 0.08, chord, mat, 0, 0, chord / 2);
+    addBox(pivot, width, 0.08, chord, mat, 0, 0, chord / 2, true, true);
     root.add(pivot);
     return pivot;
   }
@@ -530,35 +861,43 @@ function createPropModel(): AircraftVisual {
   const rightAileron = createTrailingHinge(2.1, 0.3, 3.9, 0.66, 0.42, surfaceMat);
 
   const navGeo = new THREE.SphereGeometry(0.08, 8, 8);
-  addMesh(root, navGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }), -5.2, 0.68, -0.4);
-  addMesh(root, navGeo, new THREE.MeshBasicMaterial({ color: 0x22c55e }), 5.2, 0.68, -0.4);
+  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  redNavMat.color.setRGB(2.4, 0.25, 0.2);
+  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  greenNavMat.color.setRGB(0.25, 2.3, 0.6);
+  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  strobeMat.color.setRGB(3.5, 3.5, 3.5);
 
-  addBox(root, 0.1, 1.25, 0.72, accent, 0, 0.68, 2.75);
+  addMesh(root, navGeo, redNavMat, -5.2, 0.68, -0.4);
+  addMesh(root, navGeo, greenNavMat, 5.2, 0.68, -0.4);
+  const tailStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 1.34, 3.15);
+
+  addBox(root, 0.1, 1.25, 0.72, accent, 0, 0.68, 2.75, true, true);
   const rudder = new THREE.Group();
   rudder.position.set(0, 0.68, 3.11);
-  addBox(rudder, 0.08, 1.18, 0.36, white, 0, 0, 0.18);
+  addBox(rudder, 0.08, 1.18, 0.36, white, 0, 0, 0.18, true, true);
   root.add(rudder);
 
-  addBox(root, 3.2, 0.1, 0.56, white, 0, 0.16, 2.78);
+  addBox(root, 3.2, 0.1, 0.56, white, 0, 0.16, 2.78, true, true);
   const elevator = createTrailingHinge(3.1, 0.3, 0, 0.16, 3.06, surfaceMat);
 
-  const strutGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.95, 6);
-  const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10);
+  const strutGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.95, 8);
+  const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12);
   wheelGeo.rotateZ(Math.PI / 2);
   for (const [x, z] of [
     [0, -1.75],
     [-0.95, 0.15],
     [0.95, 0.15],
   ] as const) {
-    addMesh(root, strutGeo, dark, x, -0.75, z);
-    addMesh(root, wheelGeo, dark, x, -GEAR_HEIGHT + 0.22, z);
+    addMesh(root, strutGeo, dark, x, -0.75, z, true, false);
+    addMesh(root, wheelGeo, dark, x, -GEAR_HEIGHT + 0.22, z, true, false);
   }
 
   const propeller = new THREE.Group();
   propeller.position.set(0, -0.02, -2.52);
-  const spinner = addMesh(propeller, new THREE.ConeGeometry(0.18, 0.34, 10), accent, 0, 0, 0);
+  const spinner = addMesh(propeller, new THREE.ConeGeometry(0.18, 0.34, 12), chrome, 0, 0, 0, true, false);
   spinner.rotation.x = -Math.PI / 2;
-  addBox(propeller, 1.9, 0.11, 0.04, dark, 0, 0, 0.02);
+  addBox(propeller, 1.9, 0.11, 0.04, dark, 0, 0, 0.02, true, false);
   root.add(propeller);
 
   const landingLight = new THREE.SpotLight(0xfffbeb, 0, 240, Math.PI / 7, 0.45, 1.1);
@@ -573,9 +912,11 @@ function createPropModel(): AircraftVisual {
     root,
     cabinHideable,
     landingLight,
-    updateVisuals(state, input, dt): void {
+    missileSlots: [],
+    updateVisuals(state, input, dt, elapsed): void {
       const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
+      tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
 
       const pitchDefl = input?.pitch ?? 0;
       const rollDefl = input?.roll ?? 0;
@@ -590,66 +931,81 @@ function createPropModel(): AircraftVisual {
   };
 }
 
-function createJetModel(): AircraftVisual {
+function createJetModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
-  const jetGearHeight = getAircraftDef('jet').gearHeight;
+  const jetDef = getAircraftDef('jet');
+  const jetGearHeight = jetDef.gearHeight;
 
-  const bodyLight = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
-  const bodyMid = new THREE.MeshLambertMaterial({ color: 0x64748b });
-  const radomeMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const darkMetal = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
-  const brakeInnerMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
-  const missileMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-  const canopyMat = new THREE.MeshPhongMaterial({
+  const bodyLight = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.44,
+    metalness: 0.34,
+    bumpMap: textures.aircraftPanelBump,
+    bumpScale: 0.02,
+    roughnessMap: textures.aircraftPanelRoughness,
+  });
+  const bodyMid = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.48,
+    metalness: 0.38,
+    bumpMap: textures.aircraftPanelBump,
+    bumpScale: 0.02,
+  });
+  const radomeMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.52, metalness: 0.2 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.15 });
+  const brakeInnerMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5, metalness: 0.15 });
+  const missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.25 });
+  const canopyMat = new THREE.MeshPhysicalMaterial({
     color: 0x3b6380,
-    emissive: 0x162436,
-    shininess: 110,
+    emissive: 0x102030,
+    roughness: 0.06,
+    metalness: 0.1,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    reflectivity: 0.95,
     transparent: true,
-    opacity: 0.74,
+    opacity: 0.65,
   });
   const hudGlassMat = new THREE.MeshBasicMaterial({
     color: 0x4ade80,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.2,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
 
-  // Sleek needle radome nose + pitot boom (visible ahead of cockpit)
-  const nose = addMesh(root, new THREE.ConeGeometry(0.56, 2.55, 12), radomeMat, 0, -0.05, -6.18);
+  // Sleek needle radome nose + pitot boom
+  const nose = addMesh(root, new THREE.ConeGeometry(0.56, 2.55, 16), radomeMat, 0, -0.05, -6.18, true, true);
   nose.rotation.x = -Math.PI / 2;
   const pitot = addMesh(root, new THREE.CylinderGeometry(0.022, 0.032, 0.75, 6), darkMetal, 0, -0.05, -7.75);
   pitot.rotation.x = -Math.PI / 2;
 
-  // Forward fuselage ahead of canopy
-  const fwdBody = addMesh(root, new THREE.CylinderGeometry(0.56, 0.72, 2.35, 12), bodyLight, 0, -0.02, -3.73);
+  const fwdBody = addMesh(root, new THREE.CylinderGeometry(0.56, 0.72, 2.35, 16), bodyLight, 0, -0.02, -3.73, true, true);
   fwdBody.rotation.x = -Math.PI / 2;
   fwdBody.scale.set(1.06, 1, 0.9);
 
-  // Center blended fuselage + aft taper (hidden in cockpit camera)
-  const midBody = addMesh(root, new THREE.CylinderGeometry(0.74, 0.78, 5.2, 12), bodyLight, 0, -0.04, 0.05);
+  const midBody = addMesh(root, new THREE.CylinderGeometry(0.74, 0.78, 5.2, 16), bodyLight, 0, -0.04, 0.05, true, true);
   midBody.rotation.x = -Math.PI / 2;
   midBody.scale.set(1.18, 1, 0.86);
   cabinHideable.push(midBody);
 
-  const aftBody = addMesh(root, new THREE.CylinderGeometry(0.78, 0.56, 2.15, 12), bodyMid, 0, -0.02, 3.72);
+  const aftBody = addMesh(root, new THREE.CylinderGeometry(0.78, 0.56, 2.15, 16), bodyMid, 0, -0.02, 3.72, true, true);
   aftBody.rotation.x = -Math.PI / 2;
   aftBody.scale.set(1.12, 1, 0.88);
   cabinHideable.push(aftBody);
 
-  // Dorsal spine behind canopy
-  const spine = addBox(root, 0.48, 0.34, 5.4, bodyMid, 0, 0.5, 1.35);
+  const spine = addBox(root, 0.48, 0.34, 5.4, bodyMid, 0, 0.5, 1.35, true, true);
   cabinHideable.push(spine);
 
   // Ventral chin air intake
-  addBox(root, 0.92, 0.44, 3.8, bodyLight, 0, -0.58, -1.65);
+  addBox(root, 0.92, 0.44, 3.8, bodyLight, 0, -0.58, -1.65, true, true);
   addBox(root, 0.84, 0.34, 0.14, darkMetal, 0, -0.58, -3.56);
-  addBox(root, 0.96, 0.08, 0.55, bodyMid, 0, -0.35, -3.55);
+  addBox(root, 0.96, 0.08, 0.55, bodyMid, 0, -0.35, -3.55, true, true);
 
   // Frameless bubble canopy, cockpit coaming, HUD glass & headrest
-  const canopy = addMesh(root, new THREE.SphereGeometry(0.6, 14, 10), canopyMat, 0, 0.5, -2.55);
+  const canopy = addMesh(root, new THREE.SphereGeometry(0.6, 18, 12), canopyMat, 0, 0.5, -2.55, true, false);
   canopy.scale.set(0.92, 0.78, 2.85);
   cabinHideable.push(canopy);
   cabinHideable.push(addBox(root, 0.32, 0.44, 0.18, darkMetal, 0, 0.54, -2.0));
@@ -676,17 +1032,15 @@ function createJetModel(): AircraftVisual {
     ],
     0.12,
   );
-  addMesh(root, wingGeo, bodyLight, 0, 0.02, 0);
+  addMesh(root, wingGeo, bodyLight, 0, 0.02, 0, true, true);
 
-  // Squadron tactical amber accent markings on wings
   addBox(root, 0.55, 0.13, 0.78, accentMat, -4.45, 0.02, 1.48);
   addBox(root, 0.55, 0.13, 0.78, accentMat, 4.45, 0.02, 1.48);
 
-  // Animated trailing-edge flaps and flaperons/ailerons
   function createWingHinge(width: number, chord: number, x: number, mat: THREE.Material): THREE.Group {
     const pivot = new THREE.Group();
     pivot.position.set(x, 0.02, 1.95);
-    addBox(pivot, width, 0.08, chord, mat, 0, 0, chord / 2);
+    addBox(pivot, width, 0.08, chord, mat, 0, 0, chord / 2, true, true);
     root.add(pivot);
     return pivot;
   }
@@ -696,27 +1050,29 @@ function createJetModel(): AircraftVisual {
   const leftAileron = createWingHinge(1.98, 0.36, -3.65, bodyLight);
   const rightAileron = createWingHinge(1.98, 0.36, 3.65, bodyLight);
 
-  // Wingtip rails, AIM-9 Sidewinder missiles, and navigation lights
-  const missileBodyGeo = new THREE.CylinderGeometry(0.065, 0.065, 2.35, 8);
-  missileBodyGeo.rotateX(-Math.PI / 2);
-  const missileNoseGeo = new THREE.ConeGeometry(0.065, 0.28, 8);
-  missileNoseGeo.rotateX(-Math.PI / 2);
+  // Wingtip launch rails, 4 underwing pylons, 6 detachable AIM-9 missiles, and HDR nav lights
   const navGeo = new THREE.SphereGeometry(0.08, 8, 8);
+  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  redNavMat.color.setRGB(2.6, 0.25, 0.2);
+  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  greenNavMat.color.setRGB(0.25, 2.5, 0.65);
+  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  strobeMat.color.setRGB(3.6, 3.6, 3.6);
 
   for (const side of [-1, 1] as const) {
-    addBox(root, 0.08, 0.12, 1.85, darkMetal, side * 4.98, 0.02, 1.38);
-    addMesh(root, missileBodyGeo, missileMat, side * 5.08, 0.02, 1.15);
-    addMesh(root, missileNoseGeo, darkMetal, side * 5.08, 0.02, -0.16);
-    addBox(root, 0.28, 0.025, 0.24, darkMetal, side * 5.08, 0.02, 2.1);
-    addBox(root, 0.025, 0.28, 0.24, darkMetal, side * 5.08, 0.02, 2.1);
-    addMesh(
-      root,
-      navGeo,
-      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xef4444 : 0x22c55e }),
-      side * 5.08,
-      0.11,
-      0.85,
-    );
+    addBox(root, 0.08, 0.12, 1.85, darkMetal, side * 4.98, 0.02, 1.38, true, true);
+    addBox(root, 0.08, 0.24, 1.35, bodyMid, side * 3.35, -0.09, 1.0, true, true);
+    addBox(root, 0.08, 0.26, 1.55, bodyMid, side * 2.25, -0.1, 0.72, true, true);
+    addMesh(root, navGeo, side < 0 ? redNavMat : greenNavMat, side * 5.08, 0.11, 0.85);
+  }
+  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 3.28, 4.18);
+
+  const missileSlots: THREE.Group[] = [];
+  for (const hp of jetDef.missileHardpoints) {
+    const slot = createSidewinderVisual(missileMat, darkMetal, accentMat);
+    slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
+    root.add(slot);
+    missileSlots.push(slot);
   }
 
   // All-moving swept horizontal stabilators
@@ -740,8 +1096,8 @@ function createJetModel(): AircraftVisual {
     ],
     0.09,
   );
-  addMesh(elevator, leftStabGeo, bodyMid, 0, 0, 0);
-  addMesh(elevator, rightStabGeo, bodyMid, 0, 0, 0);
+  addMesh(elevator, leftStabGeo, bodyMid, 0, 0, 0, true, true);
+  addMesh(elevator, rightStabGeo, bodyMid, 0, 0, 0, true, true);
   root.add(elevator);
 
   // Tall swept vertical tail fin + squadron cap stripe + animated rudder
@@ -754,7 +1110,7 @@ function createJetModel(): AircraftVisual {
     ],
     0.13,
   );
-  addMesh(root, vTailGeo, bodyMid, 0, 0, 0);
+  addMesh(root, vTailGeo, bodyMid, 0, 0, 0, true, true);
   const tailCapGeo = createExtrudedVertical(
     [
       [3.52, 2.95],
@@ -764,7 +1120,7 @@ function createJetModel(): AircraftVisual {
     ],
     0.145,
   );
-  addMesh(root, tailCapGeo, accentMat, 0, 0, 0);
+  addMesh(root, tailCapGeo, accentMat, 0, 0, 0, true, false);
 
   const rudder = new THREE.Group();
   rudder.position.set(0, 0, 4.55);
@@ -777,20 +1133,18 @@ function createJetModel(): AircraftVisual {
     ],
     0.09,
   );
-  addMesh(rudder, rudderGeo, bodyLight, 0, 0, 0);
+  addMesh(rudder, rudderGeo, bodyLight, 0, 0, 0, true, true);
   root.add(rudder);
 
-  // Twin ventral strakes under aft fuselage
   for (const side of [-1, 1] as const) {
-    const strake = addBox(root, 0.06, 0.48, 1.65, bodyMid, side * 0.44, -0.56, 3.55);
+    const strake = addBox(root, 0.06, 0.48, 1.65, bodyMid, side * 0.44, -0.56, 3.55, true, false);
     strake.rotation.z = side * 0.42;
   }
 
-  // Split rear fuselage speedbrakes / airbrakes
   function createAirbrake(side: -1 | 1): THREE.Group {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.62, 0.02, 3.92);
-    addBox(pivot, 0.07, 0.34, 0.88, bodyMid, 0, 0, 0.44);
+    addBox(pivot, 0.07, 0.34, 0.88, bodyMid, 0, 0, 0.44, true, false);
     addBox(pivot, 0.02, 0.28, 0.78, brakeInnerMat, -side * 0.035, 0, 0.44);
     root.add(pivot);
     return pivot;
@@ -798,29 +1152,32 @@ function createJetModel(): AircraftVisual {
   const leftAirbrake = createAirbrake(-1);
   const rightAirbrake = createAirbrake(1);
 
-  // Exhaust nozzle + glowing inner turbine + dynamic afterburner plume & shock diamonds
-  const nozzle = addMesh(root, new THREE.CylinderGeometry(0.56, 0.45, 0.95, 12), darkMetal, 0, -0.02, 5.12);
+  // Exhaust nozzle + HDR glowing turbine + HDR afterburner plume & shock diamonds
+  const nozzle = addMesh(root, new THREE.CylinderGeometry(0.56, 0.45, 0.95, 14), darkMetal, 0, -0.02, 5.12, true, false);
   nozzle.rotation.x = -Math.PI / 2;
 
   const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  addMesh(root, new THREE.CircleGeometry(0.4, 12), nozzleGlowMat, 0, -0.02, 5.61);
+  addMesh(root, new THREE.CircleGeometry(0.4, 14), nozzleGlowMat, 0, -0.02, 5.61);
 
   const abOuterMat = new THREE.MeshBasicMaterial({
     color: 0xff6b1a,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.82,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  abOuterMat.color.setRGB(3.4, 1.3, 0.22);
+
   const abInnerMat = new THREE.MeshBasicMaterial({
     color: 0xbae6fd,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  abInnerMat.color.setRGB(2.4, 3.4, 4.4);
 
   const afterburnerGroup = new THREE.Group();
   afterburnerGroup.position.set(0, -0.02, 5.56);
@@ -847,9 +1204,13 @@ function createJetModel(): AircraftVisual {
   }
   root.add(afterburnerGroup);
 
-  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 42, 1.4);
+  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 48, 1.4);
   afterburnerLight.position.set(0, 0.1, 7.2);
   root.add(afterburnerLight);
+
+  // Transonic Mach vapor cone
+  const machCone = createMachCone();
+  root.add(machCone.mesh);
 
   // High-G wingtip condensation trails
   const vaporMat = new THREE.MeshBasicMaterial({
@@ -867,25 +1228,25 @@ function createJetModel(): AircraftVisual {
   leftVapor.visible = false;
   rightVapor.visible = false;
 
-  // Retractable tricycle landing gear (touches y = -jetGearHeight = -1.55)
+  // Retractable tricycle landing gear
   const landingGear = new THREE.Group();
   const noseStrut = new THREE.CylinderGeometry(0.045, 0.045, 0.96, 8);
-  const noseWheel = new THREE.CylinderGeometry(0.23, 0.23, 0.14, 10);
+  const noseWheel = new THREE.CylinderGeometry(0.23, 0.23, 0.14, 12);
   noseWheel.rotateZ(Math.PI / 2);
-  addMesh(landingGear, noseStrut, darkMetal, 0, -0.84, -3.25);
-  addMesh(landingGear, noseWheel, darkMetal, 0, -jetGearHeight + 0.23, -3.25);
+  addMesh(landingGear, noseStrut, darkMetal, 0, -0.84, -3.25, true, false);
+  addMesh(landingGear, noseWheel, darkMetal, 0, -jetGearHeight + 0.23, -3.25, true, false);
 
   const mainStrut = new THREE.CylinderGeometry(0.055, 0.055, 1.15, 8);
-  const mainWheel = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10);
+  const mainWheel = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 12);
   mainWheel.rotateZ(Math.PI / 2);
   for (const side of [-1, 1] as const) {
-    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.12, -0.82, 0.85);
+    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.12, -0.82, 0.85, true, false);
     strut.rotation.z = side * 0.34;
-    addMesh(landingGear, mainWheel, darkMetal, side * 1.32, -jetGearHeight + 0.28, 0.85);
+    addMesh(landingGear, mainWheel, darkMetal, side * 1.32, -jetGearHeight + 0.28, 0.85, true, false);
   }
   root.add(landingGear);
 
-  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 300, Math.PI / 7, 0.45, 1.1);
+  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 320, Math.PI / 7, 0.45, 1.1);
   landingLight.position.set(0, -0.72, -3.55);
   const target = new THREE.Object3D();
   target.position.set(0, -3.4, -46);
@@ -900,7 +1261,8 @@ function createJetModel(): AircraftVisual {
     root,
     cabinHideable,
     landingLight,
-    updateVisuals(state, input, dt, elapsed): void {
+    missileSlots,
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false): void {
       const pitchDefl = input?.pitch ?? 0;
       const rollDefl = input?.roll ?? 0;
       const yawDefl = input?.yaw ?? 0;
@@ -911,21 +1273,25 @@ function createJetModel(): AircraftVisual {
       rightAileron.rotation.x = -rollDefl * 0.4;
       elevator.rotation.x = -pitchDefl * 0.34;
       rudder.rotation.y = yawDefl * 0.38;
+      dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
 
-      // Smooth split speedbrake animation
+      if (weapons && weapons.aircraftId === 'jet') {
+        for (let i = 0; i < missileSlots.length; i++) {
+          missileSlots[i].visible = Boolean(weapons.ammoMask[i]);
+        }
+      }
+
       const abBrakeTarget = state.airbrake ? 1 : 0;
       const stepDt = dt > 0 ? dt : 1 / 60;
       airbrakeDeploy += (abBrakeTarget - airbrakeDeploy) * (1 - Math.exp(-10 * stepDt));
       leftAirbrake.rotation.y = -airbrakeDeploy * 0.65;
       rightAirbrake.rotation.y = airbrakeDeploy * 0.65;
 
-      // Auto-retract landing gear cleanly once climbing away from runway
       const wantGear = state.onGround || state.aglFeet < 75 || state.flaps > 0.25;
       gearDeploy += ((wantGear ? 1 : 0) - gearDeploy) * (1 - Math.exp(-4.5 * stepDt));
       landingGear.visible = gearDeploy > 0.03;
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
 
-      // Nozzle glow & afterburner plume
       if (state.afterburner && !state.crashed) {
         const abFrac = clamp((state.throttle - 0.8) / 0.2, 0.15, 1);
         const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
@@ -935,24 +1301,25 @@ function createJetModel(): AircraftVisual {
           0.88 + 0.16 * abFrac,
           (0.65 + 0.65 * abFrac) * flicker,
         );
-        nozzleGlowMat.color.setHex(0xe0f2fe);
-        afterburnerLight.intensity = (6 + 8 * abFrac) * flicker;
+        nozzleGlowMat.color.setRGB(2.6, 3.4, 4.2);
+        afterburnerLight.intensity = (8 + 10 * abFrac) * flicker;
       } else {
         afterburnerGroup.visible = false;
         afterburnerLight.intensity = 0;
         if (state.crashed || state.throttle < 0.05) {
           nozzleGlowMat.color.setHex(0x1e293b);
         } else if (state.throttle < 0.45) {
-          nozzleGlowMat.color.setHex(0x7c2d12);
+          nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
         } else {
-          nozzleGlowMat.color.setHex(0xf97316);
+          nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
         }
       }
 
-      // High-G wingtip condensation trails
+      machCone.update(state.mach, state.crashed || inCockpit, elapsed);
+
       const vaporIntensity =
         !state.onGround && !state.crashed && state.airspeedKnots > 170
-          ? clamp((Math.abs(state.gForce) - 3.6) / 3.8, 0, 0.52)
+          ? clamp((Math.abs(state.gForce) - 3.6) / 3.8, 0, 0.56)
           : 0;
       vaporMat.opacity = vaporIntensity;
       const showVapor = vaporIntensity > 0.02;
@@ -969,52 +1336,120 @@ function createJetModel(): AircraftVisual {
 
 export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  let viewportW = window.innerWidth;
+  let viewportH = window.innerHeight;
+  let activeQuality: GraphicsQuality = 'high';
+
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(viewportW, viewportH);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  const skyColor = new THREE.Color();
-  scene.background = skyColor;
-  const fog = new THREE.FogExp2(0, 0);
+  const fog = new THREE.FogExp2(0xa2cde8, 0.00027);
   scene.fog = fog;
 
   const baseFov = 65;
-  const camera = new THREE.PerspectiveCamera(baseFov, window.innerWidth / window.innerHeight, 0.15, 6000);
+  const camera = new THREE.PerspectiveCamera(baseFov, viewportW / Math.max(1, viewportH), 0.15, 6200);
+
+  // HDR 4x MSAA post-processing composer
+  const renderTarget = new THREE.WebGLRenderTarget(viewportW, viewportH, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  });
+  const composer = new EffectComposer(renderer, renderTarget);
+  const renderPass = new RenderPass(scene, camera);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.36, 0.55, 0.92);
+  const outputPass = new OutputPass();
+  composer.addPass(renderPass);
+  composer.addPass(bloomPass);
+  composer.addPass(outputPass);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(viewportW, viewportH);
+
+  const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 4;
+  const textures = createProceduralTextures(maxAniso);
+
+  // Preetham atmospheric Sky + night starfield/moon + cached PMREM IBL
+  const sky = new Sky();
+  sky.scale.setScalar(4600);
+  sky.frustumCulled = false;
+  scene.add(sky);
+
+  const nightSky = createNightSkyExtras(textures.glowHalo);
+  scene.add(nightSky.group);
+
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const pmremScene = new THREE.Scene();
+  const pmremSky = new Sky();
+  pmremSky.scale.setScalar(50);
+  pmremScene.add(pmremSky);
+  const envCache: Partial<Record<TimeOfDay, THREE.WebGLRenderTarget>> = {};
 
   const hemi = new THREE.HemisphereLight(0, 0, 1);
   scene.add(hemi);
+
   const sun = new THREE.DirectionalLight(0, 1);
-  scene.add(sun);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -SHADOW_EXTENT;
+  sun.shadow.camera.right = SHADOW_EXTENT;
+  sun.shadow.camera.top = SHADOW_EXTENT;
+  sun.shadow.camera.bottom = -SHADOW_EXTENT;
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 1600;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.045;
+  sun.shadow.radius = 2.2;
+  scene.add(sun, sun.target);
 
   const terrain = createTerrainUpdater();
   scene.add(terrain.mesh);
 
-  const oceanMat = new THREE.MeshPhongMaterial({ shininess: 50, transparent: true, opacity: 0.9 });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE * 2.5, WORLD_SIZE * 2.5), oceanMat);
+  const oceanCtrl = createOceanShader();
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE * 2.5, WORLD_SIZE * 2.5), oceanCtrl.material);
   ocean.rotation.x = -Math.PI / 2;
   scene.add(ocean);
 
   scene.add(createTrees());
 
+  const towerWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a5f,
+    emissive: 0xffd27d,
+    emissiveIntensity: 0.15,
+    roughness: 0.15,
+    metalness: 0.6,
+  });
+  const edgeLightMaterials = {
+    white: new THREE.MeshBasicMaterial({ color: 0xfff3c4 }),
+    green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
+    red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+  };
+
   const airfieldVisuals: AirfieldVisual[] = [];
   for (const af of AIRFIELDS) {
-    const { group, visual } = createAirfieldGroup(af);
+    const { group, visual } = createAirfieldGroup(af, textures, towerWindowMat, edgeLightMaterials);
     scene.add(group);
     airfieldVisuals.push(visual);
   }
 
-  const clouds = createClouds();
+  const clouds = createClouds(textures.cloudPuff);
   scene.add(clouds.group);
 
   const aircraftModels: Record<AircraftId, AircraftVisual> = {
-    prop: createPropModel(),
-    jet: createJetModel(),
+    prop: createPropModel(textures),
+    jet: createJetModel(textures),
   };
   aircraftModels.jet.root.visible = false;
   scene.add(aircraftModels.prop.root, aircraftModels.jet.root);
 
-  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 });
-  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 16), shadowMat);
+  const effects = createEffectsManager(scene, textures);
+
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
+  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
 
@@ -1024,6 +1459,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const chaseOffset = new THREE.Vector3();
   const lookOffset = new THREE.Vector3();
   const upVec = new THREE.Vector3();
+  const lightDirVec = new THREE.Vector3(0.52, 0.72, 0.38).normalize();
+  const skySunVec = new THREE.Vector3();
+  const shakeVec = new THREE.Vector3();
+  const projVec = new THREE.Vector3();
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
@@ -1037,11 +1476,38 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let lastPointerY = 0;
   let elapsedVisualTime = 0;
 
+  function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
+    const u = targetSky.material.uniforms;
+    (u.turbidity.value as number) = p.turbidity;
+    (u.rayleigh.value as number) = p.rayleigh;
+    (u.mieCoefficient.value as number) = p.mieCoefficient;
+    (u.mieDirectionalG.value as number) = p.mieDirectionalG;
+    (u.cloudCoverage.value as number) = p.cloudCoverage;
+    (u.cloudDensity.value as number) = p.cloudDensity;
+    (u.cloudElevation.value as number) = 0.52;
+    (u.showSunDisc.value as number) = showDisc;
+    skySunVec.set(...p.skySunDir).normalize();
+    (u.sunPosition.value as THREE.Vector3).copy(skySunVec);
+  }
+
   function applyTimeOfDay(tod: TimeOfDay): void {
     if (tod === activeTod) return;
     activeTod = tod;
     const p = TIME_PRESETS[tod];
-    skyColor.setHex(p.sky);
+
+    configureSkyUniforms(sky, p, p.showSunDisc);
+    lightDirVec.set(...p.lightDir).normalize();
+    nightSky.setMode(tod, lightDirVec);
+
+    let envRT = envCache[tod];
+    if (!envRT) {
+      configureSkyUniforms(pmremSky, p, 0);
+      envRT = pmremGenerator.fromScene(pmremScene, 0.04, 0.1, 100);
+      envCache[tod] = envRT;
+    }
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = p.envIntensity;
+
     fog.color.setHex(p.fog);
     fog.density = p.fogDensity;
     hemi.color.setHex(p.hemiSky);
@@ -1049,13 +1515,50 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     hemi.intensity = p.hemiIntensity;
     sun.color.setHex(p.sunColor);
     sun.intensity = p.sunIntensity;
-    sun.position.set(...p.sunPos);
-    oceanMat.color.setHex(p.oceanColor);
+
+    oceanCtrl.update(elapsedVisualTime, lightDirVec, {
+      deepColor: p.oceanDeep,
+      shallowColor: p.oceanShallow,
+      skyColor: p.oceanSky,
+      horizonColor: p.oceanHorizon,
+      fogColor: p.fog,
+      fogDensity: p.fogDensity,
+      sunColor: p.sunColor,
+      sunGlitterScale: p.oceanGlitter,
+    });
+
+    clouds.topMat.color.setHex(p.cloudTop);
+    clouds.midMat.color.setHex(p.cloudMid);
+    clouds.baseMat.color.setHex(p.cloudBase);
+    clouds.topMat.opacity = p.cloudOpacity;
+    clouds.midMat.opacity = p.cloudOpacity;
+    clouds.baseMat.opacity = p.cloudOpacity * 0.92;
+
+    towerWindowMat.emissiveIntensity = p.windowGlow;
+    const gBoost = 1 + p.runwayGlowBoost;
+    edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(gBoost);
+    edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(gBoost);
+    edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(gBoost);
+
     aircraftModels.prop.landingLight.intensity = p.landingLight;
     aircraftModels.jet.landingLight.intensity = p.landingLight;
   }
 
   applyTimeOfDay('day');
+
+  function applyQuality(quality: GraphicsQuality): void {
+    if (quality === activeQuality) return;
+    activeQuality = quality;
+    const isHigh = quality === 'high';
+    renderer.shadowMap.enabled = isHigh;
+    sun.castShadow = isHigh;
+    const pr = Math.min(window.devicePixelRatio || 1, isHigh ? 2 : 1.25);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(viewportW, viewportH);
+    composer.setPixelRatio(pr);
+    composer.setSize(viewportW, viewportH);
+    bloomPass.enabled = isHigh;
+  }
 
   function syncCanvasCursor(): void {
     canvas.classList.toggle('can-look', activeCamMode !== 'tower');
@@ -1131,6 +1634,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   syncCanvasCursor();
 
   function updatePapiLights(state: FlightState, gearHeight: number): void {
+    const boost = activeTod ? 1 + TIME_PRESETS[activeTod].runwayGlowBoost : 1.3;
     for (const av of airfieldVisuals) {
       const af = av.def;
       const { along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
@@ -1140,8 +1644,17 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const primaryLights = computePapiLights(heightAbove, -aimOffset - along);
       const reciprocalLights = computePapiLights(heightAbove, along - aimOffset);
       for (let i = 0; i < 4; i++) {
-        av.primaryPapiMats[i].color.setHex(PAPI_COLORS[primaryLights[i]]);
-        av.reciprocalPapiMats[i].color.setHex(PAPI_COLORS[reciprocalLights[i]]);
+        const pState = primaryLights[i];
+        av.primaryPapiMats[i].color.setHex(PAPI_COLORS[pState]);
+        if (pState !== 'off') av.primaryPapiMats[i].color.multiplyScalar(boost);
+        av.primaryPapiHalos[i].opacity = pState === 'off' ? 0 : 0.75;
+        av.primaryPapiHalos[i].color.setHex(PAPI_COLORS[pState]);
+
+        const rState = reciprocalLights[i];
+        av.reciprocalPapiMats[i].color.setHex(PAPI_COLORS[rState]);
+        if (rState !== 'off') av.reciprocalPapiMats[i].color.multiplyScalar(boost);
+        av.reciprocalPapiHalos[i].opacity = rState === 'off' ? 0 : 0.75;
+        av.reciprocalPapiHalos[i].color.setHex(PAPI_COLORS[rState]);
       }
     }
   }
@@ -1168,36 +1681,75 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         syncCanvasCursor();
       }
 
+      if (updateOpts?.quality) {
+        applyQuality(updateOpts.quality);
+      }
       if (updateOpts?.timeOfDay) {
         applyTimeOfDay(updateOpts.timeOfDay);
       }
 
       elapsedVisualTime += dt;
+      (sky.material.uniforms.time.value as number) = elapsedVisualTime;
 
       terrain.recenterIfNeeded(state.position.x, state.position.z);
       ocean.position.set(state.position.x, 0, state.position.z);
+      oceanCtrl.update(elapsedVisualTime, lightDirVec);
+
       for (const c of clouds.clusters) {
         c.position.x = wrapCoord(c.position.x, state.position.x, 3800);
         c.position.z = wrapCoord(c.position.z, state.position.z, 3800);
       }
 
+      // Snap directional shadow camera box to world texel grid around aircraft
+      sun.target.position.set(
+        Math.round(state.position.x / SHADOW_TEXEL) * SHADOW_TEXEL,
+        Math.round(state.position.y / SHADOW_TEXEL) * SHADOW_TEXEL,
+        Math.round(state.position.z / SHADOW_TEXEL) * SHADOW_TEXEL,
+      );
+      sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
+
+      // Animate windsocks & tower rotating beacon
+      const windVec = updateOpts?.windVector;
+      const windSpeed = windVec ? Math.hypot(windVec.x, windVec.z) : 0;
+      const windDirRad = windSpeed > 0.3 && windVec ? Math.atan2(windVec.x, windVec.z) : 0;
+      for (const av of airfieldVisuals) {
+        if (av.beaconGroup) {
+          av.beaconGroup.rotation.y = elapsedVisualTime * 2.4;
+        }
+        const localWindAngle = windDirRad + av.def.headingDeg * DEG2RAD;
+        av.windsockPivot.rotation.y = windSpeed > 0.3 ? localWindAngle : 0;
+        const droop = clamp(1 - windSpeed / 9, 0.1, 0.85);
+        av.windsockCone.rotation.x = -droop + Math.sin(elapsedVisualTime * (4 + windSpeed)) * 0.08;
+      }
+
       updatePapiLights(state, acDef.gearHeight);
 
+      const inCockpit = cameraMode === 'cockpit';
       activeVisual.root.position.copy(state.position);
       activeVisual.root.quaternion.copy(state.quaternion);
-      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime);
+      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inCockpit);
+
+      if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
+        effects.handleEvents(updateOpts.weaponEvents, state.position);
+      }
+      if (updateOpts?.weapons) {
+        effects.update(updateOpts.weapons, state, camera.position, dt, elapsedVisualTime);
+      }
 
       const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
       const aglMeters = Math.max(0, state.position.y - acDef.gearHeight - groundY);
-      shadowDisc.position.set(state.position.x, groundY + 0.08, state.position.z);
-      const shadowScale = Math.max(0.4, 1 - aglMeters / 120);
-      shadowDisc.scale.setScalar(acDef.shadowRadius * shadowScale);
-      shadowMat.opacity = Math.max(0.05, 0.38 * shadowScale);
+      const showShadowBlob = activeQuality === 'fast' || aglMeters > 35;
+      shadowDisc.visible = showShadowBlob;
+      if (showShadowBlob) {
+        shadowDisc.position.set(state.position.x, groundY + 0.08, state.position.z);
+        const shadowScale = Math.max(0.4, 1 - aglMeters / 130);
+        shadowDisc.scale.setScalar(acDef.shadowRadius * shadowScale);
+        shadowMat.opacity = Math.max(0.05, 0.34 * shadowScale);
+      }
 
       const lookDt = dt > 0 ? dt : 1 / 60;
       stepCameraLook(cameraLook, lookDt);
 
-      const inCockpit = cameraMode === 'cockpit';
       for (const obj of activeVisual.cabinHideable) {
         obj.visible = !inCockpit;
       }
@@ -1271,6 +1823,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.lookAt(currentLookAt);
       }
 
+      effects.getCameraShakeOffset(dt, shakeVec);
+      if (shakeVec.lengthSq() > 0 && cameraMode !== 'tower') {
+        camera.position.add(shakeVec);
+      }
+
+      // Keep sky dome and stars centered on camera
+      sky.position.copy(camera.position);
+      nightSky.group.position.copy(camera.position);
+
       if (snapCamera) {
         if (Math.abs(camera.fov - desiredFov) > 0.05) {
           camera.fov = desiredFov;
@@ -1285,22 +1846,55 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         }
       }
 
-      renderer.render(scene, camera);
+      if (activeQuality === 'high') {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     },
 
     resetCameraLook(immediate = true): void {
       recenterFreeLook(cameraLook, immediate);
     },
 
+    resetEffects(): void {
+      effects.reset();
+    },
+
+    projectToScreen(worldPos: THREE.Vector3, out: ProjectedScreenPoint): void {
+      projVec.copy(worldPos).project(camera);
+      const inFront = projVec.z >= -1 && projVec.z <= 1;
+      const sx = (projVec.x * 0.5 + 0.5) * viewportW;
+      const sy = (-projVec.y * 0.5 + 0.5) * viewportH;
+      out.x = sx;
+      out.y = sy;
+      out.inFront = inFront;
+      out.visible = inFront && sx >= 0 && sx <= viewportW && sy >= 0 && sy <= viewportH;
+    },
+
     resize(width: number, height: number): void {
-      camera.aspect = width / Math.max(1, height);
+      viewportW = width;
+      viewportH = Math.max(1, height);
+      camera.aspect = width / viewportH;
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
+      renderer.setSize(width, viewportH);
+      composer.setSize(width, viewportH);
     },
 
     dispose(): void {
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
+      effects.dispose();
+      nightSky.dispose();
+      textures.dispose();
+      pmremGenerator.dispose();
+      for (const key of Object.keys(envCache) as TimeOfDay[]) {
+        envCache[key]?.dispose();
+      }
+      composer.dispose();
+      renderTarget.dispose();
+      bloomPass.dispose();
+      outputPass.dispose();
       renderer.dispose();
     },
   };
