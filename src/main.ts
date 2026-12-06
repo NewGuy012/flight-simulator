@@ -8,13 +8,15 @@ import {
   carrierToAirfieldDef,
   computeMeatballOffset,
   createCarrierState,
+  getRelativeDeckSpeedKt,
   resetCarrier,
   setCarrierPhase,
   stepCarrier,
+  syncCarrierAirfieldDef,
 } from './carrier';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
-import { RAD2DEG } from './math';
+import { computeBearingDeg, NM_TO_METERS } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
   MINIMAP_RANGES_NM,
@@ -86,19 +88,21 @@ const IS_MAC_PLATFORM =
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 function loadMissionRecords(): Record<string, number> {
+  const out = Object.create(null) as Record<string, number>;
   try {
     const raw = localStorage.getItem(MISSION_RECORDS_KEY);
-    if (!raw) return {};
+    if (!raw) return out;
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: Record<string, number> = {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
     for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
+      if (getMissionById(k) !== null && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        out[k] = v;
+      }
     }
-    return out;
   } catch {
-    return {};
+    // Ignore invalid storage payloads
   }
+  return out;
 }
 
 function saveMissionRecords(records: Record<string, number>): void {
@@ -114,7 +118,6 @@ function main(): void {
   if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing #sim-canvas');
 
   const world = createWorld(canvas);
-  const hud = createHud();
   const audio = createAudio();
   const controller = createFlightController();
 
@@ -123,6 +126,7 @@ function main(): void {
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   const ambient = createAmbientState();
   const carrier = createCarrierState();
+  const carrierAirfield = carrierToAirfieldDef(carrier);
   const stunts = createStuntTracker();
   const radio = createRadioState();
   const replay = createReplayRecorder();
@@ -191,6 +195,26 @@ function main(): void {
     }
   }
 
+  function resetSimulationSubsystems(throttle = 0, flaps = 0): void {
+    resetWeapons(weapons, state.aircraftId);
+    resetAmbient(ambient);
+    resetStuntTracker(stunts);
+    resetRadio(radio);
+    clearReplay(replay);
+    prevFrameOnGround = state.onGround;
+    prevFrameOnCarrier = state.onCarrier;
+    pendingWeaponEvents.length = 0;
+    pendingAmbientEvents.length = 0;
+    pendingStuntEvents.length = 0;
+    controller.reset({ throttle, flaps });
+    audio.reset();
+    world.resetEffects();
+    world.resetCameraLook(true);
+    paused = false;
+    pausedBeforeModal = false;
+    snapNextCamera = true;
+  }
+
   function startMission(missionId: string): void {
     const m = getMissionById(missionId);
     if (!m) {
@@ -209,27 +233,11 @@ function main(): void {
     airfieldIdx =
       m.targetAirfieldId === CARRIER_ID ? AIRFIELDS.length : foundAf >= 0 ? foundAf : 0;
 
-    resetWeapons(weapons, state.aircraftId);
     ambient.enabled = true;
-    resetAmbient(ambient);
     resetCarrier(carrier);
-    resetStuntTracker(stunts);
-    resetRadio(radio);
-    clearReplay(replay);
-    prevFrameOnGround = state.onGround;
-    prevFrameOnCarrier = state.onCarrier;
-    pendingWeaponEvents.length = 0;
-    pendingAmbientEvents.length = 0;
-    pendingStuntEvents.length = 0;
-    controller.reset({ throttle: spawned.initialThrottle, flaps: spawned.initialFlaps });
-    audio.reset();
-    world.resetEffects();
-    world.resetCameraLook(true);
+    resetSimulationSubsystems(spawned.initialThrottle, spawned.initialFlaps);
     activeMission = createMissionRuntime(m);
-    paused = false;
-    pausedBeforeModal = false;
     hud.setMissionModalOpen(false, m.id, missionRecords);
-    snapNextCamera = true;
   }
 
   function exitToFreeFlight(): void {
@@ -248,30 +256,26 @@ function main(): void {
     const ac = AIRCRAFT[aircraftIdx];
     resetCarrier(carrier);
     if (airfieldIdx >= AIRFIELDS.length) {
-      state = createInitialState(carrierToAirfieldDef(carrier), ac);
+      state = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), ac);
       state.position.y = CARRIER_DECK_Y + ac.gearHeight;
       state.velocity.copy(carrier.velocity);
       state.onCarrier = true;
     } else {
       state = createInitialState(AIRFIELDS[airfieldIdx], ac);
     }
-    resetWeapons(weapons, ac.id);
-    resetAmbient(ambient);
-    resetStuntTracker(stunts);
-    resetRadio(radio);
-    clearReplay(replay);
-    prevFrameOnGround = state.onGround;
-    prevFrameOnCarrier = state.onCarrier;
-    pendingWeaponEvents.length = 0;
-    pendingAmbientEvents.length = 0;
-    pendingStuntEvents.length = 0;
-    controller.reset();
-    audio.reset();
-    world.resetEffects();
-    world.resetCameraLook(true);
-    paused = false;
-    snapNextCamera = true;
+    resetSimulationSubsystems();
   }
+
+  function exitReplay(snapCamera: boolean): void {
+    stopReplay(replay);
+    cameraIdx = preReplayCamIdx;
+    if (snapCamera) snapNextCamera = true;
+  }
+
+  const hud = createHud((missionId) => {
+    audio.unlock();
+    startMission(missionId);
+  });
 
   function cycleAircraft(): void {
     activeMission = null;
@@ -288,11 +292,6 @@ function main(): void {
     const nextMission = MISSIONS[(curIdx + 1) % MISSIONS.length];
     startMission(nextMission.id);
   }
-
-  hud.renderMissionList(null, missionRecords, (missionId) => {
-    audio.unlock();
-    startMission(missionId);
-  });
 
   function setCameraModeIndex(idx: number): void {
     cameraIdx = ((idx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
@@ -486,9 +485,7 @@ function main(): void {
         case 'KeyI':
           if (hud.isMissionModalOpen()) break;
           if (replay.active) {
-            stopReplay(replay);
-            cameraIdx = preReplayCamIdx;
-            snapNextCamera = true;
+            exitReplay(true);
           } else if (startReplay(replay)) {
             preReplayCamIdx = cameraIdx;
             cameraIdx = 2; // Start replay in cinematic Flyby/Tower view
@@ -496,17 +493,12 @@ function main(): void {
           }
           break;
         case 'KeyO':
-          if (replay.active) {
-            stopReplay(replay);
-            cameraIdx = preReplayCamIdx;
-          }
+          if (replay.active) exitReplay(false);
           setMissionModal(!hud.isMissionModalOpen());
           break;
         case 'Escape':
           if (replay.active) {
-            stopReplay(replay);
-            cameraIdx = preReplayCamIdx;
-            snapNextCamera = true;
+            exitReplay(true);
           } else if (hud.isMissionModalOpen()) {
             setMissionModal(false);
           } else {
@@ -530,6 +522,13 @@ function main(): void {
 
   window.addEventListener('keyup', (e) => keys.delete(e.code), { signal: ac.signal });
   window.addEventListener('blur', () => keys.clear(), { signal: ac.signal });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) keys.clear();
+    },
+    { signal: ac.signal },
+  );
   window.addEventListener('resize', () => world.resize(window.innerWidth, window.innerHeight), { signal: ac.signal });
   window.addEventListener('pagehide', cleanup, { signal: ac.signal });
   if (import.meta.hot) {
@@ -594,7 +593,7 @@ function main(): void {
     const timeOfDay = TIME_MODES[timeIdx];
     const weatherPreset = WEATHER_PRESETS[windIdx];
     const targetAirfield =
-      airfieldIdx >= AIRFIELDS.length ? carrierToAirfieldDef(carrier) : AIRFIELDS[airfieldIdx];
+      airfieldIdx >= AIRFIELDS.length ? syncCarrierAirfieldDef(carrier, carrierAirfield) : AIRFIELDS[airfieldIdx];
 
     if (!paused && !replay.active) {
       const padInput = sampleGamepad();
@@ -642,13 +641,10 @@ function main(): void {
       }
 
       // Auto-rearm when stopped cleanly on a runway or carrier deck
-      const relDeckSpeedKt = state.onCarrier
-        ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * 1.943844
-        : state.groundspeedKnots;
       if (
         state.onGround &&
         !state.crashed &&
-        relDeckSpeedKt < 2 &&
+        getRelativeDeckSpeedKt(state, carrier) < 2 &&
         weapons.maxAmmo > 0 &&
         weapons.ammoRemaining < weapons.maxAmmo &&
         (state.onCarrier || findRunwayAt(state.position.x, state.position.z) !== null)
@@ -674,17 +670,16 @@ function main(): void {
       }
     }
     if (pendingAmbientEvents.length > 0) {
-      const nowMs = performance.now();
-      if (nowMs - lastBirdAudioMs >= 3000) {
+      if (now - lastBirdAudioMs >= 3000) {
         audio.playBirdScatter();
-        lastBirdAudioMs = nowMs;
+        lastBirdAudioMs = now;
       }
       sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
     }
     if (pendingStuntEvents.length > 0) {
       for (const ev of pendingStuntEvents) {
-        hud.showStunt(ev);
+        hud.showStunt(ev, now);
         if (ev.kind === 'mach-boom') {
           audio.playSonicBoom();
         } else {
@@ -697,7 +692,7 @@ function main(): void {
       pendingStuntEvents.length = 0;
     }
 
-    if (!paused && !state.crashed) {
+    if (!paused && !replay.active && !state.crashed) {
       if (prevFrameOnGround && !state.onGround) {
         if (prevFrameOnCarrier) {
           sayRadio('takeoff', 'AIR BOSS', 'Good cat shot — clear the bow!', 6000);
@@ -748,12 +743,9 @@ function main(): void {
       wpDistNm = missionObjective.distNm;
     } else {
       waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
-      const wpDx = waypointWorldPos.x - state.position.x;
-      const wpDz = waypointWorldPos.z - state.position.z;
-      wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
-      if (wpBrg < 0) wpBrg += 360;
+      wpBrg = computeBearingDeg(state.position.x, state.position.z, waypointWorldPos.x, waypointWorldPos.z);
       wpLabel = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
-      wpDistNm = Math.hypot(wpDx, wpDz) / 1852;
+      wpDistNm = Math.hypot(waypointWorldPos.x - state.position.x, waypointWorldPos.z - state.position.z) / NM_TO_METERS;
     }
 
     let renderState = state;
@@ -791,6 +783,7 @@ function main(): void {
       quality,
       targetAirfield,
       missionObjective,
+      nowMs: now,
       waypoint: {
         label: wpLabel,
         x: waypointWorldPos.x,
@@ -807,7 +800,7 @@ function main(): void {
     if (selection) {
       world.projectToScreen(selection.target.position, targetScreen);
       targetCue.kind = selection.target.kind;
-      targetCue.distNm = selection.target.position.distanceTo(renderState.position) / 1852;
+      targetCue.distNm = selection.target.position.distanceTo(renderState.position) / NM_TO_METERS;
       targetCue.locked = selection.locked;
       targetCue.lockStrength = selection.lockStrength;
       targetCue.designated = selection.designated;
@@ -843,6 +836,7 @@ function main(): void {
       minimapVisible,
       minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
       minimapOrient,
+      nowMs: now,
     });
 
     rafId = requestAnimationFrame(frame);

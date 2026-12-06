@@ -1,4 +1,4 @@
-import { clamp } from './math';
+import { clamp, formatHeadingDeg, normalizeDeg } from './math';
 import type { FlightState } from './physics';
 import type { IlsGuidance } from './hud';
 
@@ -8,7 +8,7 @@ export interface CompassWaypoint {
   distNm: number;
 }
 
-export interface AirspeedBand {
+interface AirspeedBand {
   minKt: number;
   maxKt: number;
   color: string;
@@ -42,15 +42,8 @@ const COMPASS_LABELS = new Map<number, string>([
   [330, '33'],
 ]);
 
-export function normalizeCompassDeg(deg: number): number {
-  const n = ((deg % 360) + 360) % 360;
-  return n;
-}
-
-export function formatCompassReadout(deg: number): string {
-  const rounded = Math.round(normalizeCompassDeg(deg)) % 360;
-  return String(rounded === 0 ? 360 : rounded).padStart(3, '0');
-}
+export const normalizeCompassDeg = normalizeDeg;
+export const formatCompassReadout = formatHeadingDeg;
 
 export function getAirspeedTapeStep(isJet: boolean): { major: number; minor: number; pxPerKt: number } {
   return isJet
@@ -65,7 +58,7 @@ export function getAltitudeTapeStep(isJet: boolean, altFt: number): { major: num
   return { major: 100, minor: 50, pxPerFt: 0.34 };
 }
 
-function ensureCanvasSize(
+export function ensureCanvasSize(
   canvas: HTMLCanvasElement,
   cssW: number,
   cssH: number,
@@ -94,6 +87,44 @@ function roundRectPath(
 ): void {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
+}
+
+function drawPanelBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  roundRectPath(ctx, 0, 0, w, h, 8);
+  ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function drawVerticalBarFrame(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  top: number,
+  w: number,
+  h: number,
+  canvasH: number,
+  label: string,
+  bottomText: string,
+  bottomColor: string,
+): void {
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '700 8.5px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w * 0.5, 10);
+
+  roundRectPath(ctx, x, top, w, h, 3);
+  ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = bottomColor;
+  ctx.font = '600 9px ui-monospace, monospace';
+  ctx.fillText(bottomText, x + w * 0.5, canvasH - 11);
 }
 
 function drawPointerBox(
@@ -137,7 +168,7 @@ function drawPointerBox(
   ctx.fillText(text, textX, cy + 0.5);
 }
 
-export interface MsfsGaugeController {
+interface MsfsGaugeController {
   update(state: FlightState, waypoint: CompassWaypoint, ils: IlsGuidance, bestScore: number | null): void;
 }
 
@@ -155,7 +186,6 @@ export function createMsfsGauges(
     const cy = size * 0.5 + 8;
     const r = 56;
     const hdgDeg = normalizeCompassDeg(state.headingDeg);
-    const hdgRad = (hdgDeg * Math.PI) / 180;
 
     // Soft radial disc background (MSFS translucent HSI style)
     const bg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
@@ -299,7 +329,6 @@ export function createMsfsGauges(
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '700 8.5px ui-monospace, monospace';
     ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5);
-    void hdgRad;
   }
 
   function drawLeftCluster(state: FlightState): void {
@@ -309,14 +338,7 @@ export function createMsfsGauges(
     if (!ctx) return;
 
     const isJet = state.aircraftId === 'jet';
-
-    // Panel backdrop
-    roundRectPath(ctx, 0, 0, w, h, 8);
-    ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawPanelBackdrop(ctx, w, h);
 
     // 1. AIRSPEED vertical scrolling tape (left: 6..96)
     const spdX = 8;
@@ -447,25 +469,23 @@ export function createMsfsGauges(
     const aoaH = 82;
     const aoaFrac = clamp(state.aoaDeg / 24, 0, 1);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('AOA', aoaX + 6, 10);
+    drawVerticalBarFrame(
+      ctx,
+      aoaX,
+      aoaTop,
+      12,
+      aoaH,
+      h,
+      'AOA',
+      `${Math.round(state.aoaDeg)}°`,
+      state.stalling ? '#f87171' : '#94a3b8',
+    );
 
-    roundRectPath(ctx, aoaX, aoaTop, 12, aoaH, 3);
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Red stall band at top 25%, amber caution below
     ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
     ctx.fillRect(aoaX + 2, aoaTop + 2, 8, aoaH * 0.25);
     ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
     ctx.fillRect(aoaX + 2, aoaTop + 2 + aoaH * 0.25, 8, aoaH * 0.2);
 
-    // Current AoA dot
     const dotY = aoaTop + aoaH - 4 - aoaFrac * (aoaH - 8);
     ctx.beginPath();
     ctx.arc(aoaX + 6, dotY, 4.2, 0, Math.PI * 2);
@@ -474,10 +494,6 @@ export function createMsfsGauges(
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1;
     ctx.stroke();
-
-    ctx.fillStyle = state.stalling ? '#f87171' : '#94a3b8';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(`${Math.round(state.aoaDeg)}°`, aoaX + 6, h - 11);
   }
 
   function drawRightCluster(state: FlightState, ils: IlsGuidance, bestScore: number | null): void {
@@ -487,53 +503,31 @@ export function createMsfsGauges(
     if (!ctx) return;
 
     const isJet = state.aircraftId === 'jet';
+    drawPanelBackdrop(ctx, w, h);
 
-    roundRectPath(ctx, 0, 0, w, h, 8);
-    ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // 1. FLAPS slim vertical bar (x: 14)
+    // 1. FLAPS slim vertical bar
     const flpX = 18;
     const barTop = 24;
     const barH = 82;
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('FLAPS', flpX + 5, 10);
-
-    roundRectPath(ctx, flpX, barTop, 10, barH, 3);
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
+    drawVerticalBarFrame(
+      ctx,
+      flpX,
+      barTop,
+      10,
+      barH,
+      h,
+      'FLAPS',
+      `${Math.round(state.flaps * 30)}°`,
+      state.flaps > 0.5 ? '#fbbf24' : '#94a3b8',
+    );
     const flapPosY = barTop + 5 + clamp(state.flaps, 0, 1) * (barH - 10);
     ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#4ade80';
     ctx.fillRect(flpX - 2, flapPosY - 2, 14, 4);
 
-    ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#94a3b8';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(`${Math.round(state.flaps * 30)}°`, flpX + 5, h - 11);
-
-    // 2. TRIM slim vertical center-zero bar (x: 56)
+    // 2. TRIM slim vertical center-zero bar
     const trmX = 58;
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.fillText('TRIM', trmX + 5, 10);
+    drawVerticalBarFrame(ctx, trmX, barTop, 10, barH, h, 'TRIM', `${Math.round(state.trim * 100)}%`, '#94a3b8');
 
-    roundRectPath(ctx, trmX, barTop, 10, barH, 3);
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Center TO tick
     const trmMidY = barTop + barH * 0.5;
     ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
     ctx.beginPath();
@@ -541,14 +535,9 @@ export function createMsfsGauges(
     ctx.lineTo(trmX + 13, trmMidY);
     ctx.stroke();
 
-    const trmOffset = clamp(state.trim, -1, 1);
-    const trmY = trmMidY + trmOffset * (barH * 0.5 - 5);
+    const trmY = trmMidY + clamp(state.trim, -1, 1) * (barH * 0.5 - 5);
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(trmX - 2, trmY - 2, 14, 4);
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(`${Math.round(state.trim * 100)}%`, trmX + 5, h - 11);
 
     // 3. ALTITUDE vertical scrolling tape (x: 84..186)
     const altX = 86;

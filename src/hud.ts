@@ -3,7 +3,7 @@ import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
-import { clamp, RAD2DEG } from './math';
+import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
 import {
   createMinimap,
   DEFAULT_MINIMAP_RANGE_IDX,
@@ -24,6 +24,8 @@ import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
 
+export { formatHeadingDeg };
+
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
 export interface TargetHudCue {
@@ -42,7 +44,7 @@ export interface WaypointHudCue {
   screen: ProjectedScreenPoint;
 }
 
-export interface HudViewState {
+interface HudViewState {
   cameraMode: CameraMode;
   timeOfDay: TimeOfDay;
   quality?: GraphicsQuality;
@@ -65,6 +67,7 @@ export interface HudViewState {
   minimapVisible?: boolean;
   minimapRangeNm?: number;
   minimapOrient?: MinimapOrient;
+  nowMs?: number;
 }
 
 export interface IlsGuidance {
@@ -75,17 +78,12 @@ export interface IlsGuidance {
   gsPx: number;
 }
 
-export interface HudController {
+interface HudController {
   update(state: FlightState, view: HudViewState): void;
-  showStunt(ev: StuntEvent): void;
+  showStunt(ev: StuntEvent, nowMs?: number): void;
   toggleHelp(): void;
   setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
   isMissionModalOpen(): boolean;
-  renderMissionList(
-    activeMissionId: string | null,
-    records: Readonly<Record<string, number>>,
-    onSelectMission: (missionId: string) => void,
-  ): void;
 }
 
 function getEl<T extends Element = HTMLElement>(id: string): T {
@@ -94,20 +92,10 @@ function getEl<T extends Element = HTMLElement>(id: string): T {
   return el as unknown as T;
 }
 
-// Formats headings in aviation convention: 001..360
-export function formatHeadingDeg(deg: number): string {
-  const rounded = Math.round(deg) % 360;
-  const norm = rounded < 0 ? rounded + 360 : rounded;
-  return String(norm === 0 ? 360 : norm).padStart(3, '0');
-}
-
-// Bidirectional ILS localizer/glideslope deflections (SVG px) for active approach end
 export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuidance {
   const distMeters = Math.hypot(af.cx - state.position.x, af.cz - state.position.z);
   const active = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, af);
-  const visible = !state.onGround && distMeters < 5556;
-
-  if (!visible) {
+  if (state.onGround || distMeters >= 5556) {
     return { visible: false, showGlideslope: false, runwayNumber: active.runwayNumber, locPx: 0, gsPx: 0 };
   }
 
@@ -148,7 +136,14 @@ function saveBestScore(score: number): void {
   }
 }
 
-export function createHud(): HudController {
+function makeDiv(className: string, text?: string): HTMLDivElement {
+  const el = document.createElement('div');
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+export function createHud(onSelectMission: (missionId: string) => void): HudController {
   const aircraftEl = getEl('hud-aircraft');
   const missionBtnEl = getEl('hud-mission');
   const rwyEl = getEl('hud-rwy');
@@ -204,12 +199,11 @@ export function createHud(): HudController {
   let stuntBannerUntil = 0;
   let stuntBannerText = '';
   let bestScore = loadBestScore();
-  let lastMinimapDrawAt = 0;
+  let lastMinimapDrawAt = -Infinity;
   let lastMinimapRange = -1;
   let lastMinimapOrient: MinimapOrient | null = null;
-  let lastGaugeDrawAt = 0;
+  let lastGaugeDrawAt = -Infinity;
   let lastMissionRenderId: string | null | undefined = undefined;
-  let missionSelectCallback: ((missionId: string) => void) | null = null;
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
   function buildMissionCards(
@@ -217,30 +211,41 @@ export function createHud(): HudController {
     records: Readonly<Record<string, number>>,
   ): void {
     const populate = (container: Element, aircraftId: 'prop' | 'jet') => {
-      container.innerHTML = '';
+      const fragment = document.createDocumentFragment();
       for (const m of MISSIONS) {
         if (m.aircraftId !== aircraftId) continue;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `mission-item${m.id === activeMissionId ? ' active' : ''}`;
+
+        const top = makeDiv('mission-item-top');
+        const title = document.createElement('span');
+        title.className = 'mission-item-name';
+        title.textContent = m.title;
+        top.appendChild(title);
+
         const bestSec = records[m.id];
-        const badge = bestSec !== undefined ? `<span class="mission-item-badge">DONE · ${formatDuration(bestSec)}</span>` : '';
+        if (bestSec !== undefined) {
+          const badge = document.createElement('span');
+          badge.className = 'mission-item-badge';
+          badge.textContent = `DONE · ${formatDuration(bestSec)}`;
+          top.appendChild(badge);
+        }
+
         const windName = WEATHER_PRESETS[m.windIndex]?.label ?? 'CALM';
         const startType = m.spawn.airborne ? 'AIRBORNE' : 'RUNWAY';
-        btn.innerHTML = `
-          <div class="mission-item-top">
-            <span class="mission-item-name">${m.title}</span>
-            ${badge}
-          </div>
-          <div class="mission-item-desc">${m.summary}</div>
-          <div class="mission-item-meta">${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}</div>
-        `;
+        btn.append(
+          top,
+          makeDiv('mission-item-desc', m.summary),
+          makeDiv('mission-item-meta', `${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}`),
+        );
         btn.addEventListener('click', () => {
-          missionSelectCallback?.(m.id);
+          onSelectMission(m.id);
           btn.blur();
         });
-        container.appendChild(btn);
+        fragment.appendChild(btn);
       }
+      container.replaceChildren(fragment);
     };
     populate(missionsPropEl, 'prop');
     populate(missionsJetEl, 'jet');
@@ -269,17 +274,15 @@ export function createHud(): HudController {
         mission,
         missionObjective,
       } = view;
+      const nowMs = view.nowMs ?? performance.now();
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = state.aircraftId === 'jet';
 
       aircraftEl.textContent = acDef.hudLabel;
       aircraftEl.classList.toggle('jet', isJet);
 
-      const dx = targetAirfield.cx - state.position.x;
-      const dz = targetAirfield.cz - state.position.z;
-      const rwyDistNm = Math.hypot(dx, dz) / 1852;
-      let rwyBrg = Math.atan2(dx, -dz) * RAD2DEG;
-      if (rwyBrg < 0) rwyBrg += 360;
+      const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
+      const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
       const rel = ((rwyBrg - state.headingDeg + 540) % 360) - 180;
       const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
       const ils = computeIlsGuidance(state, targetAirfield);
@@ -353,13 +356,8 @@ export function createHud(): HudController {
           sx = cx + (vx / len) * Math.max(w, h);
           sy = cy + (vy / len) * Math.max(w, h);
         }
-        const padX = 68;
-        const padTop = 64;
-        const padBottom = 84;
-        const clampedX = clamp(sx, padX, Math.max(padX, w - padX));
-        const clampedY = clamp(sy, padTop, Math.max(padTop, h - padBottom));
-        targetBoxEl.style.left = `${clampedX.toFixed(1)}px`;
-        targetBoxEl.style.top = `${clampedY.toFixed(1)}px`;
+        targetBoxEl.style.left = `${clamp(sx, 68, Math.max(68, w - 68)).toFixed(1)}px`;
+        targetBoxEl.style.top = `${clamp(sy, 64, Math.max(64, h - 84)).toFixed(1)}px`;
 
         const fullLock = targetCue.locked && targetCue.lockStrength >= 0.98;
         targetBoxEl.className = fullLock
@@ -383,7 +381,6 @@ export function createHud(): HudController {
         targetBoxEl.hidden = true;
       }
 
-      // World POI / Waypoint pin (like MSFS floating landmark marker)
       if (
         waypointCue &&
         !state.onGround &&
@@ -394,18 +391,15 @@ export function createHud(): HudController {
       ) {
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const px = clamp(waypointCue.screen.x, 70, Math.max(70, w - 70));
-        const py = clamp(waypointCue.screen.y, 72, Math.max(72, h - 165));
         waypointPinEl.hidden = false;
-        waypointPinEl.style.left = `${px.toFixed(1)}px`;
-        waypointPinEl.style.top = `${py.toFixed(1)}px`;
+        waypointPinEl.style.left = `${clamp(waypointCue.screen.x, 70, Math.max(70, w - 70)).toFixed(1)}px`;
+        waypointPinEl.style.top = `${clamp(waypointCue.screen.y, 72, Math.max(72, h - 165)).toFixed(1)}px`;
         waypointNameEl.textContent = waypointCue.label;
         waypointDistEl.textContent = `${waypointCue.distNm.toFixed(2)} NM`;
       } else {
         waypointPinEl.hidden = true;
       }
 
-      // Active Mission Tracker Card
       if (mission) {
         missionBtnEl.textContent = `MSN: ${mission.mission.title.toUpperCase()}`;
         missionBtnEl.classList.add('on');
@@ -420,7 +414,6 @@ export function createHud(): HudController {
         missionCardEl.hidden = true;
       }
 
-      const nowMs = performance.now();
       const showMinimap = view.minimapVisible ?? true;
       minimapEl.hidden = !showMinimap;
       if (showMinimap) {
@@ -476,7 +469,7 @@ export function createHud(): HudController {
       }
 
       if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
-        touchdownBannerUntil = performance.now() + 5000;
+        touchdownBannerUntil = nowMs + 5000;
         if (state.lastTouchdown.onRunway && (bestScore === null || state.lastTouchdown.score > bestScore)) {
           bestScore = state.lastTouchdown.score;
           saveBestScore(bestScore);
@@ -522,7 +515,7 @@ export function createHud(): HudController {
       } else if (state.catapultArmed) {
         bannerClass = 'hud-banner pause';
         bannerText = 'CATAPULT ARMED — Release B to Launch';
-      } else if (performance.now() < touchdownBannerUntil && state.lastTouchdown) {
+      } else if (nowMs < touchdownBannerUntil && state.lastTouchdown) {
         const td = state.lastTouchdown;
         const clInfo = td.onRunway ? ` · ±${td.centerlineErrorM.toFixed(1)}m CL` : '';
         bannerClass = 'hud-banner touchdown';
@@ -536,9 +529,9 @@ export function createHud(): HudController {
       missionDoneBarEl.hidden = !missionCompleted || state.crashed;
     },
 
-    showStunt(ev: StuntEvent): void {
+    showStunt(ev: StuntEvent, nowMs = performance.now()): void {
       stuntBannerText = `★ ${ev.title} · ${ev.detail} · +${ev.points}`;
-      stuntBannerUntil = performance.now() + 3400;
+      stuntBannerUntil = nowMs + 3400;
     },
 
     toggleHelp(): void {
@@ -558,15 +551,6 @@ export function createHud(): HudController {
 
     isMissionModalOpen(): boolean {
       return !missionModalEl.hidden;
-    },
-
-    renderMissionList(
-      activeMissionId: string | null,
-      records: Readonly<Record<string, number>>,
-      onSelectMission: (missionId: string) => void,
-    ): void {
-      missionSelectCallback = onSelectMission;
-      buildMissionCards(activeMissionId, records);
     },
   };
 }
