@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { getTerrainHeight, isOnRunway, RUNWAY } from './terrain';
+import { findRunwayAt, getLocalRunwayCoords, getTerrainHeight, isOnRunway, RUNWAY } from './terrain';
 
 export interface ControlInput {
   pitch: number;    // -1 (nose down) .. +1 (nose up)
@@ -8,6 +8,21 @@ export interface ControlInput {
   throttle: number; // 0 .. 1
   flaps: number;    // 0 (up) .. 1 (landing flaps)
   brake: boolean;
+  trim?: number;    // -1 (nose down) .. +1 (nose up), defaults to 0
+}
+
+export interface PhysicsEnv {
+  wind?: Vector3;   // world wind vector in m/s (air velocity relative to ground)
+}
+
+export interface TouchdownReport {
+  fpm: number;
+  airfieldId: string | null;
+  onRunway: boolean;
+  centerlineErrorM: number;
+  zoneErrorM: number;
+  score: number;
+  grade: 'BUTTER' | 'GREAT' | 'GOOD' | 'HARD' | 'OFF-RUNWAY';
 }
 
 export interface FlightState {
@@ -17,11 +32,14 @@ export interface FlightState {
   angularVel: Vector3; // local rad/s (x: pitch, y: yaw, z: roll)
   throttle: number;
   flaps: number;
+  trim: number;
   onGround: boolean;
   stalling: boolean;
   crashed: boolean;
   lastTouchdownFpm: number | null;
+  lastTouchdown: TouchdownReport | null;
   airspeedKnots: number;
+  groundspeedKnots: number;
   altitudeFeet: number;
   aglFeet: number;
   vsiFpm: number;
@@ -37,6 +55,7 @@ const WING_AREA = 16.2; // m^2
 const SEA_LEVEL_RHO = 1.225; // kg/m^3
 const SCALE_HEIGHT = 8500; // m
 const MAX_THRUST = 3700; // N
+const GROUND_EFFECT_SPAN = 11; // m (~wingspan)
 export const GEAR_HEIGHT = 1.35; // m from CG to wheels
 
 const CL0 = 0.24;
@@ -59,6 +78,7 @@ const _dq = new Quaternion();
 const _fwd = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
+const _vAirWorld = new Vector3();
 const _vLocal = new Vector3();
 const _vHat = new Vector3();
 const _liftDir = new Vector3();
@@ -77,7 +97,6 @@ function liftCoefficient(alpha: number, flaps: number): { cl: number; stalling: 
   if (absAlpha <= STALL_AOA_RAD) {
     return { cl: CL0 + CL_ALPHA * alpha + flapBoost, stalling: false };
   }
-  // Smooth post-stall lift drop-off
   const sign = alpha >= 0 ? 1 : -1;
   const excess = absAlpha - STALL_AOA_RAD;
   const peak = CL0 + CL_ALPHA * STALL_AOA_RAD * sign + flapBoost;
@@ -85,18 +104,66 @@ function liftCoefficient(alpha: number, flaps: number): { cl: number; stalling: 
   return { cl: peak * falloff, stalling: true };
 }
 
-function updateTelemetry(state: FlightState): void {
+function buildTouchdownReport(x: number, z: number, fpm: number): TouchdownReport {
+  const af = findRunwayAt(x, z);
+  if (!af) {
+    const score = Math.round(clamp(50 - Math.max(0, fpm - 100) * 0.08, 0, 50));
+    return {
+      fpm,
+      airfieldId: null,
+      onRunway: false,
+      centerlineErrorM: 0,
+      zoneErrorM: 0,
+      score,
+      grade: 'OFF-RUNWAY',
+    };
+  }
+
+  const { lateral, along } = getLocalRunwayCoords(x, z, af);
+  const centerlineErrorM = Math.abs(lateral);
+  const aimOffset = Math.max(80, af.length / 2 - 140);
+  const zoneErrorM = Math.min(
+    Math.abs(along + aimOffset),
+    Math.abs(along - aimOffset),
+  );
+
+  const fpmPenalty = Math.max(0, fpm - 60) * 0.08;
+  const clPenalty = centerlineErrorM * 1.6;
+  const zonePenalty = Math.max(0, zoneErrorM - 60) * 0.05;
+  const score = Math.round(clamp(100 - fpmPenalty - clPenalty - zonePenalty, 0, 100));
+
+  let grade: TouchdownReport['grade'] = 'HARD';
+  if (fpm < 150 && score >= 85) grade = 'BUTTER';
+  else if (score >= 75) grade = 'GREAT';
+  else if (fpm < 450) grade = 'GOOD';
+
+  return {
+    fpm,
+    airfieldId: af.id,
+    onRunway: true,
+    centerlineErrorM,
+    zoneErrorM,
+    score,
+    grade,
+  };
+}
+
+function updateTelemetry(state: FlightState, wind?: Vector3): void {
   _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
   _right.set(1, 0, 0).applyQuaternion(state.quaternion);
   _up.set(0, 1, 0).applyQuaternion(state.quaternion);
   _qInv.copy(state.quaternion).invert();
-  _vLocal.copy(state.velocity).applyQuaternion(_qInv);
 
-  const speed = state.velocity.length();
+  _vAirWorld.copy(state.velocity);
+  if (wind) _vAirWorld.sub(wind);
+  _vLocal.copy(_vAirWorld).applyQuaternion(_qInv);
+
+  const airspeed = _vAirWorld.length();
   const vFwd = -_vLocal.z;
   const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
 
-  state.airspeedKnots = speed * MPS_TO_KNOTS;
+  state.airspeedKnots = airspeed * MPS_TO_KNOTS;
+  state.groundspeedKnots = Math.hypot(state.velocity.x, state.velocity.z) * MPS_TO_KNOTS;
   state.altitudeFeet = state.position.y * M_TO_FEET;
   state.aglFeet = Math.max(0, (state.position.y - GEAR_HEIGHT - groundY) * M_TO_FEET);
   state.vsiFpm = state.velocity.y * MPS_TO_FPM;
@@ -107,7 +174,7 @@ function updateTelemetry(state: FlightState): void {
 
   state.pitchDeg = Math.asin(clamp(_fwd.y, -1, 1)) * RAD2DEG;
   state.rollDeg = Math.atan2(-_right.y, _up.y) * RAD2DEG;
-  state.aoaDeg = speed > 2 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) * RAD2DEG : 0;
+  state.aoaDeg = airspeed > 2 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) * RAD2DEG : 0;
 }
 
 export function createInitialState(): FlightState {
@@ -119,11 +186,14 @@ export function createInitialState(): FlightState {
     angularVel: new Vector3(0, 0, 0),
     throttle: 0,
     flaps: 0,
+    trim: 0,
     onGround: true,
     stalling: false,
     crashed: false,
     lastTouchdownFpm: null,
+    lastTouchdown: null,
     airspeedKnots: 0,
+    groundspeedKnots: 0,
     altitudeFeet: 0,
     aglFeet: 0,
     vsiFpm: 0,
@@ -136,36 +206,55 @@ export function createInitialState(): FlightState {
   return state;
 }
 
-export function stepPhysics(state: FlightState, input: ControlInput, dt: number): void {
+export function stepPhysics(
+  state: FlightState,
+  input: ControlInput,
+  dt: number,
+  env?: PhysicsEnv,
+): void {
+  const wind = env?.wind;
   if (dt <= 0 || state.crashed) {
-    updateTelemetry(state);
+    updateTelemetry(state, wind);
     return;
   }
 
   state.throttle = clamp(input.throttle, 0, 1);
   state.flaps = clamp(input.flaps, 0, 1);
+  state.trim = clamp(input.trim ?? 0, -1, 1);
 
   _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
   _right.set(1, 0, 0).applyQuaternion(state.quaternion);
   _up.set(0, 1, 0).applyQuaternion(state.quaternion);
   _qInv.copy(state.quaternion).invert();
-  _vLocal.copy(state.velocity).applyQuaternion(_qInv);
 
-  const speed = state.velocity.length();
+  _vAirWorld.copy(state.velocity);
+  if (wind) _vAirWorld.sub(wind);
+  _vLocal.copy(_vAirWorld).applyQuaternion(_qInv);
+
+  const airspeed = _vAirWorld.length();
   const vFwd = -_vLocal.z;
   const rho = SEA_LEVEL_RHO * Math.exp(-Math.max(0, state.position.y) / SCALE_HEIGHT);
-  const qDyn = 0.5 * rho * speed * speed;
+  const qDyn = 0.5 * rho * airspeed * airspeed;
 
-  // Angles of attack & sideslip
-  const alpha = speed > 1.5 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) : 0;
-  const beta = speed > 1.5 ? Math.atan2(_vLocal.x, Math.max(0.5, vFwd)) : 0;
+  // Angles of attack & sideslip relative to airflow
+  const alpha = airspeed > 1.5 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) : 0;
+  const beta = airspeed > 1.5 ? Math.atan2(_vLocal.x, Math.max(0.5, vFwd)) : 0;
+
+  // Ground effect near the surface (within ~1 wingspan)
+  const terrainY = getTerrainHeight(state.position.x, state.position.z);
+  const surfaceY = Math.max(0, terrainY);
+  const minCGY = surfaceY + GEAR_HEIGHT;
+  const aglMeters = Math.max(0, state.position.y - minCGY);
+  const ge = !state.onGround && aglMeters < GROUND_EFFECT_SPAN ? 1 - aglMeters / GROUND_EFFECT_SPAN : 0;
+  const geLiftScale = 1 + 0.14 * ge * ge;
+  const geInducedScale = 1 - 0.25 * ge * ge;
 
   // Aerodynamic coefficients
   const { cl, stalling } = liftCoefficient(alpha, state.flaps);
-  state.stalling = !state.onGround && speed > 5 && stalling;
+  state.stalling = !state.onGround && airspeed > 5 && stalling;
 
   const stallDrag = state.stalling ? 0.35 * Math.pow(Math.abs(alpha) - STALL_AOA_RAD, 1.5) : 0;
-  const cd = CD0 + state.flaps * CD_FLAPS + INDUCED_K * cl * cl + stallDrag;
+  const cd = CD0 + state.flaps * CD_FLAPS + INDUCED_K * cl * cl * geInducedScale + stallDrag;
 
   // Forces in world coordinates
   _force.set(0, -MASS * GRAVITY, 0);
@@ -174,8 +263,8 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
   const thrustMag = state.throttle * MAX_THRUST * clamp(1 - 0.55 * (vFwd / 85), 0.15, 1.15);
   _force.addScaledVector(_fwd, thrustMag);
 
-  if (speed > 0.2) {
-    _vHat.copy(state.velocity).divideScalar(speed);
+  if (airspeed > 0.2) {
+    _vHat.copy(_vAirWorld).divideScalar(airspeed);
 
     // Lift perpendicular to airflow in aircraft symmetry plane
     _liftDir.crossVectors(_right, _vHat);
@@ -185,7 +274,7 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
       _liftDir.copy(_up);
     }
 
-    const liftMag = qDyn * WING_AREA * cl;
+    const liftMag = qDyn * WING_AREA * cl * geLiftScale;
     const dragMag = qDyn * WING_AREA * cd;
 
     _force.addScaledVector(_liftDir, liftMag);
@@ -221,7 +310,7 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
     _angAccel.set(pitchTorque, yawTorque, rollTorque);
   } else {
     const rollRad = Math.atan2(-_right.y, _up.y);
-    const alphaTrim = 0.024;
+    const alphaTrim = 0.024 + state.trim * 0.09;
 
     const pitchTorque =
       input.pitch * 1.95 * ctrlAuth -
@@ -253,10 +342,6 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
 
   // Integrate linear motion & handle ground contact
   _accel.copy(_force).divideScalar(MASS);
-
-  const terrainY = getTerrainHeight(state.position.x, state.position.z);
-  const surfaceY = Math.max(0, terrainY);
-  const minCGY = surfaceY + GEAR_HEIGHT;
 
   if (state.onGround) {
     // Rolling friction + wheel brakes + lateral tire grip
@@ -298,7 +383,6 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
     } else {
       state.velocity.y = 0;
       state.position.addScaledVector(state.velocity, dt);
-      // Keep wheels settled on ground contour during taxi/roll
       const nextSurfaceY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
       state.position.y = nextSurfaceY + GEAR_HEIGHT;
     }
@@ -312,7 +396,8 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
 
     if (state.position.y <= nextMinY) {
       const descentMps = Math.max(0, -state.velocity.y);
-      state.lastTouchdownFpm = Math.round(descentMps * MPS_TO_FPM);
+      const fpm = Math.round(descentMps * MPS_TO_FPM);
+      state.lastTouchdownFpm = fpm;
 
       _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
       _right.set(1, 0, 0).applyQuaternion(state.quaternion);
@@ -328,13 +413,15 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number)
 
       if (overWater || hardImpact) {
         state.crashed = true;
+        state.lastTouchdown = null;
         state.velocity.set(0, 0, 0);
         state.angularVel.set(0, 0, 0);
       } else {
         state.velocity.y = 0;
+        state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm);
       }
     }
   }
 
-  updateTelemetry(state);
+  updateTelemetry(state, wind);
 }
