@@ -63,9 +63,12 @@
         transform: translateX(-50%);
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
         padding: 7px 14px;
         font-size: 13px;
+        max-width: calc(100vw - 24px);
+        flex-wrap: wrap;
+        justify-content: center;
       }
 
       .hdg-readout {
@@ -79,10 +82,14 @@
         font-size: 12px;
       }
 
-      .hud-cam {
+      .hud-chip {
         color: var(--muted);
         font-size: 11px;
         letter-spacing: 0.04em;
+      }
+
+      .hud-chip.muted {
+        color: var(--amber);
       }
 
       .hud-center {
@@ -90,9 +97,9 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        width: 210px;
-        height: 210px;
-        opacity: 0.78;
+        width: 240px;
+        height: 240px;
+        opacity: 0.82;
       }
 
       .tape {
@@ -100,7 +107,7 @@
         top: 50%;
         transform: translateY(-50%);
         padding: 12px 14px;
-        min-width: 118px;
+        min-width: 132px;
       }
 
       .tape-left {
@@ -131,6 +138,11 @@
         margin-top: 2px;
       }
 
+      .sub.dim {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
       .thr-bar {
         width: 100%;
         height: 6px;
@@ -150,6 +162,7 @@
         display: flex;
         gap: 6px;
         margin-top: 8px;
+        flex-wrap: wrap;
       }
 
       .pill {
@@ -169,7 +182,7 @@
 
       .hud-stall {
         position: absolute;
-        top: 23%;
+        top: 22%;
         left: 50%;
         transform: translateX(-50%);
         padding: 6px 16px;
@@ -183,14 +196,15 @@
 
       .hud-banner {
         position: absolute;
-        bottom: 92px;
+        bottom: 94px;
         left: 50%;
         transform: translateX(-50%);
         padding: 9px 18px;
         border-radius: 8px;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 700;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
       }
 
       .hud-banner.crash {
@@ -205,7 +219,7 @@
       }
 
       .hud-banner.touchdown {
-        background: rgba(20, 83, 45, 0.85);
+        background: rgba(20, 83, 45, 0.86);
         border: 1px solid var(--green);
         color: #dcfce7;
       }
@@ -230,6 +244,20 @@
         background: rgba(255, 255, 255, 0.14);
         color: var(--cyan);
       }
+
+      @media (max-width: 720px) {
+        .hud-center {
+          width: 175px;
+          height: 175px;
+        }
+        .tape {
+          min-width: 102px;
+          padding: 8px 10px;
+        }
+        .value {
+          font-size: 22px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -239,14 +267,16 @@
       <div class="hud-top panel">
         <span class="label">HDG</span>
         <span id="hud-hdg" class="hdg-readout">360°</span>
-        <span id="hud-rwy" class="rwy-cue">RWY 360° ▲ 0.3 NM</span>
-        <span id="hud-cam" class="hud-cam">CAM: CHASE</span>
+        <span id="hud-rwy" class="rwy-cue">VLY 360° ▲ 0.3 NM</span>
+        <span id="hud-cam" class="hud-chip">CAM: CHASE</span>
+        <span id="hud-tod" class="hud-chip">DAY</span>
+        <span id="hud-sfx" class="hud-chip">SFX</span>
       </div>
 
       <svg class="hud-center" viewBox="-120 -120 240 240" aria-hidden="true">
         <defs>
           <clipPath id="adi-clip">
-            <circle cx="0" cy="0" r="82" />
+            <circle cx="0" cy="0" r="78" />
           </clipPath>
         </defs>
         <g clip-path="url(#adi-clip)">
@@ -254,26 +284,48 @@
             <rect x="-240" y="-240" width="480" height="240" fill="rgba(56, 189, 248, 0.16)" />
             <rect x="-240" y="0" width="480" height="240" fill="rgba(161, 98, 7, 0.2)" />
             <line x1="-180" y1="0" x2="180" y2="0" stroke="#e2e8f0" stroke-width="1.8" />
-            <!-- Pitch ladder ±10°, ±20° -->
             <line x1="-28" y1="-25" x2="28" y2="-25" stroke="#cbd5e1" stroke-width="1.2" />
             <line x1="-18" y1="-50" x2="18" y2="-50" stroke="#cbd5e1" stroke-width="1.2" />
             <line x1="-28" y1="25" x2="28" y2="25" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 3" />
             <line x1="-18" y1="50" x2="18" y2="50" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 3" />
           </g>
         </g>
-        <circle cx="0" cy="0" r="82" fill="none" stroke="rgba(148,197,255,0.35)" stroke-width="1.2" />
-        <!-- Fixed aircraft reticle -->
+        <circle cx="0" cy="0" r="78" fill="none" stroke="rgba(148,197,255,0.35)" stroke-width="1.2" />
         <polyline points="-22,0 -7,0 0,7 7,0 22,0" fill="none" stroke="#fbbf24" stroke-width="2.2" />
+
+        <!-- ILS Localizer deviation scale (bottom) -->
+        <g id="hud-loc-group" visibility="hidden">
+          <line x1="-44" y1="96" x2="44" y2="96" stroke="rgba(148,197,255,0.4)" stroke-width="1" />
+          <circle cx="-32" cy="96" r="1.5" fill="#94a3b8" />
+          <circle cx="-16" cy="96" r="1.5" fill="#94a3b8" />
+          <circle cx="0" cy="96" r="2" fill="#e2e8f0" />
+          <circle cx="16" cy="96" r="1.5" fill="#94a3b8" />
+          <circle cx="32" cy="96" r="1.5" fill="#94a3b8" />
+          <polygon id="hud-loc-needle" points="0,90 5,96 0,102 -5,96" fill="#4ade80" />
+        </g>
+
+        <!-- ILS Glideslope deviation scale (right) -->
+        <g id="hud-gs-group" visibility="hidden">
+          <line x1="96" y1="-44" x2="96" y2="44" stroke="rgba(148,197,255,0.4)" stroke-width="1" />
+          <circle cx="96" cy="-32" r="1.5" fill="#94a3b8" />
+          <circle cx="96" cy="-16" r="1.5" fill="#94a3b8" />
+          <circle cx="96" cy="0" r="2" fill="#e2e8f0" />
+          <circle cx="96" cy="16" r="1.5" fill="#94a3b8" />
+          <circle cx="96" cy="32" r="1.5" fill="#94a3b8" />
+          <polygon id="hud-gs-needle" points="90,0 96,-5 102,0 96,5" fill="#4ade80" />
+        </g>
       </svg>
 
       <div class="tape tape-left panel">
         <div class="label">IAS (KT)</div>
         <div id="hud-ias" class="value">0</div>
+        <div id="hud-gs" class="sub dim">GS 0 KT</div>
         <div class="thr-bar"><div id="hud-thr-fill"></div></div>
-        <div class="sub">THR <span id="hud-thr-val">0%</span></div>
+        <div class="sub">THR <span id="hud-thr-val">0%</span> · <span id="hud-trim">TRM 0%</span></div>
         <div class="pill-row">
           <span id="hud-flaps" class="pill">FLAPS UP</span>
           <span id="hud-brk" class="pill">BRK</span>
+          <span id="hud-wind" class="pill">CALM</span>
         </div>
       </div>
 
@@ -282,6 +334,7 @@
         <div id="hud-alt" class="value">44</div>
         <div id="hud-agl" class="sub">0 AGL</div>
         <div id="hud-vsi" class="sub">+0 FPM</div>
+        <div id="hud-best" class="sub dim">BEST --</div>
       </div>
 
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
@@ -289,8 +342,9 @@
 
       <div id="hud-help" class="hud-help panel">
         <kbd>W</kbd>/<kbd>S</kbd> Pitch · <kbd>A</kbd>/<kbd>D</kbd> Roll · <kbd>Q</kbd>/<kbd>E</kbd> Yaw ·
-        <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle · <kbd>F</kbd> Flaps · <kbd>B</kbd> Brake ·
-        <kbd>C</kbd> Camera · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
+        <kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle · <kbd>[</kbd>/<kbd>]</kbd> Trim · <kbd>F</kbd> Flaps ·
+        <kbd>B</kbd> Brake · <kbd>C</kbd> Cam · <kbd>T</kbd> Time · <kbd>V</kbd> Wind · <kbd>N</kbd> Nav ·
+        <kbd>M</kbd> Audio · <kbd>R</kbd> Reset · <kbd>P</kbd> Pause · <kbd>H</kbd> Hide
       </div>
     </div>
 
