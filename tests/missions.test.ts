@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
+import { createAmbientState } from '../src/ambient';
+import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState } from '../src/carrier';
 import {
   createMissionRuntime,
   formatDuration,
@@ -178,5 +180,66 @@ describe('missions for prop & jet', () => {
     const machDone = stepMission(rtCanyon, canyonState, canyonState.position.x, canyonState.position.y, canyonState.position.z, 0.1, []);
     expect(machDone.justCompleted).toBe(true);
     expect(rtCanyon.completed).toBe(true);
+  });
+
+  test('new thermal soar, viper escort formation, and carrier trap missions advance and complete cleanly', () => {
+    const ambient = createAmbientState();
+    const carrier = createCarrierState();
+
+    // 1. Thermal Glider (altitude + VLY landing)
+    const thermal = getMissionById('prop-thermal-soar')!;
+    const { state: propState } = spawnMissionFlightState(thermal);
+    const propWeapons = createWeaponState('prop');
+    const rtThermal = createMissionRuntime(thermal);
+    expect(getMissionObjectiveView(rtThermal, propState, propWeapons, ambient, carrier)?.label).toContain('1750FT');
+
+    propState.altitudeFeet = 1800;
+    const climbRes = stepMission(rtThermal, propState, propState.position.x, propState.position.y, propState.position.z, 0.5, [], ambient, carrier);
+    expect(climbRes.stepAdvanced).toBe(true);
+    expect(rtThermal.stepIndex).toBe(1);
+
+    // 2. Viper Wingman (formation + drone kills)
+    const escort = getMissionById('jet-viper-escort')!;
+    const { state: escortState } = spawnMissionFlightState(escort);
+    const jetWeapons = createWeaponState('jet');
+    const rtEscort = createMissionRuntime(escort);
+    expect(getMissionObjectiveView(rtEscort, escortState, jetWeapons, ambient, carrier)?.label).toBe('JOIN VIPER-2');
+
+    ambient.nearestTraffic = {
+      aircraft: ambient.traffic[4],
+      distanceM: 95,
+      relAltFt: 10,
+      clockPos: 3,
+      isFormation: true,
+    };
+    stepMission(rtEscort, escortState, escortState.position.x, escortState.position.y, escortState.position.z, 8.2, [], ambient, carrier);
+    expect(rtEscort.stepIndex).toBe(1);
+
+    // 3. Strait Carrier Trap (barge kills + CVN landing)
+    const trap = getMissionById('jet-carrier-trap')!;
+    const { state: trapState } = spawnMissionFlightState(trap);
+    const rtTrap = createMissionRuntime(trap);
+    const bargeHit: WeaponEvent = { type: 'impact', position: new Vector3(0, 0, -2300), kind: 'target', targetKind: 'barge' };
+    stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.5, [bargeHit, bargeHit], ambient, carrier);
+    expect(rtTrap.stepIndex).toBe(1);
+    expect(getMissionObjectiveView(rtTrap, trapState, jetWeapons, ambient, carrier)?.label).toBe(`TRAP ${CARRIER_ID}`);
+
+    trapState.onGround = true;
+    trapState.onCarrier = true;
+    trapState.position.set(carrier.position.x, CARRIER_DECK_Y + 1.55, carrier.position.z);
+    trapState.velocity.copy(carrier.velocity);
+    trapState.lastTouchdown = {
+      fpm: 320,
+      airfieldId: CARRIER_ID,
+      onRunway: true,
+      centerlineErrorM: 1.5,
+      zoneErrorM: 4,
+      score: 94,
+      carrierWire: 3,
+      grade: 'WIRE 3',
+    };
+    const trapDone = stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.2, [], ambient, carrier);
+    expect(trapDone.justCompleted).toBe(true);
+    expect(rtTrap.completed).toBe(true);
   });
 });

@@ -11,6 +11,7 @@ export interface AudioController {
   playBirdScatter(): void;
   playStuntChime(): void;
   playSonicBoom(): void;
+  playRadioSquelch(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -416,6 +417,38 @@ export function createAudio(): AudioController {
       bGain.connect(master);
       burst.start(now);
       burst.stop(now + 0.5);
+    },
+
+    playRadioSquelch(): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master, noiseBuffer } = graph;
+      const now = ctx.currentTime;
+
+      const sq = ctx.createBufferSource();
+      sq.buffer = noiseBuffer;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(1950, now);
+      flt.Q.value = 2.4;
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.06, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      sq.connect(flt);
+      flt.connect(sGain);
+      sGain.connect(master);
+      sq.start(now);
+      sq.stop(now + 0.05);
+
+      const beep = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      beep.type = 'sine';
+      beep.frequency.setValueAtTime(1180, now + 0.03);
+      bGain.gain.setValueAtTime(0.04, now + 0.03);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      beep.connect(bGain);
+      bGain.connect(master);
+      beep.start(now + 0.03);
+      beep.stop(now + 0.1);
     },
 
     update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {

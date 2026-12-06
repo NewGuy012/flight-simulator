@@ -56,6 +56,7 @@ export interface HudViewState {
   ambient?: AmbientState;
   carrier?: CarrierState;
   smokeEnabled?: boolean;
+  radioText?: string | null;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
@@ -191,6 +192,7 @@ export function createHud(): HudController {
   const targetLabelEl = getEl('hud-target-label');
   const stallEl = getEl('hud-stall');
   const stuntEl = getEl('hud-stunt');
+  const radioEl = getEl('hud-radio');
   const bannerEl = getEl('hud-banner');
   const helpEl = getEl('hud-help');
 
@@ -259,6 +261,7 @@ export function createHud(): HudController {
         ambient,
         carrier,
         smokeEnabled = false,
+        radioText = null,
         targetCue,
         waypointCue,
         mission,
@@ -463,6 +466,11 @@ export function createHud(): HudController {
       stuntEl.hidden = !showStuntNow;
       if (showStuntNow) {
         stuntEl.textContent = stuntBannerText;
+      }
+
+      radioEl.hidden = !radioText;
+      if (radioText) {
+        radioEl.textContent = `📻 ${radioText}`;
       }
 
       if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {

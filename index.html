@@ -452,6 +452,25 @@
         white-space: nowrap;
       }
 
+      .hud-radio {
+        position: absolute;
+        bottom: 44px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 12px;
+        border-radius: 6px;
+        background: rgba(8, 15, 26, 0.82);
+        border: 1px solid rgba(103, 232, 249, 0.42);
+        color: var(--cyan);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        max-width: calc(100vw - 24px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
       .hud-help {
         position: absolute;
         bottom: 14px;
@@ -936,6 +955,7 @@
 
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
       <div id="hud-stunt" class="hud-stunt" hidden>★ BARREL ROLL</div>
+      <div id="hud-radio" class="hud-radio" hidden>VLY TWR: CLEARED TAKEOFF</div>
       <div id="hud-banner" class="hud-banner" hidden></div>
       <div id="hud-mission-done-bar" class="mission-done-bar panel" hidden>
         <button type="button" id="hud-mission-next" class="hud-btn on">NEXT MISSION</button>

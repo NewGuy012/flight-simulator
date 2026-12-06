@@ -6,6 +6,7 @@ import {
   CARRIER_DECK_Y,
   CARRIER_ID,
   carrierToAirfieldDef,
+  computeMeatballOffset,
   createCarrierState,
   resetCarrier,
   stepCarrier,
@@ -28,6 +29,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import { createInitialState, stepPhysics } from './physics';
+import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
 import { createStuntTracker, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
@@ -113,11 +115,14 @@ function main(): void {
   const ambient = createAmbientState();
   const carrier = createCarrierState();
   const stunts = createStuntTracker();
+  const radio = createRadioState();
   const localWind = new Vector3();
   let simElapsedSec = 0;
   let lastThermalStrength = 0;
   let smokeEnabled = false;
   let lastBirdAudioMs = 0;
+  let prevFrameOnGround = true;
+  let prevFrameOnCarrier = false;
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
@@ -192,9 +197,13 @@ function main(): void {
       m.targetAirfieldId === CARRIER_ID ? AIRFIELDS.length : foundAf >= 0 ? foundAf : 0;
 
     resetWeapons(weapons, state.aircraftId);
+    ambient.enabled = true;
     resetAmbient(ambient);
     resetCarrier(carrier);
     resetStuntTracker(stunts);
+    resetRadio(radio);
+    prevFrameOnGround = state.onGround;
+    prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
     pendingStuntEvents.length = 0;
@@ -235,6 +244,9 @@ function main(): void {
     resetWeapons(weapons, ac.id);
     resetAmbient(ambient);
     resetStuntTracker(stunts);
+    resetRadio(radio);
+    prevFrameOnGround = state.onGround;
+    prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
     pendingStuntEvents.length = 0;
@@ -570,7 +582,17 @@ function main(): void {
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
         stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
         if (activeMission && !activeMission.completed) {
-          const mRes = stepMission(activeMission, state, prevX, prevY, prevZ, FIXED_DT, stepEvents);
+          const mRes = stepMission(
+            activeMission,
+            state,
+            prevX,
+            prevY,
+            prevZ,
+            FIXED_DT,
+            stepEvents,
+            ambient,
+            carrier,
+          );
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
             const mId = activeMission.mission.id;
             const prevBest = missionRecords[mId];
@@ -599,11 +621,20 @@ function main(): void {
       }
     }
 
+    const sayRadio = (cat: string, sender: string, text: string, cdMs = 8000): void => {
+      if (pushRadioCall(radio, cat, sender, text, now, cdMs)) {
+        audio.playRadioSquelch();
+      }
+    };
+
     for (const ev of pendingWeaponEvents) {
       if (ev.type === 'launch') {
         audio.playMissileLaunch();
       } else if (ev.type === 'impact') {
         audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
+        if (ev.kind === 'target') {
+          sayRadio('kill', 'AWACS', ev.targetKind === 'drone' ? 'Fox-2 splash, bandit down!' : 'Direct hit on naval barge!', 5000);
+        }
       }
     }
     if (pendingAmbientEvents.length > 0) {
@@ -612,6 +643,7 @@ function main(): void {
         audio.playBirdScatter();
         lastBirdAudioMs = nowMs;
       }
+      sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
     }
     if (pendingStuntEvents.length > 0) {
@@ -622,11 +654,52 @@ function main(): void {
         } else {
           audio.playStuntChime();
         }
+        if (ev.kind === 'tower-buzz') {
+          sayRadio('buzz', 'VLY TWR', 'Negative Ghost Rider, the pattern is full!', 10000);
+        }
       }
       pendingStuntEvents.length = 0;
     }
 
-    const missionObjective = activeMission ? getMissionObjectiveView(activeMission, state, weapons) : null;
+    if (!paused && !state.crashed) {
+      if (prevFrameOnGround && !state.onGround) {
+        if (prevFrameOnCarrier) {
+          sayRadio('takeoff', 'AIR BOSS', 'Good cat shot — clear the bow!', 6000);
+        } else {
+          sayRadio('takeoff', 'VLY TWR', `Airborne — winds ${weatherPreset.label}, fly safe`, 8000);
+        }
+      } else if (!prevFrameOnGround && state.onGround && state.lastTouchdown) {
+        const td = state.lastTouchdown;
+        if (td.airfieldId === CARRIER_ID) {
+          if (td.grade === 'BOLTER') {
+            sayRadio('trap', 'LSO', 'Bolter, bolter! Full power, go around!', 5000);
+          } else {
+            sayRadio('trap', 'LSO', `${td.grade}! Nice trap (${td.score}/100)`, 5000);
+          }
+        } else if (td.onRunway) {
+          sayRadio('land', `${td.airfieldId ?? 'VLY'} TWR`, `Touchdown ${td.grade}, ${td.fpm} FPM`, 6000);
+        }
+      }
+      if (!state.onGround) {
+        const gearH = AIRCRAFT[aircraftIdx].gearHeight;
+        const mb = computeMeatballOffset(state.position.x, state.position.y, state.position.z, gearH, carrier);
+        if (mb.visible && state.position.distanceTo(carrier.position) < 2200) {
+          sayRadio('ball', 'LSO', 'Paddles contact — call the ball', 25000);
+        }
+        const prox = ambient.enabled ? ambient.nearestTraffic : null;
+        if (prox && !prox.isFormation && prox.distanceM < 1200) {
+          const altH = Math.round(prox.relAltFt / 100);
+          const altTxt = altH === 0 ? 'same altitude' : `${altH > 0 ? '+' : '-'}${Math.abs(altH) * 100} ft`;
+          sayRadio('tfc', 'VLY APP', `Traffic ${prox.clockPos} o'clock, ${altTxt}`, 20000);
+        }
+      }
+    }
+    prevFrameOnGround = state.onGround;
+    prevFrameOnCarrier = state.onCarrier;
+
+    const missionObjective = activeMission
+      ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier)
+      : null;
     const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
 
     let wpLabel: string;
@@ -707,6 +780,7 @@ function main(): void {
       ambient,
       carrier,
       smokeEnabled,
+      radioText: getActiveRadioLine(radio, now),
       targetCue: cueToPass,
       waypointCue,
       mission: activeMission,

@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
+import type { AmbientState } from './ambient';
+import { CARRIER_DECK_Y, CARRIER_ID, type CarrierState } from './carrier';
 import { DEG2RAD, RAD2DEG } from './math';
 import { createInitialState, type FlightState } from './physics';
 import { AIRFIELDS, findRunwayAt, type AirfieldDef } from './terrain';
@@ -32,6 +34,17 @@ export type MissionObjectiveDef =
       readonly kind: 'kills';
       readonly targetKind: TargetKind;
       readonly count: number;
+      readonly label: string;
+    }
+  | {
+      readonly kind: 'altitude';
+      readonly minAltFt: number;
+      readonly label: string;
+    }
+  | {
+      readonly kind: 'formation';
+      readonly callsign: string;
+      readonly durationSec: number;
       readonly label: string;
     };
 
@@ -78,6 +91,7 @@ export interface MissionRuntime {
   mission: MissionDef;
   stepIndex: number;
   stepKills: number;
+  stepFormationSec: number;
   elapsedSec: number;
   maxMach: number;
   completed: boolean;
@@ -192,6 +206,40 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+  {
+    id: 'prop-thermal-soar',
+    title: 'Thermal Glider',
+    aircraftId: 'prop',
+    summary: 'Ride hawk-marked thermals over Valley Ridge to 1,750 ft, then land cleanly on Valley Intl.',
+    timeOfDay: 'day',
+    windIndex: 3, // THERMALS
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: -880,
+        y: 350,
+        z: -320,
+        headingDeg: 10,
+        speedMps: 45,
+        throttle: 0.48,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    steps: [
+      {
+        kind: 'altitude',
+        minAltFt: 1750,
+        label: 'Climb to 1,750 ft in Thermals',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['VLY'],
+        maxSpeedKt: 12,
+        label: 'Land at Valley Intl (VLY)',
+      },
+    ],
+  },
 
   // --- Jet Fighter (Viper F-16) Missions ---
   {
@@ -291,6 +339,76 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+  {
+    id: 'jet-viper-escort',
+    title: 'Viper Wingman',
+    aircraftId: 'jet',
+    summary: 'Join close wing formation with patrol jet VIPER-2 for 8 seconds, then shoot down 2 aerial drones.',
+    timeOfDay: 'day',
+    windIndex: 0,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 900,
+        y: 760,
+        z: -2600,
+        headingDeg: 225,
+        speedMps: 165,
+        throttle: 0.72,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    steps: [
+      {
+        kind: 'formation',
+        callsign: 'VIPER-2',
+        durationSec: 8,
+        label: 'Hold Formation with VIPER-2',
+      },
+      {
+        kind: 'kills',
+        targetKind: 'drone',
+        count: 2,
+        label: 'Destroy 2 Aerial Drones',
+      },
+    ],
+  },
+  {
+    id: 'jet-carrier-trap',
+    title: 'Strait Carrier Trap',
+    aircraftId: 'jet',
+    summary: 'Sink 2 naval barges at sunset, then follow the meatball to catch a wire on moving carrier CVN-71.',
+    timeOfDay: 'sunset',
+    windIndex: 1,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 0,
+        y: 420,
+        z: -1200,
+        headingDeg: 0,
+        speedMps: 170,
+        throttle: 0.76,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: CARRIER_ID,
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'barge',
+        count: 2,
+        label: 'Sink 2 Naval Barges',
+      },
+      {
+        kind: 'land',
+        airfieldIds: [CARRIER_ID],
+        maxSpeedKt: 22,
+        label: 'Trap on Carrier CVN-71',
+      },
+    ],
+  },
 ];
 
 export function getMissionById(id: string): MissionDef | null {
@@ -305,6 +423,7 @@ export function createMissionRuntime(mission: MissionDef): MissionRuntime {
     mission,
     stepIndex: 0,
     stepKills: 0,
+    stepFormationSec: 0,
     elapsedSec: 0,
     maxMach: 0,
     completed: false,
@@ -392,6 +511,8 @@ export function stepMission(
   prevZ: number,
   dt: number,
   events: readonly WeaponEvent[],
+  ambient?: AmbientState,
+  carrier?: CarrierState,
 ): { stepAdvanced: boolean; justCompleted: boolean } {
   if (rt.completed || state.crashed || dt <= 0) {
     return { stepAdvanced: false, justCompleted: false };
@@ -436,12 +557,32 @@ export function stepMission(
         rt.stepKills = 0;
         stepAdvanced = true;
       }
+    } else if (step.kind === 'altitude') {
+      if (!state.onGround && state.altitudeFeet >= step.minAltFt) {
+        rt.stepIndex++;
+        stepAdvanced = true;
+      }
+    } else if (step.kind === 'formation') {
+      const prox = ambient?.enabled ? ambient.nearestTraffic : null;
+      if (prox?.isFormation && prox.aircraft.callsign === step.callsign) {
+        rt.stepFormationSec += dt;
+        if (rt.stepFormationSec >= step.durationSec) {
+          rt.stepIndex++;
+          rt.stepFormationSec = 0;
+          stepAdvanced = true;
+        }
+      }
     } else if (step.kind === 'land') {
-      if (state.onGround && state.groundspeedKnots <= step.maxSpeedKt) {
+      const speedKt =
+        state.onCarrier && carrier
+          ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * 1.943844
+          : state.groundspeedKnots;
+      if (state.onGround && speedKt <= step.maxSpeedKt) {
         const rw = findRunwayAt(state.position.x, state.position.z);
+        const landedId = state.onCarrier ? CARRIER_ID : (rw?.id ?? null);
         const minScore = step.minScore ?? 0;
         const scoreOk = (state.lastTouchdown?.score ?? 100) >= minScore;
-        if (rw && step.airfieldIds.includes(rw.id) && scoreOk) {
+        if (landedId && step.airfieldIds.includes(landedId) && scoreOk) {
           rt.stepIndex++;
           rt.completionScore = state.lastTouchdown?.score ?? null;
           stepAdvanced = true;
@@ -465,6 +606,8 @@ export function getMissionObjectiveView(
   rt: MissionRuntime,
   state: FlightState,
   weapons: WeaponSystemState,
+  ambient?: AmbientState,
+  carrier?: CarrierState,
 ): MissionObjectiveView | null {
   if (rt.completed) return null;
 
@@ -542,8 +685,62 @@ export function getMissionObjectiveView(
     }
   }
 
-  // Land objective
+  if (step.kind === 'altitude') {
+    const hawk = ambient?.flocks.find((f) => f.kind === 'hawk');
+    const tx = hawk ? hawk.center.x : -880;
+    const tz = hawk ? hawk.center.z : -320;
+    const { brg, distNm } = calcBrgDist(tx, tz);
+    return {
+      label: `THERMAL ${step.minAltFt}FT`,
+      x: tx,
+      y: step.minAltFt / 3.28084,
+      z: tz,
+      bearingDeg: brg,
+      distNm,
+      isGate: false,
+      gateRadius: 0,
+      gateHeadingDeg: 0,
+      nextGate: null,
+    };
+  }
+
+  if (step.kind === 'formation') {
+    const lead = ambient?.traffic.find((t) => t.callsign === step.callsign);
+    if (lead) {
+      const { brg, distNm } = calcBrgDist(lead.position.x, lead.position.z);
+      return {
+        label: `JOIN ${lead.callsign}`,
+        x: lead.position.x,
+        y: lead.position.y,
+        z: lead.position.z,
+        bearingDeg: brg,
+        distNm,
+        isGate: false,
+        gateRadius: 0,
+        gateHeadingDeg: 0,
+        nextGate: null,
+      };
+    }
+    return null;
+  }
+
+  // Land objective (supports fixed airfields & moving CVN carrier)
   if (step.kind !== 'land') return null;
+  if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
+    const { brg, distNm } = calcBrgDist(carrier.position.x, carrier.position.z);
+    return {
+      label: `TRAP ${CARRIER_ID}`,
+      x: carrier.position.x,
+      y: CARRIER_DECK_Y + 24,
+      z: carrier.position.z,
+      bearingDeg: brg,
+      distNm,
+      isGate: false,
+      gateRadius: 0,
+      gateHeadingDeg: 0,
+      nextGate: null,
+    };
+  }
   let bestAf = AIRFIELDS.find((a) => a.id === step.airfieldIds[0]) ?? AIRFIELDS[0];
   let bestDist = Infinity;
   for (const afId of step.airfieldIds) {
@@ -585,6 +782,12 @@ export function formatMissionStepText(rt: MissionRuntime): string {
   if (step.kind === 'kills') {
     const noun = step.targetKind === 'drone' ? 'Drones' : 'Barges';
     return `${prefix}${noun}: ${rt.stepKills}/${step.count}`;
+  }
+  if (step.kind === 'altitude') {
+    return `${prefix}${step.label}`;
+  }
+  if (step.kind === 'formation') {
+    return `${prefix}${step.label} (${rt.stepFormationSec.toFixed(0)}/${step.durationSec}s)`;
   }
   return `${prefix}${step.label}`;
 }
