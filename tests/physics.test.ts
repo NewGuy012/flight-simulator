@@ -280,4 +280,40 @@ describe('flight physics', () => {
     expect(offRunway.lastTouchdown?.grade).toBe('OFF-RUNWAY');
     expect(centered.lastTouchdown!.score).toBeGreaterThan(offRunway.lastTouchdown!.score);
   });
+
+  test('spawns aligned on Ridge Strip (RDG) Runway 09 facing East and accelerates down runway', () => {
+    const rdg = AIRFIELDS[1];
+    const state = createInitialState(rdg);
+
+    expect(state.onGround).toBe(true);
+    expect(state.crashed).toBe(false);
+    expect(state.headingDeg).toBeCloseTo(90, 3);
+    expect(state.position.y).toBeCloseTo(rdg.elevation + GEAR_HEIGHT, 4);
+    expect(findRunwayAt(state.position.x, state.position.z)?.id).toBe('RDG');
+
+    const startX = state.position.x;
+    stepSeconds(state, 4, () => neutralInput({ throttle: 0.9 }));
+    expect(state.crashed).toBe(false);
+    expect(state.position.x).toBeGreaterThan(startX + 20);
+    expect(Math.abs(state.position.z - rdg.cz)).toBeLessThan(1.5);
+  });
+
+  test('taxiing off land into ocean water triggers a crash instead of driving on water', () => {
+    // Walk north from Valley island until right before the shoreline (terrainY <= 0)
+    let shoreZ = -1400;
+    while (getTerrainHeight(0, shoreZ - 5) > 0 && shoreZ > -2200) {
+      shoreZ -= 5;
+    }
+    expect(getTerrainHeight(0, shoreZ)).toBeGreaterThan(0);
+    expect(getTerrainHeight(0, shoreZ - 25)).toBeLessThan(0);
+
+    const state = createInitialState();
+    state.onGround = true;
+    state.position.set(0, getTerrainHeight(0, shoreZ) + GEAR_HEIGHT, shoreZ);
+    state.velocity.set(0, 0, -14); // Taxiing north into the ocean
+
+    stepSeconds(state, 3, () => neutralInput({ throttle: 0.4 }));
+    expect(state.crashed).toBe(true);
+    expect(state.velocity.length()).toBe(0);
+  });
 });

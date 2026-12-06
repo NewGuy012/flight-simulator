@@ -1,5 +1,13 @@
 import { Quaternion, Vector3 } from 'three';
-import { findRunwayAt, getLocalRunwayCoords, getTerrainHeight, isOnRunway, RUNWAY } from './terrain';
+import {
+  AIRFIELDS,
+  findRunwayAt,
+  getAirfieldSpawn,
+  getLocalRunwayCoords,
+  getTerrainHeight,
+  isOnRunway,
+  type AirfieldDef,
+} from './terrain';
 
 export interface ControlInput {
   pitch: number;    // -1 (nose down) .. +1 (nose up)
@@ -177,12 +185,16 @@ function updateTelemetry(state: FlightState, wind?: Vector3): void {
   state.aoaDeg = airspeed > 2 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) * RAD2DEG : 0;
 }
 
-export function createInitialState(): FlightState {
-  const groundY = getTerrainHeight(0, RUNWAY.startZ);
+export function createInitialState(airfield: AirfieldDef = AIRFIELDS[0]): FlightState {
+  const spawn = getAirfieldSpawn(airfield);
+  const quaternion = new Quaternion();
+  if (spawn.headingRad !== 0) {
+    quaternion.setFromAxisAngle(_up.set(0, 1, 0), -spawn.headingRad);
+  }
   const state: FlightState = {
-    position: new Vector3(0, groundY + GEAR_HEIGHT, RUNWAY.startZ),
+    position: new Vector3(spawn.x, spawn.y + GEAR_HEIGHT, spawn.z),
     velocity: new Vector3(0, 0, 0),
-    quaternion: new Quaternion(), // Facing North (-Z), Runway 36
+    quaternion,
     angularVel: new Vector3(0, 0, 0),
     throttle: 0,
     flaps: 0,
@@ -375,17 +387,33 @@ export function stepPhysics(
       // Aerodynamic lift exceeds weight -> smooth liftoff without clamping pos.y back down
       state.velocity.y = Math.max(0, state.velocity.y) + _accel.y * dt;
       state.position.addScaledVector(state.velocity, dt);
-      if (state.position.y > minCGY + 0.02) {
+      const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+      const nextMinY = Math.max(0, nextTerrainY) + GEAR_HEIGHT;
+      if (state.position.y > nextMinY + 0.02) {
         state.onGround = false;
-      } else if (state.position.y < minCGY) {
-        state.position.y = minCGY;
+      } else if (nextTerrainY < 0) {
+        state.position.y = GEAR_HEIGHT;
+        state.crashed = true;
+        state.lastTouchdown = null;
+        state.velocity.set(0, 0, 0);
+        state.angularVel.set(0, 0, 0);
+      } else if (state.position.y < nextMinY) {
+        state.position.y = nextMinY;
         state.velocity.y = 0;
       }
     } else {
       state.velocity.y = 0;
       state.position.addScaledVector(state.velocity, dt);
-      const nextSurfaceY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
-      state.position.y = nextSurfaceY + GEAR_HEIGHT;
+      const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+      if (nextTerrainY < 0) {
+        state.position.y = GEAR_HEIGHT;
+        state.crashed = true;
+        state.lastTouchdown = null;
+        state.velocity.set(0, 0, 0);
+        state.angularVel.set(0, 0, 0);
+      } else {
+        state.position.y = nextTerrainY + GEAR_HEIGHT;
+      }
     }
   } else {
     state.velocity.addScaledVector(_accel, dt);

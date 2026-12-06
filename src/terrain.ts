@@ -56,6 +56,27 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+export interface AirfieldSpawn {
+  x: number;
+  y: number;
+  z: number;
+  headingRad: number;
+}
+
+export interface ActiveRunwayEnd {
+  isReciprocal: boolean;
+  runwayNumber: string;
+  activeAlong: number;
+  activeLateral: number;
+  aimAlong: number;
+  departureEndAlong: number;
+}
+
+export function getRunwayNumber(headingDeg: number): string {
+  const num = ((Math.round(headingDeg / 10) % 36) + 36) % 36;
+  return String(num === 0 ? 36 : num).padStart(2, '0');
+}
+
 /**
  * Projects world (x, z) into an airfield's local runway frame:
  * - along: distance along runway heading (+ toward departure end)
@@ -79,6 +100,47 @@ export function getLocalRunwayCoords(
   return {
     along: dx * fwdX + dz * fwdZ,
     lateral: dx * rightX + dz * rightZ,
+  };
+}
+
+export function getAirfieldSpawn(af: AirfieldDef): AirfieldSpawn {
+  const headingRad = (af.headingDeg * Math.PI) / 180;
+  const sinH = Math.abs(Math.sin(headingRad)) < 1e-12 ? 0 : Math.sin(headingRad);
+  const cosH = Math.abs(Math.cos(headingRad)) < 1e-12 ? 0 : Math.cos(headingRad);
+  const x = af.cx + af.startAlong * sinH;
+  const z = af.cz - af.startAlong * cosH;
+  return {
+    x,
+    y: getTerrainHeight(x, z),
+    z,
+    headingRad,
+  };
+}
+
+/**
+ * Resolves the active runway end (primary vs. reciprocal) from aircraft heading
+ * and position, projecting local coordinates into that end's approach frame.
+ */
+export function getActiveRunwayEnd(
+  x: number,
+  z: number,
+  headingDeg: number,
+  af: AirfieldDef,
+): ActiveRunwayEnd {
+  const { lateral, along } = getLocalRunwayCoords(x, z, af);
+  const relRad = ((headingDeg - af.headingDeg) * Math.PI) / 180;
+  const cosRel = Math.cos(relRad);
+
+  const isReciprocal = Math.abs(cosRel) < 0.15 ? along > 0 : cosRel < 0;
+  const activeHeading = isReciprocal ? (af.headingDeg + 180) % 360 : af.headingDeg;
+
+  return {
+    isReciprocal,
+    runwayNumber: getRunwayNumber(activeHeading),
+    activeAlong: isReciprocal ? -along : along,
+    activeLateral: isReciprocal ? -lateral : lateral,
+    aimAlong: -af.length / 2 + 140,
+    departureEndAlong: af.length / 2,
   };
 }
 
