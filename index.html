@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
     <title>Flight Simulator</title>
     <style>
       :root {
@@ -182,18 +187,20 @@
         color: var(--muted);
       }
 
-      .pill.active {
+      .pill.active,
+      .pill.gamepad {
         color: #0b121c;
-        background: var(--amber);
-        border-color: var(--amber);
         font-weight: 700;
       }
 
+      .pill.active {
+        background: var(--amber);
+        border-color: var(--amber);
+      }
+
       .pill.gamepad {
-        color: #0b121c;
         background: var(--cyan);
         border-color: var(--cyan);
-        font-weight: 700;
       }
 
       .hud-stall {
