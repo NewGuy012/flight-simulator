@@ -25,7 +25,6 @@ const PREVENT_DEFAULT_CODES = new Set([
   'Space',
   'PageUp',
   'PageDown',
-  'Slash',
 ]);
 
 const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
@@ -34,8 +33,8 @@ const IS_MAC_PLATFORM =
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 function main(): void {
-  const canvas = document.getElementById('sim-canvas') as HTMLCanvasElement | null;
-  if (!canvas) throw new Error('Missing #sim-canvas');
+  const canvas = document.getElementById('sim-canvas');
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing #sim-canvas');
 
   const world = createWorld(canvas);
   const hud = createHud();
@@ -51,92 +50,109 @@ function main(): void {
   let snapNextCamera = true;
   let prevPadFlaps = false;
   let prevPadCam = false;
+  let rafId = 0;
+  let disposed = false;
 
   const keys = new Set<string>();
+  const ac = new AbortController();
 
-  function unlockAudioOnce(): void {
-    audio.unlock();
+  function cycleCamera(): void {
+    cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
+    world.resetCameraLook(true);
+    snapNextCamera = true;
   }
 
-  window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+  function cleanup(): void {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(rafId);
+    ac.abort();
+    world.dispose();
+    audio.dispose();
+  }
 
-  window.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.altKey) return;
-    audio.unlock();
-    if (PREVENT_DEFAULT_CODES.has(e.code)) {
-      e.preventDefault();
-    }
-    keys.add(e.code);
+  window.addEventListener('pointerdown', () => audio.unlock(), { once: true, signal: ac.signal });
 
-    if (e.repeat) return;
-    if (e.ctrlKey && !IS_MAC_PLATFORM && !NON_MAC_CTRL_SAFE_CODES.has(e.code)) return;
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.metaKey || e.altKey) return;
+      audio.unlock();
+      if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
+      keys.add(e.code);
 
-    let handled = true;
-    switch (e.code) {
-      case 'KeyF':
-        controller.toggleFlaps();
-        break;
-      case 'KeyL':
-        controller.toggleAssist();
-        break;
-      case 'KeyC':
-        cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
-        world.resetCameraLook(true);
-        snapNextCamera = true;
-        break;
-      case 'KeyT':
-        timeIdx = (timeIdx + 1) % TIME_MODES.length;
-        break;
-      case 'KeyV':
-        windIdx = (windIdx + 1) % WIND_PRESETS.length;
-        break;
-      case 'KeyN':
-        airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
-        break;
-      case 'KeyM':
-        audio.toggleMute();
-        break;
-      case 'Backslash':
-        controller.resetTrim();
-        break;
-      case 'KeyP':
-        paused = !paused;
-        break;
-      case 'KeyH':
-        hud.toggleHelp();
-        break;
-      case 'KeyR':
-        state = createInitialState(AIRFIELDS[airfieldIdx]);
-        controller.reset();
-        audio.reset();
-        world.resetCameraLook(true);
-        paused = false;
-        snapNextCamera = true;
-        break;
-      default:
-        handled = false;
-        break;
-    }
-    if (handled && e.ctrlKey) {
-      e.preventDefault();
-    }
-  });
+      if (e.repeat) return;
+      if (e.ctrlKey && !IS_MAC_PLATFORM && !NON_MAC_CTRL_SAFE_CODES.has(e.code)) return;
 
-  window.addEventListener('keyup', (e) => {
-    keys.delete(e.code);
-  });
+      let handled = true;
+      switch (e.code) {
+        case 'KeyF':
+          controller.toggleFlaps();
+          break;
+        case 'KeyL':
+          controller.toggleAssist();
+          break;
+        case 'KeyC':
+          cycleCamera();
+          break;
+        case 'KeyT':
+          timeIdx = (timeIdx + 1) % TIME_MODES.length;
+          break;
+        case 'KeyV':
+          windIdx = (windIdx + 1) % WIND_PRESETS.length;
+          break;
+        case 'KeyN':
+          airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
+          break;
+        case 'KeyM':
+          audio.toggleMute();
+          break;
+        case 'Backslash':
+          controller.resetTrim();
+          break;
+        case 'KeyP':
+          paused = !paused;
+          break;
+        case 'KeyH':
+          hud.toggleHelp();
+          break;
+        case 'KeyR':
+          state = createInitialState(AIRFIELDS[airfieldIdx]);
+          controller.reset();
+          audio.reset();
+          world.resetCameraLook(true);
+          paused = false;
+          snapNextCamera = true;
+          break;
+        default:
+          handled = false;
+          break;
+      }
+      if (handled && e.ctrlKey) e.preventDefault();
+    },
+    { signal: ac.signal },
+  );
 
-  window.addEventListener('blur', () => {
-    keys.clear();
-  });
-
-  window.addEventListener('resize', () => {
-    world.resize(window.innerWidth, window.innerHeight);
-  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code), { signal: ac.signal });
+  window.addEventListener('blur', () => keys.clear(), { signal: ac.signal });
+  window.addEventListener('resize', () => world.resize(window.innerWidth, window.innerHeight), { signal: ac.signal });
+  window.addEventListener('pagehide', cleanup, { signal: ac.signal });
+  if (import.meta.hot) {
+    import.meta.hot.dispose(cleanup);
+  }
 
   function sampleGamepad(): GamepadInput | undefined {
     const pads = navigator.getGamepads?.();
-    const pad = pads ? Array.from(pads).find((p) => p && p.connected) : undefined;
+    let pad: Gamepad | null = null;
+    if (pads) {
+      for (let i = 0; i < pads.length; i++) {
+        const candidate = pads[i];
+        if (candidate && candidate.connected) {
+          pad = candidate;
+          break;
+        }
+      }
+    }
     if (!pad) {
       prevPadFlaps = false;
       prevPadCam = false;
@@ -148,11 +164,7 @@ function main(): void {
     prevPadFlaps = padFlaps;
 
     const padCam = Boolean(pad.buttons[3]?.pressed);
-    if (padCam && !prevPadCam) {
-      cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
-      world.resetCameraLook(true);
-      snapNextCamera = true;
-    }
+    if (padCam && !prevPadCam) cycleCamera();
     prevPadCam = padCam;
 
     return {
@@ -169,7 +181,8 @@ function main(): void {
   let accumulator = 0;
 
   function frame(now: number): void {
-    const frameDt = Math.min(MAX_FRAME_DT, (now - lastTime) / 1000);
+    if (disposed) return;
+    const frameDt = Math.max(0, Math.min(MAX_FRAME_DT, (now - lastTime) / 1000));
     lastTime = now;
 
     const cameraMode = CAMERA_MODES[cameraIdx];
@@ -191,7 +204,6 @@ function main(): void {
     world.update(state, cameraMode, activeDt, {
       input: controller.input,
       timeOfDay,
-      targetAirfield,
       snapCamera: snapNextCamera,
     });
     snapNextCamera = false;
@@ -208,10 +220,10 @@ function main(): void {
       controlMode: controller.getControlMode(),
     });
 
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
 
-  requestAnimationFrame(frame);
+  rafId = requestAnimationFrame(frame);
 }
 
 main();
