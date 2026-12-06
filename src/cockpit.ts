@@ -28,13 +28,13 @@ export interface CockpitInterior {
 
 function makePanelCanvas(width: number, height: number): {
   canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
+  ctx: CanvasRenderingContext2D | null;
   texture: THREE.CanvasTexture;
 } {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return { canvas, ctx, texture };
@@ -281,20 +281,26 @@ export function createPropCockpit(): CockpitInterior {
   addPart(group, regGeo(new THREE.BoxGeometry(0.34, 0.23, 0.015)), trimMat, -0.21, 0.21, -1.014);
   addPart(group, regGeo(new THREE.BoxGeometry(0.34, 0.23, 0.015)), trimMat, 0.18, 0.21, -1.014);
 
-  // Animated twin-horn Yoke (in front of pilot left/center seat)
-  const yokeSlide = new THREE.Group();
-  yokeSlide.position.set(-0.20, 0.05, -0.88);
-  group.add(yokeSlide);
+  // Animated twin-horn Yokes (pilot left + co-pilot right, matching MSFS interior)
+  function createYokeAssembly(xPos: number): { slide: THREE.Group; wheel: THREE.Group } {
+    const slide = new THREE.Group();
+    slide.position.set(xPos, 0.05, -0.88);
+    group.add(slide);
 
-  addPart(yokeSlide, regGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 10)), chromeMat, 0, 0, -0.10, Math.PI / 2);
-  const yokeWheel = new THREE.Group();
-  yokeWheel.position.set(0, 0, 0.04);
-  yokeSlide.add(yokeWheel);
+    addPart(slide, regGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 10)), chromeMat, 0, 0, -0.10, Math.PI / 2);
+    const wheel = new THREE.Group();
+    wheel.position.set(0, 0, 0.04);
+    slide.add(wheel);
 
-  addPart(yokeWheel, regGeo(new THREE.BoxGeometry(0.24, 0.032, 0.028)), leatherMat, 0, -0.02, 0);
-  addPart(yokeWheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, -0.115, 0.03, 0, 0, 0, 0.12);
-  addPart(yokeWheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, 0.115, 0.03, 0, 0, 0, -0.12);
-  addPart(yokeWheel, regGeo(new THREE.BoxGeometry(0.08, 0.05, 0.034)), dashMat, 0, -0.01, 0.005);
+    addPart(wheel, regGeo(new THREE.BoxGeometry(0.24, 0.032, 0.028)), leatherMat, 0, -0.02, 0);
+    addPart(wheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, -0.115, 0.03, 0, 0, 0, 0.12);
+    addPart(wheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, 0.115, 0.03, 0, 0, 0, -0.12);
+    addPart(wheel, regGeo(new THREE.BoxGeometry(0.08, 0.05, 0.034)), dashMat, 0, -0.01, 0.005);
+    return { slide, wheel };
+  }
+
+  const leftYoke = createYokeAssembly(-0.22);
+  const rightYoke = createYokeAssembly(0.22);
 
   // Center throttle & flaps quadrant
   addPart(group, regGeo(new THREE.BoxGeometry(0.14, 0.12, 0.22)), trimMat, 0.02, -0.02, -0.88);
@@ -317,11 +323,13 @@ export function createPropCockpit(): CockpitInterior {
     update(state, input, targetAirfield, _weapons, waypoint, simpleGraphics, nowMs): void {
       if (!group.visible) return;
 
-      // Animate flight yoke & center pedestal controls smoothly every frame
+      // Animate flight yokes & center pedestal controls smoothly every frame
       const pitchIn = input?.pitch ?? 0;
       const rollIn = input?.roll ?? 0;
-      yokeSlide.position.z = -0.88 + pitchIn * 0.055;
-      yokeWheel.rotation.z = -rollIn * 0.65;
+      leftYoke.slide.position.z = -0.88 + pitchIn * 0.055;
+      leftYoke.wheel.rotation.z = -rollIn * 0.65;
+      rightYoke.slide.position.z = -0.88 + pitchIn * 0.055;
+      rightYoke.wheel.rotation.z = -rollIn * 0.65;
       throttleRod.position.z = -0.90 - state.throttle * 0.07;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
 
@@ -331,7 +339,8 @@ export function createPropCockpit(): CockpitInterior {
 
       // Render PFD screen
       const pCtx = pfdCanvas.ctx;
-      pCtx.fillStyle = '#070e18';
+      if (pCtx) {
+        pCtx.fillStyle = '#070e18';
       pCtx.fillRect(0, 0, 320, 220);
       drawMiniHorizon(pCtx, 48, 18, 224, 152, state.pitchDeg, state.rollDeg);
 
@@ -360,9 +369,11 @@ export function createPropCockpit(): CockpitInterior {
       pCtx.fillStyle = vsi >= 0 ? '#4ade80' : '#fbbf24';
       pCtx.fillText(`VS ${vsi >= 0 ? '+' : ''}${vsi}`, 232, 200);
       pfdCanvas.texture.needsUpdate = true;
+      }
 
       // Render MFD screen (Moving Map + Engine / Flaps / Trim)
       const mCtx = mfdCanvas.ctx;
+      if (mCtx) {
       mCtx.fillStyle = '#070e18';
       mCtx.fillRect(0, 0, 320, 220);
       drawMiniRadar(mCtx, 110, 110, 92, state, targetAirfield, undefined, waypoint);
@@ -398,6 +409,7 @@ export function createPropCockpit(): CockpitInterior {
         mCtx.fillText(`${waypoint.distNm.toFixed(1)} NM`, 224, 192);
       }
       mfdCanvas.texture.needsUpdate = true;
+      }
     },
     dispose(): void {
       for (const d of disposables) d.dispose();
@@ -423,8 +435,8 @@ export function createJetCockpit(): CockpitInterior {
 
   // F-16 Cockpit Tub, Side Consoles & Canopy Sill Rails (eye is at [0, 0.76, -2.68])
   addPart(group, regGeo(new THREE.BoxGeometry(0.92, 0.08, 1.4)), tubMat, 0, 0.10, -2.95);
-  // Forward nose deck connecting glareshield to radome when fwdBody cylinder is hidden
-  addPart(group, regGeo(new THREE.BoxGeometry(0.92, 0.34, 1.45)), railMat, 0, 0.22, -4.22, 0.16, 0, 0);
+  // Forward nose deck sloping down from glareshield toward radome when fwdBody cylinder is hidden
+  addPart(group, regGeo(new THREE.BoxGeometry(0.90, 0.32, 1.45)), railMat, 0, 0.30, -4.22, -0.18, 0, 0);
   addPart(group, regGeo(new THREE.BoxGeometry(0.18, 0.34, 1.35)), panelMat, -0.37, 0.30, -2.95);
   addPart(group, regGeo(new THREE.BoxGeometry(0.18, 0.34, 1.35)), panelMat, 0.37, 0.30, -2.95);
   addPart(group, regGeo(new THREE.BoxGeometry(0.05, 0.05, 1.55)), railMat, -0.45, 0.50, -2.90);
@@ -494,6 +506,7 @@ export function createJetCockpit(): CockpitInterior {
 
       // 1. Green F-16 HUD Combiner Glass
       const hCtx = hudGlassCanvas.ctx;
+      if (hCtx) {
       hCtx.clearRect(0, 0, 256, 256);
 
       // Pitch ladder + horizon line rotated with bank
@@ -559,9 +572,11 @@ export function createJetCockpit(): CockpitInterior {
         hCtx.fillText('AB', 33, 150);
       }
       hudGlassCanvas.texture.needsUpdate = true;
+      }
 
       // 2. Left MFD (ADI + AIM-9 Stores + Engine)
       const lCtx = leftMfdCanvas.ctx;
+      if (lCtx) {
       lCtx.fillStyle = '#060c14';
       lCtx.fillRect(0, 0, 256, 256);
       drawMiniHorizon(lCtx, 18, 16, 220, 126, state.pitchDeg, state.rollDeg);
@@ -583,9 +598,11 @@ export function createJetCockpit(): CockpitInterior {
         );
       }
       leftMfdCanvas.texture.needsUpdate = true;
+      }
 
       // 3. Right MFD (Tactical Radar)
       const rCtx = rightMfdCanvas.ctx;
+      if (rCtx) {
       rCtx.fillStyle = '#060c14';
       rCtx.fillRect(0, 0, 256, 256);
       drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint);
@@ -594,6 +611,7 @@ export function createJetCockpit(): CockpitInterior {
       rCtx.textAlign = 'center';
       rCtx.fillText(waypoint ? `${waypoint.label} · ${waypoint.distNm.toFixed(1)} NM` : `RADAR · ${targetAirfield.id}`, 128, 240);
       rightMfdCanvas.texture.needsUpdate = true;
+      }
     },
     dispose(): void {
       for (const d of disposables) d.dispose();

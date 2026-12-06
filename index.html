@@ -437,6 +437,7 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
+        z-index: 10;
       }
 
       .help-row {
@@ -533,6 +534,7 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
+        z-index: 10;
       }
 
       .mission-card-head {
@@ -701,26 +703,7 @@
         letter-spacing: 0.04em;
       }
 
-      @media (max-width: 1080px) {
-        .hud-mission-card {
-          top: 184px;
-          left: 12px;
-          width: 196px;
-        }
-      }
-
-      @media (max-width: 720px) {
-        .mission-cols {
-          grid-template-columns: 1fr;
-        }
-        .hud-mission-card {
-          top: 188px;
-          left: 10px;
-          width: 175px;
-        }
-      }
-
-      @media (max-width: 1080px) {
+      @media (max-width: 1240px) {
         .hud-compass {
           top: 56px;
           left: 12px;
@@ -730,6 +713,11 @@
         #hud-compass-canvas {
           width: 120px;
           height: 120px;
+        }
+        .hud-mission-card {
+          top: 184px;
+          left: 12px;
+          width: 196px;
         }
         .hud-minimap {
           top: 56px;
@@ -747,6 +735,9 @@
       }
 
       @media (max-width: 720px) {
+        .mission-cols {
+          grid-template-columns: 1fr;
+        }
         .hud-compass {
           top: 84px;
           left: 10px;
@@ -756,6 +747,11 @@
         #hud-compass-canvas {
           width: 98px;
           height: 98px;
+        }
+        .hud-mission-card {
+          top: 188px;
+          left: 10px;
+          width: 175px;
         }
         .hud-minimap {
           top: 84px;
