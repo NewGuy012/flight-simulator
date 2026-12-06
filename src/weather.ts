@@ -1,0 +1,105 @@
+import { Vector3 } from 'three';
+import type { AmbientState } from './ambient';
+import { clamp } from './math';
+
+export interface WeatherPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly baseWind: Vector3;
+  readonly gustAmp: number;
+  readonly thermalPeakMps: number;
+  readonly fogScale: number;
+  readonly cloudDropM: number;
+}
+
+export const WEATHER_PRESETS: readonly WeatherPreset[] = [
+  {
+    id: 'calm',
+    label: 'CALM',
+    baseWind: new Vector3(0, 0, 0),
+    gustAmp: 0,
+    thermalPeakMps: 0,
+    fogScale: 1.0,
+    cloudDropM: 0,
+  },
+  {
+    id: 'headwind',
+    label: '8KT HDW',
+    baseWind: new Vector3(0, 0, 4.1),
+    gustAmp: 0,
+    thermalPeakMps: 0,
+    fogScale: 1.0,
+    cloudDropM: 0,
+  },
+  {
+    id: 'crosswind',
+    label: '15KT XW',
+    baseWind: new Vector3(-7.7, 0, 1.5),
+    gustAmp: 0,
+    thermalPeakMps: 0,
+    fogScale: 1.0,
+    cloudDropM: 0,
+  },
+  {
+    id: 'thermals',
+    label: 'THERMALS',
+    baseWind: new Vector3(-3.0, 0, 2.4),
+    gustAmp: 2.0,
+    thermalPeakMps: 4.5,
+    fogScale: 1.0,
+    cloudDropM: 0,
+  },
+  {
+    id: 'fog',
+    label: 'LOW FOG',
+    baseWind: new Vector3(-5.2, 0, 2.0),
+    gustAmp: 1.5,
+    thermalPeakMps: 0,
+    fogScale: 3.4,
+    cloudDropM: 145,
+  },
+];
+
+export const THERMAL_RADIUS_M = 340;
+export const THERMAL_CEILING_M = 820;
+
+/**
+ * Computes the local 3D wind vector (including gusts and hawk-marked thermal updrafts)
+ * and returns normalized thermal lift strength in 0..1.
+ */
+export function sampleLocalWind(
+  preset: WeatherPreset,
+  elapsedSec: number,
+  pos: Vector3,
+  ambient: AmbientState | undefined,
+  outWind: Vector3,
+): number {
+  outWind.copy(preset.baseWind);
+
+  if (preset.gustAmp > 0) {
+    outWind.x += Math.sin(elapsedSec * 0.43 + pos.z * 0.001) * preset.gustAmp;
+    outWind.z += Math.cos(elapsedSec * 0.31 + pos.x * 0.001) * preset.gustAmp * 0.65;
+  }
+
+  let thermalStrength = 0;
+  if (preset.thermalPeakMps > 0 && ambient && pos.y >= 30 && pos.y <= THERMAL_CEILING_M) {
+    const altFade =
+      clamp((pos.y - 30) / 60, 0, 1) * clamp((THERMAL_CEILING_M - pos.y) / 140, 0, 1);
+    const rSqMax = THERMAL_RADIUS_M * THERMAL_RADIUS_M;
+
+    for (const flock of ambient.flocks) {
+      if (flock.kind !== 'hawk') continue;
+      const dx = pos.x - flock.center.x;
+      const dz = pos.z - flock.center.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= rSqMax) continue;
+      const radial = 1 - dSq / rSqMax;
+      const strength = radial * radial * altFade;
+      if (strength > thermalStrength) thermalStrength = strength;
+    }
+
+    outWind.y += thermalStrength * preset.thermalPeakMps;
+  }
+
+  return thermalStrength;
+}

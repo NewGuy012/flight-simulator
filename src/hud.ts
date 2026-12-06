@@ -19,6 +19,7 @@ import {
 import type { FlightState } from './physics';
 import type { StuntEvent } from './stunts';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
+import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
 
@@ -219,7 +220,7 @@ export function createHud(): HudController {
         btn.className = `mission-item${m.id === activeMissionId ? ' active' : ''}`;
         const bestSec = records[m.id];
         const badge = bestSec !== undefined ? `<span class="mission-item-badge">DONE · ${formatDuration(bestSec)}</span>` : '';
-        const windName = m.windIndex === 0 ? 'CALM' : m.windIndex === 1 ? '8KT HDW' : '15KT XW';
+        const windName = WEATHER_PRESETS[m.windIndex]?.label ?? 'CALM';
         const startType = m.spawn.airborne ? 'AIRBORNE' : 'RUNWAY';
         btn.innerHTML = `
           <div class="mission-item-top">

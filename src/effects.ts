@@ -67,6 +67,7 @@ export interface EffectsEnvParams {
   fogDensity: number;
   simpleGraphics?: boolean;
   smokeEnabled?: boolean;
+  showThermals?: boolean;
 }
 
 export interface EffectsManager {
@@ -445,6 +446,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let wasOnGround = true;
   let contrailAcc = 0;
   let airshowSmokeAcc = 0;
+  let thermalWispAcc = 0;
   let missileSmokeAcc = 0;
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number): void {
@@ -740,6 +742,35 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
+      if (env?.showThermals && ambient && stepDt > 0) {
+        thermalWispAcc += stepDt;
+        const wispInterval = simple ? 0.48 : 0.22;
+        if (thermalWispAcc >= wispInterval) {
+          thermalWispAcc = 0;
+          for (const flock of ambient.flocks) {
+            if (flock.kind !== 'hawk') continue;
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 25 + Math.random() * 140;
+            spawnPuff({
+              x: flock.center.x + Math.cos(ang) * rad,
+              y: flock.center.y - 45 + Math.random() * 110,
+              z: flock.center.z + Math.sin(ang) * rad,
+              vx: -Math.sin(ang) * 4,
+              vy: 14 + Math.random() * 8,
+              vz: Math.cos(ang) * 4,
+              life: 2.6,
+              startScale: 1.4,
+              endScale: 3.8,
+              startAlpha: 0.16,
+              c0: [0.95, 0.98, 0.92],
+              c1: [0.85, 0.94, 0.98],
+              drag: 0.6,
+              buoyancy: 3.2,
+            });
+          }
+        }
+      }
+
       if (ambient?.enabled && stepDt > 0) {
         const trafficInterval = simple ? 0.42 : 0.18;
         for (const t of ambient.traffic) {
@@ -861,6 +892,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       wasOnGround = true;
       contrailAcc = 0;
       airshowSmokeAcc = 0;
+      thermalWispAcc = 0;
       missileSmokeAcc = 0;
       missileLight.intensity = 0;
       for (const s of missileSlots) s.root.visible = false;

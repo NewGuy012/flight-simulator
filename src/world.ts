@@ -94,6 +94,9 @@ export interface WorldUpdateOptions {
   weaponEvents?: readonly WeaponEvent[];
   ambient?: AmbientState;
   smokeEnabled?: boolean;
+  fogScale?: number;
+  cloudDropM?: number;
+  showThermals?: boolean;
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
@@ -1976,7 +1979,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       terrain.recenterIfNeeded(state.position.x, state.position.z);
       ocean.position.set(state.position.x, 0, state.position.z);
+      const todPreset = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
+      const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
+      fog.density = effectiveFogDensity;
+      clouds.group.position.y = -(updateOpts?.cloudDropM ?? 0);
       if (!isSimple) {
+        (oceanCtrl.material.uniforms.uFogDensity.value as number) = effectiveFogDensity;
         oceanCtrl.update(elapsedVisualTime, lightDirVec);
       }
 
@@ -2040,7 +2048,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         effects.handleEvents(updateOpts.weaponEvents, state.position);
       }
       if (updateOpts?.weapons) {
-        const p = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
         effects.update(
           updateOpts.weapons,
           state,
@@ -2048,11 +2055,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           dt,
           elapsedVisualTime,
           {
-            tintHex: p.cloudMid,
-            fogColorHex: p.fog,
-            fogDensity: p.fogDensity,
+            tintHex: todPreset.cloudMid,
+            fogColorHex: todPreset.fog,
+            fogDensity: effectiveFogDensity,
             simpleGraphics: isSimple,
             smokeEnabled: updateOpts.smokeEnabled,
+            showThermals: updateOpts.showThermals,
           },
           updateOpts.ambient,
         );

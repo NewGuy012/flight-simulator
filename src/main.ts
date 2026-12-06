@@ -33,6 +33,7 @@ import {
   stepWeapons,
   type WeaponEvent,
 } from './weapons';
+import { sampleLocalWind, WEATHER_PRESETS } from './weather';
 import {
   createWorld,
   DEFAULT_GRAPHICS_QUALITY,
@@ -47,11 +48,6 @@ const MAX_FRAME_DT = 0.05;
 
 const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cockpit', 'tower'];
 const TIME_MODES: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
-const WIND_PRESETS = [
-  { label: 'CALM', vector: new Vector3(0, 0, 0) },
-  { label: '8KT HDW', vector: new Vector3(0, 0, 4.1) },
-  { label: '15KT XW', vector: new Vector3(-7.7, 0, 1.5) },
-] as const;
 
 const PREVENT_DEFAULT_CODES = new Set([
   'ArrowUp',
@@ -108,6 +104,9 @@ function main(): void {
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   const ambient = createAmbientState();
   const stunts = createStuntTracker();
+  const localWind = new Vector3();
+  let simElapsedSec = 0;
+  let lastThermalStrength = 0;
   let smokeEnabled = false;
   let lastBirdAudioMs = 0;
   let cameraIdx = 0;
@@ -175,7 +174,7 @@ function main(): void {
     aircraftIdx = foundAc >= 0 ? foundAc : 0;
     const foundTod = TIME_MODES.indexOf(m.timeOfDay);
     timeIdx = foundTod >= 0 ? foundTod : 0;
-    windIdx = Math.max(0, Math.min(WIND_PRESETS.length - 1, m.windIndex));
+    windIdx = Math.max(0, Math.min(WEATHER_PRESETS.length - 1, m.windIndex));
 
     const spawned = spawnMissionFlightState(m);
     state = spawned.state;
@@ -411,7 +410,7 @@ function main(): void {
           timeIdx = (timeIdx + 1) % TIME_MODES.length;
           break;
         case 'KeyV':
-          windIdx = (windIdx + 1) % WIND_PRESETS.length;
+          windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
           break;
         case 'KeyU':
           ambient.enabled = !ambient.enabled;
@@ -526,19 +525,21 @@ function main(): void {
 
     const cameraMode = CAMERA_MODES[cameraIdx];
     const timeOfDay = TIME_MODES[timeIdx];
-    const windPreset = WIND_PRESETS[windIdx];
+    const weatherPreset = WEATHER_PRESETS[windIdx];
     const targetAirfield = AIRFIELDS[airfieldIdx];
 
     if (!paused) {
       const padInput = sampleGamepad();
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
+        simElapsedSec += FIXED_DT;
         const prevX = state.position.x;
         const prevY = state.position.y;
         const prevZ = state.position.z;
+        lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
         controller.step(state, keys, FIXED_DT, padInput);
-        stepPhysics(state, controller.input, FIXED_DT, { wind: windPreset.vector });
-        const stepEvents = stepWeapons(weapons, state, FIXED_DT, windPreset.vector);
+        stepPhysics(state, controller.input, FIXED_DT, { wind: localWind });
+        const stepEvents = stepWeapons(weapons, state, FIXED_DT, localWind);
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
           pendingWeaponEvents.push(ev);
@@ -630,7 +631,10 @@ function main(): void {
       weaponEvents: pendingWeaponEvents,
       ambient,
       smokeEnabled,
-      windVector: windPreset.vector,
+      fogScale: weatherPreset.fogScale,
+      cloudDropM: weatherPreset.cloudDropM,
+      showThermals: weatherPreset.thermalPeakMps > 0,
+      windVector: localWind,
       quality,
       targetAirfield,
       missionObjective,
@@ -668,7 +672,7 @@ function main(): void {
       timeOfDay,
       quality,
       targetAirfield,
-      windLabel: windPreset.label,
+      windLabel: lastThermalStrength > 0.25 ? `${weatherPreset.label} ▲` : weatherPreset.label,
       muted: audio.isMuted(),
       paused,
       brake: controller.input.brake,
