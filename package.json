@@ -16,6 +16,7 @@
     "dev": "bun --hot index.html",
     "build": "rm -rf dist && bun build index.html --outdir dist --production",
     "check": "bun check",
+    "lint": "bun lint --no-script --type-aware --max-warnings=0",
     "test": "bun test"
   },
   "dependencies": {

@@ -4,7 +4,6 @@ import { getAircraftDef, type AircraftId } from '../src/aircraft';
 import { createAmbientState } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
-  CARRIER_ID,
   carrierLocalToWorld,
   carrierToAirfieldDef,
   computeMeatballOffset,

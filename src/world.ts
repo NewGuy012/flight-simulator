@@ -409,7 +409,7 @@ function createSimpleSkyDome(): {
   dispose(): void;
 } {
   const geo = new THREE.SphereGeometry(4600, 16, 12);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const colAttr = new THREE.BufferAttribute(colors, 3);
   geo.setAttribute('color', colAttr);
@@ -467,7 +467,7 @@ function createTerrainUpdater(): {
   const geom = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, TERRAIN_SEGS, TERRAIN_SEGS);
   geom.rotateX(-Math.PI / 2);
 
-  const pos = geom.attributes.position as THREE.BufferAttribute;
+  const pos = geom.attributes.position;
   const localXZ = new Float32Array(pos.count * 2);
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {

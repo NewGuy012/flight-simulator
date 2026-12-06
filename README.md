@@ -44,6 +44,7 @@ Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` thr
 bun run dev    # Start local HMR dev server
 bun test       # Run physics, controls, weapons, gameplay, navigation & app tests
 bun check      # Strict TypeScript check
+bun run lint   # Type-aware lint (zero warnings)
 bun run build  # Build production bundle to dist/
 ```
 

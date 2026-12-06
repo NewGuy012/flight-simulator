@@ -9,11 +9,10 @@ interface AmbientVisuals {
 }
 
 interface TrafficVisualSlot {
-  readonly id: string;
   readonly root: THREE.Group;
   readonly props: THREE.Object3D[];
-  readonly strobeMeshes: THREE.Object3D[];
-  readonly strobeHalos: THREE.Sprite[];
+  readonly strobeMesh: THREE.Object3D;
+  readonly strobeHalo: THREE.Sprite;
   readonly beaconMat: THREE.MeshBasicMaterial;
 }
 
@@ -146,7 +145,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     tailY: number,
     tailZ: number,
     beaconMat: THREE.MeshBasicMaterial,
-  ): { strobeMeshes: THREE.Object3D[]; strobeHalos: THREE.Sprite[] } {
+  ): { strobeMesh: THREE.Object3D; strobeHalo: THREE.Sprite } {
     const port = new THREE.Mesh(navBulbGeo, redNavMat);
     port.position.set(-wingSpanHalf, wingY, wingZ);
     const stbd = new THREE.Mesh(navBulbGeo, greenNavMat);
@@ -163,7 +162,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     beacon.position.set(0, wingY + 0.55, 0.2);
 
     group.add(port, stbd, strobe, halo, beacon);
-    return { strobeMeshes: [strobe], strobeHalos: [halo] };
+    return { strobeMesh: strobe, strobeHalo: halo };
   }
 
   function buildTrafficSlot(t: TrafficAircraft): TrafficVisualSlot {
@@ -172,8 +171,8 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     const accentMat = new THREE.MeshStandardMaterial({ color: t.accentHex, roughness: 0.42, metalness: 0.22 });
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const props: THREE.Object3D[] = [];
-    let strobeMeshes: THREE.Object3D[] = [];
-    let strobeHalos: THREE.Sprite[] = [];
+    let strobeMesh: THREE.Object3D;
+    let strobeHalo: THREE.Sprite;
 
     if (t.kind === 'ga-prop') {
       const fuse = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.98, 4.4), liveryMat);
@@ -197,7 +196,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       props.push(prop);
 
       group.add(fuse, nose, tail, wing, stripe, vTail, hTail, cockpit, prop);
-      ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 5.3, 0.65, -0.2, 1.42, 4.0, beaconMat));
+      ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 5.3, 0.65, -0.2, 1.42, 4.0, beaconMat));
     } else if (t.kind === 'twin-prop') {
       const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10), liveryMat);
       fuse.rotation.x = Math.PI / 2;
@@ -225,7 +224,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         props.push(prop);
         group.add(nac, prop);
       }
-      ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 8.3, 0.55, -0.4, 2.6, 5.3, beaconMat));
+      ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 8.3, 0.55, -0.4, 2.6, 5.3, beaconMat));
     } else if (t.kind === 'airliner') {
       const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12), liveryMat);
       fuse.rotation.x = Math.PI / 2;
@@ -253,7 +252,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         pod.position.set(sx, -1.05, -0.6);
         group.add(pod);
       }
-      ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 15.8, -0.2, 7.2, 5.65, 12.2, beaconMat));
+      ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 15.8, -0.2, 7.2, 5.65, 12.2, beaconMat));
     } else {
       const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), liveryMat);
       fuse.rotation.x = Math.PI / 2;
@@ -274,11 +273,11 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       exhaust.rotation.x = Math.PI / 2;
       exhaust.position.set(0, -0.02, 6.0);
       group.add(fuse, nose, canopy, wing, vTail, hTail, exhaust);
-      ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 5.1, 0.05, 1.6, 2.55, 4.6, beaconMat));
+      ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 5.1, 0.05, 1.6, 2.55, 4.6, beaconMat));
     }
 
     root.add(group);
-    return { id: t.id, root: group, props, strobeMeshes, strobeHalos, beaconMat };
+    return { root: group, props, strobeMesh, strobeHalo, beaconMat };
   }
 
   return {
@@ -351,12 +350,8 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         for (const prop of slot.props) {
           prop.rotation.z = t.propAngle;
         }
-        for (const sm of slot.strobeMeshes) {
-          sm.visible = t.strobeOn;
-        }
-        for (const sh of slot.strobeHalos) {
-          sh.visible = t.strobeOn;
-        }
+        slot.strobeMesh.visible = t.strobeOn;
+        slot.strobeHalo.visible = t.strobeOn;
         const bPulse = 0.4 + 2.4 * t.beaconPulse;
         slot.beaconMat.color.setRGB(bPulse, 0.12 * bPulse, 0.08 * bPulse);
       }
