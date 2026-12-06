@@ -1,0 +1,340 @@
+import { Quaternion, Vector3 } from 'three';
+import { getTerrainHeight, isOnRunway, RUNWAY } from './terrain';
+
+export interface ControlInput {
+  pitch: number;    // -1 (nose down) .. +1 (nose up)
+  roll: number;     // -1 (bank left) .. +1 (bank right)
+  yaw: number;      // -1 (yaw left)  .. +1 (yaw right)
+  throttle: number; // 0 .. 1
+  flaps: number;    // 0 (up) .. 1 (landing flaps)
+  brake: boolean;
+}
+
+export interface FlightState {
+  position: Vector3;
+  velocity: Vector3;
+  quaternion: Quaternion;
+  angularVel: Vector3; // local rad/s (x: pitch, y: yaw, z: roll)
+  throttle: number;
+  flaps: number;
+  onGround: boolean;
+  stalling: boolean;
+  crashed: boolean;
+  lastTouchdownFpm: number | null;
+  airspeedKnots: number;
+  altitudeFeet: number;
+  aglFeet: number;
+  vsiFpm: number;
+  headingDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  aoaDeg: number;
+}
+
+const GRAVITY = 9.81;
+const MASS = 1100; // kg (Cessna 172 class)
+const WING_AREA = 16.2; // m^2
+const SEA_LEVEL_RHO = 1.225; // kg/m^3
+const SCALE_HEIGHT = 8500; // m
+const MAX_THRUST = 3700; // N
+export const GEAR_HEIGHT = 1.35; // m from CG to wheels
+
+const CL0 = 0.24;
+const CL_ALPHA = 5.2; // per rad
+const CL_FLAPS = 0.45;
+const STALL_AOA_RAD = (16 * Math.PI) / 180;
+
+const CD0 = 0.042;
+const CD_FLAPS = 0.045;
+const INDUCED_K = 0.054;
+
+const RAD2DEG = 180 / Math.PI;
+const MPS_TO_KNOTS = 1.943844;
+const M_TO_FEET = 3.28084;
+const MPS_TO_FPM = 196.8504;
+
+// Reusable scratch objects (single-threaded simulation)
+const _qInv = new Quaternion();
+const _dq = new Quaternion();
+const _fwd = new Vector3();
+const _right = new Vector3();
+const _up = new Vector3();
+const _vLocal = new Vector3();
+const _vHat = new Vector3();
+const _liftDir = new Vector3();
+const _sideDir = new Vector3();
+const _force = new Vector3();
+const _accel = new Vector3();
+const _angAccel = new Vector3();
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function liftCoefficient(alpha: number, flaps: number): { cl: number; stalling: boolean } {
+  const absAlpha = Math.abs(alpha);
+  const flapBoost = flaps * CL_FLAPS;
+  if (absAlpha <= STALL_AOA_RAD) {
+    return { cl: CL0 + CL_ALPHA * alpha + flapBoost, stalling: false };
+  }
+  // Smooth post-stall lift drop-off
+  const sign = alpha >= 0 ? 1 : -1;
+  const excess = absAlpha - STALL_AOA_RAD;
+  const peak = CL0 + CL_ALPHA * STALL_AOA_RAD * sign + flapBoost;
+  const falloff = Math.max(0.25, 1 - excess * 2.4);
+  return { cl: peak * falloff, stalling: true };
+}
+
+function updateTelemetry(state: FlightState): void {
+  _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
+  _right.set(1, 0, 0).applyQuaternion(state.quaternion);
+  _up.set(0, 1, 0).applyQuaternion(state.quaternion);
+  _qInv.copy(state.quaternion).invert();
+  _vLocal.copy(state.velocity).applyQuaternion(_qInv);
+
+  const speed = state.velocity.length();
+  const vFwd = -_vLocal.z;
+  const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
+
+  state.airspeedKnots = speed * MPS_TO_KNOTS;
+  state.altitudeFeet = state.position.y * M_TO_FEET;
+  state.aglFeet = Math.max(0, (state.position.y - GEAR_HEIGHT - groundY) * M_TO_FEET);
+  state.vsiFpm = state.velocity.y * MPS_TO_FPM;
+
+  let heading = Math.atan2(_fwd.x, -_fwd.z) * RAD2DEG;
+  if (heading < 0) heading += 360;
+  state.headingDeg = heading;
+
+  state.pitchDeg = Math.asin(clamp(_fwd.y, -1, 1)) * RAD2DEG;
+  state.rollDeg = Math.atan2(-_right.y, _up.y) * RAD2DEG;
+  state.aoaDeg = speed > 2 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) * RAD2DEG : 0;
+}
+
+export function createInitialState(): FlightState {
+  const groundY = getTerrainHeight(0, RUNWAY.startZ);
+  const state: FlightState = {
+    position: new Vector3(0, groundY + GEAR_HEIGHT, RUNWAY.startZ),
+    velocity: new Vector3(0, 0, 0),
+    quaternion: new Quaternion(), // Facing North (-Z), Runway 36
+    angularVel: new Vector3(0, 0, 0),
+    throttle: 0,
+    flaps: 0,
+    onGround: true,
+    stalling: false,
+    crashed: false,
+    lastTouchdownFpm: null,
+    airspeedKnots: 0,
+    altitudeFeet: 0,
+    aglFeet: 0,
+    vsiFpm: 0,
+    headingDeg: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
+    aoaDeg: 0,
+  };
+  updateTelemetry(state);
+  return state;
+}
+
+export function stepPhysics(state: FlightState, input: ControlInput, dt: number): void {
+  if (dt <= 0 || state.crashed) {
+    updateTelemetry(state);
+    return;
+  }
+
+  state.throttle = clamp(input.throttle, 0, 1);
+  state.flaps = clamp(input.flaps, 0, 1);
+
+  _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
+  _right.set(1, 0, 0).applyQuaternion(state.quaternion);
+  _up.set(0, 1, 0).applyQuaternion(state.quaternion);
+  _qInv.copy(state.quaternion).invert();
+  _vLocal.copy(state.velocity).applyQuaternion(_qInv);
+
+  const speed = state.velocity.length();
+  const vFwd = -_vLocal.z;
+  const rho = SEA_LEVEL_RHO * Math.exp(-Math.max(0, state.position.y) / SCALE_HEIGHT);
+  const qDyn = 0.5 * rho * speed * speed;
+
+  // Angles of attack & sideslip
+  const alpha = speed > 1.5 ? Math.atan2(-_vLocal.y, Math.max(0.5, vFwd)) : 0;
+  const beta = speed > 1.5 ? Math.atan2(_vLocal.x, Math.max(0.5, vFwd)) : 0;
+
+  // Aerodynamic coefficients
+  const { cl, stalling } = liftCoefficient(alpha, state.flaps);
+  state.stalling = !state.onGround && speed > 5 && stalling;
+
+  const stallDrag = state.stalling ? 0.35 * Math.pow(Math.abs(alpha) - STALL_AOA_RAD, 1.5) : 0;
+  const cd = CD0 + state.flaps * CD_FLAPS + INDUCED_K * cl * cl + stallDrag;
+
+  // Forces in world coordinates
+  _force.set(0, -MASS * GRAVITY, 0);
+
+  // Propeller thrust along aircraft nose (-Z_local)
+  const thrustMag = state.throttle * MAX_THRUST * clamp(1 - 0.55 * (vFwd / 85), 0.15, 1.15);
+  _force.addScaledVector(_fwd, thrustMag);
+
+  if (speed > 0.2) {
+    _vHat.copy(state.velocity).divideScalar(speed);
+
+    // Lift perpendicular to airflow in aircraft symmetry plane
+    _liftDir.crossVectors(_right, _vHat);
+    if (_liftDir.lengthSq() > 1e-6) {
+      _liftDir.normalize();
+    } else {
+      _liftDir.copy(_up);
+    }
+
+    const liftMag = qDyn * WING_AREA * cl;
+    const dragMag = qDyn * WING_AREA * cd;
+
+    _force.addScaledVector(_liftDir, liftMag);
+    _force.addScaledVector(_vHat, -dragMag);
+
+    // Fuselage sideforce resisting sideslip
+    _sideDir.crossVectors(_vHat, _liftDir).normalize();
+    const sideMag = -qDyn * WING_AREA * 0.75 * beta;
+    _force.addScaledVector(_sideDir, sideMag);
+  }
+
+  // Rotational torques in aircraft local frame
+  const airFactor = clamp(qDyn / 420, 0, 1);
+  const ctrlAuth = clamp(0.1 + 1.15 * airFactor, 0.1, 1.35);
+
+  if (state.onGround) {
+    const groundSpeed = Math.hypot(state.velocity.x, state.velocity.z);
+    const pitchRad = Math.asin(clamp(_fwd.y, -1, 1));
+    const rollRad = Math.atan2(-_right.y, _up.y);
+
+    // Allow rotation on takeoff above ~32 kt while keeping tail off the tarmac
+    const elevAuthority = clamp((vFwd - 14) / 14, 0, 1);
+    let pitchTorque = input.pitch * 1.8 * elevAuthority - 6.0 * (pitchRad - 0.01) - 6.5 * state.angularVel.x;
+    if (pitchRad > 0.23 && pitchTorque > 0) pitchTorque = -4.0 * (pitchRad - 0.23);
+    if (pitchRad < -0.04 && pitchTorque < 0) pitchTorque = -8.0 * (pitchRad + 0.04);
+
+    // Main gear keeps wings level; nosewheel steers proportional to ground roll
+    const rollTorque = -18.0 * rollRad - 8.5 * state.angularVel.z;
+    const steerInput = clamp(input.yaw + input.roll * 0.65, -1, 1);
+    const steerAuthority = clamp(groundSpeed / 8, 0, 1.2);
+    const yawTorque = -steerInput * 1.25 * steerAuthority - 6.0 * state.angularVel.y;
+
+    _angAccel.set(pitchTorque, yawTorque, rollTorque);
+  } else {
+    const rollRad = Math.atan2(-_right.y, _up.y);
+    const alphaTrim = 0.024;
+
+    const pitchTorque =
+      input.pitch * 1.95 * ctrlAuth -
+      2.3 * (alpha - alphaTrim) * airFactor -
+      3.5 * state.angularVel.x * (0.25 + 0.75 * airFactor);
+
+    const rollTorque =
+      -input.roll * 2.8 * ctrlAuth -
+      0.12 * Math.sin(rollRad) * airFactor -
+      4.1 * state.angularVel.z * (0.25 + 0.75 * airFactor);
+
+    const yawTorque =
+      -input.yaw * 1.2 * ctrlAuth -
+      2.9 * beta * airFactor -
+      0.32 * Math.sin(rollRad) * airFactor -
+      3.2 * state.angularVel.y * (0.25 + 0.75 * airFactor);
+
+    _angAccel.set(pitchTorque, yawTorque, rollTorque);
+  }
+
+  // Integrate angular velocity & quaternion
+  state.angularVel.addScaledVector(_angAccel, dt);
+  const angSpeed = state.angularVel.length();
+  if (angSpeed > 1e-6) {
+    const axis = _vHat.copy(state.angularVel).divideScalar(angSpeed);
+    _dq.setFromAxisAngle(axis, angSpeed * dt);
+    state.quaternion.multiply(_dq).normalize();
+  }
+
+  // Integrate linear motion & handle ground contact
+  _accel.copy(_force).divideScalar(MASS);
+
+  const terrainY = getTerrainHeight(state.position.x, state.position.z);
+  const surfaceY = Math.max(0, terrainY);
+  const minCGY = surfaceY + GEAR_HEIGHT;
+
+  if (state.onGround) {
+    // Rolling friction + wheel brakes + lateral tire grip
+    const onRunway = isOnRunway(state.position.x, state.position.z);
+    const mu = (onRunway ? 0.022 : 0.09) + (input.brake ? 0.36 : 0);
+    const normalForce = Math.max(0, -_force.y);
+    const horizSpeed = Math.hypot(state.velocity.x, state.velocity.z);
+
+    if (horizSpeed > 0.01) {
+      const decel = (mu * normalForce) / MASS;
+      const dv = Math.min(horizSpeed, decel * dt);
+      const scale = (horizSpeed - dv) / horizSpeed;
+      state.velocity.x *= scale;
+      state.velocity.z *= scale;
+    } else if (thrustMag < mu * normalForce) {
+      state.velocity.x = 0;
+      state.velocity.z = 0;
+    }
+
+    // Damp lateral tire slip in local X
+    _qInv.copy(state.quaternion).invert();
+    _vLocal.copy(state.velocity).applyQuaternion(_qInv);
+    _vLocal.x *= Math.exp(-12 * dt);
+    state.velocity.copy(_vLocal).applyQuaternion(state.quaternion);
+
+    state.velocity.x += _accel.x * dt;
+    state.velocity.z += _accel.z * dt;
+
+    if (_accel.y > 0.15 || state.velocity.y > 0) {
+      // Aerodynamic lift exceeds weight -> smooth liftoff without clamping pos.y back down
+      state.velocity.y = Math.max(0, state.velocity.y) + _accel.y * dt;
+      state.position.addScaledVector(state.velocity, dt);
+      if (state.position.y > minCGY + 0.02) {
+        state.onGround = false;
+      } else if (state.position.y < minCGY) {
+        state.position.y = minCGY;
+        state.velocity.y = 0;
+      }
+    } else {
+      state.velocity.y = 0;
+      state.position.addScaledVector(state.velocity, dt);
+      // Keep wheels settled on ground contour during taxi/roll
+      const nextSurfaceY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
+      state.position.y = nextSurfaceY + GEAR_HEIGHT;
+    }
+  } else {
+    state.velocity.addScaledVector(_accel, dt);
+    state.position.addScaledVector(state.velocity, dt);
+
+    const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+    const nextSurfaceY = Math.max(0, nextTerrainY);
+    const nextMinY = nextSurfaceY + GEAR_HEIGHT;
+
+    if (state.position.y <= nextMinY) {
+      const descentMps = Math.max(0, -state.velocity.y);
+      state.lastTouchdownFpm = Math.round(descentMps * MPS_TO_FPM);
+
+      _fwd.set(0, 0, -1).applyQuaternion(state.quaternion);
+      _right.set(1, 0, 0).applyQuaternion(state.quaternion);
+      _up.set(0, 1, 0).applyQuaternion(state.quaternion);
+      const pitchDeg = Math.asin(clamp(_fwd.y, -1, 1)) * RAD2DEG;
+      const rollDeg = Math.atan2(-_right.y, _up.y) * RAD2DEG;
+
+      const overWater = nextTerrainY < 0;
+      const hardImpact = descentMps > 7.5 || Math.abs(rollDeg) > 42 || pitchDeg < -18 || pitchDeg > 45;
+
+      state.position.y = nextMinY;
+      state.onGround = true;
+
+      if (overWater || hardImpact) {
+        state.crashed = true;
+        state.velocity.set(0, 0, 0);
+        state.angularVel.set(0, 0, 0);
+      } else {
+        state.velocity.y = 0;
+      }
+    }
+  }
+
+  updateTelemetry(state);
+}
