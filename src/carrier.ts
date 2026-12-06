@@ -75,6 +75,11 @@ export function stepCarrier(carrier: CarrierState, dt: number): void {
   syncCarrierKinematics(carrier);
 }
 
+export function setCarrierPhase(carrier: CarrierState, phase: number): void {
+  carrier.phase = phase;
+  syncCarrierKinematics(carrier);
+}
+
 /** Projects world (x, z) into deck coordinates (+along toward bow, +lateral starboard). */
 export function getCarrierLocalCoords(
   x: number,

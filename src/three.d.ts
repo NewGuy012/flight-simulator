@@ -44,6 +44,10 @@ declare module 'three' {
   }
 
   export class Quaternion {
+    x: number;
+    y: number;
+    z: number;
+    w: number;
     constructor(x?: number, y?: number, z?: number, w?: number);
     copy(q: Quaternion): this;
     invert(): this;
@@ -51,6 +55,7 @@ declare module 'three' {
     normalize(): this;
     setFromAxisAngle(axis: Vector3, angle: number): this;
     setFromUnitVectors(vFrom: Vector3, vTo: Vector3): this;
+    slerpQuaternions(qa: Quaternion, qb: Quaternion, t: number): this;
   }
 
   export class Color {

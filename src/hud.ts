@@ -57,6 +57,7 @@ export interface HudViewState {
   carrier?: CarrierState;
   smokeEnabled?: boolean;
   radioText?: string | null;
+  replayInfo?: { elapsedSec: number; durationSec: number } | null;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
@@ -262,6 +263,7 @@ export function createHud(): HudController {
         carrier,
         smokeEnabled = false,
         radioText = null,
+        replayInfo = null,
         targetCue,
         waypointCue,
         mission,
@@ -504,7 +506,10 @@ export function createHud(): HudController {
       let bannerClass = '';
       let bannerText = '';
       const missionCompleted = Boolean(mission?.completed);
-      if (state.crashed) {
+      if (replayInfo) {
+        bannerClass = 'hud-banner pause';
+        bannerText = `REPLAY · ${replayInfo.elapsedSec.toFixed(1)}s / ${replayInfo.durationSec.toFixed(1)}s · C Cam · I/Esc Exit`;
+      } else if (state.crashed) {
         bannerClass = 'hud-banner crash';
         bannerText = mission ? 'MISSION FAILED — Press R to Retry' : 'CRASHED — Press R to Reset';
       } else if (missionCompleted && mission) {

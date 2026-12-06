@@ -100,6 +100,7 @@ export interface WorldUpdateOptions {
   fogScale?: number;
   cloudDropM?: number;
   showThermals?: boolean;
+  overrideCamPos?: THREE.Vector3 | null;
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
@@ -2121,7 +2122,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           : 0;
       let desiredFov = baseFov + speedFovBoost;
 
-      if (inCockpit) {
+      if (updateOpts?.overrideCamPos) {
+        camera.position.copy(updateOpts.overrideCamPos);
+        const dist = camera.position.distanceTo(state.position);
+        desiredFov = clamp(68 - dist * 0.04, 28, baseFov);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(state.position);
+        currentLookAt.copy(state.position);
+      } else if (inCockpit) {
         const pitch = acDef.cockpitBasePitch + cameraLook.pitch;
         const cosP = Math.cos(pitch);
         const dirX = cosP * Math.sin(cameraLook.yaw);

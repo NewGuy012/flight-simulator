@@ -9,6 +9,7 @@ import {
   computeMeatballOffset,
   createCarrierState,
   resetCarrier,
+  setCarrierPhase,
   stepCarrier,
 } from './carrier';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
@@ -30,6 +31,14 @@ import {
 } from './missions';
 import { createInitialState, stepPhysics } from './physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
+import {
+  clearReplay,
+  createReplayRecorder,
+  recordReplayFrame,
+  sampleReplayState,
+  startReplay,
+  stopReplay,
+} from './replay';
 import { createStuntTracker, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
@@ -116,6 +125,10 @@ function main(): void {
   const carrier = createCarrierState();
   const stunts = createStuntTracker();
   const radio = createRadioState();
+  const replay = createReplayRecorder();
+  const replayState = createInitialState(AIRFIELDS[0], AIRCRAFT[0]);
+  const replayCarrier = createCarrierState();
+  let preReplayCamIdx = 0;
   const localWind = new Vector3();
   let simElapsedSec = 0;
   let lastThermalStrength = 0;
@@ -202,6 +215,7 @@ function main(): void {
     resetCarrier(carrier);
     resetStuntTracker(stunts);
     resetRadio(radio);
+    clearReplay(replay);
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
@@ -245,6 +259,7 @@ function main(): void {
     resetAmbient(ambient);
     resetStuntTracker(stunts);
     resetRadio(radio);
+    clearReplay(replay);
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
@@ -466,13 +481,33 @@ function main(): void {
           controller.resetTrim();
           break;
         case 'KeyP':
-          if (!hud.isMissionModalOpen()) paused = !paused;
+          if (!hud.isMissionModalOpen() && !replay.active) paused = !paused;
+          break;
+        case 'KeyI':
+          if (hud.isMissionModalOpen()) break;
+          if (replay.active) {
+            stopReplay(replay);
+            cameraIdx = preReplayCamIdx;
+            snapNextCamera = true;
+          } else if (startReplay(replay)) {
+            preReplayCamIdx = cameraIdx;
+            cameraIdx = 2; // Start replay in cinematic Flyby/Tower view
+            snapNextCamera = true;
+          }
           break;
         case 'KeyO':
+          if (replay.active) {
+            stopReplay(replay);
+            cameraIdx = preReplayCamIdx;
+          }
           setMissionModal(!hud.isMissionModalOpen());
           break;
         case 'Escape':
-          if (hud.isMissionModalOpen()) {
+          if (replay.active) {
+            stopReplay(replay);
+            cameraIdx = preReplayCamIdx;
+            snapNextCamera = true;
+          } else if (hud.isMissionModalOpen()) {
             setMissionModal(false);
           } else {
             handled = false;
@@ -561,7 +596,7 @@ function main(): void {
     const targetAirfield =
       airfieldIdx >= AIRFIELDS.length ? carrierToAirfieldDef(carrier) : AIRFIELDS[airfieldIdx];
 
-    if (!paused) {
+    if (!paused && !replay.active) {
       const padInput = sampleGamepad();
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
@@ -573,6 +608,7 @@ function main(): void {
         lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
+        recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         const stepEvents = stepWeapons(weapons, state, FIXED_DT, localWind);
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
@@ -720,19 +756,37 @@ function main(): void {
       wpDistNm = Math.hypot(wpDx, wpDz) / 1852;
     }
 
+    let renderState = state;
+    let renderCarrier = carrier;
+    let renderSmoke = smokeEnabled;
+    let overrideCamPos: Vector3 | null = null;
+    let replayInfo: { elapsedSec: number; durationSec: number } | null = null;
+
+    if (replay.active) {
+      replay.playbackSec = (replay.playbackSec + frameDt) % replay.durationSec;
+      const sample = sampleReplayState(replay, replay.playbackSec, replayState);
+      setCarrierPhase(replayCarrier, sample.carrierPhase);
+      renderState = replayState;
+      renderCarrier = replayCarrier;
+      renderSmoke = sample.smokeEnabled;
+      overrideCamPos = cameraMode === 'tower' ? replay.flybyCamPos : null;
+      replayInfo = { elapsedSec: replay.playbackSec, durationSec: replay.durationSec };
+    }
+
     const activeDt = paused ? 0 : frameDt;
-    world.update(state, cameraMode, activeDt, {
-      input: controller.input,
+    world.update(renderState, cameraMode, activeDt, {
+      input: replay.active ? undefined : controller.input,
       timeOfDay,
       snapCamera: snapNextCamera,
       weapons,
       weaponEvents: pendingWeaponEvents,
       ambient,
-      carrier,
-      smokeEnabled,
+      carrier: renderCarrier,
+      smokeEnabled: renderSmoke,
       fogScale: weatherPreset.fogScale,
       cloudDropM: weatherPreset.cloudDropM,
       showThermals: weatherPreset.thermalPeakMps > 0,
+      overrideCamPos,
       windVector: localWind,
       quality,
       targetAirfield,
@@ -748,12 +802,12 @@ function main(): void {
     pendingWeaponEvents.length = 0;
     snapNextCamera = false;
 
-    const selection = selectHudTargetCue(weapons, state);
+    const selection = selectHudTargetCue(weapons, renderState);
     let cueToPass: TargetHudCue | null = null;
     if (selection) {
       world.projectToScreen(selection.target.position, targetScreen);
       targetCue.kind = selection.target.kind;
-      targetCue.distNm = selection.target.position.distanceTo(state.position) / 1852;
+      targetCue.distNm = selection.target.position.distanceTo(renderState.position) / 1852;
       targetCue.locked = selection.locked;
       targetCue.lockStrength = selection.lockStrength;
       targetCue.designated = selection.designated;
@@ -765,8 +819,8 @@ function main(): void {
     waypointCue.distNm = wpDistNm;
     waypointCue.bearingDeg = wpBrg;
 
-    audio.update(state, paused, activeDt, weapons);
-    hud.update(state, {
+    audio.update(renderState, paused || replay.active, activeDt, weapons);
+    hud.update(renderState, {
       cameraMode,
       timeOfDay,
       quality,
@@ -778,9 +832,10 @@ function main(): void {
       controlMode: controller.getControlMode(),
       weapons,
       ambient,
-      carrier,
-      smokeEnabled,
-      radioText: getActiveRadioLine(radio, now),
+      carrier: renderCarrier,
+      smokeEnabled: renderSmoke,
+      radioText: replay.active ? null : getActiveRadioLine(radio, now),
+      replayInfo,
       targetCue: cueToPass,
       waypointCue,
       mission: activeMission,
