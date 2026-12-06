@@ -1,0 +1,671 @@
+import { clamp } from './math';
+import type { FlightState } from './physics';
+import type { IlsGuidance } from './hud';
+
+export interface CompassWaypoint {
+  label: string;
+  bearingDeg: number;
+  distNm: number;
+}
+
+export interface AirspeedBand {
+  minKt: number;
+  maxKt: number;
+  color: string;
+}
+
+const PROP_SPEED_BANDS: readonly AirspeedBand[] = [
+  { minKt: 40, maxKt: 85, color: '#f8fafc' }, // White flap operating arc
+  { minKt: 48, maxKt: 129, color: '#4ade80' }, // Green normal arc
+  { minKt: 129, maxKt: 163, color: '#fbbf24' }, // Yellow caution arc
+  { minKt: 163, maxKt: 240, color: '#ef4444' }, // Red Vne
+];
+
+const JET_SPEED_BANDS: readonly AirspeedBand[] = [
+  { minKt: 135, maxKt: 620, color: '#4ade80' },
+  { minKt: 620, maxKt: 760, color: '#fbbf24' },
+  { minKt: 760, maxKt: 980, color: '#ef4444' },
+];
+
+const COMPASS_LABELS = new Map<number, string>([
+  [0, 'N'],
+  [30, '3'],
+  [60, '6'],
+  [90, 'E'],
+  [120, '12'],
+  [150, '15'],
+  [180, 'S'],
+  [210, '21'],
+  [240, '24'],
+  [270, 'W'],
+  [300, '30'],
+  [330, '33'],
+]);
+
+export function normalizeCompassDeg(deg: number): number {
+  const n = ((deg % 360) + 360) % 360;
+  return n;
+}
+
+export function formatCompassReadout(deg: number): string {
+  const rounded = Math.round(normalizeCompassDeg(deg)) % 360;
+  return String(rounded === 0 ? 360 : rounded).padStart(3, '0');
+}
+
+export function getAirspeedTapeStep(isJet: boolean): { major: number; minor: number; pxPerKt: number } {
+  return isJet
+    ? { major: 50, minor: 25, pxPerKt: 0.72 }
+    : { major: 10, minor: 5, pxPerKt: 2.3 };
+}
+
+export function getAltitudeTapeStep(isJet: boolean, altFt: number): { major: number; minor: number; pxPerFt: number } {
+  if (isJet || Math.abs(altFt) > 6000) {
+    return { major: 200, minor: 100, pxPerFt: 0.16 };
+  }
+  return { major: 100, minor: 50, pxPerFt: 0.34 };
+}
+
+function ensureCanvasSize(
+  canvas: HTMLCanvasElement,
+  cssW: number,
+  cssH: number,
+): CanvasRenderingContext2D | null {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+  const pw = Math.round(cssW * dpr);
+  const ph = Math.round(cssH * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  return ctx;
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawPointerBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  cy: number,
+  w: number,
+  h: number,
+  pointDir: 'left' | 'right',
+  text: string,
+  accentColor = '#f8fafc',
+): void {
+  const halfH = h * 0.5;
+  const tip = 6;
+  ctx.beginPath();
+  if (pointDir === 'right') {
+    ctx.moveTo(x, cy - halfH);
+    ctx.lineTo(x + w - tip, cy - halfH);
+    ctx.lineTo(x + w, cy);
+    ctx.lineTo(x + w - tip, cy + halfH);
+    ctx.lineTo(x, cy + halfH);
+  } else {
+    ctx.moveTo(x + tip, cy - halfH);
+    ctx.lineTo(x + w, cy - halfH);
+    ctx.lineTo(x + w, cy + halfH);
+    ctx.lineTo(x + tip, cy + halfH);
+    ctx.lineTo(x, cy);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(7, 11, 18, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.65)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.fillStyle = accentColor;
+  ctx.font = '700 13px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textX = pointDir === 'right' ? x + (w - tip) * 0.5 + 1 : x + tip + (w - tip) * 0.5 - 1;
+  ctx.fillText(text, textX, cy + 0.5);
+}
+
+export interface MsfsGaugeController {
+  update(state: FlightState, waypoint: CompassWaypoint, ils: IlsGuidance, bestScore: number | null): void;
+}
+
+export function createMsfsGauges(
+  compassCanvas: HTMLCanvasElement,
+  leftCanvas: HTMLCanvasElement,
+  rightCanvas: HTMLCanvasElement,
+): MsfsGaugeController {
+  function drawCompass(state: FlightState, waypoint: CompassWaypoint): void {
+    const size = 148;
+    const ctx = ensureCanvasSize(compassCanvas, size, size);
+    if (!ctx) return;
+
+    const cx = size * 0.5;
+    const cy = size * 0.5 + 8;
+    const r = 56;
+    const hdgDeg = normalizeCompassDeg(state.headingDeg);
+    const hdgRad = (hdgDeg * Math.PI) / 180;
+
+    // Soft radial disc background (MSFS translucent HSI style)
+    const bg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
+    bg.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
+    bg.addColorStop(0.75, 'rgba(15, 23, 42, 0.56)');
+    bg.addColorStop(1, 'rgba(15, 23, 42, 0.72)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Rotating compass ticks & cardinal labels
+    for (let deg = 0; deg < 360; deg += 5) {
+      const a = ((deg - hdgDeg) * Math.PI) / 180;
+      const sinA = Math.sin(a);
+      const cosA = Math.cos(a);
+      const isMajor = deg % 30 === 0;
+      const isMed = deg % 10 === 0;
+      const inner = isMajor ? r - 8 : isMed ? r - 5 : r - 3;
+
+      ctx.beginPath();
+      ctx.moveTo(cx + sinA * inner, cy - cosA * inner);
+      ctx.lineTo(cx + sinA * r, cy - cosA * r);
+      ctx.strokeStyle = isMajor ? 'rgba(248, 250, 252, 0.92)' : 'rgba(203, 213, 225, 0.5)';
+      ctx.lineWidth = isMajor ? 1.5 : 0.9;
+      ctx.stroke();
+
+      const lbl = COMPASS_LABELS.get(deg);
+      if (lbl) {
+        const lr = r - 17;
+        const lx = cx + sinA * lr;
+        const ly = cy - cosA * lr;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(a);
+        ctx.font = lbl === 'N' || lbl === 'E' || lbl === 'S' || lbl === 'W' ? '700 10.5px ui-monospace, monospace' : '600 9.5px ui-monospace, monospace';
+        ctx.fillStyle = lbl === 'N' ? '#67e8f9' : '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Magenta waypoint / course bug on outer compass rim
+    const wpAngle = ((waypoint.bearingDeg - hdgDeg) * Math.PI) / 180;
+    const bx = cx + Math.sin(wpAngle) * (r + 1);
+    const by = cy - Math.cos(wpAngle) * (r + 1);
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(wpAngle);
+    ctx.beginPath();
+    ctx.moveTo(0, 3);
+    ctx.lineTo(-4.5, -5.5);
+    ctx.lineTo(4.5, -5.5);
+    ctx.closePath();
+    ctx.fillStyle = '#e879f9';
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle course deviation center dashed line & aircraft silhouette
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(wpAngle);
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, -(r - 24));
+    ctx.lineTo(0, r - 24);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Fixed tiny aircraft silhouette at center
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 8);
+    ctx.lineTo(cx + 1.5, cy - 2);
+    ctx.lineTo(cx + 8, cy + 1);
+    ctx.lineTo(cx + 8, cy + 3);
+    ctx.lineTo(cx + 1.5, cy + 2);
+    ctx.lineTo(cx + 1.2, cy + 6);
+    ctx.lineTo(cx + 3.5, cy + 7.5);
+    ctx.lineTo(cx - 3.5, cy + 7.5);
+    ctx.lineTo(cx - 1.2, cy + 6);
+    ctx.lineTo(cx - 1.5, cy + 2);
+    ctx.lineTo(cx - 8, cy + 3);
+    ctx.lineTo(cx - 8, cy + 1);
+    ctx.lineTo(cx - 1.5, cy - 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fixed lubber triangle at top of circle
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r + 2);
+    ctx.lineTo(cx - 4.5, cy - r - 5);
+    ctx.lineTo(cx + 4.5, cy - r - 5);
+    ctx.closePath();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+
+    // Top digital heading box (e.g. 360°)
+    roundRectPath(ctx, cx - 23, 2, 46, 18, 4);
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 12px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${formatCompassReadout(hdgDeg)}°`, cx, 11.5);
+
+    // Corner HDG & CRS/WP tags
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('HDG', 4, 11);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillText(formatCompassReadout(hdgDeg), 24, 11);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#e879f9';
+    ctx.fillText(formatCompassReadout(waypoint.bearingDeg), size - 4, 11);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('BRG', size - 25, 11);
+
+    // Subtle waypoint distance pill at bottom edge of compass
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(11, 18, 28, 0.78)';
+    roundRectPath(ctx, cx - 44, size - 15, 88, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5);
+    void hdgRad;
+  }
+
+  function drawLeftCluster(state: FlightState): void {
+    const w = 236;
+    const h = 136;
+    const ctx = ensureCanvasSize(leftCanvas, w, h);
+    if (!ctx) return;
+
+    const isJet = state.aircraftId === 'jet';
+
+    // Panel backdrop
+    roundRectPath(ctx, 0, 0, w, h, 8);
+    ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 1. AIRSPEED vertical scrolling tape (left: 6..96)
+    const spdX = 8;
+    const spdW = 84;
+    const tapeTop = 20;
+    const tapeH = 92;
+    const tapeCy = tapeTop + tapeH * 0.5;
+    const ias = Math.max(0, state.airspeedKnots);
+    const { major, minor, pxPerKt } = getAirspeedTapeStep(isJet);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AIRSPEED', spdX + 2, 10);
+
+    ctx.save();
+    roundRectPath(ctx, spdX, tapeTop, spdW, tapeH, 4);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
+    ctx.fill();
+    ctx.clip();
+
+    // Color-coded speed arc band along right edge of tape
+    const bands = isJet ? JET_SPEED_BANDS : PROP_SPEED_BANDS;
+    for (const b of bands) {
+      const yTop = tapeCy - (b.maxKt - ias) * pxPerKt;
+      const yBot = tapeCy - (b.minKt - ias) * pxPerKt;
+      if (yBot < tapeTop || yTop > tapeTop + tapeH) continue;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(spdX + spdW - 4, yTop, 4, yBot - yTop);
+    }
+
+    const minVisible = Math.max(0, Math.floor((ias - tapeH / (2 * pxPerKt)) / minor) * minor);
+    const maxVisible = Math.ceil((ias + tapeH / (2 * pxPerKt)) / minor) * minor;
+    ctx.font = '600 10.5px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    for (let k = minVisible; k <= maxVisible; k += minor) {
+      const y = tapeCy - (k - ias) * pxPerKt;
+      if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
+      const isMaj = k % major === 0;
+      ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = isMaj ? 1.3 : 1;
+      ctx.beginPath();
+      ctx.moveTo(spdX + spdW - (isMaj ? 12 : 7), y);
+      ctx.lineTo(spdX + spdW - 4, y);
+      ctx.stroke();
+      if (isMaj) {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(String(k), spdX + spdW - 15, y);
+      }
+    }
+    ctx.restore();
+
+    drawPointerBox(ctx, spdX + 4, tapeCy, 56, 22, 'right', String(Math.round(ias)));
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      isJet ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G` : `GS ${Math.round(state.groundspeedKnots)} KT`,
+      spdX + 2,
+      h - 11,
+    );
+
+    // 2. ENGINE circular arc gauge (middle: 102..182)
+    const engCx = 143;
+    const engCy = 70;
+    const engR = 28;
+    const startA = Math.PI * 0.72;
+    const endA = Math.PI * 2.18;
+    const spanA = endA - startA;
+    const thrFrac = clamp(state.throttle, 0, 1);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ENGINE', engCx, 10);
+
+    // Background arc
+    ctx.beginPath();
+    ctx.arc(engCx, engCy, engR, startA, endA);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Zone ticks on outer arc
+    if (isJet) {
+      const abStart = startA + spanA * 0.8;
+      ctx.beginPath();
+      ctx.arc(engCx, engCy, engR + 5, abStart, endA);
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+    }
+
+    // Active throttle fill arc
+    if (thrFrac > 0.005) {
+      ctx.beginPath();
+      ctx.arc(engCx, engCy, engR, startA, startA + spanA * thrFrac);
+      ctx.strokeStyle = state.afterburner ? '#f97316' : '#4ade80';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    // Needle
+    const needleA = startA + spanA * thrFrac;
+    ctx.beginPath();
+    ctx.moveTo(engCx, engCy);
+    ctx.lineTo(engCx + Math.cos(needleA) * (engR + 3), engCy + Math.sin(needleA) * (engR + 3));
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = state.afterburner ? '#fbbf24' : '#f8fafc';
+    ctx.font = '700 12.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.round(thrFrac * 100)}%`, engCx, engCy + 19);
+    ctx.fillStyle = state.afterburner ? '#f97316' : '#94a3b8';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.fillText(state.afterburner ? 'AFTERBURNER' : isJet ? 'MIL' : 'THR', engCx, h - 11);
+
+    // 3. AOA slim vertical bar (right: 194..226)
+    const aoaX = 202;
+    const aoaTop = 24;
+    const aoaH = 82;
+    const aoaFrac = clamp(state.aoaDeg / 24, 0, 1);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('AOA', aoaX + 6, 10);
+
+    roundRectPath(ctx, aoaX, aoaTop, 12, aoaH, 3);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Red stall band at top 25%, amber caution below
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.fillRect(aoaX + 2, aoaTop + 2, 8, aoaH * 0.25);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+    ctx.fillRect(aoaX + 2, aoaTop + 2 + aoaH * 0.25, 8, aoaH * 0.2);
+
+    // Current AoA dot
+    const dotY = aoaTop + aoaH - 4 - aoaFrac * (aoaH - 8);
+    ctx.beginPath();
+    ctx.arc(aoaX + 6, dotY, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = state.stalling ? '#ef4444' : aoaFrac > 0.65 ? '#fbbf24' : '#38bdf8';
+    ctx.fill();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = state.stalling ? '#f87171' : '#94a3b8';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillText(`${Math.round(state.aoaDeg)}°`, aoaX + 6, h - 11);
+  }
+
+  function drawRightCluster(state: FlightState, ils: IlsGuidance, bestScore: number | null): void {
+    const w = 252;
+    const h = 136;
+    const ctx = ensureCanvasSize(rightCanvas, w, h);
+    if (!ctx) return;
+
+    const isJet = state.aircraftId === 'jet';
+
+    roundRectPath(ctx, 0, 0, w, h, 8);
+    ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 1. FLAPS slim vertical bar (x: 14)
+    const flpX = 18;
+    const barTop = 24;
+    const barH = 82;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FLAPS', flpX + 5, 10);
+
+    roundRectPath(ctx, flpX, barTop, 10, barH, 3);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const flapPosY = barTop + 5 + clamp(state.flaps, 0, 1) * (barH - 10);
+    ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#4ade80';
+    ctx.fillRect(flpX - 2, flapPosY - 2, 14, 4);
+
+    ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#94a3b8';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillText(`${Math.round(state.flaps * 30)}°`, flpX + 5, h - 11);
+
+    // 2. TRIM slim vertical center-zero bar (x: 56)
+    const trmX = 58;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.fillText('TRIM', trmX + 5, 10);
+
+    roundRectPath(ctx, trmX, barTop, 10, barH, 3);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Center TO tick
+    const trmMidY = barTop + barH * 0.5;
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(trmX - 3, trmMidY);
+    ctx.lineTo(trmX + 13, trmMidY);
+    ctx.stroke();
+
+    const trmOffset = clamp(state.trim, -1, 1);
+    const trmY = trmMidY + trmOffset * (barH * 0.5 - 5);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(trmX - 2, trmY - 2, 14, 4);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillText(`${Math.round(state.trim * 100)}%`, trmX + 5, h - 11);
+
+    // 3. ALTITUDE vertical scrolling tape (x: 84..186)
+    const altX = 86;
+    const altW = 96;
+    const tapeTop = 20;
+    const tapeH = 92;
+    const tapeCy = tapeTop + tapeH * 0.5;
+    const altFt = state.altitudeFeet;
+    const { major, minor, pxPerFt } = getAltitudeTapeStep(isJet, altFt);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ALTITUDE', altX + 2, 10);
+
+    ctx.save();
+    roundRectPath(ctx, altX, tapeTop, altW, tapeH, 4);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
+    ctx.fill();
+    ctx.clip();
+
+    const minAlt = Math.floor((altFt - tapeH / (2 * pxPerFt)) / minor) * minor;
+    const maxAlt = Math.ceil((altFt + tapeH / (2 * pxPerFt)) / minor) * minor;
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    for (let a = minAlt; a <= maxAlt; a += minor) {
+      const y = tapeCy - (a - altFt) * pxPerFt;
+      if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
+      const isMaj = a % major === 0;
+      ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = isMaj ? 1.3 : 1;
+      ctx.beginPath();
+      ctx.moveTo(altX + 2, y);
+      ctx.lineTo(altX + (isMaj ? 11 : 6), y);
+      ctx.stroke();
+      if (isMaj) {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(String(a), altX + 14, y);
+      }
+    }
+
+    // Subtle ILS glideslope diamond on altitude tape edge when on approach
+    if (ils.visible && ils.showGlideslope) {
+      const gsY = tapeCy + (ils.gsPx / 38) * (tapeH * 0.42);
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.moveTo(altX + altW - 6, gsY - 4);
+      ctx.lineTo(altX + altW - 2, gsY);
+      ctx.lineTo(altX + altW - 6, gsY + 4);
+      ctx.lineTo(altX + altW - 10, gsY);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    drawPointerBox(ctx, altX + 28, tapeCy, 66, 22, 'left', String(Math.round(altFt)), '#67e8f9');
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    const bestSuffix = bestScore !== null ? ` · B:${bestScore}` : '';
+    ctx.fillText(`${Math.round(state.aglFeet)} AGL${bestSuffix}`, altX + 2, h - 11);
+
+    // 4. VS vertical speed gauge (x: 194..244)
+    const vsX = 196;
+    const vsW = 46;
+    const vsScaleMax = isJet ? 6000 : 2000;
+    const vsNorm = clamp(state.vsiFpm / vsScaleMax, -1, 1);
+    const vsMidY = tapeTop + tapeH * 0.5;
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('VS', vsX + vsW * 0.5, 10);
+
+    roundRectPath(ctx, vsX, tapeTop, vsW, tapeH, 4);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
+    ctx.fill();
+
+    // Scale ticks (-1, -0.5, 0, +0.5, +1)
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    for (const frac of [-1, -0.5, 0, 0.5, 1] as const) {
+      const ty = vsMidY - frac * (tapeH * 0.42);
+      ctx.strokeStyle = frac === 0 ? 'rgba(241, 245, 249, 0.7)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(vsX + 4, ty);
+      ctx.lineTo(vsX + 10, ty);
+      ctx.stroke();
+      const labelNum = isJet ? Math.round(frac * 6) : Math.round(frac * 20);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(String(Math.abs(labelNum)), vsX + 12, ty);
+    }
+
+    // Active VS fill bar from center 0
+    const vsBarH = vsNorm * (tapeH * 0.42);
+    ctx.fillStyle = vsNorm >= 0 ? '#4ade80' : '#fbbf24';
+    if (vsBarH >= 0) {
+      ctx.fillRect(vsX + vsW - 9, vsMidY - vsBarH, 5, vsBarH);
+    } else {
+      ctx.fillRect(vsX + vsW - 9, vsMidY, 5, -vsBarH);
+    }
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(vsX + vsW - 12, vsMidY - vsBarH - 1.5, 10, 3);
+
+    const vsRound = Math.round(state.vsiFpm / 10) * 10;
+    ctx.fillStyle = vsRound >= 0 ? '#4ade80' : '#fbbf24';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${vsRound >= 0 ? '+' : ''}${vsRound}`, vsX + vsW * 0.5, h - 11);
+  }
+
+  return {
+    update(state: FlightState, waypoint: CompassWaypoint, ils: IlsGuidance, bestScore: number | null): void {
+      drawCompass(state, waypoint);
+      drawLeftCluster(state);
+      drawRightCluster(state, ils, bestScore);
+    },
+  };
+}

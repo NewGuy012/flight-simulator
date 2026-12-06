@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { getAircraftDef } from '../src/aircraft';
+import {
+  formatCompassReadout,
+  getAirspeedTapeStep,
+  getAltitudeTapeStep,
+  normalizeCompassDeg,
+} from '../src/gauges';
 import { computeIlsGuidance, formatHeadingDeg } from '../src/hud';
 import { wrapAngleRad, wrapCoord } from '../src/math';
 import { worldToMinimap } from '../src/minimap';
@@ -206,5 +212,28 @@ describe('graphics quality presets', () => {
     expect(advCfg.useIbl).toBe(true);
     expect(advCfg.denseClouds).toBe(true);
     expect(advCfg.minRenderIntervalSec).toBe(0);
+  });
+});
+
+describe('MSFS gauge formatting & tape scales', () => {
+  test('formats compass headings and scales airspeed/altitude tapes per aircraft', () => {
+    expect(normalizeCompassDeg(-15)).toBe(345);
+    expect(normalizeCompassDeg(365)).toBe(5);
+    expect(formatCompassReadout(0)).toBe('360');
+    expect(formatCompassReadout(359.7)).toBe('360');
+    expect(formatCompassReadout(245.2)).toBe('245');
+
+    const propSpd = getAirspeedTapeStep(false);
+    const jetSpd = getAirspeedTapeStep(true);
+    expect(propSpd.major).toBe(10);
+    expect(jetSpd.major).toBe(50);
+    expect(propSpd.pxPerKt).toBeGreaterThan(jetSpd.pxPerKt);
+
+    const lowPropAlt = getAltitudeTapeStep(false, 1200);
+    const highPropAlt = getAltitudeTapeStep(false, 8000);
+    const jetAlt = getAltitudeTapeStep(true, 1200);
+    expect(lowPropAlt.major).toBe(100);
+    expect(highPropAlt.major).toBe(200);
+    expect(jetAlt.major).toBe(200);
   });
 });

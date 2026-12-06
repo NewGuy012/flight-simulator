@@ -1,5 +1,6 @@
 import { getAircraftDef } from './aircraft';
 import type { ControlMode } from './controls';
+import { createMsfsGauges, type CompassWaypoint } from './gauges';
 import { clamp, RAD2DEG } from './math';
 import {
   createMinimap,
@@ -23,6 +24,13 @@ export interface TargetHudCue {
   screen: ProjectedScreenPoint;
 }
 
+export interface WaypointHudCue {
+  label: string;
+  distNm: number;
+  bearingDeg: number;
+  screen: ProjectedScreenPoint;
+}
+
 export interface HudViewState {
   cameraMode: CameraMode;
   timeOfDay: TimeOfDay;
@@ -35,6 +43,7 @@ export interface HudViewState {
   controlMode: ControlMode;
   weapons?: WeaponSystemState;
   targetCue?: TargetHudCue | null;
+  waypointCue?: WaypointHudCue | null;
   minimapVisible?: boolean;
   minimapRangeNm?: number;
   minimapOrient?: MinimapOrient;
@@ -115,18 +124,7 @@ function saveBestScore(score: number): void {
 
 export function createHud(): HudController {
   const aircraftEl = getEl('hud-aircraft');
-  const iasEl = getEl('hud-ias');
-  const gsEl = getEl('hud-gs');
-  const altEl = getEl('hud-alt');
-  const aglEl = getEl('hud-agl');
-  const vsiEl = getEl('hud-vsi');
-  const bestEl = getEl('hud-best');
-  const hdgEl = getEl('hud-hdg');
   const rwyEl = getEl('hud-rwy');
-  const thrFillEl = getEl('hud-thr-fill');
-  const thrValEl = getEl('hud-thr-val');
-  const trimEl = getEl('hud-trim');
-  const flapsEl = getEl('hud-flaps');
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
   const assistEl = getEl('hud-assist');
@@ -138,11 +136,16 @@ export function createHud(): HudController {
   const todEl = getEl('hud-tod');
   const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
+  const compassCanvasEl = getEl<HTMLCanvasElement>('hud-compass-canvas');
+  const gaugesLeftCanvasEl = getEl<HTMLCanvasElement>('hud-gauges-left-canvas');
+  const gaugesRightCanvasEl = getEl<HTMLCanvasElement>('hud-gauges-right-canvas');
   const minimapEl = getEl('hud-minimap');
   const minimapCanvasEl = getEl<HTMLCanvasElement>('hud-minimap-canvas');
   const minimapOrientEl = getEl('hud-minimap-orient');
   const minimapZoomEl = getEl('hud-minimap-zoom');
-  const horizonEl = getEl<SVGGElement>('hud-horizon');
+  const waypointPinEl = getEl('hud-waypoint-pin');
+  const waypointNameEl = getEl('hud-waypoint-name');
+  const waypointDistEl = getEl('hud-waypoint-dist');
   const pipperEl = getEl<SVGGElement>('hud-pipper');
   const locGroupEl = getEl<SVGGElement>('hud-loc-group');
   const locNeedleEl = getEl<SVGPolygonElement>('hud-loc-needle');
@@ -155,12 +158,15 @@ export function createHud(): HudController {
   const helpEl = getEl('hud-help');
 
   const minimap = createMinimap(minimapCanvasEl);
+  const gauges = createMsfsGauges(compassCanvasEl, gaugesLeftCanvasEl, gaugesRightCanvasEl);
   let wasOnGround = true;
   let touchdownBannerUntil = 0;
   let bestScore = loadBestScore();
   let lastMinimapDrawAt = 0;
   let lastMinimapRange = -1;
   let lastMinimapOrient: MinimapOrient | null = null;
+  let lastGaugeDrawAt = 0;
+  const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
   return {
     update(state: FlightState, view: HudViewState): void {
@@ -176,6 +182,7 @@ export function createHud(): HudController {
         controlMode,
         weapons,
         targetCue,
+        waypointCue,
       } = view;
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = state.aircraftId === 'jet';
@@ -183,36 +190,16 @@ export function createHud(): HudController {
       aircraftEl.textContent = acDef.hudLabel;
       aircraftEl.classList.toggle('jet', isJet);
 
-      iasEl.textContent = String(Math.round(state.airspeedKnots));
-      gsEl.textContent = isJet
-        ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G`
-        : `GS ${Math.round(state.groundspeedKnots)} KT`;
-      altEl.textContent = String(Math.round(state.altitudeFeet));
-      aglEl.textContent = `${Math.round(state.aglFeet)} AGL`;
-
-      const vsi = Math.round(state.vsiFpm / 10) * 10;
-      vsiEl.textContent = `${vsi >= 0 ? '+' : ''}${vsi} FPM`;
-      hdgEl.textContent = `${formatHeadingDeg(state.headingDeg)}°`;
-
       const dx = targetAirfield.cx - state.position.x;
       const dz = targetAirfield.cz - state.position.z;
-      const distNm = (Math.hypot(dx, dz) / 1852).toFixed(1);
+      const rwyDistNm = Math.hypot(dx, dz) / 1852;
       let rwyBrg = Math.atan2(dx, -dz) * RAD2DEG;
       if (rwyBrg < 0) rwyBrg += 360;
       const rel = ((rwyBrg - state.headingDeg + 540) % 360) - 180;
       const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
       const ils = computeIlsGuidance(state, targetAirfield);
-      rwyEl.textContent = `${targetAirfield.id} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${distNm} NM`;
+      rwyEl.textContent = `${targetAirfield.id} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${rwyDistNm.toFixed(1)} NM`;
 
-      const thrPct = Math.round(state.throttle * 100);
-      thrFillEl.style.width = `${thrPct}%`;
-      thrFillEl.classList.toggle('afterburner', state.afterburner);
-      thrValEl.textContent = state.afterburner ? `${thrPct}% AB` : `${thrPct}%`;
-      thrValEl.classList.toggle('afterburner', state.afterburner);
-      trimEl.textContent = `TRM ${Math.round(state.trim * 100)}%`;
-
-      flapsEl.textContent = state.flaps > 0.5 ? 'FLAPS DOWN' : 'FLAPS UP';
-      flapsEl.classList.toggle('active', state.flaps > 0.5);
       brkEl.textContent = isJet && !state.onGround ? 'AIRBRK' : 'BRK';
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
@@ -288,6 +275,29 @@ export function createHud(): HudController {
         targetBoxEl.hidden = true;
       }
 
+      // World POI / Waypoint pin (like MSFS floating landmark marker)
+      if (
+        waypointCue &&
+        !state.onGround &&
+        !state.crashed &&
+        cameraMode !== 'tower' &&
+        waypointCue.screen.inFront &&
+        waypointCue.distNm >= 0.1
+      ) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const px = clamp(waypointCue.screen.x, 70, Math.max(70, w - 70));
+        const py = clamp(waypointCue.screen.y, 72, Math.max(72, h - 165));
+        waypointPinEl.hidden = false;
+        waypointPinEl.style.left = `${px.toFixed(1)}px`;
+        waypointPinEl.style.top = `${py.toFixed(1)}px`;
+        waypointNameEl.textContent = waypointCue.label;
+        waypointDistEl.textContent = `${waypointCue.distNm.toFixed(2)} NM`;
+      } else {
+        waypointPinEl.hidden = true;
+      }
+
+      const nowMs = performance.now();
       const showMinimap = view.minimapVisible ?? true;
       minimapEl.hidden = !showMinimap;
       if (showMinimap) {
@@ -295,7 +305,6 @@ export function createHud(): HudController {
         const orient = view.minimapOrient ?? 'heading';
         minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
         minimapZoomEl.textContent = `${rangeNm} NM`;
-        const nowMs = performance.now();
         const minimapIntervalMs = quality === 'simple' ? 65 : 0;
         if (
           nowMs - lastMinimapDrawAt >= minimapIntervalMs ||
@@ -310,6 +319,7 @@ export function createHud(): HudController {
       }
 
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
+      camEl.classList.toggle('on', cameraMode === 'cockpit');
       todEl.textContent = timeOfDay.toUpperCase();
       gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
       gfxEl.classList.toggle('on', quality === 'advanced');
@@ -318,12 +328,6 @@ export function createHud(): HudController {
       sfxEl.classList.toggle('muted', muted);
       sfxEl.classList.toggle('on', !muted);
       sfxEl.setAttribute('aria-pressed', String(!muted));
-
-      const pitchPx = clamp(state.pitchDeg * 2.5, -75, 75);
-      horizonEl.setAttribute(
-        'transform',
-        `rotate(${(-state.rollDeg).toFixed(2)}) translate(0, ${pitchPx.toFixed(2)})`,
-      );
 
       locGroupEl.setAttribute('visibility', ils.visible ? 'visible' : 'hidden');
       gsGroupEl.setAttribute('visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
@@ -347,7 +351,22 @@ export function createHud(): HudController {
         touchdownBannerUntil = 0;
       }
       wasOnGround = state.onGround;
-      bestEl.textContent = bestScore !== null ? `BEST ${bestScore}` : 'BEST --';
+
+      if (waypointCue) {
+        compassWp.label = waypointCue.label;
+        compassWp.bearingDeg = waypointCue.bearingDeg;
+        compassWp.distNm = waypointCue.distNm;
+      } else {
+        compassWp.label = `${targetAirfield.id} ${ils.runwayNumber}`;
+        compassWp.bearingDeg = rwyBrg;
+        compassWp.distNm = rwyDistNm;
+      }
+
+      const gaugeIntervalMs = quality === 'simple' ? 36 : 0;
+      if (nowMs - lastGaugeDrawAt >= gaugeIntervalMs) {
+        lastGaugeDrawAt = nowMs;
+        gauges.update(state, compassWp, ils, bestScore);
+      }
 
       let bannerClass = '';
       let bannerText = '';

@@ -153,81 +153,127 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        width: 240px;
-        height: 240px;
-        opacity: 0.82;
+        width: 220px;
+        height: 220px;
+        opacity: 0.78;
       }
 
-      .tape {
+      .hud-compass {
         position: absolute;
-        top: 50%;
-        transform: translateY(-50%);
-        padding: 12px 14px;
-        min-width: 132px;
+        top: 14px;
+        left: 16px;
+        width: 148px;
+        height: 148px;
+        pointer-events: none;
       }
 
-      .tape-left {
-        left: 18px;
+      #hud-compass-canvas {
+        display: block;
+        width: 148px;
+        height: 148px;
       }
 
-      .tape-right {
-        right: 18px;
-        text-align: right;
+      .gauge-cluster-left {
+        position: absolute;
+        bottom: 14px;
+        left: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
       }
 
-      .label {
-        font-size: 10px;
-        letter-spacing: 0.1em;
-        color: var(--muted);
+      .gauge-cluster-right {
+        position: absolute;
+        bottom: 14px;
+        right: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
       }
 
-      .value {
-        font-size: 28px;
+      .status-bar {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+        padding: 4px 7px;
+      }
+
+      #hud-gauges-left-canvas {
+        display: block;
+        width: 236px;
+        height: 136px;
+      }
+
+      #hud-gauges-right-canvas {
+        display: block;
+        width: 252px;
+        height: 136px;
+      }
+
+      .waypoint-pin {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform: translate(-50%, -100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        pointer-events: none;
+      }
+
+      .waypoint-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-radius: 5px;
+        background: rgba(11, 18, 28, 0.78);
+        border: 1px solid rgba(103, 232, 249, 0.45);
+        font-size: 10.5px;
         font-weight: 700;
-        line-height: 1.15;
+        color: var(--text);
+        white-space: nowrap;
+        letter-spacing: 0.04em;
+      }
+
+      .waypoint-tag .wp-dist {
         color: var(--cyan);
       }
 
-      .sub {
-        font-size: 12px;
-        color: var(--text);
-        margin-top: 2px;
+      .waypoint-dot {
+        width: 11px;
+        height: 11px;
+        margin-top: 3px;
+        border-radius: 50%;
+        background: #38bdf8;
+        border: 2px solid #f8fafc;
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
       }
 
-      .sub.dim {
+      .waypoint-stem {
+        width: 1.5px;
+        height: 18px;
+        background: linear-gradient(to bottom, rgba(248, 250, 252, 0.9), rgba(248, 250, 252, 0.08));
+      }
+
+      .quick-hint {
+        position: absolute;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 11px;
+        font-size: 10.5px;
         color: var(--muted);
-        font-size: 11px;
+        white-space: nowrap;
+        pointer-events: none;
       }
 
-      .thr-bar {
-        width: 100%;
-        height: 6px;
-        background: rgba(255, 255, 255, 0.14);
-        border-radius: 3px;
-        overflow: hidden;
-        margin: 8px 0 4px;
-      }
-
-      #hud-thr-fill {
-        height: 100%;
-        width: 0%;
-        background: linear-gradient(90deg, #38bdf8, #4ade80);
-      }
-
-      #hud-thr-fill.afterburner {
-        background: linear-gradient(90deg, #fbbf24, #f97316, #ef4444);
-      }
-
-      #hud-thr-val.afterburner {
-        color: var(--amber);
+      .quick-hint b {
+        color: var(--cyan);
         font-weight: 700;
-      }
-
-      .pill-row {
-        display: flex;
-        gap: 6px;
-        margin-top: 8px;
-        flex-wrap: wrap;
       }
 
       .pill {
@@ -442,13 +488,13 @@
 
       .hud-minimap {
         position: absolute;
-        bottom: 16px;
-        right: 18px;
-        padding: 7px 8px 8px;
+        top: 14px;
+        right: 16px;
+        padding: 6px 7px 7px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
       }
 
       .minimap-bar {
@@ -473,44 +519,75 @@
 
       #hud-minimap-canvas {
         display: block;
-        width: 148px;
-        height: 148px;
+        width: 124px;
+        height: 124px;
         border-radius: 50%;
       }
 
       @media (max-width: 1080px) {
+        .hud-compass {
+          top: 56px;
+          left: 12px;
+          width: 120px;
+          height: 120px;
+        }
+        #hud-compass-canvas {
+          width: 120px;
+          height: 120px;
+        }
         .hud-minimap {
-          top: 58px;
+          top: 56px;
           right: 12px;
-          bottom: auto;
           padding: 5px 6px 6px;
           gap: 4px;
         }
         #hud-minimap-canvas {
-          width: 120px;
-          height: 120px;
+          width: 108px;
+          height: 108px;
+        }
+        .quick-hint {
+          display: none;
         }
       }
 
       @media (max-width: 720px) {
+        .hud-compass {
+          top: 84px;
+          left: 10px;
+          width: 98px;
+          height: 98px;
+        }
+        #hud-compass-canvas {
+          width: 98px;
+          height: 98px;
+        }
         .hud-minimap {
           top: 84px;
           right: 10px;
         }
         #hud-minimap-canvas {
-          width: 100px;
-          height: 100px;
+          width: 92px;
+          height: 92px;
         }
         .hud-center {
           width: 175px;
           height: 175px;
         }
-        .tape {
-          min-width: 102px;
-          padding: 8px 10px;
+        .gauge-cluster-left {
+          left: 8px;
+          bottom: 8px;
         }
-        .value {
-          font-size: 22px;
+        .gauge-cluster-right {
+          right: 8px;
+          bottom: 8px;
+        }
+        #hud-gauges-left-canvas {
+          width: 184px;
+          height: 106px;
+        }
+        #hud-gauges-right-canvas {
+          width: 196px;
+          height: 106px;
         }
         .hud-help {
           font-size: 10px;
@@ -533,40 +610,25 @@
     <div class="hud">
       <div class="hud-top panel">
         <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
-        <span class="label">HDG</span>
-        <span id="hud-hdg" class="hdg-readout">360°</span>
         <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
-        <span id="hud-cam" class="hud-chip">CAM: CHASE</span>
-        <span id="hud-tod" class="hud-chip">DAY</span>
+        <button type="button" id="hud-cam" class="hud-btn" title="Switch camera: Chase / Cockpit / Tower (C or 1/2/3)">CAM: CHASE</button>
+        <button type="button" id="hud-tod" class="hud-btn" title="Cycle time of day (T)">DAY</button>
         <button type="button" id="hud-gfx" class="hud-btn" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
         <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
+        <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
       </div>
 
-      <svg class="hud-center" viewBox="-120 -120 240 240" aria-hidden="true">
-        <defs>
-          <clipPath id="adi-clip">
-            <circle cx="0" cy="0" r="78" />
-          </clipPath>
-        </defs>
-        <g clip-path="url(#adi-clip)">
-          <g id="hud-horizon">
-            <rect x="-240" y="-240" width="480" height="240" fill="rgba(56, 189, 248, 0.16)" />
-            <rect x="-240" y="0" width="480" height="240" fill="rgba(161, 98, 7, 0.2)" />
-            <line x1="-180" y1="0" x2="180" y2="0" stroke="#e2e8f0" stroke-width="1.8" />
-            <line x1="-28" y1="-25" x2="28" y2="-25" stroke="#cbd5e1" stroke-width="1.2" />
-            <line x1="-18" y1="-50" x2="18" y2="-50" stroke="#cbd5e1" stroke-width="1.2" />
-            <line x1="-28" y1="25" x2="28" y2="25" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 3" />
-            <line x1="-18" y1="50" x2="18" y2="50" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5 3" />
-          </g>
-        </g>
-        <circle cx="0" cy="0" r="78" fill="none" stroke="rgba(148,197,255,0.35)" stroke-width="1.2" />
+      <div class="hud-compass">
+        <canvas id="hud-compass-canvas"></canvas>
+      </div>
+
+      <svg id="hud-center" class="hud-center" viewBox="-120 -120 240 240" aria-hidden="true">
         <g id="hud-pipper" visibility="hidden">
-          <circle cx="0" cy="0" r="14" fill="none" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
-          <line x1="-22" y1="0" x2="-8" y2="0" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
-          <line x1="8" y1="0" x2="22" y2="0" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
-          <line x1="0" y1="-22" x2="0" y2="-8" stroke="rgba(74,222,128,0.65)" stroke-width="1.3" />
+          <circle cx="0" cy="0" r="14" fill="none" stroke="rgba(74,222,128,0.72)" stroke-width="1.3" />
+          <line x1="-22" y1="0" x2="-8" y2="0" stroke="rgba(74,222,128,0.72)" stroke-width="1.3" />
+          <line x1="8" y1="0" x2="22" y2="0" stroke="rgba(74,222,128,0.72)" stroke-width="1.3" />
+          <line x1="0" y1="-22" x2="0" y2="-8" stroke="rgba(74,222,128,0.72)" stroke-width="1.3" />
         </g>
-        <polyline points="-22,0 -7,0 0,7 7,0 22,0" fill="none" stroke="#fbbf24" stroke-width="2.2" />
 
         <!-- ILS Localizer deviation scale (bottom) -->
         <g id="hud-loc-group" visibility="hidden">
@@ -591,31 +653,22 @@
         </g>
       </svg>
 
-      <div class="tape tape-left panel">
-        <div class="label">IAS (KT)</div>
-        <div id="hud-ias" class="value">0</div>
-        <div id="hud-gs" class="sub dim">GS 0 KT</div>
-        <div class="thr-bar"><div id="hud-thr-fill"></div></div>
-        <div class="sub">THR <span id="hud-thr-val">0%</span> · <span id="hud-trim">TRM 0%</span></div>
-        <div class="pill-row">
-          <span id="hud-flaps" class="pill">FLAPS UP</span>
+      <div class="gauge-cluster-left">
+        <div class="status-bar panel">
           <span id="hud-brk" class="pill">BRK</span>
           <span id="hud-wind" class="pill">CALM</span>
           <span id="hud-assist" class="pill active">ASSIST</span>
+          <div id="hud-weapons" class="weapons-row" hidden style="margin-top:0">
+            <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
+            <span id="hud-kills" class="pill">TGT 0</span>
+            <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
+          </div>
         </div>
-        <div id="hud-weapons" class="weapons-row" hidden>
-          <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
-          <span id="hud-kills" class="pill">TGT 0</span>
-          <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
-        </div>
+        <canvas id="hud-gauges-left-canvas"></canvas>
       </div>
 
-      <div class="tape tape-right panel">
-        <div class="label">ALT (FT)</div>
-        <div id="hud-alt" class="value">44</div>
-        <div id="hud-agl" class="sub">0 AGL</div>
-        <div id="hud-vsi" class="sub">+0 FPM</div>
-        <div id="hud-best" class="sub dim">BEST --</div>
+      <div class="gauge-cluster-right">
+        <canvas id="hud-gauges-right-canvas"></canvas>
       </div>
 
       <div id="hud-minimap" class="hud-minimap panel">
@@ -629,6 +682,15 @@
         <canvas id="hud-minimap-canvas"></canvas>
       </div>
 
+      <div id="hud-waypoint-pin" class="waypoint-pin" hidden>
+        <div class="waypoint-tag">
+          <span id="hud-waypoint-name">VLY 36</span>
+          <span id="hud-waypoint-dist" class="wp-dist">0.3 NM</span>
+        </div>
+        <div class="waypoint-dot"></div>
+        <div class="waypoint-stem"></div>
+      </div>
+
       <div id="hud-target-box" class="target-box" hidden>
         <div class="target-reticle"></div>
         <span id="hud-target-label" class="target-label">TRK · 1.2 NM</span>
@@ -637,7 +699,11 @@
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
       <div id="hud-banner" class="hud-banner" hidden></div>
 
-      <div id="hud-help" class="hud-help panel">
+      <div class="quick-hint panel">
+        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>K</b> Quality · <b>H</b> Keys
+      </div>
+
+      <div id="hud-help" class="hud-help panel" hidden>
         <div class="help-row">
           <div class="help-group">
             <span class="help-cat">FLIGHT</span>
@@ -666,7 +732,7 @@
         <div class="help-row">
           <div class="help-group">
             <span class="help-cat">CAMERA</span>
-            <span class="help-item"><kbd>C</kbd> Cam</span>
+            <span class="help-item"><kbd>C</kbd>/<kbd>1-3</kbd> Cam</span>
             <span class="help-item"><kbd>Drag</kbd> Look</span>
             <span class="help-item"><kbd>Scroll</kbd> Zoom</span>
           </div>

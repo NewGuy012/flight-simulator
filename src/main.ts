@@ -2,14 +2,15 @@ import { Vector3 } from 'three';
 import { AIRCRAFT } from './aircraft';
 import { createAudio } from './audio';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
-import { createHud, type TargetHudCue } from './hud';
+import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
+import { RAD2DEG } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
   MINIMAP_RANGES_NM,
   type MinimapOrient,
 } from './minimap';
 import { createInitialState, stepPhysics } from './physics';
-import { AIRFIELDS, findRunwayAt } from './terrain';
+import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -98,6 +99,14 @@ function main(): void {
     designated: false,
     screen: targetScreen,
   };
+  const waypointWorldPos = new Vector3();
+  const waypointScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
+  const waypointCue: WaypointHudCue = {
+    label: 'VLY 36',
+    distNm: 0,
+    bearingDeg: 0,
+    screen: waypointScreen,
+  };
 
   function resetFlight(): void {
     state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
@@ -116,10 +125,14 @@ function main(): void {
     resetFlight();
   }
 
-  function cycleCamera(): void {
-    cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
+  function setCameraModeIndex(idx: number): void {
+    cameraIdx = ((idx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
     world.resetCameraLook(true);
     snapNextCamera = true;
+  }
+
+  function cycleCamera(): void {
+    setCameraModeIndex(cameraIdx + 1);
   }
 
   function triggerFireMissile(): void {
@@ -144,11 +157,20 @@ function main(): void {
     audio.unlock();
     cycleAircraft();
   });
+  bindHudButton('hud-cam', () => {
+    cycleCamera();
+  });
+  bindHudButton('hud-tod', () => {
+    timeIdx = (timeIdx + 1) % TIME_MODES.length;
+  });
   bindHudButton('hud-sfx', () => {
     audio.toggleMute();
   });
   bindHudButton('hud-gfx', () => {
     quality = quality === 'simple' ? 'advanced' : 'simple';
+  });
+  bindHudButton('hud-help-btn', () => {
+    hud.toggleHelp();
   });
   bindHudButton('hud-target-mode', (e) => {
     if (state.aircraftId !== 'jet' || state.crashed) return;
@@ -219,6 +241,15 @@ function main(): void {
           break;
         case 'KeyC':
           cycleCamera();
+          break;
+        case 'Digit1':
+          setCameraModeIndex(0);
+          break;
+        case 'Digit2':
+          setCameraModeIndex(1);
+          break;
+        case 'Digit3':
+          setCameraModeIndex(2);
           break;
         case 'KeyJ':
           cycleAircraft();
@@ -388,6 +419,17 @@ function main(): void {
       cueToPass = targetCue;
     }
 
+    const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
+    waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
+    world.projectToScreen(waypointWorldPos, waypointScreen);
+    const wpDx = waypointWorldPos.x - state.position.x;
+    const wpDz = waypointWorldPos.z - state.position.z;
+    let wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
+    if (wpBrg < 0) wpBrg += 360;
+    waypointCue.label = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
+    waypointCue.distNm = Math.hypot(wpDx, wpDz) / 1852;
+    waypointCue.bearingDeg = wpBrg;
+
     audio.update(state, paused, activeDt, weapons);
     hud.update(state, {
       cameraMode,
@@ -401,6 +443,7 @@ function main(): void {
       controlMode: controller.getControlMode(),
       weapons,
       targetCue: cueToPass,
+      waypointCue,
       minimapVisible,
       minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
       minimapOrient,
