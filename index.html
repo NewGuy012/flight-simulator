@@ -436,6 +436,22 @@
         color: #dcfce7;
       }
 
+      .hud-stunt {
+        position: absolute;
+        top: 62px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 5px 14px;
+        border-radius: 6px;
+        background: rgba(15, 23, 42, 0.84);
+        border: 1px solid var(--amber);
+        color: var(--amber);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        white-space: nowrap;
+      }
+
       .hud-help {
         position: absolute;
         bottom: 14px;
@@ -878,6 +894,7 @@
           <span id="hud-wind" class="pill">CALM</span>
           <span id="hud-assist" class="pill active">ASSIST</span>
           <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
+          <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
           <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
           <div id="hud-weapons" class="weapons-row" hidden style="margin-top:0">
             <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
@@ -918,6 +935,7 @@
       </div>
 
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
+      <div id="hud-stunt" class="hud-stunt" hidden>★ BARREL ROLL</div>
       <div id="hud-banner" class="hud-banner" hidden></div>
       <div id="hud-mission-done-bar" class="mission-done-bar panel" hidden>
         <button type="button" id="hud-mission-next" class="hud-btn on">NEXT MISSION</button>
@@ -969,6 +987,7 @@
             <span class="help-item"><kbd>B</kbd> Brake/Airbrk</span>
             <span class="help-item"><kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim</span>
             <span class="help-item"><kbd>L</kbd> Assist</span>
+            <span class="help-item"><kbd>Y</kbd> Smoke</span>
           </div>
           <div class="help-group">
             <span class="help-cat">WEAPONS</span>

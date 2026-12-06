@@ -20,6 +20,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import { createInitialState, stepPhysics } from './physics';
+import { createStuntTracker, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
   clearTargetDesignation,
@@ -106,6 +107,8 @@ function main(): void {
   let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   const ambient = createAmbientState();
+  const stunts = createStuntTracker();
+  let smokeEnabled = false;
   let lastBirdAudioMs = 0;
   let cameraIdx = 0;
   let timeIdx = 0;
@@ -131,6 +134,7 @@ function main(): void {
   const ac = new AbortController();
   const pendingWeaponEvents: WeaponEvent[] = [];
   const pendingAmbientEvents: AmbientEvent[] = [];
+  const pendingStuntEvents: StuntEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -180,8 +184,10 @@ function main(): void {
 
     resetWeapons(weapons, state.aircraftId);
     resetAmbient(ambient);
+    resetStuntTracker(stunts);
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
+    pendingStuntEvents.length = 0;
     controller.reset({ throttle: spawned.initialThrottle, flaps: spawned.initialFlaps });
     audio.reset();
     world.resetEffects();
@@ -209,8 +215,10 @@ function main(): void {
     state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
     resetWeapons(weapons, AIRCRAFT[aircraftIdx].id);
     resetAmbient(ambient);
+    resetStuntTracker(stunts);
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
+    pendingStuntEvents.length = 0;
     controller.reset();
     audio.reset();
     world.resetEffects();
@@ -311,6 +319,9 @@ function main(): void {
   bindHudButton('hud-traffic', () => {
     ambient.enabled = !ambient.enabled;
   });
+  bindHudButton('hud-smoke', () => {
+    smokeEnabled = !smokeEnabled;
+  });
   bindHudButton('hud-help-btn', () => {
     hud.toggleHelp();
   });
@@ -404,6 +415,9 @@ function main(): void {
           break;
         case 'KeyU':
           ambient.enabled = !ambient.enabled;
+          break;
+        case 'KeyY':
+          smokeEnabled = !smokeEnabled;
           break;
         case 'KeyN':
           airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
@@ -531,6 +545,7 @@ function main(): void {
           if (ev.type === 'impact') stepBlastPos = ev.position;
         }
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
+        stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
         if (activeMission && !activeMission.completed) {
           const mRes = stepMission(activeMission, state, prevX, prevY, prevZ, FIXED_DT, stepEvents);
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
@@ -573,6 +588,17 @@ function main(): void {
       }
       pendingAmbientEvents.length = 0;
     }
+    if (pendingStuntEvents.length > 0) {
+      for (const ev of pendingStuntEvents) {
+        hud.showStunt(ev);
+        if (ev.kind === 'mach-boom') {
+          audio.playSonicBoom();
+        } else {
+          audio.playStuntChime();
+        }
+      }
+      pendingStuntEvents.length = 0;
+    }
 
     const missionObjective = activeMission ? getMissionObjectiveView(activeMission, state, weapons) : null;
     const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
@@ -603,6 +629,7 @@ function main(): void {
       weapons,
       weaponEvents: pendingWeaponEvents,
       ambient,
+      smokeEnabled,
       windVector: windPreset.vector,
       quality,
       targetAirfield,
@@ -648,6 +675,7 @@ function main(): void {
       controlMode: controller.getControlMode(),
       weapons,
       ambient,
+      smokeEnabled,
       targetCue: cueToPass,
       waypointCue,
       mission: activeMission,

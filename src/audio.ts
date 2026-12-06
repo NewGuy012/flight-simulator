@@ -9,6 +9,8 @@ export interface AudioController {
   playMissileLaunch(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
+  playStuntChime(): void;
+  playSonicBoom(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -359,6 +361,61 @@ export function createAudio(): AudioController {
         osc.start(t0);
         osc.stop(t0 + 0.11);
       }
+    },
+
+    playStuntChime(): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master } = graph;
+      const now = ctx.currentTime;
+      for (const [offset, freq] of [
+        [0, 880],
+        [0.08, 1320],
+      ] as const) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + offset);
+        g.gain.setValueAtTime(0.09, now + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.2);
+      }
+    },
+
+    playSonicBoom(): void {
+      if (!graph || muted || graph.ctx.state !== 'running') return;
+      const { ctx, master, noiseBuffer } = graph;
+      const now = ctx.currentTime;
+      for (const offset of [0, 0.08] as const) {
+        const t0 = now + offset;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(115, t0);
+        osc.frequency.exponentialRampToValueAtTime(28, t0 + 0.28);
+        g.gain.setValueAtTime(0.28, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + 0.32);
+      }
+      const burst = ctx.createBufferSource();
+      burst.buffer = noiseBuffer;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(340, now);
+      flt.frequency.exponentialRampToValueAtTime(75, now + 0.45);
+      const bGain = ctx.createGain();
+      bGain.gain.setValueAtTime(0.24, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      burst.connect(flt);
+      flt.connect(bGain);
+      bGain.connect(master);
+      burst.start(now);
+      burst.stop(now + 0.5);
     },
 
     update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {

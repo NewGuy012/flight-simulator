@@ -66,6 +66,7 @@ export interface EffectsEnvParams {
   fogColorHex: number;
   fogDensity: number;
   simpleGraphics?: boolean;
+  smokeEnabled?: boolean;
 }
 
 export interface EffectsManager {
@@ -443,6 +444,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let shakeTime = 0;
   let wasOnGround = true;
   let contrailAcc = 0;
+  let airshowSmokeAcc = 0;
   let missileSmokeAcc = 0;
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number): void {
@@ -704,6 +706,40 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
+      if (env?.smokeEnabled && !state.crashed && stepDt > 0) {
+        airshowSmokeAcc += stepDt;
+        const smkInterval = simple ? 0.08 : 0.032;
+        if (airshowSmokeAcc >= smkInterval) {
+          airshowSmokeAcc = 0;
+          const isJet = state.aircraftId === 'jet';
+          const nozzles: readonly (readonly [number, number, number])[] = isJet
+            ? [
+                [-4.95, 0.02, 1.85],
+                [4.95, 0.02, 1.85],
+              ]
+            : [[0, 0.05, 3.3]];
+          for (const [nx, ny, nz] of nozzles) {
+            _tmpVec.set(nx, ny, nz).applyQuaternion(state.quaternion).add(state.position);
+            spawnPuff({
+              x: _tmpVec.x,
+              y: _tmpVec.y,
+              z: _tmpVec.z,
+              vx: (Math.random() - 0.5) * 0.9,
+              vy: 0.25,
+              vz: (Math.random() - 0.5) * 0.9,
+              life: isJet ? 4.2 : 3.8,
+              startScale: isJet ? 0.55 : 0.45,
+              endScale: isJet ? 4.4 : 3.2,
+              startAlpha: 0.62,
+              c0: isJet ? [1.0, 0.52, 0.14] : [0.98, 0.99, 1.0],
+              c1: isJet ? [0.92, 0.72, 0.45] : [0.85, 0.89, 0.94],
+              drag: 1.5,
+              buoyancy: 0.22,
+            });
+          }
+        }
+      }
+
       if (ambient?.enabled && stepDt > 0) {
         const trafficInterval = simple ? 0.42 : 0.18;
         for (const t of ambient.traffic) {
@@ -824,6 +860,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       shakeIntensity = 0;
       wasOnGround = true;
       contrailAcc = 0;
+      airshowSmokeAcc = 0;
       missileSmokeAcc = 0;
       missileLight.intensity = 0;
       for (const s of missileSlots) s.root.visible = false;

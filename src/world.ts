@@ -93,6 +93,7 @@ export interface WorldUpdateOptions {
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
   ambient?: AmbientState;
+  smokeEnabled?: boolean;
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
@@ -2051,6 +2052,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             fogColorHex: p.fog,
             fogDensity: p.fogDensity,
             simpleGraphics: isSimple,
+            smokeEnabled: updateOpts.smokeEnabled,
           },
           updateOpts.ambient,
         );

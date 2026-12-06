@@ -17,6 +17,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import type { FlightState } from './physics';
+import type { StuntEvent } from './stunts';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
@@ -51,6 +52,7 @@ export interface HudViewState {
   controlMode: ControlMode;
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
+  smokeEnabled?: boolean;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
@@ -70,6 +72,7 @@ export interface IlsGuidance {
 
 export interface HudController {
   update(state: FlightState, view: HudViewState): void;
+  showStunt(ev: StuntEvent): void;
   toggleHelp(): void;
   setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
   isMissionModalOpen(): boolean;
@@ -148,6 +151,7 @@ export function createHud(): HudController {
   const windEl = getEl('hud-wind');
   const assistEl = getEl('hud-assist');
   const trafficBtnEl = getEl('hud-traffic');
+  const smokeBtnEl = getEl('hud-smoke');
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
@@ -183,6 +187,7 @@ export function createHud(): HudController {
   const targetBoxEl = getEl('hud-target-box');
   const targetLabelEl = getEl('hud-target-label');
   const stallEl = getEl('hud-stall');
+  const stuntEl = getEl('hud-stunt');
   const bannerEl = getEl('hud-banner');
   const helpEl = getEl('hud-help');
 
@@ -190,6 +195,8 @@ export function createHud(): HudController {
   const gauges = createMsfsGauges(compassCanvasEl, gaugesLeftCanvasEl, gaugesRightCanvasEl);
   let wasOnGround = true;
   let touchdownBannerUntil = 0;
+  let stuntBannerUntil = 0;
+  let stuntBannerText = '';
   let bestScore = loadBestScore();
   let lastMinimapDrawAt = 0;
   let lastMinimapRange = -1;
@@ -247,6 +254,7 @@ export function createHud(): HudController {
         controlMode,
         weapons,
         ambient,
+        smokeEnabled = false,
         targetCue,
         waypointCue,
         mission,
@@ -282,6 +290,9 @@ export function createHud(): HudController {
       trafficBtnEl.textContent = trafficOn ? 'TFC: ON' : 'TFC: OFF';
       trafficBtnEl.classList.toggle('on', trafficOn);
       trafficBtnEl.classList.toggle('muted', !trafficOn);
+
+      smokeBtnEl.classList.toggle('on', smokeEnabled);
+      smokeBtnEl.classList.toggle('muted', !smokeEnabled);
 
       const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;
       if (prox && prox.isFormation) {
@@ -444,6 +455,11 @@ export function createHud(): HudController {
       }
 
       stallEl.hidden = !state.stalling;
+      const showStuntNow = !state.crashed && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
+      stuntEl.hidden = !showStuntNow;
+      if (showStuntNow) {
+        stuntEl.textContent = stuntBannerText;
+      }
 
       if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
         touchdownBannerUntil = performance.now() + 5000;
@@ -498,6 +514,11 @@ export function createHud(): HudController {
         bannerEl.textContent = bannerText;
       }
       missionDoneBarEl.hidden = !missionCompleted || state.crashed;
+    },
+
+    showStunt(ev: StuntEvent): void {
+      stuntBannerText = `★ ${ev.title} · ${ev.detail} · +${ev.points}`;
+      stuntBannerUntil = performance.now() + 3400;
     },
 
     toggleHelp(): void {
