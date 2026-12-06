@@ -7,6 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { getAircraftDef, type AircraftId } from './aircraft';
 import type { AmbientState } from './ambient';
 import { createAmbientVisuals } from './ambientVisuals';
+import { CARRIER_DECK_Y, isOnCarrierDeck, type CarrierState } from './carrier';
+import { createCarrierVisuals } from './carrierVisuals';
 import {
   createJetCockpit,
   createPropCockpit,
@@ -93,6 +95,7 @@ export interface WorldUpdateOptions {
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
   ambient?: AmbientState;
+  carrier?: CarrierState;
   smokeEnabled?: boolean;
   fogScale?: number;
   cloudDropM?: number;
@@ -1679,6 +1682,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   const effects = createEffectsManager(scene, textures);
   const ambientVisuals = createAmbientVisuals(scene, textures);
+  const carrierVisuals = createCarrierVisuals(scene);
 
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
@@ -2068,8 +2072,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.ambient) {
         ambientVisuals.update(updateOpts.ambient, isSimple);
       }
+      if (updateOpts?.carrier) {
+        carrierVisuals.update(updateOpts.carrier, state);
+      }
 
-      const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
+      const carrier = updateOpts?.carrier;
+      const overCarrier =
+        carrier !== undefined &&
+        isOnCarrierDeck(state.position.x, state.position.z, carrier) &&
+        (state.onCarrier || state.position.y >= CARRIER_DECK_Y - 2);
+      const groundY = overCarrier ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(state.position.x, state.position.z));
       const aglMeters = Math.max(0, state.position.y - acDef.gearHeight - groundY);
       const showShadowBlob = isSimple || aglMeters > 35;
       shadowDisc.visible = showShadowBlob;
@@ -2099,6 +2111,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           isSimple,
           performance.now(),
           updateOpts?.ambient,
+          updateOpts?.carrier,
         );
       }
 
@@ -2251,6 +2264,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       aircraftModels.jet.cockpit.dispose();
       effects.dispose();
       ambientVisuals.dispose();
+      carrierVisuals.dispose();
       gateGeo.dispose();
       activeGateMat.dispose();
       nextGateMat.dispose();

@@ -2,6 +2,14 @@ import { Vector3 } from 'three';
 import { AIRCRAFT } from './aircraft';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_ID,
+  carrierToAirfieldDef,
+  createCarrierState,
+  resetCarrier,
+  stepCarrier,
+} from './carrier';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
 import { RAD2DEG } from './math';
@@ -103,6 +111,7 @@ function main(): void {
   let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   const ambient = createAmbientState();
+  const carrier = createCarrierState();
   const stunts = createStuntTracker();
   const localWind = new Vector3();
   let simElapsedSec = 0;
@@ -179,10 +188,12 @@ function main(): void {
     const spawned = spawnMissionFlightState(m);
     state = spawned.state;
     const foundAf = AIRFIELDS.findIndex((a) => a.id === spawned.targetAirfield.id);
-    airfieldIdx = foundAf >= 0 ? foundAf : 0;
+    airfieldIdx =
+      m.targetAirfieldId === CARRIER_ID ? AIRFIELDS.length : foundAf >= 0 ? foundAf : 0;
 
     resetWeapons(weapons, state.aircraftId);
     resetAmbient(ambient);
+    resetCarrier(carrier);
     resetStuntTracker(stunts);
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
@@ -211,8 +222,17 @@ function main(): void {
       startMission(activeMission.mission.id);
       return;
     }
-    state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
-    resetWeapons(weapons, AIRCRAFT[aircraftIdx].id);
+    const ac = AIRCRAFT[aircraftIdx];
+    resetCarrier(carrier);
+    if (airfieldIdx >= AIRFIELDS.length) {
+      state = createInitialState(carrierToAirfieldDef(carrier), ac);
+      state.position.y = CARRIER_DECK_Y + ac.gearHeight;
+      state.velocity.copy(carrier.velocity);
+      state.onCarrier = true;
+    } else {
+      state = createInitialState(AIRFIELDS[airfieldIdx], ac);
+    }
+    resetWeapons(weapons, ac.id);
     resetAmbient(ambient);
     resetStuntTracker(stunts);
     pendingWeaponEvents.length = 0;
@@ -419,7 +439,7 @@ function main(): void {
           smokeEnabled = !smokeEnabled;
           break;
         case 'KeyN':
-          airfieldIdx = (airfieldIdx + 1) % AIRFIELDS.length;
+          airfieldIdx = (airfieldIdx + 1) % (AIRFIELDS.length + 1);
           break;
         case 'KeyK':
           quality = quality === 'simple' ? 'advanced' : 'simple';
@@ -526,7 +546,8 @@ function main(): void {
     const cameraMode = CAMERA_MODES[cameraIdx];
     const timeOfDay = TIME_MODES[timeIdx];
     const weatherPreset = WEATHER_PRESETS[windIdx];
-    const targetAirfield = AIRFIELDS[airfieldIdx];
+    const targetAirfield =
+      airfieldIdx >= AIRFIELDS.length ? carrierToAirfieldDef(carrier) : AIRFIELDS[airfieldIdx];
 
     if (!paused) {
       const padInput = sampleGamepad();
@@ -536,9 +557,10 @@ function main(): void {
         const prevX = state.position.x;
         const prevY = state.position.y;
         const prevZ = state.position.z;
+        stepCarrier(carrier, FIXED_DT);
         lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
         controller.step(state, keys, FIXED_DT, padInput);
-        stepPhysics(state, controller.input, FIXED_DT, { wind: localWind });
+        stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
         const stepEvents = stepWeapons(weapons, state, FIXED_DT, localWind);
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
@@ -561,14 +583,17 @@ function main(): void {
         accumulator -= FIXED_DT;
       }
 
-      // Auto-rearm when stopped cleanly on a runway
+      // Auto-rearm when stopped cleanly on a runway or carrier deck
+      const relDeckSpeedKt = state.onCarrier
+        ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * 1.943844
+        : state.groundspeedKnots;
       if (
         state.onGround &&
         !state.crashed &&
-        state.groundspeedKnots < 2 &&
+        relDeckSpeedKt < 2 &&
         weapons.maxAmmo > 0 &&
         weapons.ammoRemaining < weapons.maxAmmo &&
-        findRunwayAt(state.position.x, state.position.z) !== null
+        (state.onCarrier || findRunwayAt(state.position.x, state.position.z) !== null)
       ) {
         rearmWeapons(weapons, state.aircraftId);
       }
@@ -630,6 +655,7 @@ function main(): void {
       weapons,
       weaponEvents: pendingWeaponEvents,
       ambient,
+      carrier,
       smokeEnabled,
       fogScale: weatherPreset.fogScale,
       cloudDropM: weatherPreset.cloudDropM,
@@ -679,6 +705,7 @@ function main(): void {
       controlMode: controller.getControlMode(),
       weapons,
       ambient,
+      carrier,
       smokeEnabled,
       targetCue: cueToPass,
       waypointCue,

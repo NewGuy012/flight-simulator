@@ -1,5 +1,6 @@
 import { getAircraftDef } from './aircraft';
 import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
+import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
 import { clamp, RAD2DEG } from './math';
@@ -53,6 +54,7 @@ export interface HudViewState {
   controlMode: ControlMode;
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
+  carrier?: CarrierState;
   smokeEnabled?: boolean;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
@@ -255,6 +257,7 @@ export function createHud(): HudController {
         controlMode,
         weapons,
         ambient,
+        carrier,
         smokeEnabled = false,
         targetCue,
         waypointCue,
@@ -431,7 +434,7 @@ export function createHud(): HudController {
           lastMinimapRange = rangeNm;
           lastMinimapOrient = orient;
           lastMissionRenderId = mission?.mission.id ?? null;
-          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, ambient, missionObjective });
+          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, ambient, carrier, missionObjective });
         }
       }
 
@@ -503,6 +506,9 @@ export function createHud(): HudController {
       } else if (paused && missionModalEl.hidden) {
         bannerClass = 'hud-banner pause';
         bannerText = 'PAUSED — Press P to Resume';
+      } else if (state.catapultArmed) {
+        bannerClass = 'hud-banner pause';
+        bannerText = 'CATAPULT ARMED — Release B to Launch';
       } else if (performance.now() < touchdownBannerUntil && state.lastTouchdown) {
         const td = state.lastTouchdown;
         const clInfo = td.onRunway ? ` · ±${td.centerlineErrorM.toFixed(1)}m CL` : '';

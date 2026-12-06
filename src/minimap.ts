@@ -1,4 +1,5 @@
 import type { AmbientState } from './ambient';
+import { carrierToAirfieldDef, type CarrierState } from './carrier';
 import { DEG2RAD } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -35,6 +36,7 @@ export interface MinimapViewState {
   targetAirfield: AirfieldDef;
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
+  carrier?: CarrierState;
   missionObjective?: MissionObjectiveView | null;
 }
 
@@ -302,8 +304,9 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         ctx.drawImage(cacheCanvas, drawX, drawY, drawSize, drawSize);
       }
 
-      // Runways
-      for (const af of AIRFIELDS) {
+      // Runways & moving CVN carrier deck
+      const runways = view.carrier ? [...AIRFIELDS, carrierToAirfieldDef(view.carrier)] : AIRFIELDS;
+      for (const af of runways) {
         const isSelected = af.id === view.targetAirfield.id;
         const rx = (af.cx - acX) * pxPerMeter;
         const ry = (af.cz - acZ) * pxPerMeter;
@@ -376,7 +379,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      for (const af of AIRFIELDS) {
+      for (const af of runways) {
         const isSelected = af.id === view.targetAirfield.id;
         const pt = worldToMinimap(
           af.cx,
