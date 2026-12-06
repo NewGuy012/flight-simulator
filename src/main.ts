@@ -128,6 +128,18 @@ function main(): void {
     );
   }
 
+  const sfxBtn = document.getElementById('hud-sfx');
+  if (sfxBtn instanceof HTMLButtonElement) {
+    sfxBtn.addEventListener(
+      'click',
+      () => {
+        audio.toggleMute();
+        sfxBtn.blur();
+      },
+      { signal: ac.signal },
+    );
+  }
+
   function cleanup(): void {
     if (disposed) return;
     disposed = true;
@@ -137,7 +149,7 @@ function main(): void {
     audio.dispose();
   }
 
-  window.addEventListener('pointerdown', () => audio.unlock(), { once: true, signal: ac.signal });
+  window.addEventListener('pointerdown', () => audio.unlock(), { signal: ac.signal });
 
   window.addEventListener(
     'keydown',

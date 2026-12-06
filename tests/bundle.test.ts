@@ -22,6 +22,16 @@ describe('HTML & bundle contract', () => {
     }
   });
 
+  test('HUD exposes grouped controls legend and sound-off toggle button', async () => {
+    const html = await Bun.file('index.html').text();
+
+    expect(html).toContain('<button type="button" id="hud-sfx"');
+    expect(html).toContain('SOUND: OFF');
+    for (const category of ['FLIGHT', 'AIRCRAFT', 'WEAPONS', 'CAMERA', 'WORLD', 'SIM']) {
+      expect(html).toContain(`<span class="help-cat">${category}</span>`);
+    }
+  });
+
   test('Bun bundles index.html for production with zero errors', async () => {
     const result = await Bun.build({
       entrypoints: ['index.html'],

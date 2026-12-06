@@ -261,8 +261,10 @@ export function createHud(): HudController {
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
       todEl.textContent = timeOfDay.toUpperCase();
       gfxEl.textContent = `GFX: ${quality.toUpperCase()}`;
-      sfxEl.textContent = muted ? 'MUTE' : 'SFX';
+      sfxEl.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
       sfxEl.classList.toggle('muted', muted);
+      sfxEl.classList.toggle('on', !muted);
+      sfxEl.setAttribute('aria-pressed', String(!muted));
 
       const pitchPx = clamp(state.pitchDeg * 2.5, -75, 75);
       horizonEl.setAttribute(

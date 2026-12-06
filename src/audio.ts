@@ -39,7 +39,7 @@ interface AudioGraph {
 
 export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
-  let muted = false;
+  let muted = true;
   let wasOnGround = true;
   let stallTimer = 0;
   let seekerTimer = 0;
@@ -224,12 +224,16 @@ export function createAudio(): AudioController {
     osc.stop(now + (crashed ? 0.42 : 0.12));
   }
 
+  function ensureRunningGraph(): void {
+    initGraph();
+    if (graph && graph.ctx.state === 'suspended') {
+      void graph.ctx.resume().catch(() => {});
+    }
+  }
+
   return {
     unlock(): void {
-      initGraph();
-      if (graph && graph.ctx.state === 'suspended') {
-        void graph.ctx.resume().catch(() => {});
-      }
+      if (!muted) ensureRunningGraph();
     },
 
     playMissileLaunch(): void {
@@ -433,6 +437,14 @@ export function createAudio(): AudioController {
 
     toggleMute(): boolean {
       muted = !muted;
+      if (!muted) {
+        ensureRunningGraph();
+        if (graph) {
+          graph.master.gain.setTargetAtTime(0.35, graph.ctx.currentTime, 0.04);
+        }
+      } else if (graph) {
+        graph.master.gain.setTargetAtTime(0, graph.ctx.currentTime, 0.02);
+      }
       return muted;
     },
 
