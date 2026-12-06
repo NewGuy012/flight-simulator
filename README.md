@@ -28,15 +28,15 @@ bun run dev
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
 | `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Brakes / Airbrake (CVN catapult: hold + throttle, release) |
-| `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` | Fire AIM-9 missile (`F-16 Jet`) |
-| `Q` / `E` | Rudder left / right | `Backspace` | Rearm F-16 missiles (or stop on runway/deck) |
+| `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` · `/` / `4` | Fire AIM-9 missile · Dorsal turret (`F-16 Jet`) |
+| `Q` / `E` | Rudder left / right | `5` / `.` · `Backspace` | Deploy flares · Rearm F-16 missiles & flares (or stop on runway/deck) |
 | `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` / `Y` | Toggle Flight Assist / Airshow Smoke |
 | `[` / `]` (`\`) | Pitch trim (reset / level) | `J` / `U` | Switch aircraft (`C172`/`F-16`) / Toggle Traffic & Birds |
 | `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `1-3` / `T` / `V` / `N` | Cam (`Chase`/`Cockpit`/`Tower`) / Time / Weather / Airfield & `CVN-71` |
 | `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` / `I` (`Esc`) | Graphics (`Simple` default) / Sound / 15s Flyby Replay |
 | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help | `O` / `Tab` / `G` | Missions (`Prop` & `Jet`) / Cycle target (`Shift+Tab` Auto) / Minimap |
 
-Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `RB` fire missile, `X` switch aircraft, `Y` camera).
+Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `LB` flares, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
 ## Scripts
 
