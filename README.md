@@ -27,13 +27,13 @@ bun run dev
 
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
-| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Wheel brakes / Jet airbrake |
+| `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Brakes / Airbrake (CVN catapult: hold + throttle, release) |
 | `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` | Fire AIM-9 missile (`F-16 Jet`) |
-| `Q` / `E` | Rudder left / right | `Backspace` | Rearm F-16 missiles (or stop on runway) |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` | Toggle Flight Assist / Manual |
-| `[` / `]` (`\`) | Pitch trim (reset / level) | `J` | Switch aircraft (`C172 Prop` / `F-16 Jet`) |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `1-3` / `T` / `V` / `N` | Cam (`Chase`/`Cockpit`/`Tower`) / Time / Wind / Airfield |
-| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` | Toggle Simple/Advanced Graphics (`Simple` default) / Sound |
+| `Q` / `E` | Rudder left / right | `Backspace` | Rearm F-16 missiles (or stop on runway/deck) |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` / `Y` | Toggle Flight Assist / Airshow Smoke |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `J` / `U` | Switch aircraft (`C172`/`F-16`) / Toggle Traffic & Birds |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `1-3` / `T` / `V` / `N` | Cam (`Chase`/`Cockpit`/`Tower`) / Time / Weather / Airfield & `CVN-71` |
+| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` / `I` (`Esc`) | Graphics (`Simple` default) / Sound / 15s Flyby Replay |
 | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help | `O` / `Tab` / `G` | Missions (`Prop` & `Jet`) / Cycle target (`Shift+Tab` Auto) / Minimap |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `RB` fire missile, `X` switch aircraft, `Y` camera).
@@ -42,7 +42,7 @@ Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` thr
 
 ```bash
 bun run dev    # Start local HMR dev server
-bun test       # Run physics, controls, navigation & bundle tests
+bun test       # Run physics, controls, weapons, gameplay, navigation & app tests
 bun check      # Strict TypeScript check
 bun run build  # Build production bundle to dist/
 ```
