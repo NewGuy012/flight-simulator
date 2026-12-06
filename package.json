@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "keywords": [
+    "flight-simulator",
+    "6dof",
+    "threejs",
+    "webgl",
+    "typescript",
+    "bun",
+    "simulation"
+  ],
   "scripts": {
     "dev": "bun --hot index.html",
     "build": "bun build index.html --outdir dist --production",

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Flight Simulator Logo">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="62%" stop-color="#0369a1" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#67e8f9" />
+      <stop offset="100%" stop-color="#f8fafc" />
+    </linearGradient>
+  </defs>
+
+  <rect width="128" height="128" rx="28" fill="url(#sky)" />
+
+  <!-- Horizon & perspective runway -->
+  <path d="M12 88 Q64 76 116 88 L116 102 Q64 96 12 102 Z" fill="#0f172a" opacity="0.55" />
+  <polygon points="64,76 46,116 82,116" fill="#1e293b" />
+  <line x1="64" y1="81" x2="64" y2="113" stroke="#67e8f9" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round" />
+
+  <!-- Attitude reticle arc -->
+  <circle cx="64" cy="58" r="34" fill="none" stroke="#bae6fd" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="4 4" />
+
+  <!-- Stylized aircraft silhouette -->
+  <path
+    d="M64 22 L69 47 L102 60 L102 67 L69 60 L67 76 L78 83 L78 88 L64 84 L50 88 L50 83 L61 76 L59 60 L26 67 L26 60 L59 47 Z"
+    fill="url(#accent)"
+  />
+</svg>
