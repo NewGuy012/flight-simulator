@@ -1,4 +1,5 @@
 import { DEG2RAD } from './math';
+import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
 import { AIRFIELDS, getTerrainHeight, type AirfieldDef } from './terrain';
 import {
@@ -32,6 +33,7 @@ export interface MinimapViewState {
   orient: MinimapOrient;
   targetAirfield: AirfieldDef;
   weapons?: WeaponSystemState;
+  missionObjective?: MissionObjectiveView | null;
 }
 
 export interface MinimapController {
@@ -480,6 +482,62 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fde047';
           ctx.fill();
+        }
+      }
+
+      // Active Mission Checkpoint & dashed leg
+      const mObj = view.missionObjective;
+      if (mObj) {
+        const pt = worldToMinimap(
+          mObj.x,
+          mObj.z,
+          acX,
+          acZ,
+          state.headingDeg,
+          view.orient,
+          cx,
+          cy,
+          radiusPx - 3,
+          rangeMeters,
+        );
+        ctx.save();
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.7)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(pt.inRange ? pt.x : pt.clampedX, pt.inRange ? pt.y : pt.clampedY);
+        if (pt.inRange && mObj.nextGate) {
+          const nextPt = worldToMinimap(
+            mObj.nextGate.x,
+            mObj.nextGate.z,
+            acX,
+            acZ,
+            state.headingDeg,
+            view.orient,
+            cx,
+            cy,
+            radiusPx - 3,
+            rangeMeters,
+          );
+          ctx.lineTo(nextPt.x, nextPt.y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        if (pt.inRange) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+        } else {
+          drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#e879f9', 5.8);
         }
       }
 

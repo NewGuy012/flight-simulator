@@ -8,6 +8,13 @@ import {
   MINIMAP_RANGES_NM,
   type MinimapOrient,
 } from './minimap';
+import {
+  formatDuration,
+  formatMissionStepText,
+  MISSIONS,
+  type MissionObjectiveView,
+  type MissionRuntime,
+} from './missions';
 import type { FlightState } from './physics';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponSystemState } from './weapons';
@@ -44,6 +51,8 @@ export interface HudViewState {
   weapons?: WeaponSystemState;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
+  mission?: MissionRuntime | null;
+  missionObjective?: MissionObjectiveView | null;
   minimapVisible?: boolean;
   minimapRangeNm?: number;
   minimapOrient?: MinimapOrient;
@@ -60,6 +69,13 @@ export interface IlsGuidance {
 export interface HudController {
   update(state: FlightState, view: HudViewState): void;
   toggleHelp(): void;
+  setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
+  isMissionModalOpen(): boolean;
+  renderMissionList(
+    activeMissionId: string | null,
+    records: Readonly<Record<string, number>>,
+    onSelectMission: (missionId: string) => void,
+  ): void;
 }
 
 function getEl<T extends Element = HTMLElement>(id: string): T {
@@ -124,6 +140,7 @@ function saveBestScore(score: number): void {
 
 export function createHud(): HudController {
   const aircraftEl = getEl('hud-aircraft');
+  const missionBtnEl = getEl('hud-mission');
   const rwyEl = getEl('hud-rwy');
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
@@ -146,6 +163,14 @@ export function createHud(): HudController {
   const waypointPinEl = getEl('hud-waypoint-pin');
   const waypointNameEl = getEl('hud-waypoint-name');
   const waypointDistEl = getEl('hud-waypoint-dist');
+  const missionCardEl = getEl('hud-mission-card');
+  const missionTitleEl = getEl('hud-mission-title');
+  const missionTimerEl = getEl('hud-mission-timer');
+  const missionStepEl = getEl('hud-mission-step');
+  const missionDoneBarEl = getEl('hud-mission-done-bar');
+  const missionModalEl = getEl('hud-mission-modal');
+  const missionsPropEl = getEl('hud-missions-prop');
+  const missionsJetEl = getEl('hud-missions-jet');
   const pipperEl = getEl<SVGGElement>('hud-pipper');
   const locGroupEl = getEl<SVGGElement>('hud-loc-group');
   const locNeedleEl = getEl<SVGPolygonElement>('hud-loc-needle');
@@ -166,7 +191,43 @@ export function createHud(): HudController {
   let lastMinimapRange = -1;
   let lastMinimapOrient: MinimapOrient | null = null;
   let lastGaugeDrawAt = 0;
+  let lastMissionRenderId: string | null | undefined = undefined;
+  let missionSelectCallback: ((missionId: string) => void) | null = null;
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
+
+  function buildMissionCards(
+    activeMissionId: string | null,
+    records: Readonly<Record<string, number>>,
+  ): void {
+    const populate = (container: Element, aircraftId: 'prop' | 'jet') => {
+      container.innerHTML = '';
+      for (const m of MISSIONS) {
+        if (m.aircraftId !== aircraftId) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `mission-item${m.id === activeMissionId ? ' active' : ''}`;
+        const bestSec = records[m.id];
+        const badge = bestSec !== undefined ? `<span class="mission-item-badge">DONE · ${formatDuration(bestSec)}</span>` : '';
+        const windName = m.windIndex === 0 ? 'CALM' : m.windIndex === 1 ? '8KT HDW' : '15KT XW';
+        const startType = m.spawn.airborne ? 'AIRBORNE' : 'RUNWAY';
+        btn.innerHTML = `
+          <div class="mission-item-top">
+            <span class="mission-item-name">${m.title}</span>
+            ${badge}
+          </div>
+          <div class="mission-item-desc">${m.summary}</div>
+          <div class="mission-item-meta">${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}</div>
+        `;
+        btn.addEventListener('click', () => {
+          missionSelectCallback?.(m.id);
+          btn.blur();
+        });
+        container.appendChild(btn);
+      }
+    };
+    populate(missionsPropEl, 'prop');
+    populate(missionsJetEl, 'jet');
+  }
 
   return {
     update(state: FlightState, view: HudViewState): void {
@@ -183,6 +244,8 @@ export function createHud(): HudController {
         weapons,
         targetCue,
         waypointCue,
+        mission,
+        missionObjective,
       } = view;
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = state.aircraftId === 'jet';
@@ -297,6 +360,21 @@ export function createHud(): HudController {
         waypointPinEl.hidden = true;
       }
 
+      // Active Mission Tracker Card
+      if (mission) {
+        missionBtnEl.textContent = `MSN: ${mission.mission.title.toUpperCase()}`;
+        missionBtnEl.classList.add('on');
+        missionCardEl.hidden = false;
+        missionTitleEl.textContent = mission.mission.title.toUpperCase();
+        missionTimerEl.textContent = formatDuration(mission.completionTimeSec ?? mission.elapsedSec);
+        const distPart = missionObjective ? ` (${missionObjective.distNm.toFixed(1)} NM)` : '';
+        missionStepEl.textContent = `${formatMissionStepText(mission)}${distPart}`;
+      } else {
+        missionBtnEl.textContent = 'MISSIONS';
+        missionBtnEl.classList.remove('on');
+        missionCardEl.hidden = true;
+      }
+
       const nowMs = performance.now();
       const showMinimap = view.minimapVisible ?? true;
       minimapEl.hidden = !showMinimap;
@@ -309,12 +387,14 @@ export function createHud(): HudController {
         if (
           nowMs - lastMinimapDrawAt >= minimapIntervalMs ||
           rangeNm !== lastMinimapRange ||
-          orient !== lastMinimapOrient
+          orient !== lastMinimapOrient ||
+          lastMissionRenderId !== (mission?.mission.id ?? null)
         ) {
           lastMinimapDrawAt = nowMs;
           lastMinimapRange = rangeNm;
           lastMinimapOrient = orient;
-          minimap.update(state, { rangeNm, orient, targetAirfield, weapons });
+          lastMissionRenderId = mission?.mission.id ?? null;
+          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, missionObjective });
         }
       }
 
@@ -370,10 +450,15 @@ export function createHud(): HudController {
 
       let bannerClass = '';
       let bannerText = '';
+      const missionCompleted = Boolean(mission?.completed);
       if (state.crashed) {
         bannerClass = 'hud-banner crash';
-        bannerText = 'CRASHED — Press R to Reset';
-      } else if (paused) {
+        bannerText = mission ? 'MISSION FAILED — Press R to Retry' : 'CRASHED — Press R to Reset';
+      } else if (missionCompleted && mission) {
+        bannerClass = 'hud-banner touchdown';
+        const scorePart = mission.completionScore !== null ? ` · Landing ${mission.completionScore}/100` : '';
+        bannerText = `MISSION COMPLETE · ${mission.mission.title} · ${formatDuration(mission.completionTimeSec ?? mission.elapsedSec)}${scorePart}`;
+      } else if (paused && missionModalEl.hidden) {
         bannerClass = 'hud-banner pause';
         bannerText = 'PAUSED — Press P to Resume';
       } else if (performance.now() < touchdownBannerUntil && state.lastTouchdown) {
@@ -387,10 +472,35 @@ export function createHud(): HudController {
         bannerEl.className = bannerClass;
         bannerEl.textContent = bannerText;
       }
+      missionDoneBarEl.hidden = !missionCompleted || state.crashed;
     },
 
     toggleHelp(): void {
       helpEl.hidden = !helpEl.hidden;
+    },
+
+    setMissionModalOpen(
+      open: boolean,
+      activeMissionId: string | null,
+      records: Readonly<Record<string, number>>,
+    ): void {
+      if (open) {
+        buildMissionCards(activeMissionId, records);
+      }
+      missionModalEl.hidden = !open;
+    },
+
+    isMissionModalOpen(): boolean {
+      return !missionModalEl.hidden;
+    },
+
+    renderMissionList(
+      activeMissionId: string | null,
+      records: Readonly<Record<string, number>>,
+      onSelectMission: (missionId: string) => void,
+    ): void {
+      missionSelectCallback = onSelectMission;
+      buildMissionCards(activeMissionId, records);
     },
   };
 }

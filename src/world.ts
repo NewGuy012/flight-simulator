@@ -25,6 +25,7 @@ import {
   type AirfieldDef,
 } from './terrain';
 import { createProceduralTextures } from './textures';
+import type { MissionObjectiveView } from './missions';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
@@ -93,6 +94,7 @@ export interface WorldUpdateOptions {
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
   waypoint?: CockpitWaypointInfo;
+  missionObjective?: MissionObjectiveView | null;
 }
 
 export interface WorldView {
@@ -1675,6 +1677,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
 
+  // Mission 3D checkpoint gate rings (active + next preview)
+  const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
+  const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+  const nextGateMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.36 });
+  const activeGateRing = new THREE.Mesh(gateGeo, activeGateMat);
+  const nextGateRing = new THREE.Mesh(gateGeo, nextGateMat);
+  activeGateRing.visible = false;
+  nextGateRing.visible = false;
+  scene.add(activeGateRing, nextGateRing);
+
   const desiredCamPos = new THREE.Vector3();
   const desiredLookAt = new THREE.Vector3();
   const currentLookAt = new THREE.Vector3();
@@ -1994,6 +2006,26 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       updatePapiLights(state, acDef.gearHeight);
 
+      const mObj = updateOpts?.missionObjective;
+      if (mObj && mObj.isGate) {
+        const pulse = 1 + 0.03 * Math.sin(elapsedVisualTime * 4.5);
+        activeGateRing.visible = true;
+        activeGateRing.position.set(mObj.x, mObj.y, mObj.z);
+        activeGateRing.rotation.y = -mObj.gateHeadingDeg * DEG2RAD;
+        activeGateRing.scale.setScalar(mObj.gateRadius * pulse);
+        if (mObj.nextGate) {
+          nextGateRing.visible = true;
+          nextGateRing.position.set(mObj.nextGate.x, mObj.nextGate.y, mObj.nextGate.z);
+          nextGateRing.rotation.y = -mObj.nextGate.headingDeg * DEG2RAD;
+          nextGateRing.scale.setScalar(mObj.nextGate.radius);
+        } else {
+          nextGateRing.visible = false;
+        }
+      } else {
+        activeGateRing.visible = false;
+        nextGateRing.visible = false;
+      }
+
       const inCockpit = cameraMode === 'cockpit';
       activeVisual.root.position.copy(state.position);
       activeVisual.root.quaternion.copy(state.quaternion);
@@ -2192,6 +2224,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       aircraftModels.prop.cockpit.dispose();
       aircraftModels.jet.cockpit.dispose();
       effects.dispose();
+      gateGeo.dispose();
+      activeGateMat.dispose();
+      nextGateMat.dispose();
       simpleSky.dispose();
       terrain.dispose();
       trees.dispose();

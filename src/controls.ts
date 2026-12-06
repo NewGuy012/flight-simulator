@@ -37,7 +37,7 @@ export interface FlightController {
   toggleAssist(): boolean;
   toggleFlaps(): void;
   resetTrim(): void;
-  reset(): void;
+  reset(opts?: { throttle?: number; flaps?: number }): void;
   step(state: FlightState, keys: ReadonlySet<string>, dt: number, pad?: GamepadInput): void;
 }
 
@@ -221,18 +221,20 @@ export function createFlightController(): FlightController {
       }
     },
 
-    reset(): void {
+    reset(opts?: { throttle?: number; flaps?: number }): void {
+      const initThr = clamp(opts?.throttle ?? 0, 0, 1);
+      const initFlaps = clamp(opts?.flaps ?? 0, 0, 1);
       input.pitch = 0;
       input.roll = 0;
       input.yaw = 0;
-      input.throttle = 0;
-      input.flaps = 0;
+      input.throttle = initThr;
+      input.flaps = initFlaps;
       input.trim = 0;
       input.brake = false;
       kbPitch = 0;
       kbRoll = 0;
       kbYaw = 0;
-      targetFlaps = 0;
+      targetFlaps = initFlaps;
       targetPitchRad = 0;
       activeSource = 'keyboard';
       pitchHold = 'off';

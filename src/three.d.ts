@@ -160,6 +160,9 @@ declare module 'three' {
   export class RingGeometry extends BufferGeometry {
     constructor(innerRadius?: number, outerRadius?: number, thetaSegments?: number);
   }
+  export class TorusGeometry extends BufferGeometry {
+    constructor(radius?: number, tube?: number, radialSegments?: number, tubularSegments?: number);
+  }
 
   export class Material {
     opacity: number;

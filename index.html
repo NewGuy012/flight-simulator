@@ -524,6 +524,202 @@
         border-radius: 50%;
       }
 
+      .hud-mission-card {
+        position: absolute;
+        top: 170px;
+        left: 16px;
+        width: 224px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .mission-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .mission-card-title {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--cyan);
+        letter-spacing: 0.04em;
+      }
+
+      .mission-card-timer {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--amber);
+      }
+
+      .mission-card-step {
+        font-size: 11px;
+        color: var(--text);
+        line-height: 1.3;
+      }
+
+      .mission-card-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 2px;
+      }
+
+      .mission-done-bar {
+        position: absolute;
+        bottom: 84px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 8px;
+        padding: 6px 10px;
+      }
+
+      .mission-modal-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(5, 9, 16, 0.72);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        pointer-events: auto;
+        z-index: 20;
+      }
+
+      .mission-modal {
+        width: min(760px, 100%);
+        max-height: 86vh;
+        overflow-y: auto;
+        padding: 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        background: rgba(11, 18, 28, 0.94);
+        border: 1px solid rgba(103, 232, 249, 0.35);
+        border-radius: 10px;
+      }
+
+      .mission-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .mission-modal-header h2 {
+        font-size: 15px;
+        letter-spacing: 0.08em;
+        color: var(--cyan);
+      }
+
+      .mission-cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      .mission-col {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .mission-col-title {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        border-bottom: 1px solid rgba(148, 197, 255, 0.16);
+        padding-bottom: 4px;
+      }
+
+      .mission-col-title.jet {
+        color: var(--amber);
+      }
+
+      .mission-item {
+        pointer-events: auto;
+        cursor: pointer;
+        text-align: left;
+        background: rgba(148, 197, 255, 0.06);
+        border: 1px solid rgba(148, 197, 255, 0.2);
+        border-radius: 7px;
+        padding: 9px 11px;
+        color: var(--text);
+        font: inherit;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        transition: border-color 0.12s, background 0.12s;
+      }
+
+      .mission-item:hover {
+        background: rgba(103, 232, 249, 0.14);
+        border-color: var(--cyan);
+      }
+
+      .mission-item.active {
+        border-color: var(--green);
+        background: rgba(74, 222, 128, 0.12);
+      }
+
+      .mission-item-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .mission-item-name {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text);
+      }
+
+      .mission-item-badge {
+        font-size: 9.5px;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(74, 222, 128, 0.18);
+        color: var(--green);
+      }
+
+      .mission-item-desc {
+        font-size: 10.5px;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+
+      .mission-item-meta {
+        font-size: 9.5px;
+        color: var(--cyan);
+        letter-spacing: 0.04em;
+      }
+
+      @media (max-width: 1080px) {
+        .hud-mission-card {
+          top: 184px;
+          left: 12px;
+          width: 196px;
+        }
+      }
+
+      @media (max-width: 720px) {
+        .mission-cols {
+          grid-template-columns: 1fr;
+        }
+        .hud-mission-card {
+          top: 188px;
+          left: 10px;
+          width: 175px;
+        }
+      }
+
       @media (max-width: 1080px) {
         .hud-compass {
           top: 56px;
@@ -610,6 +806,7 @@
     <div class="hud">
       <div class="hud-top panel">
         <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
+        <button type="button" id="hud-mission" class="hud-btn" title="Select Prop or Jet Mission (O)">MISSION: FREE</button>
         <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
         <button type="button" id="hud-cam" class="hud-btn" title="Switch camera: Chase / Cockpit / Tower (C or 1/2/3)">CAM: CHASE</button>
         <button type="button" id="hud-tod" class="hud-btn" title="Cycle time of day (T)">DAY</button>
@@ -620,6 +817,18 @@
 
       <div class="hud-compass">
         <canvas id="hud-compass-canvas"></canvas>
+      </div>
+
+      <div id="hud-mission-card" class="hud-mission-card panel" hidden>
+        <div class="mission-card-head">
+          <span id="hud-mission-title" class="mission-card-title">ISLAND HOPPER</span>
+          <span id="hud-mission-timer" class="mission-card-timer">00:00</span>
+        </div>
+        <div id="hud-mission-step" class="mission-card-step">Step 1/3: BAY GATE</div>
+        <div class="mission-card-actions">
+          <button type="button" id="hud-mission-retry" class="hud-btn compact">RETRY</button>
+          <button type="button" id="hud-mission-exit" class="hud-btn compact">FREE</button>
+        </div>
       </div>
 
       <svg id="hud-center" class="hud-center" viewBox="-120 -120 240 240" aria-hidden="true">
@@ -698,9 +907,36 @@
 
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
       <div id="hud-banner" class="hud-banner" hidden></div>
+      <div id="hud-mission-done-bar" class="mission-done-bar panel" hidden>
+        <button type="button" id="hud-mission-next" class="hud-btn on">NEXT MISSION</button>
+        <button type="button" id="hud-mission-replay" class="hud-btn">REPLAY</button>
+        <button type="button" id="hud-mission-to-free" class="hud-btn">FREE FLIGHT</button>
+      </div>
+
+      <div id="hud-mission-modal" class="mission-modal-backdrop" hidden>
+        <div class="mission-modal">
+          <div class="mission-modal-header">
+            <h2>MISSIONS</h2>
+            <div style="display:flex;gap:8px">
+              <button type="button" id="hud-mission-free" class="hud-btn">FREE FLIGHT</button>
+              <button type="button" id="hud-mission-close" class="hud-btn">CLOSE</button>
+            </div>
+          </div>
+          <div class="mission-cols">
+            <div class="mission-col">
+              <div class="mission-col-title">SKYHAWK 172 · REGULAR PLANE</div>
+              <div id="hud-missions-prop" class="mission-col"></div>
+            </div>
+            <div class="mission-col">
+              <div class="mission-col-title jet">VIPER F-16 · JET FIGHTER</div>
+              <div id="hud-missions-jet" class="mission-col"></div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div class="quick-hint panel">
-        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>K</b> Quality · <b>H</b> Keys
+        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>K</b> Quality · <b>H</b> Keys
       </div>
 
       <div id="hud-help" class="hud-help panel" hidden>
@@ -744,6 +980,7 @@
           </div>
           <div class="help-group">
             <span class="help-cat">SIM</span>
+            <span class="help-item"><kbd>O</kbd> Missions</span>
             <span class="help-item"><kbd>G</kbd> Map</span>
             <span class="help-item"><kbd>M</kbd> Sound</span>
             <span class="help-item"><kbd>K</kbd> Quality</span>

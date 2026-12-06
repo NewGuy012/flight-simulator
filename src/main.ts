@@ -9,6 +9,15 @@ import {
   MINIMAP_RANGES_NM,
   type MinimapOrient,
 } from './minimap';
+import {
+  createMissionRuntime,
+  getMissionById,
+  getMissionObjectiveView,
+  MISSIONS,
+  spawnMissionFlightState,
+  stepMission,
+  type MissionRuntime,
+} from './missions';
 import { createInitialState, stepPhysics } from './physics';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
@@ -54,9 +63,34 @@ const PREVENT_DEFAULT_CODES = new Set([
 ]);
 
 const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
+const MISSION_RECORDS_KEY = 'flight-sim-mission-records';
 const IS_MAC_PLATFORM =
   typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
+function loadMissionRecords(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(MISSION_RECORDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveMissionRecords(records: Record<string, number>): void {
+  try {
+    localStorage.setItem(MISSION_RECORDS_KEY, JSON.stringify(records));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
 
 function main(): void {
   const canvas = document.getElementById('sim-canvas');
@@ -79,6 +113,9 @@ function main(): void {
   let minimapRangeIdx = DEFAULT_MINIMAP_RANGE_IDX;
   let minimapOrient: MinimapOrient = 'heading';
   let paused = false;
+  let pausedBeforeModal = false;
+  let activeMission: MissionRuntime | null = null;
+  const missionRecords = loadMissionRecords();
   let snapNextCamera = true;
   let prevPadFlaps = false;
   let prevPadAircraft = false;
@@ -108,7 +145,61 @@ function main(): void {
     screen: waypointScreen,
   };
 
+  function setMissionModal(open: boolean): void {
+    if (open === hud.isMissionModalOpen()) return;
+    if (open) {
+      pausedBeforeModal = paused;
+      paused = true;
+      hud.setMissionModalOpen(true, activeMission?.mission.id ?? null, missionRecords);
+    } else {
+      hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
+      paused = pausedBeforeModal;
+    }
+  }
+
+  function startMission(missionId: string): void {
+    const m = getMissionById(missionId);
+    if (!m) {
+      exitToFreeFlight();
+      return;
+    }
+    const foundAc = AIRCRAFT.findIndex((a) => a.id === m.aircraftId);
+    aircraftIdx = foundAc >= 0 ? foundAc : 0;
+    const foundTod = TIME_MODES.indexOf(m.timeOfDay);
+    timeIdx = foundTod >= 0 ? foundTod : 0;
+    windIdx = Math.max(0, Math.min(WIND_PRESETS.length - 1, m.windIndex));
+
+    const spawned = spawnMissionFlightState(m);
+    state = spawned.state;
+    const foundAf = AIRFIELDS.findIndex((a) => a.id === spawned.targetAirfield.id);
+    airfieldIdx = foundAf >= 0 ? foundAf : 0;
+
+    resetWeapons(weapons, state.aircraftId);
+    pendingWeaponEvents.length = 0;
+    controller.reset({ throttle: spawned.initialThrottle, flaps: spawned.initialFlaps });
+    audio.reset();
+    world.resetEffects();
+    world.resetCameraLook(true);
+    activeMission = createMissionRuntime(m);
+    paused = false;
+    pausedBeforeModal = false;
+    hud.setMissionModalOpen(false, m.id, missionRecords);
+    snapNextCamera = true;
+  }
+
+  function exitToFreeFlight(): void {
+    activeMission = null;
+    paused = false;
+    pausedBeforeModal = false;
+    hud.setMissionModalOpen(false, null, missionRecords);
+    resetFlight();
+  }
+
   function resetFlight(): void {
+    if (activeMission) {
+      startMission(activeMission.mission.id);
+      return;
+    }
     state = createInitialState(AIRFIELDS[airfieldIdx], AIRCRAFT[aircraftIdx]);
     resetWeapons(weapons, AIRCRAFT[aircraftIdx].id);
     pendingWeaponEvents.length = 0;
@@ -121,9 +212,25 @@ function main(): void {
   }
 
   function cycleAircraft(): void {
+    activeMission = null;
     aircraftIdx = (aircraftIdx + 1) % AIRCRAFT.length;
     resetFlight();
   }
+
+  function startNextMission(): void {
+    if (!activeMission) {
+      startMission(MISSIONS[0].id);
+      return;
+    }
+    const curIdx = MISSIONS.findIndex((m) => m.id === activeMission!.mission.id);
+    const nextMission = MISSIONS[(curIdx + 1) % MISSIONS.length];
+    startMission(nextMission.id);
+  }
+
+  hud.renderMissionList(null, missionRecords, (missionId) => {
+    audio.unlock();
+    startMission(missionId);
+  });
 
   function setCameraModeIndex(idx: number): void {
     cameraIdx = ((idx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
@@ -156,6 +263,30 @@ function main(): void {
   bindHudButton('hud-aircraft', () => {
     audio.unlock();
     cycleAircraft();
+  });
+  bindHudButton('hud-mission', () => {
+    setMissionModal(!hud.isMissionModalOpen());
+  });
+  bindHudButton('hud-mission-close', () => {
+    setMissionModal(false);
+  });
+  bindHudButton('hud-mission-free', () => {
+    exitToFreeFlight();
+  });
+  bindHudButton('hud-mission-retry', () => {
+    resetFlight();
+  });
+  bindHudButton('hud-mission-exit', () => {
+    exitToFreeFlight();
+  });
+  bindHudButton('hud-mission-replay', () => {
+    resetFlight();
+  });
+  bindHudButton('hud-mission-to-free', () => {
+    exitToFreeFlight();
+  });
+  bindHudButton('hud-mission-next', () => {
+    startNextMission();
   });
   bindHudButton('hud-cam', () => {
     cycleCamera();
@@ -276,7 +407,17 @@ function main(): void {
           controller.resetTrim();
           break;
         case 'KeyP':
-          paused = !paused;
+          if (!hud.isMissionModalOpen()) paused = !paused;
+          break;
+        case 'KeyO':
+          setMissionModal(!hud.isMissionModalOpen());
+          break;
+        case 'Escape':
+          if (hud.isMissionModalOpen()) {
+            setMissionModal(false);
+          } else {
+            handled = false;
+          }
           break;
         case 'KeyH':
           hud.toggleHelp();
@@ -364,11 +505,25 @@ function main(): void {
       const padInput = sampleGamepad();
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
+        const prevX = state.position.x;
+        const prevY = state.position.y;
+        const prevZ = state.position.z;
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: windPreset.vector });
         const stepEvents = stepWeapons(weapons, state, FIXED_DT, windPreset.vector);
         for (const ev of stepEvents) {
           pendingWeaponEvents.push(ev);
+        }
+        if (activeMission && !activeMission.completed) {
+          const mRes = stepMission(activeMission, state, prevX, prevY, prevZ, FIXED_DT, stepEvents);
+          if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
+            const mId = activeMission.mission.id;
+            const prevBest = missionRecords[mId];
+            if (prevBest === undefined || activeMission.completionTimeSec < prevBest) {
+              missionRecords[mId] = activeMission.completionTimeSec;
+              saveMissionRecords(missionRecords);
+            }
+          }
         }
         accumulator -= FIXED_DT;
       }
@@ -394,14 +549,26 @@ function main(): void {
       }
     }
 
+    const missionObjective = activeMission ? getMissionObjectiveView(activeMission, state, weapons) : null;
     const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
-    waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
-    const wpDx = waypointWorldPos.x - state.position.x;
-    const wpDz = waypointWorldPos.z - state.position.z;
-    let wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
-    if (wpBrg < 0) wpBrg += 360;
-    const wpLabel = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
-    const wpDistNm = Math.hypot(wpDx, wpDz) / 1852;
+
+    let wpLabel: string;
+    let wpBrg: number;
+    let wpDistNm: number;
+    if (missionObjective) {
+      waypointWorldPos.set(missionObjective.x, missionObjective.y, missionObjective.z);
+      wpLabel = missionObjective.label;
+      wpBrg = missionObjective.bearingDeg;
+      wpDistNm = missionObjective.distNm;
+    } else {
+      waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
+      const wpDx = waypointWorldPos.x - state.position.x;
+      const wpDz = waypointWorldPos.z - state.position.z;
+      wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
+      if (wpBrg < 0) wpBrg += 360;
+      wpLabel = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
+      wpDistNm = Math.hypot(wpDx, wpDz) / 1852;
+    }
 
     const activeDt = paused ? 0 : frameDt;
     world.update(state, cameraMode, activeDt, {
@@ -413,6 +580,7 @@ function main(): void {
       windVector: windPreset.vector,
       quality,
       targetAirfield,
+      missionObjective,
       waypoint: {
         label: wpLabel,
         x: waypointWorldPos.x,
@@ -455,6 +623,8 @@ function main(): void {
       weapons,
       targetCue: cueToPass,
       waypointCue,
+      mission: activeMission,
+      missionObjective,
       minimapVisible,
       minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
       minimapOrient,

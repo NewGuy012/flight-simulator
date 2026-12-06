@@ -32,9 +32,9 @@ bun run dev
 | `Q` / `E` | Rudder left / right | `Backspace` | Rearm F-16 missiles (or stop on runway) |
 | `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` | Toggle Flight Assist / Manual |
 | `[` / `]` (`\`) | Pitch trim (reset / level) | `J` | Switch aircraft (`C172 Prop` / `F-16 Jet`) |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
-| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` | Toggle Graphics Quality / Sound (off by default) |
-| `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help | `Tab` / `G` | Cycle target lock (`Shift+Tab` Auto) / Toggle minimap |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `1-3` / `T` / `V` / `N` | Cam (`Chase`/`Cockpit`/`Tower`) / Time / Wind / Airfield |
+| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` | Toggle Simple/Advanced Graphics (`Simple` default) / Sound |
+| `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help | `O` / `Tab` / `G` | Missions (`Prop` & `Jet`) / Cycle target (`Shift+Tab` Auto) / Minimap |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
