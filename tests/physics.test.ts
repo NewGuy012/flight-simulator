@@ -5,16 +5,33 @@ import { createAmbientState } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
+  carrierLocalToWorld,
   carrierToAirfieldDef,
   computeMeatballOffset,
   createCarrierState,
+  damageCarrier,
   detectCarrierWire,
   getCarrierLocalCoords,
   isOnCarrierDeck,
   stepCarrier,
 } from '../src/carrier';
-import { createInitialState, GEAR_HEIGHT, stepPhysics, type ControlInput, type PhysicsEnv } from '../src/physics';
-import { AIRFIELDS, findRunwayAt, getLocalRunwayCoords, getTerrainHeight } from '../src/terrain';
+import {
+  crashAircraft,
+  createInitialState,
+  GEAR_HEIGHT,
+  getSurfaceHeight,
+  stepPhysics,
+  type ControlInput,
+  type PhysicsEnv,
+} from '../src/physics';
+import {
+  AIRFIELDS,
+  findRunwayAt,
+  getLocalRunwayCoords,
+  getTerrainHeight,
+  TOWER_LOCAL_X,
+  TOWER_LOCAL_Z,
+} from '../src/terrain';
 import { createInitialTargets } from '../src/weapons';
 import { sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
 
@@ -304,12 +321,12 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('CVN-71 cruises deep water, catches wires/bolters, advects/catapults, and guides meatball', () => {
     const carrier = createCarrierState();
-    const barges = createInitialTargets().filter((t) => t.kind === 'barge');
+    const ships = createInitialTargets().filter((t) => t.kind === 'barge' || t.kind === 'frigate');
     for (let i = 0; i < 200; i++) {
       stepCarrier(carrier, 1.0);
       expect(getTerrainHeight(carrier.position.x, carrier.position.z)).toBeLessThan(-5);
-      for (const b of barges) {
-        expect(Math.hypot(carrier.position.x - b.centerX, carrier.position.z - b.centerZ)).toBeGreaterThan(280);
+      for (const s of ships) {
+        expect(Math.hypot(carrier.position.x - s.centerX, carrier.position.z - s.centerZ)).toBeGreaterThan(280);
       }
     }
 
@@ -373,5 +390,119 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(computeMeatballOffset(bx, idealAlt - 30, bz, jetDef.gearHeight, carrier).errorNorm).toBeLessThan(-0.7);
     const local = getCarrierLocalCoords(bx, bz, carrier);
     expect(local.along).toBeCloseTo(along, 1);
+  });
+
+  test('crashes properly into CVN-71 hull, deck edge, island, and sinks cleanly', () => {
+    const jetDef = getAircraftDef('jet');
+    const carrier = createCarrierState();
+    const sinH = Math.sin(carrier.headingRad);
+    const cosH = Math.cos(carrier.headingRad);
+
+    // 1. Flying horizontally into carrier hull at y=10m
+    const hullCrash = airborne(10, 0, 0, 0, 'jet');
+    const hullStart = carrierLocalToWorld(-145, 10, 0, carrier, new Vector3());
+    hullCrash.position.copy(hullStart);
+    hullCrash.velocity.set(sinH * 140, 0, -cosH * 140);
+    hullCrash.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -carrier.headingRad);
+    stepSeconds(hullCrash, 0.5, () => neutralInput({ throttle: 0.7 }), { carrier });
+    expect(hullCrash.crashed).toBe(true);
+    expect(hullCrash.crashReason).toBe('CRASHED INTO CVN-71');
+
+    // 2. Ramp strike: flying horizontally into stern below deck top (wheels < 17.65m)
+    const rampCrash = airborne(CARRIER_DECK_Y + jetDef.gearHeight - 0.9, 0, 0, 0, 'jet');
+    const rampStart = carrierLocalToWorld(-140, CARRIER_DECK_Y + jetDef.gearHeight - 0.9, 0, carrier, new Vector3());
+    rampCrash.position.copy(rampStart);
+    rampCrash.velocity.set(sinH * 90, 0, -cosH * 90);
+    rampCrash.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -carrier.headingRad);
+    stepSeconds(rampCrash, 0.4, () => neutralInput({ throttle: 0.6 }), { carrier });
+    expect(rampCrash.crashed).toBe(true);
+    expect(rampCrash.onCarrier).toBe(false);
+    expect(rampCrash.crashReason).toBe('CRASHED INTO CVN-71');
+
+    // 3. Flying straight into carrier island superstructure
+    const islandCrash = airborne(26, 0, 0, 0, 'jet');
+    const islandStart = carrierLocalToWorld(-45, 26, 19.5, carrier, new Vector3());
+    islandCrash.position.copy(islandStart);
+    islandCrash.velocity.set(sinH * 120, 0, -cosH * 120);
+    islandCrash.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -carrier.headingRad);
+    stepSeconds(islandCrash, 0.4, () => neutralInput({ throttle: 0.6 }), { carrier });
+    expect(islandCrash.crashed).toBe(true);
+    expect(islandCrash.crashReason).toBe('CRASHED INTO CVN-71');
+
+    // 4. Taxiing on deck into the island
+    const taxiIsland = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    taxiIsland.onCarrier = true;
+    taxiIsland.onGround = true;
+    const taxiStart = carrierLocalToWorld(-40, CARRIER_DECK_Y + jetDef.gearHeight, 18.5, carrier, new Vector3());
+    taxiIsland.position.copy(taxiStart);
+    taxiIsland.velocity.set(sinH * 28, 0, -cosH * 28);
+    taxiIsland.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -carrier.headingRad);
+    stepSeconds(taxiIsland, 1.0, () => neutralInput({ throttle: 0.5 }), { carrier });
+    expect(taxiIsland.crashed).toBe(true);
+    expect(taxiIsland.crashReason).toBe('CRASHED INTO CVN-71');
+
+    // 5. Midair shootdown falls under gravity until ocean impact
+    const downed = airborne(180, -80, 0, -1800, 'jet');
+    crashAircraft(downed, downed.position.y, 'SHOT DOWN BY CVN-71', true);
+    expect(downed.crashed).toBe(true);
+    expect(downed.onGround).toBe(false);
+    stepSeconds(downed, 9.0, () => neutralInput(), { carrier });
+    expect(downed.onGround).toBe(true);
+    expect(downed.velocity.length()).toBe(0);
+
+    // 6. Sunken carrier provides no deck surface
+    damageCarrier(carrier, 3);
+    expect(carrier.sunk).toBe(true);
+    expect(isOnCarrierDeck(carrier.position.x, carrier.position.z, carrier)).toBe(false);
+    expect(getSurfaceHeight(carrier.position.x, carrier.position.z, CARRIER_DECK_Y + 2, false, carrier)).toBe(0);
+  });
+
+  test('crashes properly into VLY watch tower, cab/beacon, hangar, and rotated RDG building while clearing flyovers', () => {
+    const towerWorldX = VLY.cx + TOWER_LOCAL_X;
+    const towerWorldZ = VLY.cz + TOWER_LOCAL_Z;
+
+    // 1. Flying straight into watch tower shaft (mid-tower height)
+    const shaftCrash = airborne(VLY.elevation + 14, -140, towerWorldX, towerWorldZ + 55, 'jet');
+    stepSeconds(shaftCrash, 0.5, () => neutralInput({ throttle: 0.7 }));
+    expect(shaftCrash.crashed).toBe(true);
+    expect(shaftCrash.crashReason).toBe('CRASHED INTO WATCH TOWER');
+
+    // 2. Flying into watch tower control cab
+    const cabCrash = airborne(VLY.elevation + 24.5, -60, towerWorldX - 3, towerWorldZ + 32, 'prop');
+    stepSeconds(cabCrash, 0.7, () => neutralInput({ throttle: 0.75 }));
+    expect(cabCrash.crashed).toBe(true);
+    expect(cabCrash.crashReason).toBe('CRASHED INTO WATCH TOWER');
+
+    // 3. Flying at beacon level above roof crashes, while flying 55m over clears cleanly
+    const beaconCrash = airborne(VLY.elevation + 27.3, -100, towerWorldX, towerWorldZ + 38, 'jet');
+    stepSeconds(beaconCrash, 0.5, () => neutralInput({ throttle: 0.7 }));
+    expect(beaconCrash.crashed).toBe(true);
+    expect(beaconCrash.crashReason).toBe('CRASHED INTO WATCH TOWER');
+
+    const safeBuzz = airborne(55, -140, towerWorldX, towerWorldZ + 60, 'jet');
+    stepSeconds(safeBuzz, 0.9, () => neutralInput({ throttle: 0.65 }));
+    expect(safeBuzz.crashed).toBe(false);
+
+    // 4. Taxiing off-runway directly into the watch tower base
+    const taxiTower = createInitialState(VLY, 'prop');
+    taxiTower.onGround = true;
+    taxiTower.position.set(towerWorldX, VLY.elevation + getAircraftDef('prop').gearHeight, towerWorldZ + 28);
+    taxiTower.velocity.set(0, 0, -24);
+    stepSeconds(taxiTower, 1.5, () => neutralInput({ throttle: 0.6 }));
+    expect(taxiTower.crashed).toBe(true);
+    expect(taxiTower.crashReason).toBe('CRASHED INTO WATCH TOWER');
+
+    // 5. Flying into VLY hangar & rotated RDG ops building
+    const hangarCrash = airborne(VLY.elevation + 5, -90, 68, 265, 'prop');
+    stepSeconds(hangarCrash, 0.6, () => neutralInput({ throttle: 0.75 }));
+    expect(hangarCrash.crashed).toBe(true);
+    expect(hangarCrash.crashReason).toBe('CRASHED INTO HANGAR');
+
+    const rdgBuilding = airborne(RDG.elevation + 2.5, 0, RDG.cx - 40 - 30, RDG.cz + 30, 'jet');
+    rdgBuilding.velocity.set(110, 0, 0);
+    rdgBuilding.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2);
+    stepSeconds(rdgBuilding, 0.5, () => neutralInput({ throttle: 0.65 }));
+    expect(rdgBuilding.crashed).toBe(true);
+    expect(rdgBuilding.crashReason).toBe('CRASHED INTO AIRFIELD BUILDING');
   });
 });

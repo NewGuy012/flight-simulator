@@ -140,6 +140,19 @@ describe('missions', () => {
     trapState.velocity.copy(carrier.velocity);
     trapState.lastTouchdown = { fpm: 320, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1.5, zoneErrorM: 4, score: 94, carrierWire: 3, grade: 'WIRE 3' };
     expect(stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.2, [], ambient, carrier).justCompleted).toBe(true);
+
+    // New SEAD/Bandit & Carrier Strike missions (non-lethal carrier hit doesn't complete sink step)
+    const strike = getMissionById('jet-carrier-strike')!;
+    const { state: strikeState } = spawnMissionFlightState(strike);
+    const rtStrike = createMissionRuntime(strike);
+    const frigHit: WeaponEvent = { type: 'impact', position: new Vector3(0, 0, -3450), kind: 'target', targetKind: 'frigate', destroyed: true };
+    stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [frigHit, frigHit], ambient, carrier);
+    expect(rtStrike.stepIndex).toBe(1);
+    const cvnScratch: WeaponEvent = { type: 'impact', position: new Vector3(0, 18, -2500), kind: 'target', targetKind: 'carrier', destroyed: false, hpRemaining: 2, maxHp: 3 };
+    stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [cvnScratch], ambient, carrier);
+    expect(rtStrike.completed).toBe(false);
+    const cvnSink: WeaponEvent = { type: 'impact', position: new Vector3(0, 18, -2500), kind: 'target', targetKind: 'carrier', destroyed: true, hpRemaining: 0, maxHp: 3 };
+    expect(stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [cvnSink], ambient, carrier).justCompleted).toBe(true);
   });
 });
 

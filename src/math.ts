@@ -81,6 +81,46 @@ export function distPointToSegmentSq(
   return dx * dx + dy * dy + dz * dz;
 }
 
+export function segmentIntersectsBox(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  minZ: number,
+  maxZ: number,
+): number | null {
+  let tMin = 0;
+  let tMax = 1;
+  const axes: readonly [number, number, number, number][] = [
+    [ax, bx - ax, minX, maxX],
+    [ay, by - ay, minY, maxY],
+    [az, bz - az, minZ, maxZ],
+  ];
+  for (const [start, delta, lo, hi] of axes) {
+    if (Math.abs(delta) < 1e-8) {
+      if (start < lo || start > hi) return null;
+      continue;
+    }
+    let t1 = (lo - start) / delta;
+    let t2 = (hi - start) / delta;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  return tMin;
+}
+
 export function createRng(seedInit = 42): () => number {
   let seed = seedInit >>> 0;
   return () => {

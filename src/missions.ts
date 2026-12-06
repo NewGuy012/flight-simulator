@@ -409,6 +409,76 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+  {
+    id: 'jet-bandit-sead',
+    title: 'Ridge SEAD & Bandits',
+    aircraftId: 'jet',
+    summary: 'Destroy 2 coastal ridge radar sites, then intercept 2 high-speed aggressor bandits.',
+    timeOfDay: 'day',
+    windIndex: 1,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 0,
+        y: 620,
+        z: 900,
+        headingDeg: 0,
+        speedMps: 195,
+        throttle: 0.82,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'radar',
+        count: 2,
+        label: 'Destroy 2 Radar Sites',
+      },
+      {
+        kind: 'kills',
+        targetKind: 'bandit',
+        count: 2,
+        label: 'Shoot Down 2 Aggressor Bandits',
+      },
+    ],
+  },
+  {
+    id: 'jet-carrier-strike',
+    title: 'Carrier Strike',
+    aircraftId: 'jet',
+    summary: 'Sink 2 patrol frigates, then overwhelm CVN-71 Phalanx CIWS & Sea Sparrow SAM defenses to sink the carrier.',
+    timeOfDay: 'sunset',
+    windIndex: 0,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 0,
+        y: 780,
+        z: -600,
+        headingDeg: 0,
+        speedMps: 215,
+        throttle: 0.88,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'frigate',
+        count: 2,
+        label: 'Sink 2 Patrol Frigates',
+      },
+      {
+        kind: 'kills',
+        targetKind: 'carrier',
+        count: 1,
+        label: 'Sink Carrier CVN-71',
+      },
+    ],
+  },
 ];
 
 export function getMissionById(id: string): MissionDef | null {
@@ -516,7 +586,12 @@ export function stepMission(
       }
     } else if (step.kind === 'kills') {
       for (const ev of events) {
-        if (ev.type === 'impact' && ev.kind === 'target' && ev.targetKind === step.targetKind) {
+        if (
+          ev.type === 'impact' &&
+          ev.kind === 'target' &&
+          ev.targetKind === step.targetKind &&
+          ev.destroyed !== false
+        ) {
           rt.stepKills++;
         }
       }
@@ -670,6 +745,15 @@ export function getMissionObjectiveView(
   return makeObjective(`LAND ${bestAf.id}`, bestAf.cx, bestAf.elevation + 28, bestAf.cz, state);
 }
 
+const TARGET_PLURAL_NOUN: Record<TargetKind, string> = {
+  drone: 'Drones',
+  bandit: 'Bandits',
+  barge: 'Barges',
+  frigate: 'Frigates',
+  radar: 'Radars',
+  carrier: 'CVN-71',
+};
+
 export function formatMissionStepText(rt: MissionRuntime): string {
   if (rt.completed) return 'MISSION COMPLETE';
   const steps = rt.mission.steps;
@@ -683,7 +767,7 @@ export function formatMissionStepText(rt: MissionRuntime): string {
     return `${prefix}Fly through ${step.gate.label}${machHint}`;
   }
   if (step.kind === 'kills') {
-    const noun = step.targetKind === 'drone' ? 'Drones' : 'Barges';
+    const noun = TARGET_PLURAL_NOUN[step.targetKind];
     return `${prefix}${noun}: ${rt.stepKills}/${step.count}`;
   }
   if (step.kind === 'altitude') {

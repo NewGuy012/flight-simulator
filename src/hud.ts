@@ -26,12 +26,24 @@ import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } fro
 
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
+const TARGET_KIND_LABEL: Record<TargetKind, string> = {
+  drone: 'DRONE',
+  bandit: 'BANDIT',
+  barge: 'BARGE',
+  frigate: 'FRIGATE',
+  radar: 'RADAR',
+  carrier: 'CVN-71',
+};
+
 export interface TargetHudCue {
   kind: TargetKind;
   distNm: number;
   locked: boolean;
   lockStrength: number;
   designated: boolean;
+  turretTracked?: boolean;
+  hp?: number;
+  maxHp?: number;
   screen: ProjectedScreenPoint;
 }
 
@@ -155,6 +167,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const ammoEl = getEl('hud-ammo');
   const killsEl = getEl('hud-kills');
   const targetModeEl = getEl('hud-target-mode');
+  const turretModeEl = getEl('hud-turret-mode');
   const camEl = getEl('hud-cam');
   const todEl = getEl('hud-tod');
   const gfxEl = getEl('hud-gfx');
@@ -184,6 +197,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const gsNeedleEl = getEl<SVGPolygonElement>('hud-gs-needle');
   const targetBoxEl = getEl('hud-target-box');
   const targetLabelEl = getEl('hud-target-label');
+  const rwrEl = getEl('hud-rwr');
   const stallEl = getEl('hud-stall');
   const stuntEl = getEl('hud-stunt');
   const radioEl = getEl('hud-radio');
@@ -319,25 +333,32 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         advisoryEl.hidden = true;
       }
 
-      weaponsEl.hidden = !isJet || !weapons;
+      weaponsEl.hidden = !weapons;
       pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
-      if (isJet && weapons) {
-        const empty = !weapons.unlimitedAmmo && weapons.ammoRemaining <= 0;
-        ammoEl.textContent = weapons.unlimitedAmmo
-          ? 'AIM-9 × ∞'
-          : empty
-            ? 'AIM-9 EMPTY'
-            : `AIM-9 × ${weapons.ammoRemaining}`;
-        ammoEl.classList.toggle('armed', !empty);
-        ammoEl.classList.toggle('empty', empty);
+      if (weapons) {
+        ammoEl.hidden = !isJet;
+        if (isJet) {
+          const empty = !weapons.unlimitedAmmo && weapons.ammoRemaining <= 0;
+          ammoEl.textContent = weapons.unlimitedAmmo
+            ? 'AIM-9 × ∞'
+            : empty
+              ? 'AIM-9 EMPTY'
+              : `AIM-9 × ${weapons.ammoRemaining}`;
+          ammoEl.classList.toggle('armed', !empty);
+          ammoEl.classList.toggle('empty', empty);
+        }
         killsEl.textContent = `TGT ${weapons.kills}`;
         targetModeEl.textContent = weapons.designatedTargetId
           ? weapons.designatedTargetId.toUpperCase()
-          : 'SEEK: AUTO';
+          : isJet
+            ? 'SEEK: AUTO'
+            : 'TGT: AUTO';
         targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
+        turretModeEl.textContent = weapons.turretMode === 'auto' ? 'TURRET: AUTO' : 'TURRET: MAN';
+        turretModeEl.classList.toggle('on', weapons.turretMode === 'auto');
       }
 
-      if (isJet && targetCue && !state.crashed && cameraMode !== 'tower') {
+      if (targetCue && !state.crashed && cameraMode !== 'tower') {
         targetBoxEl.hidden = false;
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -362,19 +383,29 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           ? 'target-box locked'
           : targetCue.locked
             ? 'target-box tracking'
-            : targetCue.designated
+            : targetCue.designated || targetCue.turretTracked
               ? 'target-box designated'
               : 'target-box';
 
-        const kindLabel = targetCue.kind === 'drone' ? 'DRONE' : 'BARGE';
+        const kindLabel = TARGET_KIND_LABEL[targetCue.kind];
+        const hpTag =
+          targetCue.maxHp && targetCue.maxHp > 1 && targetCue.hp !== undefined
+            ? ` ${targetCue.hp}/${targetCue.maxHp}`
+            : '';
         const prefix = fullLock
-          ? 'LOCK'
+          ? targetCue.kind === 'carrier'
+            ? `LOCK ${kindLabel}`
+            : 'LOCK'
           : targetCue.locked
-            ? 'TRK'
+            ? targetCue.kind === 'carrier'
+              ? `TRK ${kindLabel}`
+              : 'TRK'
             : targetCue.designated
               ? `TGT ${kindLabel}`
-              : kindLabel;
-        targetLabelEl.textContent = `${prefix} · ${targetCue.distNm.toFixed(1)} NM`;
+              : targetCue.turretTracked
+                ? `GUN ${kindLabel}`
+                : kindLabel;
+        targetLabelEl.textContent = `${prefix}${hpTag} · ${targetCue.distNm.toFixed(1)} NM`;
       } else {
         targetBoxEl.hidden = true;
       }
@@ -454,6 +485,17 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         }
       }
 
+      const showMissileRwr = !state.crashed && Boolean(weapons?.missileWarning);
+      const showCiwsRwr = !state.crashed && !showMissileRwr && Boolean(weapons?.ciwsWarning);
+      rwrEl.hidden = !showMissileRwr && !showCiwsRwr;
+      if (showMissileRwr) {
+        rwrEl.className = 'hud-rwr';
+        rwrEl.textContent = 'MISSILE WARNING · BREAK!';
+      } else if (showCiwsRwr) {
+        rwrEl.className = 'hud-rwr ciws';
+        rwrEl.textContent = 'CIWS FIRE · EVADE!';
+      }
+
       stallEl.hidden = !state.stalling;
       const showStuntNow = !state.crashed && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
       stuntEl.hidden = !showStuntNow;
@@ -502,7 +544,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerText = `REPLAY · ${replayInfo.elapsedSec.toFixed(1)}s / ${replayInfo.durationSec.toFixed(1)}s · C Cam · I/Esc Exit`;
       } else if (state.crashed) {
         bannerClass = 'hud-banner crash';
-        bannerText = mission ? 'MISSION FAILED — Press R to Retry' : 'CRASHED — Press R to Reset';
+        const crashHead = state.crashReason ?? 'CRASHED';
+        bannerText = mission
+          ? `MISSION FAILED${state.crashReason ? ` · ${state.crashReason}` : ''} — Press R to Retry`
+          : `${crashHead} — Press R to Reset`;
       } else if (missionCompleted && mission) {
         bannerClass = 'hud-banner touchdown';
         const scorePart = mission.completionScore !== null ? ` · Landing ${mission.completionScore}/100` : '';

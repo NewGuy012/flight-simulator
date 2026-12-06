@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_RESPAWN_SEC,
+  CARRIER_TARGET_ID,
+  createCarrierState,
+  stepCarrier,
+} from '../src/carrier';
 import { createInitialState } from '../src/physics';
-import { AIRFIELDS, getTerrainHeight } from '../src/terrain';
+import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -15,6 +22,9 @@ import {
   resetWeapons,
   selectHudTargetCue,
   stepWeapons,
+  syncCarrierTarget,
+  toggleTurretMode,
+  TURRET_MAX_RANGE_M,
   type WeaponEvent,
 } from '../src/weapons';
 
@@ -76,24 +86,36 @@ describe('F-16 weapons & missile system', () => {
     expect(finite.ammoMask.every(Boolean)).toBe(true);
   });
 
-  test('drones and barges stay clear across full orbits; missiles accelerate, coast, and hit targets/terrain', () => {
+  test('expanded targets stay clear across full orbits; missiles accelerate, coast, and hit targets/terrain', () => {
     const weapons = createWeaponState('jet');
     const drones = weapons.targets.filter((t) => t.kind === 'drone');
+    const bandits = weapons.targets.filter((t) => t.kind === 'bandit');
     const barges = weapons.targets.filter((t) => t.kind === 'barge');
-    expect(drones.length).toBe(8);
-    expect(barges.length).toBe(6);
+    const frigates = weapons.targets.filter((t) => t.kind === 'frigate');
+    const radars = weapons.targets.filter((t) => t.kind === 'radar');
+    expect(drones.length).toBe(12);
+    expect(bandits.length).toBe(6);
+    expect(barges.length).toBe(10);
+    expect(frigates.length).toBe(6);
+    expect(radars.length).toBe(6);
 
-    for (const d of drones) {
-      for (let i = 0; i < 16; i++) {
-        const p = (i / 16) * Math.PI * 2;
-        expect(d.baseY - 35).toBeGreaterThan(getTerrainHeight(d.centerX + d.radiusX * Math.cos(p), d.centerZ + d.radiusZ * Math.sin(p)) + 150);
+    for (const a of [...drones, ...bandits]) {
+      for (let i = 0; i < 32; i++) {
+        const p = (i / 32) * Math.PI * 2;
+        const x = a.centerX + a.radiusX * Math.cos(p);
+        const z = a.centerZ + a.radiusZ * (a.trackType === 'figure8' ? Math.sin(2 * p) : Math.sin(p));
+        expect(a.baseY - a.altAmp).toBeGreaterThan(Math.max(0, getTerrainHeight(x, z)) + 150);
       }
     }
-    for (const b of barges) {
-      for (let i = 0; i < 16; i++) {
-        const p = (i / 16) * Math.PI * 2;
-        expect(getTerrainHeight(b.centerX + b.radiusX * Math.cos(p), b.centerZ + b.radiusZ * Math.sin(p))).toBeLessThan(-1);
+    for (const s of [...barges, ...frigates]) {
+      for (let i = 0; i < 32; i++) {
+        const p = (i / 32) * Math.PI * 2;
+        expect(getTerrainHeight(s.centerX + s.radiusX * Math.cos(p), s.centerZ + s.radiusZ * Math.sin(p))).toBeLessThan(-1);
       }
+    }
+    for (const r of radars) {
+      expect(getTerrainHeight(r.centerX, r.centerZ)).toBeGreaterThanOrEqual(20);
+      expect(findRunwayAt(r.centerX, r.centerZ)).toBeNull();
     }
 
     // Rocket burn & coast drag
@@ -207,5 +229,218 @@ describe('F-16 weapons & missile system', () => {
     expect(cue?.target.id).toBe('drone-2');
     expect(cue?.designated).toBe(true);
     expect(cue?.locked).toBe(false);
+  });
+
+  test('CVN-71 is targetable, absorbs multi-hit damage/sinks/respawns, and defends with CIWS & Sea Sparrow SAMs', () => {
+    const carrier = createCarrierState();
+    const weapons = createWeaponState('jet');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+    syncCarrierTarget(weapons, carrier);
+    const cvnTarget = weapons.targets.find((t) => t.id === CARRIER_TARGET_ID)!;
+    expect(cvnTarget).toBeDefined();
+    expect(cvnTarget.maxHp).toBe(3);
+
+    // Seeker locks CVN-71 normally, skips auto-lock when suppressed (carrier landing)
+    const attacker = airborneJet(carrier.position.x, CARRIER_DECK_Y + 80, carrier.position.z + 2400, -240);
+    stepWeapons(weapons, attacker, 0.5, undefined, carrier, true);
+    expect(weapons.lockedTargetId).toBeNull();
+    expect(selectHudTargetCue(weapons, attacker, true)).toBeNull();
+
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, attacker, DT, undefined, carrier, false);
+    }
+    expect(weapons.lockedTargetId).toBe(CARRIER_TARGET_ID);
+    expect(weapons.lockStrength).toBe(1);
+
+    // Single long-range shot provokes CVN-71 and gets intercepted by Phalanx CIWS
+    fireMissile(weapons, attacker);
+    let interceptEv: WeaponEvent | undefined;
+    let samLaunchEv: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(6 / DT); i++) {
+      stepCarrier(carrier, DT);
+      const evs = stepWeapons(weapons, attacker, DT, undefined, carrier);
+      if (!interceptEv) interceptEv = evs.find((e) => e.type === 'impact' && e.kind === 'intercept');
+      if (!samLaunchEv) samLaunchEv = evs.find((e) => e.type === 'launch' && e.hostile);
+      if (interceptEv && samLaunchEv) break;
+    }
+    expect(interceptEv).toBeDefined();
+    expect(samLaunchEv).toBeDefined();
+    expect(weapons.carrierHostile).toBe(true);
+    expect(weapons.missileWarning).toBe(true);
+    expect(carrier.hp).toBe(3);
+
+    // Non-evading target gets shot down by defensive Sea Sparrow SAM
+    const sittingDuck = airborneJet(carrier.position.x, 360, carrier.position.z + 1800, -100);
+    let shotDownEv: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(8 / DT) && !shotDownEv; i++) {
+      stepCarrier(carrier, DT);
+      const evs = stepWeapons(weapons, sittingDuck, DT, undefined, carrier);
+      shotDownEv = evs.find((e) => e.type === 'impact' && e.kind === 'player');
+    }
+    expect(shotDownEv).toBeDefined();
+    expect(sittingDuck.crashed).toBe(true);
+    expect(sittingDuck.crashReason).toBe('SHOT DOWN BY CVN-71');
+    expect(sittingDuck.onGround).toBe(false);
+
+    // Close-range attacker triggers Phalanx CIWS AA tracer stream
+    const ciwsTargetJet = airborneJet(carrier.position.x, CARRIER_DECK_Y + 90, carrier.position.z + 900, -140);
+    stepWeapons(weapons, ciwsTargetJet, DT, undefined, carrier);
+    expect(weapons.ciwsWarning).toBe(true);
+    expect(carrier.ciwsFiring).toBe(true);
+    expect(weapons.ciwsTracers.length).toBeGreaterThan(0);
+
+    // Close-range salvo penetrates CIWS, damages & sinks CVN-71, then CVN respawns
+    resetWeapons(weapons, 'jet');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+    const freshCarrier = createCarrierState();
+    syncCarrierTarget(weapons, freshCarrier);
+    const closeAttacker = airborneJet(freshCarrier.position.x, CARRIER_DECK_Y + 35, freshCarrier.position.z + 520, -260);
+    closeAttacker.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -0.04);
+
+    let hits = 0;
+    let sunkEvent: WeaponEvent | undefined;
+    for (let shot = 0; shot < 6 && !freshCarrier.sunk; shot++) {
+      fireMissile(weapons, closeAttacker);
+      for (let i = 0; i < Math.round((MISSILE_COOLDOWN_SEC + 0.05) / DT); i++) {
+        stepCarrier(freshCarrier, DT);
+        const evs = stepWeapons(weapons, closeAttacker, DT, undefined, freshCarrier);
+        for (const e of evs) {
+          if (e.type === 'impact' && e.kind === 'target' && e.targetKind === 'carrier') {
+            hits++;
+            if (e.destroyed) sunkEvent = e;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < Math.round(2.5 / DT) && !freshCarrier.sunk; i++) {
+      stepCarrier(freshCarrier, DT);
+      const evs = stepWeapons(weapons, closeAttacker, DT, undefined, freshCarrier);
+      for (const e of evs) {
+        if (e.type === 'impact' && e.kind === 'target' && e.targetKind === 'carrier') {
+          hits++;
+          if (e.destroyed) sunkEvent = e;
+        }
+      }
+    }
+
+    expect(hits).toBe(3);
+    expect(freshCarrier.sunk).toBe(true);
+    expect(freshCarrier.hp).toBe(0);
+    expect(sunkEvent?.type === 'impact' && sunkEvent.destroyed).toBe(true);
+    expect(weapons.kills).toBe(1);
+
+    // Respawns intact after CARRIER_RESPAWN_SEC
+    for (let i = 0; i < Math.round((CARRIER_RESPAWN_SEC + 0.5) / 0.1); i++) {
+      stepCarrier(freshCarrier, 0.1);
+    }
+    expect(freshCarrier.sunk).toBe(false);
+    expect(freshCarrier.hp).toBe(3);
+  });
+
+  test('dorsal turret works on Prop and Jet in manual and auto modes, and damages targets & CVN-71', () => {
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.velocity.set(0, 0, -55);
+
+    const weapons = createWeaponState('prop');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+
+    // Position Prop so a real orbiting drone sits off to the right-front and above
+    const drone = weapons.targets.find((t) => t.kind === 'drone')!;
+    drone.alive = true;
+    prop.position.set(drone.position.x - 420, drone.position.y - 120, drone.position.z + 580);
+
+    expect(weapons.maxAmmo).toBe(0);
+    expect(fireMissile(weapons, prop)).toBeNull();
+    expect(cycleTarget(weapons, prop)?.id).toBe(drone.id);
+    expect(drone.position.distanceTo(prop.position)).toBeLessThan(TURRET_MAX_RANGE_M);
+
+    // Slew turret to off-axis target without firing
+    for (let i = 0; i < Math.round(1.0 / DT); i++) {
+      stepWeapons(weapons, prop, DT);
+    }
+    expect(weapons.turretTargetId).toBe(drone.id);
+    expect(weapons.turretYaw).toBeGreaterThan(0.25);
+    expect(weapons.turretPitch).toBeGreaterThan(0.05);
+    expect(weapons.turretFiring).toBe(false);
+
+    const cue = selectHudTargetCue(weapons, prop);
+    expect(cue?.target.id).toBe(drone.id);
+    expect(cue?.turretTracked).toBe(true);
+    expect(cue?.locked).toBe(false);
+
+    // Manual burst fire tracks and destroys the moving drone
+    let turretShots = 0;
+    let killEv: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(5.0 / DT) && drone.alive; i++) {
+      const evs = stepWeapons(weapons, prop, DT, undefined, undefined, false, true);
+      for (const ev of evs) {
+        if (ev.type === 'turret-fire') turretShots++;
+        if (ev.type === 'impact' && ev.destroyed && ev.targetKind === 'drone') killEv = ev;
+      }
+    }
+    expect(turretShots).toBeGreaterThan(0);
+    expect(drone.alive).toBe(false);
+    expect(killEv).toBeDefined();
+    expect(weapons.kills).toBe(1);
+
+    // Auto mode toggles cleanly, stays safe onGround, and engages automatically once airborne
+    const jet = createInitialState(VLY, 'jet');
+    const jetWeapons = createWeaponState('jet');
+    for (const t of jetWeapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+    const targetB = jetWeapons.targets.find((t) => t.kind === 'drone')!;
+    targetB.alive = true;
+    jet.position.set(targetB.position.x, targetB.position.y - 80, targetB.position.z + 700);
+
+    expect(toggleTurretMode(jetWeapons)).toBe('auto');
+    stepWeapons(jetWeapons, jet, 0.5);
+    expect(jetWeapons.turretFiring).toBe(false);
+
+    jet.onGround = false;
+    jet.velocity.set(0, 0, -180);
+    for (let i = 0; i < Math.round(5.0 / DT) && targetB.alive; i++) {
+      stepWeapons(jetWeapons, jet, DT);
+    }
+    expect(targetB.alive).toBe(false);
+    expect(jetWeapons.kills).toBe(1);
+
+    // Turret bullets provoke and damage CVN-71
+    resetWeapons(jetWeapons, 'prop');
+    for (const t of jetWeapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+    const carrier = createCarrierState();
+    syncCarrierTarget(jetWeapons, carrier);
+    const shipAttacker = createInitialState(VLY, 'prop');
+    shipAttacker.onGround = false;
+    shipAttacker.position.set(carrier.position.x, CARRIER_DECK_Y + 90, carrier.position.z + 650);
+    shipAttacker.velocity.set(0, 0, -60);
+
+    let bulletHits = 0;
+    for (let i = 0; i < Math.round(5.0 / DT) && carrier.hp === 3; i++) {
+      stepCarrier(carrier, DT);
+      const evs = stepWeapons(jetWeapons, shipAttacker, DT, undefined, carrier, false, true);
+      for (const ev of evs) {
+        if (ev.type === 'impact' && ev.kind === 'bullet-hit' && ev.targetKind === 'carrier') {
+          bulletHits++;
+        }
+      }
+    }
+    expect(bulletHits).toBeGreaterThan(0);
+    expect(jetWeapons.carrierHostile).toBe(true);
+    expect(carrier.hp).toBeLessThan(3);
   });
 });

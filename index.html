@@ -83,6 +83,7 @@
             <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
             <span id="hud-kills" class="pill">TGT 0</span>
             <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
+            <button type="button" id="hud-turret-mode" class="hud-btn compact" title="Toggle Auto/Manual Aircraft Turret">TURRET: MAN</button>
           </div>
         </div>
         <canvas id="hud-gauges-left-canvas"></canvas>
@@ -117,6 +118,7 @@
         <span id="hud-target-label" class="target-label">TRK · 1.2 NM</span>
       </div>
 
+      <div id="hud-rwr" class="hud-rwr" hidden>MISSILE WARNING · BREAK</div>
       <div id="hud-stall" class="hud-stall" hidden>STALL</div>
       <div id="hud-stunt" class="hud-stunt" hidden>★ BARREL ROLL</div>
       <div id="hud-radio" class="hud-radio" hidden>VLY TWR: CLEARED TAKEOFF</div>
@@ -176,6 +178,7 @@
           <div class="help-group">
             <span class="help-cat">WEAPONS</span>
             <span class="help-item"><kbd>Space</kbd>/<kbd>Enter</kbd> Missile</span>
+            <span class="help-item"><kbd>/</kbd>/<kbd>4</kbd> Turret</span>
             <span class="help-item"><kbd>Tab</kbd> Target</span>
             <span class="help-item"><kbd>Backspace</kbd> Rearm</span>
           </div>

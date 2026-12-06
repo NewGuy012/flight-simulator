@@ -9,8 +9,18 @@ import {
   getLockedTarget,
   SEEKER_CONE_DEG,
   SEEKER_MAX_RANGE_M,
+  type TargetKind,
   type WeaponSystemState,
 } from './weapons';
+
+const TARGET_MINIMAP_COLOR: Record<TargetKind, string> = {
+  drone: '#fb923c',
+  bandit: '#f43f5e',
+  barge: '#38bdf8',
+  frigate: '#60a5fa',
+  radar: '#eab308',
+  carrier: '#f87171',
+};
 
 export type MinimapOrient = 'heading' | 'north';
 
@@ -297,7 +307,10 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       }
 
       for (const af of runways) {
+        const isCarrier = af.id === 'CVN';
+        if (isCarrier && view.carrier?.sunk) continue;
         const isSelected = af.id === view.targetAirfield.id;
+        const carrierHostile = isCarrier && (view.carrier?.alertTimer ?? 0) > 0;
         const rw = Math.max(3, af.width * pxPerMeter);
         const rl = Math.max(9, af.length * pxPerMeter);
 
@@ -316,7 +329,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.setLineDash([]);
         }
 
-        ctx.fillStyle = isSelected ? '#4ade80' : '#cbd5e1';
+        ctx.fillStyle = carrierHostile ? '#ef4444' : isSelected ? '#4ade80' : '#cbd5e1';
         ctx.fillRect(-rw * 0.5, -rl * 0.5, rw, rl);
         ctx.restore();
       }
@@ -365,32 +378,33 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const af of runways) {
+        if (af.id === 'CVN' && view.carrier?.sunk) continue;
         const isSelected = af.id === view.targetAirfield.id;
+        const carrierHostile = af.id === 'CVN' && (view.carrier?.alertTimer ?? 0) > 0;
         const pt = project(af.cx, af.cz, 2);
         if (pt.inRange) {
           ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
           ctx.fillRect(pt.x - 12, pt.y + 5, 24, 10);
-          ctx.fillStyle = isSelected ? '#4ade80' : '#cbd5e1';
+          ctx.fillStyle = carrierHostile ? '#fca5a5' : isSelected ? '#4ade80' : '#cbd5e1';
           ctx.fillText(af.id, pt.x, pt.y + 10);
         } else if (isSelected) {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
         }
       }
 
-      if (isJet && weapons) {
+      if (weapons) {
         for (const t of weapons.targets) {
           if (!t.alive) continue;
           const pt = project(t.position.x, t.position.z);
           const isLocked = t.id === weapons.lockedTargetId;
           const isFullLock = isLocked && weapons.lockStrength >= 0.98;
           const isDesignated = t.id === weapons.designatedTargetId;
+          const isTurretTracked = t.id === weapons.turretTargetId;
           const baseColor = isFullLock
             ? '#f87171'
             : isLocked
               ? '#fbbf24'
-              : t.kind === 'drone'
-                ? '#fb923c'
-                : '#38bdf8';
+              : TARGET_MINIMAP_COLOR[t.kind];
 
           if (!pt.inRange) {
             if (isDesignated || isLocked) {
@@ -399,24 +413,40 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             continue;
           }
 
-          ctx.save();
-          ctx.translate(pt.x, pt.y);
-          ctx.rotate(t.headingRad + mapRotRad);
-          ctx.fillStyle = baseColor;
-          if (t.kind === 'drone') {
-            ctx.beginPath();
-            ctx.moveTo(0, -4.4);
-            ctx.lineTo(3.4, 3.4);
-            ctx.lineTo(0, 1.8);
-            ctx.lineTo(-3.4, 3.4);
-            ctx.closePath();
-            ctx.fill();
-          } else {
-            ctx.fillRect(-2.4, -3.8, 4.8, 7.6);
+          if (t.kind !== 'carrier') {
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(t.kind === 'radar' ? 0 : t.headingRad + mapRotRad);
+            ctx.fillStyle = baseColor;
+            if (t.kind === 'drone' || t.kind === 'bandit') {
+              const s = t.kind === 'bandit' ? 1.15 : 1.0;
+              ctx.beginPath();
+              ctx.moveTo(0, -4.4 * s);
+              ctx.lineTo(3.4 * s, 3.4 * s);
+              ctx.lineTo(0, 1.8 * s);
+              ctx.lineTo(-3.4 * s, 3.4 * s);
+              ctx.closePath();
+              ctx.fill();
+            } else if (t.kind === 'radar') {
+              ctx.fillRect(-3.0, -3.0, 6.0, 6.0);
+              ctx.fillStyle = '#0b121c';
+              ctx.fillRect(-1.1, -1.1, 2.2, 2.2);
+            } else if (t.kind === 'frigate') {
+              ctx.beginPath();
+              ctx.moveTo(0, -5.2);
+              ctx.lineTo(2.4, -1.0);
+              ctx.lineTo(2.4, 4.4);
+              ctx.lineTo(-2.4, 4.4);
+              ctx.lineTo(-2.4, -1.0);
+              ctx.closePath();
+              ctx.fill();
+            } else {
+              ctx.fillRect(-2.4, -3.8, 4.8, 7.6);
+            }
+            ctx.restore();
           }
-          ctx.restore();
 
-          if (isLocked || isDesignated) {
+          if (isLocked || isDesignated || isTurretTracked) {
             ctx.save();
             ctx.translate(pt.x, pt.y);
             ctx.rotate(Math.PI * 0.25);
@@ -434,6 +464,29 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fde047';
+          ctx.fill();
+        }
+
+        for (const b of weapons.playerBullets) {
+          if (!b.active) continue;
+          const pt = project(b.position.x, b.position.z, 2);
+          if (!pt.inRange) continue;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#67e8f9';
+          ctx.fill();
+        }
+
+        for (const em of weapons.enemyMissiles) {
+          if (!em.active) continue;
+          const pt = project(em.position.x, em.position.z, 2);
+          if (!pt.inRange) {
+            drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#ef4444', 5.2);
+            continue;
+          }
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 3.0, 0, Math.PI * 2);
+          ctx.fillStyle = '#ef4444';
           ctx.fill();
         }
       }

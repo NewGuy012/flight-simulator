@@ -7,6 +7,7 @@ interface AudioController {
   unlock(): void;
   update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void;
   playMissileLaunch(): void;
+  playTurretShot(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
   playStuntChime(): void;
@@ -108,8 +109,10 @@ export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
   let muted = true;
   let wasOnGround = true;
+  let wasCrashed = false;
   let stallTimer = 0;
   let seekerTimer = 0;
+  let rwrTimer = 0;
 
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
@@ -282,13 +285,22 @@ export function createAudio(): AudioController {
       playTone(g, { type: 'sine', f0: 1180, g0: 0.04, dur: 0.06, delay: 0.03, stopPad: 0.01 });
     },
 
+    playTurretShot(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sawtooth', f0: 240, f1: 85, g0: 0.085, dur: 0.05, stopPad: 0.01 });
+      playNoise(g, { filterType: 'bandpass', f0: 1550, f1: 680, q: 1.4, g0: 0.095, dur: 0.04, stopPad: 0.01 });
+    },
+
     update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {
       if (!graph) {
         wasOnGround = state.onGround;
+        wasCrashed = state.crashed;
         return;
       }
 
-      if (!wasOnGround && state.onGround) {
+      const crashedNow = !wasCrashed && state.crashed;
+      if (crashedNow || (!wasOnGround && state.onGround)) {
         const ag = getActiveGraph();
         if (ag) {
           playTone(ag, {
@@ -301,6 +313,7 @@ export function createAudio(): AudioController {
         }
       }
       wasOnGround = state.onGround;
+      wasCrashed = state.crashed;
 
       const {
         ctx,
@@ -393,6 +406,20 @@ export function createAudio(): AudioController {
       windFilter.frequency.setTargetAtTime(420 + speedNorm * 520 + (state.airbrake ? 180 : 0), now, 0.08);
       windGain.gain.setTargetAtTime(0.015 + speedNorm * speedNorm * 0.16 + airbrakeBoost, now, 0.08);
 
+      if (weapons?.missileWarning || weapons?.ciwsWarning) {
+        rwrTimer += safeDt;
+        const rate = weapons.missileWarning ? 8 : 5;
+        const rwrOn = Math.floor(rwrTimer * rate) % 2 === 0;
+        if (rwrOn) {
+          seekerOsc.frequency.setTargetAtTime(weapons.missileWarning ? 1560 : 940, now, 0.01);
+          seekerGain.gain.setTargetAtTime(weapons.missileWarning ? 0.055 : 0.036, now, 0.01);
+        } else if (weapons.lockedTargetId === null) {
+          seekerGain.gain.setTargetAtTime(0, now, 0.015);
+        }
+      } else {
+        rwrTimer = 0;
+      }
+
       if (state.stalling) {
         stallTimer += safeDt;
         const beepOn = Math.floor(stallTimer * 4) % 2 === 0;
@@ -422,8 +449,10 @@ export function createAudio(): AudioController {
 
     reset(): void {
       wasOnGround = true;
+      wasCrashed = false;
       stallTimer = 0;
       seekerTimer = 0;
+      rwrTimer = 0;
     },
 
     dispose(): void {

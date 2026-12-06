@@ -1,12 +1,26 @@
 import { Vector3 } from 'three';
-import { clamp, MPS_TO_KNOTS, normalizeDeg, projectHeadingCoords, RAD2DEG } from './math';
+import { clamp, MPS_TO_KNOTS, normalizeDeg, projectHeadingCoords, RAD2DEG, segmentIntersectsBox } from './math';
 import type { AirfieldDef } from './terrain';
 
 export const CARRIER_ID = 'CVN';
+export const CARRIER_TARGET_ID = 'cvn-71';
 export const CARRIER_LENGTH = 260;
 export const CARRIER_WIDTH = 48;
 export const CARRIER_DECK_Y = 18;
 export const CARRIER_WIRES_ALONG = [-86, -72, -58, -44] as const;
+export const CARRIER_MAX_HP = 3;
+export const CARRIER_RESPAWN_SEC = 20;
+export const CARRIER_ALERT_SEC = 45;
+
+export type CarrierHitPart = 'island' | 'deck' | 'hull';
+
+export interface CarrierHitboxCollision {
+  readonly t: number;
+  readonly part: CarrierHitPart;
+  readonly hitX: number;
+  readonly hitY: number;
+  readonly hitZ: number;
+}
 
 export interface CarrierState {
   readonly position: Vector3; // Hull waterline center (y = 0)
@@ -15,6 +29,19 @@ export interface CarrierState {
   headingDeg: number;
   phase: number;
   radarAngle: number;
+  hp: number;
+  readonly maxHp: number;
+  sunk: boolean;
+  sinkProgress: number;
+  respawnTimer: number;
+  alertTimer: number;
+  samCooldown: number;
+  ciwsCooldown: number;
+  ciwsTargetId: string | null;
+  ciwsTrackSec: number;
+  ciwsAimYaw: number;
+  ciwsAimPitch: number;
+  ciwsFiring: boolean;
   readonly centerX: number;
   readonly centerZ: number;
   readonly radiusX: number;
@@ -41,6 +68,17 @@ function syncCarrierKinematics(c: CarrierState): void {
   c.headingDeg = normalizeDeg(c.headingRad * RAD2DEG);
 }
 
+function clearCarrierDefenseState(carrier: CarrierState): void {
+  carrier.alertTimer = 0;
+  carrier.samCooldown = 0;
+  carrier.ciwsCooldown = 0;
+  carrier.ciwsTargetId = null;
+  carrier.ciwsTrackSec = 0;
+  carrier.ciwsAimYaw = 0;
+  carrier.ciwsAimPitch = 0;
+  carrier.ciwsFiring = false;
+}
+
 export function createCarrierState(): CarrierState {
   const c: CarrierState = {
     position: new Vector3(),
@@ -49,6 +87,19 @@ export function createCarrierState(): CarrierState {
     headingDeg: 0,
     phase: 0.4,
     radarAngle: 0,
+    hp: CARRIER_MAX_HP,
+    maxHp: CARRIER_MAX_HP,
+    sunk: false,
+    sinkProgress: 0,
+    respawnTimer: 0,
+    alertTimer: 0,
+    samCooldown: 0,
+    ciwsCooldown: 0,
+    ciwsTargetId: null,
+    ciwsTrackSec: 0,
+    ciwsAimYaw: 0,
+    ciwsAimPitch: 0,
+    ciwsFiring: false,
     centerX: 0,
     centerZ: -2500,
     radiusX: 240,
@@ -62,14 +113,185 @@ export function createCarrierState(): CarrierState {
 export function resetCarrier(carrier: CarrierState): void {
   carrier.phase = 0.4;
   carrier.radarAngle = 0;
+  carrier.hp = carrier.maxHp;
+  carrier.sunk = false;
+  carrier.sinkProgress = 0;
+  carrier.respawnTimer = 0;
+  clearCarrierDefenseState(carrier);
   syncCarrierKinematics(carrier);
 }
 
 export function stepCarrier(carrier: CarrierState, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
   carrier.phase += carrier.angularSpeed * dt;
-  carrier.radarAngle += 1.8 * dt;
+  if (carrier.sunk) {
+    carrier.sinkProgress = Math.min(1, carrier.sinkProgress + dt * 0.35);
+    carrier.respawnTimer -= dt;
+    if (carrier.respawnTimer <= 0) {
+      carrier.sunk = false;
+      carrier.hp = carrier.maxHp;
+      carrier.sinkProgress = 0;
+      carrier.respawnTimer = 0;
+      clearCarrierDefenseState(carrier);
+    }
+  } else {
+    carrier.radarAngle += 1.8 * dt;
+  }
   syncCarrierKinematics(carrier);
+}
+
+export function provokeCarrier(carrier: CarrierState, durationSec = CARRIER_ALERT_SEC): void {
+  if (carrier.sunk) return;
+  if (carrier.alertTimer <= 0 && carrier.samCooldown <= 0) {
+    carrier.samCooldown = 0.85;
+  }
+  carrier.alertTimer = Math.max(carrier.alertTimer, durationSec);
+}
+
+export function damageCarrier(carrier: CarrierState, amount = 1): { hit: boolean; sunkNow: boolean } {
+  if (carrier.sunk) return { hit: false, sunkNow: false };
+  carrier.hp = Math.max(0, carrier.hp - Math.max(1, amount));
+  if (carrier.hp <= 0) {
+    carrier.sunk = true;
+    carrier.sinkProgress = 0;
+    carrier.respawnTimer = CARRIER_RESPAWN_SEC;
+    clearCarrierDefenseState(carrier);
+    return { hit: true, sunkNow: true };
+  }
+  provokeCarrier(carrier);
+  return { hit: true, sunkNow: false };
+}
+
+/** Tests world segment (a -> b) against CVN-71 island, deck slab, and hull boxes. */
+export function getCarrierHitboxCollision(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  carrier: CarrierState,
+  opts?: {
+    padXZ?: number;
+    padY?: number;
+    gearHeight?: number;
+    includeIsland?: boolean;
+    includeDeck?: boolean;
+    includeHull?: boolean;
+    deckTopMaxY?: number;
+  },
+): CarrierHitboxCollision | null {
+  if (carrier.sunk) return null;
+
+  const padXZ = opts?.padXZ ?? 0;
+  const padY = opts?.padY ?? 0;
+  const gearH = opts?.gearHeight ?? 0;
+  const includeIsland = opts?.includeIsland ?? true;
+  const includeDeck = opts?.includeDeck ?? true;
+  const includeHull = opts?.includeHull ?? true;
+
+  const aLocal = getCarrierLocalCoords(ax, az, carrier);
+  const bLocal = getCarrierLocalCoords(bx, bz, carrier);
+
+  let bestT = Infinity;
+  let bestPart: CarrierHitPart | null = null;
+
+  const consider = (t: number | null, part: CarrierHitPart) => {
+    if (t !== null && t < bestT) {
+      bestT = t;
+      bestPart = part;
+    }
+  };
+
+  if (includeIsland) {
+    // Superstructure island & bridge box (local x=19.5, z=-12..+6 along)
+    consider(
+      segmentIntersectsBox(
+        aLocal.along,
+        ay,
+        aLocal.lateral,
+        bLocal.along,
+        by,
+        bLocal.lateral,
+        -30 - padXZ,
+        6 + padXZ,
+        CARRIER_DECK_Y + (gearH > 0 ? 0.1 : 0) - padY,
+        CARRIER_DECK_Y + 16 + gearH + padY,
+        14.4 - padXZ,
+        24.6 + padXZ,
+      ),
+      'island',
+    );
+    // Mast & rotating radar assembly above island
+    consider(
+      segmentIntersectsBox(
+        aLocal.along,
+        ay,
+        aLocal.lateral,
+        bLocal.along,
+        by,
+        bLocal.lateral,
+        -17.2 - padXZ,
+        -10.8 + padXZ,
+        CARRIER_DECK_Y + 16 - padY,
+        CARRIER_DECK_Y + 25.8 + gearH + padY,
+        16.3 - padXZ,
+        22.7 + padXZ,
+      ),
+      'island',
+    );
+  }
+
+  if (includeDeck) {
+    const deckMaxY = opts?.deckTopMaxY ?? CARRIER_DECK_Y + padY;
+    consider(
+      segmentIntersectsBox(
+        aLocal.along,
+        ay,
+        aLocal.lateral,
+        bLocal.along,
+        by,
+        bLocal.lateral,
+        -CARRIER_LENGTH / 2 - padXZ,
+        CARRIER_LENGTH / 2 + padXZ,
+        CARRIER_DECK_Y - 1.2 - padY,
+        deckMaxY,
+        -CARRIER_WIDTH / 2 - padXZ,
+        CARRIER_WIDTH / 2 + padXZ,
+      ),
+      'deck',
+    );
+  }
+
+  if (includeHull) {
+    const halfHullLen = (CARRIER_LENGTH - 18) / 2;
+    consider(
+      segmentIntersectsBox(
+        aLocal.along,
+        ay,
+        aLocal.lateral,
+        bLocal.along,
+        by,
+        bLocal.lateral,
+        -halfHullLen - padXZ,
+        halfHullLen + padXZ,
+        -1,
+        CARRIER_DECK_Y - 0.1 + padY,
+        -17 - padXZ,
+        17 + padXZ,
+      ),
+      'hull',
+    );
+  }
+
+  if (bestPart === null) return null;
+  return {
+    t: bestT,
+    part: bestPart,
+    hitX: ax + (bx - ax) * bestT,
+    hitY: ay + (by - ay) * bestT,
+    hitZ: az + (bz - az) * bestT,
+  };
 }
 
 export function setCarrierPhase(carrier: CarrierState, phase: number): void {
@@ -93,7 +315,29 @@ export function getCarrierLocalCoords(
   );
 }
 
+export const CARRIER_CIWS_FWD_LOCAL = { along: 98, y: CARRIER_DECK_Y + 2.4, lateral: -22.5 } as const;
+export const CARRIER_CIWS_AFT_LOCAL = { along: -112, y: CARRIER_DECK_Y + 2.4, lateral: 22.5 } as const;
+export const CARRIER_SAM_LOCAL = { along: -74, y: CARRIER_DECK_Y + 3.2, lateral: 22.5 } as const;
+
+/** Converts carrier deck-local (along, y, lateral) coords into world coordinates. */
+export function carrierLocalToWorld(
+  along: number,
+  y: number,
+  lateral: number,
+  carrier: CarrierState,
+  out: Vector3,
+): Vector3 {
+  const sinH = Math.sin(carrier.headingRad);
+  const cosH = Math.cos(carrier.headingRad);
+  return out.set(
+    carrier.position.x + along * sinH + lateral * cosH,
+    y,
+    carrier.position.z - along * cosH + lateral * sinH,
+  );
+}
+
 export function isOnCarrierDeck(x: number, z: number, carrier: CarrierState): boolean {
+  if (carrier.sunk) return false;
   const { along, lateral } = getCarrierLocalCoords(x, z, carrier);
   return Math.abs(along) <= CARRIER_LENGTH / 2 && Math.abs(lateral) <= CARRIER_WIDTH / 2;
 }
@@ -120,6 +364,9 @@ export function computeMeatballOffset(
   gearHeight: number,
   carrier: CarrierState,
 ): MeatballView {
+  if (carrier.sunk) {
+    return { visible: false, errorNorm: 0 };
+  }
   const { along, lateral } = getCarrierLocalCoords(acX, acZ, carrier);
   const distBehindAim = -58 - along; // Aiming at Wire 3 (-58m)
   if (distBehindAim < 10 || distBehindAim > 3600 || Math.abs(lateral) > 950) {

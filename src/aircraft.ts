@@ -70,6 +70,7 @@ export interface AircraftDef {
   readonly shadowRadius: number;
   readonly windAudioRefKt: number;
   readonly missileHardpoints: readonly WeaponHardpoint[];
+  readonly turretMount: readonly [number, number, number]; // local dorsal turret pivot offset
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -132,10 +133,11 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     chaseDist: Math.hypot(3.1, 11.2),
     chaseElev: Math.atan2(3.1, 11.2),
     cockpitEye: [0, 0.44, -0.52],
-    cockpitBasePitch: -5.5 * DEG2RAD,
+    cockpitBasePitch: -7.0 * DEG2RAD,
     shadowRadius: 3.8,
     windAudioRefKt: 110,
     missileHardpoints: [],
+    turretMount: [0, 0.80, -0.05],
   },
   {
     id: 'jet',
@@ -196,7 +198,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     chaseDist: Math.hypot(3.6, 15.2),
     chaseElev: Math.atan2(3.6, 15.2),
     cockpitEye: [0, 0.76, -2.68],
-    cockpitBasePitch: -4.0 * DEG2RAD,
+    cockpitBasePitch: -3.8 * DEG2RAD,
     shadowRadius: 4.9,
     windAudioRefKt: 420,
     missileHardpoints: [
@@ -207,6 +209,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [-2.25, -0.24, 0.75], railDrop: true },
       { offset: [2.25, -0.24, 0.75], railDrop: true },
     ],
+    turretMount: [0, 0.72, -0.35],
   },
 ];
 

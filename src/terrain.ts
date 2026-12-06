@@ -1,6 +1,8 @@
-import { clamp, DEG2RAD, projectHeadingCoords } from './math';
+import { clamp, DEG2RAD, projectHeadingCoords, segmentIntersectsBox } from './math';
 
 export const WORLD_SIZE = 4400;
+export const TOWER_LOCAL_X = 62;
+export const TOWER_LOCAL_Z = 160;
 
 export interface AirfieldDef {
   readonly id: string;
@@ -85,8 +87,188 @@ export function getRunwayNumber(headingDeg: number): string {
 
 export function getTowerPosition(af: AirfieldDef): [number, number, number] {
   return af.hasTower
-    ? [af.cx + 62, af.elevation + 27, af.cz + 160]
+    ? [af.cx + TOWER_LOCAL_X, af.elevation + 27, af.cz + TOWER_LOCAL_Z]
     : [af.cx - 40, af.elevation + 18, af.cz - 75];
+}
+
+export type AirfieldStructurePart = 'tower' | 'hangar' | 'building';
+
+export interface AirfieldStructureCollision {
+  readonly t: number;
+  readonly part: AirfieldStructurePart;
+  readonly airfieldId: string;
+  readonly reason: string;
+  readonly hitX: number;
+  readonly hitY: number;
+  readonly hitZ: number;
+}
+
+interface AirfieldBoxDef {
+  readonly part: AirfieldStructurePart;
+  readonly reason: string;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+const TOWER_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
+  {
+    part: 'tower',
+    reason: 'CRASHED INTO WATCH TOWER',
+    minX: TOWER_LOCAL_X - 3,
+    maxX: TOWER_LOCAL_X + 3,
+    minY: 0,
+    maxY: 22,
+    minZ: TOWER_LOCAL_Z - 3,
+    maxZ: TOWER_LOCAL_Z + 3,
+  },
+  {
+    part: 'tower',
+    reason: 'CRASHED INTO WATCH TOWER',
+    minX: TOWER_LOCAL_X - 5.5,
+    maxX: TOWER_LOCAL_X + 5.5,
+    minY: 21.9,
+    maxY: 26.6,
+    minZ: TOWER_LOCAL_Z - 5.5,
+    maxZ: TOWER_LOCAL_Z + 5.5,
+  },
+  {
+    part: 'tower',
+    reason: 'CRASHED INTO WATCH TOWER',
+    minX: TOWER_LOCAL_X - 1.0,
+    maxX: TOWER_LOCAL_X + 1.0,
+    minY: 26.6,
+    maxY: 27.7,
+    minZ: TOWER_LOCAL_Z - 1.0,
+    maxZ: TOWER_LOCAL_Z + 1.0,
+  },
+  {
+    part: 'hangar',
+    reason: 'CRASHED INTO HANGAR',
+    minX: 68 - 14,
+    maxX: 68 + 14,
+    minY: 0,
+    maxY: 10,
+    minZ: 220 - 17,
+    maxZ: 220 + 17,
+  },
+];
+
+/** Tests world segment (a -> b) against airfield watch tower, hangar, and ops buildings. */
+export function getAirfieldStructureCollision(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  opts?: {
+    padXZ?: number;
+    padY?: number;
+    gearHeight?: number;
+  },
+): AirfieldStructureCollision | null {
+  const padXZ = opts?.padXZ ?? 1.2;
+  const padY = opts?.padY ?? 0.35;
+  const gearH = opts?.gearHeight ?? 0;
+
+  let bestT = Infinity;
+  let bestHit: AirfieldBoxDef | null = null;
+  let bestAirfieldId = '';
+
+  const testBox = (
+    box: AirfieldBoxDef,
+    afId: string,
+    axL: number,
+    ayL: number,
+    azL: number,
+    bxL: number,
+    byL: number,
+    bzL: number,
+  ): void => {
+    const t = segmentIntersectsBox(
+      axL,
+      ayL,
+      azL,
+      bxL,
+      byL,
+      bzL,
+      box.minX - padXZ,
+      box.maxX + padXZ,
+      box.minY - (box.minY > 0 ? padY : 0.1),
+      box.maxY + gearH + padY,
+      box.minZ - padXZ,
+      box.maxZ + padXZ,
+    );
+    if (t !== null && t < bestT) {
+      bestT = t;
+      bestHit = box;
+      bestAirfieldId = afId;
+    }
+  };
+
+  for (const af of AIRFIELDS) {
+    // Broadphase skip when segment is far from airfield structure compound
+    const minWorldX = Math.min(ax, bx);
+    const maxWorldX = Math.max(ax, bx);
+    const minWorldZ = Math.min(az, bz);
+    const maxWorldZ = Math.max(az, bz);
+    if (
+      maxWorldX < af.cx - 320 ||
+      minWorldX > af.cx + 320 ||
+      maxWorldZ < af.cz - 320 ||
+      minWorldZ > af.cz + 320
+    ) {
+      continue;
+    }
+
+    const aLocal = getLocalRunwayCoords(ax, az, af);
+    const bLocal = getLocalRunwayCoords(bx, bz, af);
+    const ayLocal = ay - af.elevation;
+    const byLocal = by - af.elevation;
+
+    if (af.hasTower) {
+      for (const box of TOWER_FIELD_STRUCTURES) {
+        testBox(box, af.id, aLocal.lateral, ayLocal, -aLocal.along, bLocal.lateral, byLocal, -bLocal.along);
+      }
+    } else {
+      const shedCenterX = af.width / 2 + 16;
+      testBox(
+        {
+          part: 'building',
+          reason: 'CRASHED INTO AIRFIELD BUILDING',
+          minX: shedCenterX - 6,
+          maxX: shedCenterX + 6,
+          minY: 0,
+          maxY: 4.5,
+          minZ: 35,
+          maxZ: 45,
+        },
+        af.id,
+        aLocal.lateral,
+        ayLocal,
+        -aLocal.along,
+        bLocal.lateral,
+        byLocal,
+        -bLocal.along,
+      );
+    }
+  }
+
+  if (bestHit === null) return null;
+  const hit: AirfieldBoxDef = bestHit;
+  return {
+    t: bestT,
+    part: hit.part,
+    airfieldId: bestAirfieldId,
+    reason: hit.reason,
+    hitX: ax + (bx - ax) * bestT,
+    hitY: ay + (by - ay) * bestT,
+    hitZ: az + (bz - az) * bestT,
+  };
 }
 
 // Projects world (x, z) into local runway coords (+along = toward departure end, +lateral = right)

@@ -52,8 +52,19 @@ import {
   resetWeapons,
   selectHudTargetCue,
   stepWeapons,
+  syncCarrierTarget,
+  toggleTurretMode,
+  type TargetKind,
   type WeaponEvent,
 } from './weapons';
+
+const TARGET_KILL_CALLOUTS: Record<Exclude<TargetKind, 'carrier'>, string> = {
+  drone: 'Fox-2 splash, target drone down!',
+  bandit: 'Splash one! Aggressor bandit destroyed!',
+  barge: 'Direct hit on naval barge!',
+  frigate: 'Splash warship! Patrol frigate sunk!',
+  radar: 'Shack! Coastal radar site destroyed!',
+};
 import { sampleLocalWind, WEATHER_PRESETS } from './weather';
 import {
   createWorld,
@@ -76,6 +87,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'ArrowLeft',
   'ArrowRight',
   'Space',
+  'Slash',
   'Backspace',
   'PageUp',
   'PageDown',
@@ -126,6 +138,7 @@ function main(): void {
   const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
   const ambient = createAmbientState();
   const carrier = createCarrierState();
+  syncCarrierTarget(weapons, carrier);
   const carrierAirfield = carrierToAirfieldDef(carrier);
   const stunts = createStuntTracker();
   const radio = createRadioState();
@@ -172,6 +185,7 @@ function main(): void {
     locked: false,
     lockStrength: 0,
     designated: false,
+    turretTracked: false,
     screen: targetScreen,
   };
   const waypointWorldPos = new Vector3();
@@ -197,6 +211,7 @@ function main(): void {
 
   function resetSimulationSubsystems(throttle = 0, flaps = 0): void {
     resetWeapons(weapons, state.aircraftId);
+    syncCarrierTarget(weapons, carrier);
     resetAmbient(ambient);
     resetStuntTracker(stunts);
     resetRadio(radio);
@@ -371,12 +386,15 @@ function main(): void {
     hud.toggleHelp();
   });
   bindHudButton('hud-target-mode', (e) => {
-    if (state.aircraftId !== 'jet' || state.crashed) return;
+    if (state.crashed) return;
     if (e.shiftKey) {
       clearTargetDesignation(weapons);
     } else {
       cycleTarget(weapons, state);
     }
+  });
+  bindHudButton('hud-turret-mode', () => {
+    toggleTurretMode(weapons);
   });
   bindHudButton('hud-minimap-orient', () => {
     minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading';
@@ -401,7 +419,7 @@ function main(): void {
     (e) => {
       if (e.metaKey || e.altKey) return;
       audio.unlock();
-      if (PREVENT_DEFAULT_CODES.has(e.code) || (e.code === 'Tab' && state.aircraftId === 'jet')) {
+      if (PREVENT_DEFAULT_CODES.has(e.code) || e.code === 'Tab') {
         e.preventDefault();
       }
       keys.add(e.code);
@@ -416,7 +434,7 @@ function main(): void {
           triggerFireMissile();
           break;
         case 'Tab':
-          if (state.aircraftId === 'jet' && !state.crashed) {
+          if (!state.crashed) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -595,8 +613,16 @@ function main(): void {
     const targetAirfield =
       airfieldIdx >= AIRFIELDS.length ? syncCarrierAirfieldDef(carrier, carrierAirfield) : AIRFIELDS[airfieldIdx];
 
+    const activeStep =
+      activeMission && !activeMission.completed
+        ? activeMission.mission.steps[activeMission.stepIndex]
+        : undefined;
+    const suppressCarrierAutoLock =
+      (activeStep?.kind === 'land' && activeStep.airfieldIds.includes(CARRIER_ID)) || state.flaps >= 0.5;
+
     if (!paused && !replay.active) {
       const padInput = sampleGamepad();
+      const turretFireHeld = keys.has('Slash') || keys.has('Digit4');
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
         simElapsedSec += FIXED_DT;
@@ -608,7 +634,15 @@ function main(): void {
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
-        const stepEvents = stepWeapons(weapons, state, FIXED_DT, localWind);
+        const stepEvents = stepWeapons(
+          weapons,
+          state,
+          FIXED_DT,
+          localWind,
+          carrier,
+          suppressCarrierAutoLock,
+          turretFireHeld,
+        );
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
           pendingWeaponEvents.push(ev);
@@ -662,10 +696,30 @@ function main(): void {
     for (const ev of pendingWeaponEvents) {
       if (ev.type === 'launch') {
         audio.playMissileLaunch();
+        if (ev.hostile) {
+          sayRadio('rwr', 'AIR BOSS', 'CVN-71 defensive Sea Sparrow away — Phalanx active!', 6500);
+        }
+      } else if (ev.type === 'turret-fire') {
+        audio.playTurretShot();
       } else if (ev.type === 'impact') {
-        audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
-        if (ev.kind === 'target') {
-          sayRadio('kill', 'AWACS', ev.targetKind === 'drone' ? 'Fox-2 splash, bandit down!' : 'Direct hit on naval barge!', 5000);
+        if (ev.kind !== 'bullet-hit' || ev.destroyed) {
+          audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
+        }
+        if (ev.kind === 'intercept') {
+          sayRadio('intercept', 'AWACS', 'CVN-71 Phalanx CIWS intercepted inbound missile!', 4000);
+        } else if (ev.kind === 'player') {
+          sayRadio('mayday', 'AWACS', 'Mayday! Aircraft hit by CVN-71 air defenses!', 4000);
+        } else if ((ev.kind === 'target' || (ev.kind === 'bullet-hit' && ev.destroyed)) && ev.targetKind) {
+          if (ev.targetKind === 'carrier') {
+            if (ev.destroyed) {
+              sayRadio('kill', 'AWACS', 'Direct hit — Carrier CVN-71 sunk!', 1800);
+            } else {
+              const pct = Math.round(((ev.hpRemaining ?? 0) / Math.max(1, ev.maxHp ?? 3)) * 100);
+              sayRadio('kill', 'AWACS', `Direct hit on CVN-71! Hull integrity ${pct}%`, 1200);
+            }
+          } else {
+            sayRadio('kill', 'AWACS', TARGET_KILL_CALLOUTS[ev.targetKind], 5000);
+          }
         }
       }
     }
@@ -795,7 +849,7 @@ function main(): void {
     pendingWeaponEvents.length = 0;
     snapNextCamera = false;
 
-    const selection = selectHudTargetCue(weapons, renderState);
+    const selection = selectHudTargetCue(weapons, renderState, suppressCarrierAutoLock);
     let cueToPass: TargetHudCue | null = null;
     if (selection) {
       world.projectToScreen(selection.target.position, targetScreen);
@@ -804,6 +858,9 @@ function main(): void {
       targetCue.locked = selection.locked;
       targetCue.lockStrength = selection.lockStrength;
       targetCue.designated = selection.designated;
+      targetCue.turretTracked = selection.turretTracked;
+      targetCue.hp = selection.target.hp;
+      targetCue.maxHp = selection.target.maxHp;
       cueToPass = targetCue;
     }
 

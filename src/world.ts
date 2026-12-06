@@ -27,6 +27,8 @@ import {
   getNearestAirfield,
   getTerrainHeight,
   getTowerPosition,
+  TOWER_LOCAL_X,
+  TOWER_LOCAL_Z,
   WORLD_SIZE,
   type AirfieldDef,
 } from './terrain';
@@ -785,14 +787,14 @@ function createAirfieldGroup(
   if (af.hasTower) {
     const towerMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.72, metalness: 0.08 });
     const hangarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.35 });
-    addBox(group, 6, 22, 6, towerMat, 62, 11, 160, true, true);
-    addMesh(group, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, 62, 24, 160, true, false);
-    addMesh(group, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, 62, 26.3, 160, true, true);
+    addBox(group, 6, 22, 6, towerMat, TOWER_LOCAL_X, 11, TOWER_LOCAL_Z, true, true);
+    addMesh(group, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, TOWER_LOCAL_X, 24, TOWER_LOCAL_Z, true, false);
+    addMesh(group, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, TOWER_LOCAL_X, 26.3, TOWER_LOCAL_Z, true, true);
     addBox(group, 28, 10, 34, hangarMat, 68, 5, 220, true, true);
 
     // Rotating dual-lens green/white airport beacon
     beaconGroup = new THREE.Group();
-    beaconGroup.position.set(62, 27.3, 160);
+    beaconGroup.position.set(TOWER_LOCAL_X, 27.3, TOWER_LOCAL_Z);
     const greenLens = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     greenLens.color.setRGB(0.6, 3.0, 1.1);
     const whiteLens = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -954,6 +956,80 @@ function addWingtipNavLights(
   addMesh(root, navGeo, greenNavMat, xOffset, y, z);
 }
 
+interface AircraftTurretVisual {
+  group: THREE.Group;
+  yawPivot: THREE.Group;
+  pitchPivot: THREE.Group;
+  muzzleFlash: THREE.Group;
+}
+
+function createAircraftTurretVisual(
+  parent: THREE.Object3D,
+  mount: readonly [number, number, number],
+  housingMat: THREE.Material,
+  barrelMat: THREE.Material,
+): AircraftTurretVisual {
+  const group = new THREE.Group();
+  group.position.set(mount[0], mount[1], mount[2]);
+  parent.add(group);
+
+  addMesh(group, new THREE.CylinderGeometry(0.18, 0.24, 0.08, 12), housingMat, 0, 0.04, 0, true, false);
+
+  const yawPivot = new THREE.Group();
+  yawPivot.position.set(0, 0.08, 0);
+  group.add(yawPivot);
+
+  addMesh(yawPivot, new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12), housingMat, 0, 0.06, 0.02, true, false);
+  addBox(yawPivot, 0.22, 0.1, 0.24, housingMat, 0, 0.07, 0.03, true, false);
+
+  const pitchPivot = new THREE.Group();
+  pitchPivot.position.set(0, 0.09, -0.02);
+  yawPivot.add(pitchPivot);
+
+  addBox(pitchPivot, 0.15, 0.09, 0.22, barrelMat, 0, 0, 0, true, false);
+  const barrelGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.52, 8);
+  barrelGeo.rotateX(Math.PI / 2);
+  addMesh(pitchPivot, barrelGeo, barrelMat, -0.045, 0, -0.32, false, false);
+  addMesh(pitchPivot, barrelGeo, barrelMat, 0.045, 0, -0.32, false, false);
+
+  const muzzleFlash = new THREE.Group();
+  muzzleFlash.position.set(0, 0, -0.6);
+  muzzleFlash.visible = false;
+  pitchPivot.add(muzzleFlash);
+
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  flashMat.color.setRGB(4.5, 3.1, 0.8);
+  const flashConeGeo = new THREE.ConeGeometry(0.065, 0.28, 6);
+  flashConeGeo.rotateX(-Math.PI / 2);
+  addMesh(muzzleFlash, flashConeGeo, flashMat, -0.045, 0, -0.1, false, false);
+  addMesh(muzzleFlash, flashConeGeo, flashMat, 0.045, 0, -0.1, false, false);
+
+  return { group, yawPivot, pitchPivot, muzzleFlash };
+}
+
+function updateAircraftTurretVisual(
+  turret: AircraftTurretVisual,
+  weapons: WeaponSystemState | undefined,
+  crashed: boolean,
+  elapsed: number,
+): void {
+  turret.yawPivot.rotation.y = -(weapons?.turretYaw ?? 0);
+  turret.pitchPivot.rotation.x = weapons?.turretPitch ?? 0;
+  const firing = !crashed && Boolean(weapons?.turretFiring);
+  if (firing) {
+    const pulse = (Math.sin(elapsed * 95) + 1) * 0.5;
+    turret.muzzleFlash.visible = pulse > 0.22;
+    turret.muzzleFlash.scale.set(0.85 + pulse * 0.5, 0.85 + pulse * 0.5, 0.8 + pulse * 0.8);
+  } else {
+    turret.muzzleFlash.visible = false;
+  }
+}
+
 function createPropModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
@@ -1041,6 +1117,8 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   landingLight.target = target;
   root.add(landingLight);
 
+  const turret = createAircraftTurretVisual(root, getAircraftDef('prop').turretMount, accent, dark);
+
   const cockpit = createPropCockpit();
   root.add(cockpit.group);
 
@@ -1050,7 +1128,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
     cockpit,
     landingLight,
     missileSlots: [],
-    updateVisuals(state, input, dt, elapsed): void {
+    updateVisuals(state, input, dt, elapsed, weapons): void {
       const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
       tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
@@ -1064,6 +1142,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
       rightAileron.rotation.x = -rollDefl * 0.42;
       elevator.rotation.x = -pitchDefl * 0.42;
       rudder.rotation.y = yawDefl * 0.4;
+      updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
     },
   };
 }
@@ -1384,6 +1463,8 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   let gearDeploy = 1;
   let airbrakeDeploy = 0;
 
+  const turret = createAircraftTurretVisual(root, jetDef.turretMount, bodyMid, darkMetal);
+
   const cockpit = createJetCockpit();
   root.add(cockpit.group);
 
@@ -1405,6 +1486,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       elevator.rotation.x = -pitchDefl * 0.34;
       rudder.rotation.y = yawDefl * 0.38;
       dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
+      updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
 
       if (weapons && weapons.aircraftId === 'jet') {
         for (let i = 0; i < missileSlots.length; i++) {
@@ -2043,6 +2125,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             showThermals: updateOpts.showThermals,
           },
           updateOpts.ambient,
+          updateOpts.carrier,
         );
       }
       if (updateOpts?.ambient) {

@@ -4,6 +4,7 @@ import {
   CARRIER_DECK_Y,
   CARRIER_ID,
   detectCarrierWire,
+  getCarrierHitboxCollision,
   getCarrierLocalCoords,
   isOnCarrierDeck,
   type CarrierState,
@@ -12,6 +13,7 @@ import { clamp, GRAVITY, M_TO_FEET, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from '
 import {
   AIRFIELDS,
   findRunwayAt,
+  getAirfieldStructureCollision,
   getAimOffset,
   getAirfieldSpawn,
   getLocalRunwayCoords,
@@ -71,6 +73,7 @@ export interface FlightState {
   catapultTimer: number;
   stalling: boolean;
   crashed: boolean;
+  crashReason: string | null;
   afterburner: boolean;
   airbrake: boolean;
   lastTouchdown: TouchdownReport | null;
@@ -136,18 +139,28 @@ function isUnsafeAttitude(q: Quaternion): boolean {
   return Math.abs(rollDeg) > MAX_SAFE_ROLL_DEG || pitchDeg < MIN_SAFE_PITCH_DEG || pitchDeg > MAX_SAFE_PITCH_DEG;
 }
 
-function crashAircraft(state: FlightState, y: number): void {
-  state.position.y = y;
-  state.onGround = true;
+export function crashAircraft(
+  state: FlightState,
+  y: number,
+  reason: string | null = null,
+  keepAirborne = false,
+): void {
+  state.crashed = true;
+  state.crashReason = reason ?? state.crashReason ?? null;
   state.onCarrier = false;
   state.arrestingWire = null;
   state.catapultArmed = false;
   state.catapultTimer = 0;
-  state.crashed = true;
   state.afterburner = false;
   state.airbrake = false;
   state.gForce = 1;
   state.lastTouchdown = null;
+  if (keepAirborne) {
+    state.onGround = false;
+    return;
+  }
+  state.position.y = y;
+  state.onGround = true;
   state.velocity.set(0, 0, 0);
   state.angularVel.set(0, 0, 0);
 }
@@ -250,7 +263,10 @@ export function getSurfaceHeight(
   carrier?: CarrierState,
 ): number {
   const onDeck =
-    carrier !== undefined && isOnCarrierDeck(x, z, carrier) && (onCarrier || y >= CARRIER_DECK_Y - 2);
+    carrier !== undefined &&
+    !carrier.sunk &&
+    isOnCarrierDeck(x, z, carrier) &&
+    (onCarrier || y >= CARRIER_DECK_Y - 2);
   return onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(x, z));
 }
 
@@ -305,6 +321,7 @@ export function createInitialState(
     catapultTimer: 0,
     stalling: false,
     crashed: false,
+    crashReason: null,
     afterburner: false,
     airbrake: false,
     lastTouchdown: null,
@@ -332,7 +349,58 @@ export function stepPhysics(
 ): void {
   const wind = env?.wind;
   const carrier = env?.carrier;
-  if (!Number.isFinite(dt) || dt <= 0 || state.crashed) {
+  if (!Number.isFinite(dt) || dt <= 0) {
+    syncTelemetry(state, wind, carrier);
+    return;
+  }
+  if (state.crashed) {
+    if (!state.onGround) {
+      const aircraft = getAircraftDef(state.aircraftId);
+      const prevX = state.position.x;
+      const prevY = state.position.y;
+      const prevZ = state.position.z;
+      state.velocity.y -= GRAVITY * dt;
+      state.velocity.multiplyScalar(Math.exp(-0.18 * dt));
+      state.position.addScaledVector(state.velocity, dt);
+      _dq.setFromAxisAngle(_vHat.set(0.35, 0.12, 0.92).normalize(), 1.6 * dt);
+      state.quaternion.multiply(_dq).normalize();
+
+      if (carrier && !carrier.sunk) {
+        const hit = getCarrierHitboxCollision(
+          prevX,
+          prevY,
+          prevZ,
+          state.position.x,
+          state.position.y,
+          state.position.z,
+          carrier,
+          { padXZ: 0.4, gearHeight: aircraft.gearHeight, includeIsland: true, includeDeck: true, includeHull: true },
+        );
+        if (hit) {
+          crashAircraft(state, hit.hitY);
+          syncTelemetry(state, wind, carrier);
+          return;
+        }
+      }
+      const structureHit = getAirfieldStructureCollision(
+        prevX,
+        prevY,
+        prevZ,
+        state.position.x,
+        state.position.y,
+        state.position.z,
+        { padXZ: 0.8, padY: 0.3, gearHeight: aircraft.gearHeight },
+      );
+      if (structureHit) {
+        crashAircraft(state, structureHit.hitY);
+        syncTelemetry(state, wind, carrier);
+        return;
+      }
+      const nextMinY = Math.max(0, getTerrainHeight(state.position.x, state.position.z)) + aircraft.gearHeight;
+      if (state.position.y <= nextMinY) {
+        crashAircraft(state, nextMinY);
+      }
+    }
     syncTelemetry(state, wind, carrier);
     return;
   }
@@ -525,7 +593,7 @@ export function stepPhysics(
   _accel.copy(_force).divideScalar(aircraft.mass);
 
   if (state.onGround) {
-    const onDeck = state.onCarrier && carrier !== undefined;
+    const onDeck = state.onCarrier && carrier !== undefined && !carrier.sunk;
     const refVx = onDeck ? carrier.velocity.x : 0;
     const refVz = onDeck ? carrier.velocity.z : 0;
     let relVx = state.velocity.x - refVx;
@@ -568,6 +636,9 @@ export function stepPhysics(
       relVz = _vLocal.z + _accel.z * dt;
     }
 
+    const prevX = state.position.x;
+    const prevY = state.position.y;
+    const prevZ = state.position.z;
     state.velocity.x = refVx + relVx;
     state.velocity.z = refVz + relVz;
     const lifting = _accel.y > 0.15 || state.velocity.y > 0;
@@ -577,9 +648,26 @@ export function stepPhysics(
     const stillOnDeck = onDeck && isOnCarrierDeck(state.position.x, state.position.z, carrier);
     const nextTerrainY = onDeck ? CARRIER_DECK_Y : getTerrainHeight(state.position.x, state.position.z);
     const nextMinY = (onDeck ? CARRIER_DECK_Y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
-    if (isUnsafeAttitude(state.quaternion)) {
-      crashAircraft(state, nextMinY);
-    } else if ((onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
+    const obstacleHit = onDeck
+      ? getCarrierHitboxCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, carrier, {
+          padXZ: 0.6,
+          gearHeight: aircraft.gearHeight,
+          includeIsland: true,
+          includeDeck: false,
+          includeHull: false,
+        })
+      : getAirfieldStructureCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, {
+          padXZ: 1.2,
+          padY: 0.3,
+          gearHeight: aircraft.gearHeight,
+        });
+
+    if (obstacleHit) {
+      const reason = 'reason' in obstacleHit ? obstacleHit.reason : 'CRASHED INTO CVN-71';
+      crashAircraft(state, state.position.y, reason);
+    } else if (isUnsafeAttitude(state.quaternion)) {
+      crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null);
+    } else if ((state.onCarrier && !onDeck) || (onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
       state.onGround = false;
       state.onCarrier = false;
       state.arrestingWire = null;
@@ -591,53 +679,113 @@ export function stepPhysics(
       state.velocity.y = 0;
     }
   } else {
+    const prevX = state.position.x;
     const prevY = state.position.y;
+    const prevZ = state.position.z;
     state.velocity.addScaledVector(_accel, dt);
     state.position.addScaledVector(state.velocity, dt);
 
     const deckMinY = CARRIER_DECK_Y + aircraft.gearHeight;
-    if (
-      carrier &&
-      prevY >= CARRIER_DECK_Y - 2 &&
+    const prevWheelY = prevY - aircraft.gearHeight;
+    const activeCarrier = carrier && !carrier.sunk ? carrier : undefined;
+
+    const islandHit = activeCarrier
+      ? getCarrierHitboxCollision(
+          prevX,
+          prevY,
+          prevZ,
+          state.position.x,
+          state.position.y,
+          state.position.z,
+          activeCarrier,
+          { padXZ: 0.6, gearHeight: aircraft.gearHeight, includeIsland: true, includeDeck: false, includeHull: false },
+        )
+      : null;
+
+    if (islandHit) {
+      crashAircraft(state, islandHit.hitY, 'CRASHED INTO CVN-71');
+    } else if (
+      activeCarrier &&
+      prevWheelY >= CARRIER_DECK_Y - 0.35 &&
       state.position.y <= deckMinY &&
-      isOnCarrierDeck(state.position.x, state.position.z, carrier)
+      isOnCarrierDeck(state.position.x, state.position.z, activeCarrier)
     ) {
       const descentMps = Math.max(0, -state.velocity.y);
       const fpm = Math.round(descentMps * MPS_TO_FPM);
       const crashed =
         descentMps > aircraft.maxSafeDescentMps + 2.0 || isUnsafeAttitude(state.quaternion);
       if (crashed) {
-        crashAircraft(state, deckMinY);
+        crashAircraft(state, deckMinY, 'CRASHED INTO CVN-71');
       } else {
         state.position.y = deckMinY;
         state.onGround = true;
         state.onCarrier = true;
         state.airbrake = false;
         state.velocity.y = 0;
-        const local = getCarrierLocalCoords(state.position.x, state.position.z, carrier);
+        const local = getCarrierLocalCoords(state.position.x, state.position.z, activeCarrier);
         const wire = detectCarrierWire(local.along);
         state.arrestingWire = wire;
         state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire);
       }
     } else {
-      const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
-      const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+      const shipHit = activeCarrier
+        ? getCarrierHitboxCollision(
+            prevX,
+            prevY,
+            prevZ,
+            state.position.x,
+            state.position.y,
+            state.position.z,
+            activeCarrier,
+            {
+              padXZ: 0.35,
+              gearHeight: aircraft.gearHeight,
+              includeIsland: false,
+              includeDeck: true,
+              includeHull: true,
+              deckTopMaxY:
+                prevWheelY < CARRIER_DECK_Y - 0.35
+                  ? CARRIER_DECK_Y + aircraft.gearHeight - 0.35
+                  : CARRIER_DECK_Y,
+            },
+          )
+        : null;
 
-      if (state.position.y <= nextMinY) {
-        const descentMps = Math.max(0, -state.velocity.y);
-        const fpm = Math.round(descentMps * MPS_TO_FPM);
-        const crashed =
-          nextTerrainY < 0 || descentMps > aircraft.maxSafeDescentMps || isUnsafeAttitude(state.quaternion);
-
-        if (crashed) {
-          crashAircraft(state, nextMinY);
+      if (shipHit) {
+        crashAircraft(state, shipHit.hitY, 'CRASHED INTO CVN-71');
+      } else {
+        const structureHit = getAirfieldStructureCollision(
+          prevX,
+          prevY,
+          prevZ,
+          state.position.x,
+          state.position.y,
+          state.position.z,
+          { padXZ: 1.35, padY: 0.35, gearHeight: aircraft.gearHeight },
+        );
+        if (structureHit) {
+          crashAircraft(state, structureHit.hitY, structureHit.reason);
         } else {
-          state.position.y = nextMinY;
-          state.onGround = true;
-          state.onCarrier = false;
-          state.airbrake = false;
-          state.velocity.y = 0;
-          state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm);
+          const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+          const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+
+          if (state.position.y <= nextMinY) {
+            const descentMps = Math.max(0, -state.velocity.y);
+            const fpm = Math.round(descentMps * MPS_TO_FPM);
+            const crashed =
+              nextTerrainY < 0 || descentMps > aircraft.maxSafeDescentMps || isUnsafeAttitude(state.quaternion);
+
+            if (crashed) {
+              crashAircraft(state, nextMinY);
+            } else {
+              state.position.y = nextMinY;
+              state.onGround = true;
+              state.onCarrier = false;
+              state.airbrake = false;
+              state.velocity.y = 0;
+              state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm);
+            }
+          }
         }
       }
     }

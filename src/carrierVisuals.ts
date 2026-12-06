@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { getAircraftDef } from './aircraft';
 import {
+  CARRIER_CIWS_AFT_LOCAL,
+  CARRIER_CIWS_FWD_LOCAL,
   CARRIER_DECK_Y,
   CARRIER_LENGTH,
+  CARRIER_SAM_LOCAL,
   CARRIER_WIDTH,
   CARRIER_WIRES_ALONG,
   computeMeatballOffset,
@@ -108,17 +111,85 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   wake.position.set(0, 0.14, CARRIER_LENGTH / 2 + 72);
   root.add(wake);
 
+  // Phalanx CIWS turrets (port bow & starboard stern sponsons) + Sea Sparrow SAM launcher
+  const ciwsWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.15 });
+  const ciwsGunMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+  const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+  muzzleMat.color.setRGB(5.5, 3.2, 0.8);
+
+  const sponsonGeo = new THREE.BoxGeometry(3.4, 1.4, 4.2);
+  const domeGeo = new THREE.CylinderGeometry(0.65, 0.72, 1.9, 10);
+  const domeCapGeo = new THREE.SphereGeometry(0.65, 10, 8);
+  const barrelGeo = new THREE.CylinderGeometry(0.11, 0.14, 1.9, 6);
+  barrelGeo.rotateX(Math.PI / 2);
+  const muzzleGeo = new THREE.SphereGeometry(0.32, 6, 6);
+
+  function buildCiwsMount(local: { along: number; y: number; lateral: number }): {
+    turret: THREE.Group;
+    gunPivot: THREE.Group;
+    muzzle: THREE.Mesh;
+  } {
+    const sponson = new THREE.Mesh(sponsonGeo, hullMat);
+    sponson.position.set(local.lateral, local.y - 1.1, -local.along);
+    root.add(sponson);
+
+    const turret = new THREE.Group();
+    turret.position.set(local.lateral, local.y - 0.3, -local.along);
+    const dome = new THREE.Mesh(domeGeo, ciwsWhiteMat);
+    dome.position.set(0, 0.95, 0);
+    const domeCap = new THREE.Mesh(domeCapGeo, ciwsWhiteMat);
+    domeCap.position.set(0, 1.9, 0);
+    turret.add(dome, domeCap);
+
+    const gunPivot = new THREE.Group();
+    gunPivot.position.set(0, 0.65, -0.5);
+    const barrel = new THREE.Mesh(barrelGeo, ciwsGunMat);
+    barrel.position.set(0, 0, -0.85);
+    const muzzle = new THREE.Mesh(muzzleGeo, muzzleMat);
+    muzzle.position.set(0, 0, -1.85);
+    muzzle.visible = false;
+    gunPivot.add(barrel, muzzle);
+    turret.add(gunPivot);
+    root.add(turret);
+    return { turret, gunPivot, muzzle };
+  }
+
+  const fwdCiws = buildCiwsMount(CARRIER_CIWS_FWD_LOCAL);
+  const aftCiws = buildCiwsMount(CARRIER_CIWS_AFT_LOCAL);
+
+  const samSponson = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, 5.2), hullMat);
+  samSponson.position.set(CARRIER_SAM_LOCAL.lateral, CARRIER_SAM_LOCAL.y - 1.6, -CARRIER_SAM_LOCAL.along);
+  const samBase = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.9, 8), islandMat);
+  samBase.position.set(CARRIER_SAM_LOCAL.lateral, CARRIER_SAM_LOCAL.y - 0.45, -CARRIER_SAM_LOCAL.along);
+  const samPod = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 2.8), ciwsGunMat);
+  samPod.position.set(CARRIER_SAM_LOCAL.lateral, CARRIER_SAM_LOCAL.y + 0.5, -CARRIER_SAM_LOCAL.along);
+  samPod.rotation.x = 0.42;
+  root.add(samSponson, samBase, samPod);
+
   return {
     update(carrier: CarrierState, state: FlightState): void {
-      root.position.copy(carrier.position);
+      const sink = carrier.sunk ? carrier.sinkProgress : 0;
+      root.visible = !carrier.sunk || sink < 0.99;
+      root.position.set(carrier.position.x, -26 * sink, carrier.position.z);
+      root.rotation.x = 0.08 * sink;
       root.rotation.y = -carrier.headingRad;
+      root.rotation.z = 0.24 * sink;
       radar.rotation.y = carrier.radarAngle;
+      wake.visible = !carrier.sunk;
+
+      const firing = carrier.ciwsFiring && !carrier.sunk;
+      const flicker = Math.sin(carrier.radarAngle * 38) > 0;
+      for (const mount of [fwdCiws, aftCiws]) {
+        mount.turret.rotation.y = firing ? -carrier.ciwsAimYaw : 0;
+        mount.gunPivot.rotation.x = firing ? carrier.ciwsAimPitch : 0.15;
+        mount.muzzle.visible = firing && flicker;
+      }
 
       const gearH = getAircraftDef(state.aircraftId).gearHeight;
       const mb = computeMeatballOffset(state.position.x, state.position.y, state.position.z, gearH, carrier);
-      meatball.visible = mb.visible;
-      datumBar.visible = mb.visible;
-      if (mb.visible) {
+      meatball.visible = !carrier.sunk && mb.visible;
+      datumBar.visible = !carrier.sunk && mb.visible;
+      if (meatball.visible) {
         meatball.position.y = CARRIER_DECK_Y + 3.2 + mb.errorNorm * 2.2;
         if (mb.errorNorm < -0.55) {
           ballMat.color.setRGB(3.6, 0.35, 0.25); // Low = red waveoff warning

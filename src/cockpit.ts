@@ -5,7 +5,16 @@ import { clamp, DEG2RAD, formatHeadingDeg } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { AIRFIELDS, type AirfieldDef } from './terrain';
-import type { WeaponSystemState } from './weapons';
+import type { TargetKind, WeaponSystemState } from './weapons';
+
+const RADAR_TARGET_COLOR: Record<TargetKind, string> = {
+  drone: '#fb923c',
+  bandit: '#f43f5e',
+  barge: '#38bdf8',
+  frigate: '#60a5fa',
+  radar: '#eab308',
+  carrier: '#f87171',
+};
 
 export interface CockpitWaypointInfo {
   label: string;
@@ -65,60 +74,129 @@ function addPart(
   return mesh;
 }
 
-function drawMiniHorizon(
+function drawDialBezel(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
+  cx: number,
+  cy: number,
+  r: number,
+  label?: string,
+): void {
+  ctx.fillStyle = '#0d1014';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#68645c';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  ctx.strokeStyle = '#2c2f36';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 2.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (label) {
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '700 7px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + r * 0.44);
+  }
+}
+
+function drawDialTicks(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  count: number,
+  startRad = -Math.PI / 2,
+  spanRad = Math.PI * 2,
+): void {
+  ctx.strokeStyle = '#e5e7eb';
+  for (let i = 0; i <= count; i++) {
+    const a = startRad + (i / count) * spanRad;
+    const major = i % 2 === 0;
+    const inner = r - (major ? 6 : 4);
+    ctx.lineWidth = major ? 1.4 : 0.9;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+    ctx.stroke();
+  }
+}
+
+function drawDialNeedle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  angleRad: number,
+  len: number,
+  color = '#f8fafc',
+  width = 2,
+): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(cx - Math.cos(angleRad) * 4, cy - Math.sin(angleRad) * 4);
+  ctx.lineTo(cx + Math.cos(angleRad) * len, cy + Math.sin(angleRad) * len);
+  ctx.stroke();
+  ctx.fillStyle = '#d1d5db';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawAnalogAttitudeGyro(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
   pitchDeg: number,
   rollDeg: number,
 ): void {
-  const cx = x + w * 0.5;
-  const cy = y + h * 0.5;
+  drawDialBezel(ctx, cx, cy, r);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x, y, w, h);
+  ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
   ctx.clip();
 
   ctx.translate(cx, cy);
   ctx.rotate((-rollDeg * Math.PI) / 180);
-  const pitchOffset = clamp(pitchDeg * 2.4, -h * 0.45, h * 0.45);
+  const pitchOffset = clamp(pitchDeg * 0.9, -r * 0.55, r * 0.55);
   ctx.translate(0, pitchOffset);
 
   ctx.fillStyle = '#0284c7';
-  ctx.fillRect(-w, -h * 1.5, w * 2, h * 1.5);
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(-w, 0, w * 2, h * 1.5);
+  ctx.fillRect(-r * 1.5, -r * 1.8, r * 3, r * 1.8);
+  ctx.fillStyle = '#7c3f18';
+  ctx.fillRect(-r * 1.5, 0, r * 3, r * 1.8);
 
   ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(-w, 0);
-  ctx.lineTo(w, 0);
+  ctx.moveTo(-r * 1.2, 0);
+  ctx.lineTo(r * 1.2, 0);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
-  ctx.lineWidth = 1.2;
-  for (const deg of [-20, -10, 10, 20]) {
-    const py = -deg * 2.4;
-    const hw = Math.abs(deg) === 10 ? 16 : 24;
+  ctx.lineWidth = 1;
+  for (const d of [-10, 10]) {
+    const py = -d * 0.9;
     ctx.beginPath();
-    ctx.moveTo(-hw, py);
-    ctx.lineTo(hw, py);
+    ctx.moveTo(-7, py);
+    ctx.lineTo(7, py);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Fixed center aircraft reticle
-  ctx.strokeStyle = '#fbbf24';
+  // Fixed orange Cessna miniature gull-wing symbol
+  ctx.strokeStyle = '#f97316';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(cx - 22, cy);
-  ctx.lineTo(cx - 7, cy);
-  ctx.lineTo(cx, cy + 5);
-  ctx.lineTo(cx + 7, cy);
-  ctx.lineTo(cx + 22, cy);
+  ctx.moveTo(cx - 12, cy);
+  ctx.lineTo(cx - 5, cy);
+  ctx.lineTo(cx, cy + 3.5);
+  ctx.lineTo(cx + 5, cy);
+  ctx.lineTo(cx + 12, cy);
   ctx.stroke();
 }
 
@@ -133,19 +211,19 @@ function drawMiniRadar(
   waypoint: CockpitWaypointInfo | undefined,
   ambient?: AmbientState,
   carrier?: CarrierState,
+  vintageStyle = false,
 ): void {
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#061522';
+  ctx.fillStyle = vintageStyle ? '#0b1812' : '#04120c';
   ctx.fill();
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = vintageStyle ? '#5c6654' : '#1e3a2f';
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.clip();
 
-  // Range circles
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+  ctx.strokeStyle = vintageStyle ? 'rgba(134, 239, 172, 0.18)' : 'rgba(74, 222, 128, 0.24)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.5, 0, Math.PI * 2);
@@ -169,77 +247,89 @@ function drawMiniRadar(
     return [cx + rx * pxPerM, cy + ry * pxPerM];
   };
 
-  // Airfields
   for (const af of AIRFIELDS) {
     const [ax, ay] = projectPt(af.cx, af.cz);
     ctx.fillStyle = af.id === targetAirfield.id ? '#4ade80' : '#94a3b8';
-    ctx.fillRect(ax - 4, ay - 4, 8, 8);
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.fillRect(ax - 3.5, ay - 3.5, 7, 7);
+    ctx.font = '700 8px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(af.id, ax, ay + 12);
+    ctx.fillText(af.id, ax, ay + 11);
   }
-  if (carrier) {
+  if (carrier && !carrier.sunk) {
     const [cxPt, cyPt] = projectPt(carrier.position.x, carrier.position.z);
-    ctx.fillStyle = targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
-    ctx.fillRect(cxPt - 3, cyPt - 5, 6, 10);
-    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.fillStyle =
+      carrier.alertTimer > 0 ? '#ef4444' : targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
+    ctx.fillRect(cxPt - 2.5, cyPt - 4, 5, 8);
+    ctx.font = '700 8px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(CARRIER_ID, cxPt, cyPt + 13);
+    ctx.fillText(CARRIER_ID, cxPt, cyPt + 11);
   }
 
-  // Waypoint route line
   if (waypoint) {
     const [wx, wy] = projectPt(waypoint.x, waypoint.z);
-    ctx.strokeStyle = 'rgba(232, 121, 249, 0.75)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = vintageStyle ? 'rgba(251, 191, 36, 0.8)' : 'rgba(232, 121, 249, 0.8)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(wx, wy);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#e879f9';
+    ctx.fillStyle = vintageStyle ? '#fbbf24' : '#e879f9';
     ctx.beginPath();
-    ctx.arc(wx, wy, 4.5, 0, Math.PI * 2);
+    ctx.arc(wx, wy, 3.6, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Targets for Jet
   if (weapons && state.aircraftId === 'jet') {
     for (const t of weapons.targets) {
-      if (!t.alive) continue;
+      if (!t.alive || t.kind === 'carrier') continue;
       const [tx, ty] = projectPt(t.position.x, t.position.z);
       const locked = t.id === weapons.lockedTargetId;
-      ctx.fillStyle = locked ? '#ef4444' : t.kind === 'drone' ? '#fb923c' : '#38bdf8';
+      ctx.fillStyle = locked ? '#ef4444' : RADAR_TARGET_COLOR[t.kind];
       ctx.beginPath();
-      ctx.arc(tx, ty, locked ? 4 : 2.8, 0, Math.PI * 2);
+      ctx.arc(tx, ty, locked ? 4 : 2.6, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (const em of weapons.enemyMissiles) {
+      if (!em.active) continue;
+      const [mx, my] = projectPt(em.position.x, em.position.z);
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (weapons?.turretTargetId) {
+    const tracked = weapons.targets.find((t) => t.id === weapons.turretTargetId && t.alive);
+    if (tracked) {
+      const [tx, ty] = projectPt(tracked.position.x, tracked.position.z);
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tx - 3.5, ty - 3.5, 7, 7);
     }
   }
 
-  // Ambient traffic diamonds
   if (ambient?.enabled) {
     ctx.strokeStyle = '#67e8f9';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.2;
     for (const t of ambient.traffic) {
       const [tx, ty] = projectPt(t.position.x, t.position.z);
       ctx.beginPath();
-      ctx.moveTo(tx, ty - 4);
-      ctx.lineTo(tx + 4, ty);
-      ctx.lineTo(tx, ty + 4);
-      ctx.lineTo(tx - 4, ty);
+      ctx.moveTo(tx, ty - 3.5);
+      ctx.lineTo(tx + 3.5, ty);
+      ctx.lineTo(tx, ty + 3.5);
+      ctx.lineTo(tx - 3.5, ty);
       ctx.closePath();
       ctx.stroke();
     }
   }
 
-  // Ownship triangle
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 6);
-  ctx.lineTo(cx + 4.5, cy + 5);
-  ctx.lineTo(cx - 4.5, cy + 5);
+  ctx.moveTo(cx, cy - 5);
+  ctx.lineTo(cx + 3.8, cy + 4);
+  ctx.lineTo(cx - 3.8, cy + 4);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -249,233 +339,81 @@ export function createPropCockpit(): CockpitInterior {
   const group = new THREE.Group();
   group.visible = false;
 
-  const dashMat = new THREE.MeshLambertMaterial({ color: 0x161d26 });
-  const trimMat = new THREE.MeshLambertMaterial({ color: 0x263140 });
-  const pillarMat = new THREE.MeshLambertMaterial({ color: 0xd8dee6 });
-  const leatherMat = new THREE.MeshLambertMaterial({ color: 0x1f252d });
-  const woodAccentMat = new THREE.MeshLambertMaterial({ color: 0x6b4728 });
-  const chromeMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  // Classic warm 1970s Skyhawk 172 general aviation palette
+  const cabinCreamMat = new THREE.MeshLambertMaterial({ color: 0xe6decb });
+  const panelTanMat = new THREE.MeshLambertMaterial({ color: 0xc8bfa8 });
+  const walnutMat = new THREE.MeshLambertMaterial({ color: 0x6b4226 });
+  const leatherMat = new THREE.MeshLambertMaterial({ color: 0x261d17 });
+  const charcoalMat = new THREE.MeshLambertMaterial({ color: 0x1a1d22 });
+  const chromeMat = new THREE.MeshLambertMaterial({ color: 0xd1d5db });
   const throttleKnobMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
 
-  addPart(group, new THREE.BoxGeometry(1.06, 0.06, 1.35), dashMat, 0, -0.22, -0.55);
-  addPart(group, new THREE.BoxGeometry(0.06, 0.56, 1.35), trimMat, -0.53, 0.04, -0.55);
-  addPart(group, new THREE.BoxGeometry(0.06, 0.56, 1.35), trimMat, 0.53, 0.04, -0.55);
-  addPart(group, new THREE.BoxGeometry(0.08, 0.05, 1.25), woodAccentMat, -0.50, 0.30, -0.55);
-  addPart(group, new THREE.BoxGeometry(0.08, 0.05, 1.25), woodAccentMat, 0.50, 0.30, -0.55);
+  // Cabin floor, cream door panels, walnut window sills
+  addPart(group, new THREE.BoxGeometry(1.06, 0.06, 1.35), charcoalMat, 0, -0.22, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.06, 0.54, 1.35), cabinCreamMat, -0.53, 0.04, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.06, 0.54, 1.35), cabinCreamMat, 0.53, 0.04, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.08, 0.045, 1.25), walnutMat, -0.50, 0.27, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.08, 0.045, 1.25), walnutMat, 0.50, 0.27, -0.55);
 
-  addPart(group, new THREE.BoxGeometry(1.02, 0.34, 0.10), dashMat, 0, 0.16, -1.06);
-  addPart(group, new THREE.BoxGeometry(1.04, 0.045, 0.24), leatherMat, 0, 0.34, -1.03, -0.06, 0, 0);
+  // Instrument panel face + molded brown leather glare shield (low profile for cowling visibility)
+  addPart(group, new THREE.BoxGeometry(1.02, 0.34, 0.10), panelTanMat, 0, 0.13, -1.06);
+  addPart(group, new THREE.BoxGeometry(1.04, 0.036, 0.21), leatherMat, 0, 0.29, -1.01, -0.05, 0, 0);
 
-  // Windshield pillars, overhead brow & magnetic compass
-  addPart(group, new THREE.BoxGeometry(0.055, 0.46, 0.055), pillarMat, -0.49, 0.51, -0.94, 0.56, 0, -0.14);
-  addPart(group, new THREE.BoxGeometry(0.055, 0.46, 0.055), pillarMat, 0.49, 0.51, -0.94, 0.56, 0, 0.14);
-  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.045), pillarMat, 0, 0.52, -0.95, 0.56, 0, 0);
-  addPart(group, new THREE.BoxGeometry(1.04, 0.06, 0.52), pillarMat, 0, 0.69, -0.60);
-  addPart(group, new THREE.BoxGeometry(0.045, 0.42, 0.05), pillarMat, -0.51, 0.49, -0.42, 0, 0, -0.1);
-  addPart(group, new THREE.BoxGeometry(0.045, 0.42, 0.05), pillarMat, 0.51, 0.49, -0.42, 0, 0, 0.1);
-  addPart(group, new THREE.BoxGeometry(0.075, 0.055, 0.065), dashMat, 0, 0.63, -0.82);
-  addPart(group, new THREE.BoxGeometry(0.012, 0.24, 0.012), dashMat, -0.06, 0.42, -1.03, 0.54, 0, -0.34);
-  addPart(group, new THREE.BoxGeometry(0.012, 0.24, 0.012), dashMat, 0.06, 0.42, -1.03, 0.54, 0, -0.28);
+  // Cream windshield A-pillars, bold center mullion post, roof brow, and hanging wet magnetic compass
+  addPart(group, new THREE.BoxGeometry(0.055, 0.48, 0.055), cabinCreamMat, -0.49, 0.49, -0.94, 0.56, 0, -0.14);
+  addPart(group, new THREE.BoxGeometry(0.055, 0.48, 0.055), cabinCreamMat, 0.49, 0.49, -0.94, 0.56, 0, 0.14);
+  addPart(group, new THREE.BoxGeometry(0.046, 0.48, 0.048), cabinCreamMat, 0, 0.50, -0.94, 0.56, 0, 0);
+  addPart(group, new THREE.BoxGeometry(1.04, 0.06, 0.54), cabinCreamMat, 0, 0.67, -0.60);
+  addPart(group, new THREE.BoxGeometry(0.05, 0.42, 0.055), cabinCreamMat, -0.51, 0.48, -0.42, 0, 0, -0.1);
+  addPart(group, new THREE.BoxGeometry(0.05, 0.42, 0.055), cabinCreamMat, 0.51, 0.48, -0.42, 0, 0, 0.1);
 
-  const pfdCanvas = makePanelCanvas(320, 220);
-  const mfdCanvas = makePanelCanvas(320, 220);
-  const pfdMat = new THREE.MeshBasicMaterial({ map: pfdCanvas.texture });
-  const mfdMat = new THREE.MeshBasicMaterial({ map: mfdCanvas.texture });
+  addPart(group, new THREE.BoxGeometry(0.085, 0.06, 0.07), charcoalMat, 0, 0.565, -0.88);
+  addPart(group, new THREE.BoxGeometry(0.065, 0.028, 0.01), chromeMat, 0, 0.565, -0.84);
 
-  addPart(group, new THREE.PlaneGeometry(0.32, 0.21), pfdMat, -0.21, 0.21, -1.005);
-  addPart(group, new THREE.PlaneGeometry(0.32, 0.21), mfdMat, 0.18, 0.21, -1.005);
-  addPart(group, new THREE.BoxGeometry(0.34, 0.23, 0.015), trimMat, -0.21, 0.21, -1.014);
-  addPart(group, new THREE.BoxGeometry(0.34, 0.23, 0.015), trimMat, 0.18, 0.21, -1.014);
+  // Wide single analog six-pack + retro radio stack canvas
+  const panelCanvas = makePanelCanvas(512, 168);
+  const panelMat = new THREE.MeshBasicMaterial({ map: panelCanvas.texture });
+  addPart(group, new THREE.PlaneGeometry(0.92, 0.27), panelMat, 0, 0.145, -1.008);
 
+  // Visible switch toggles along lower sub-panel edge
+  for (let i = -3; i <= 2; i++) {
+    addPart(group, new THREE.CylinderGeometry(0.004, 0.004, 0.022, 6), chromeMat, -0.26 + i * 0.032, 0.032, -0.985, 0.5);
+  }
+
+  // Dual sculpted Cessna ram's-horn control yokes (positioned visibly in lower frame corners)
   function createYokeAssembly(xPos: number): { slide: THREE.Group; wheel: THREE.Group } {
     const slide = new THREE.Group();
-    slide.position.set(xPos, 0.05, -0.88);
+    slide.position.set(xPos, 0.125, -0.90);
     group.add(slide);
 
-    addPart(slide, new THREE.CylinderGeometry(0.018, 0.018, 0.28, 10), chromeMat, 0, 0, -0.10, Math.PI / 2);
+    addPart(slide, new THREE.CylinderGeometry(0.017, 0.017, 0.22, 10), chromeMat, 0, 0, -0.07, Math.PI / 2);
     const wheel = new THREE.Group();
     wheel.position.set(0, 0, 0.04);
     slide.add(wheel);
 
-    addPart(wheel, new THREE.BoxGeometry(0.24, 0.032, 0.028), leatherMat, 0, -0.02, 0);
-    addPart(wheel, new THREE.BoxGeometry(0.032, 0.13, 0.03), leatherMat, -0.115, 0.03, 0, 0, 0, 0.12);
-    addPart(wheel, new THREE.BoxGeometry(0.032, 0.13, 0.03), leatherMat, 0.115, 0.03, 0, 0, 0, -0.12);
-    addPart(wheel, new THREE.BoxGeometry(0.08, 0.05, 0.034), dashMat, 0, -0.01, 0.005);
+    addPart(wheel, new THREE.BoxGeometry(0.22, 0.028, 0.024), leatherMat, 0, -0.015, 0);
+    addPart(wheel, new THREE.BoxGeometry(0.03, 0.105, 0.026), leatherMat, -0.102, 0.03, 0, 0, 0, 0.12);
+    addPart(wheel, new THREE.BoxGeometry(0.03, 0.105, 0.026), leatherMat, 0.102, 0.03, 0, 0, 0, -0.12);
+    addPart(wheel, new THREE.BoxGeometry(0.075, 0.044, 0.03), walnutMat, 0, -0.01, 0.005);
     return { slide, wheel };
   }
 
-  const leftYoke = createYokeAssembly(-0.22);
-  const rightYoke = createYokeAssembly(0.22);
+  const leftYoke = createYokeAssembly(-0.23);
+  const rightYoke = createYokeAssembly(0.23);
 
-  addPart(group, new THREE.BoxGeometry(0.14, 0.12, 0.22), trimMat, 0.02, -0.02, -0.88);
+  // Center throttle plunger & white flaps lever between yokes
+  addPart(group, new THREE.BoxGeometry(0.16, 0.09, 0.16), charcoalMat, 0.04, 0.06, -0.92);
   const throttleRod = new THREE.Group();
-  throttleRod.position.set(0.0, 0.03, -0.94);
-  addPart(throttleRod, new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), chromeMat, 0, 0, 0.06, Math.PI / 2);
-  addPart(throttleRod, new THREE.SphereGeometry(0.02, 10, 8), throttleKnobMat, 0, 0, 0.12);
+  throttleRod.position.set(0.01, 0.088, -0.92);
+  addPart(throttleRod, new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), chromeMat, 0, 0, 0.04, Math.PI / 2);
+  addPart(throttleRod, new THREE.SphereGeometry(0.021, 10, 8), throttleKnobMat, 0, 0, 0.095);
   group.add(throttleRod);
 
   const flapsLever = new THREE.Group();
-  flapsLever.position.set(0.055, 0.04, -0.86);
-  addPart(flapsLever, new THREE.BoxGeometry(0.012, 0.08, 0.014), chromeMat, 0, 0.03, 0);
-  addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), pillarMat, 0, 0.07, 0);
+  flapsLever.position.set(0.075, 0.088, -0.90);
+  addPart(flapsLever, new THREE.BoxGeometry(0.012, 0.068, 0.014), chromeMat, 0, 0.025, 0);
+  addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), cabinCreamMat, 0, 0.058, 0);
   group.add(flapsLever);
-
-  let lastDrawAt = -Infinity;
-
-  return {
-    group,
-    update(state, input, targetAirfield, _weapons, waypoint, simpleGraphics, nowMs, ambient, carrier): void {
-      if (!group.visible) return;
-
-      // Animate flight yokes & center pedestal controls smoothly every frame
-      const pitchIn = input?.pitch ?? 0;
-      const rollIn = input?.roll ?? 0;
-      leftYoke.slide.position.z = -0.88 + pitchIn * 0.055;
-      leftYoke.wheel.rotation.z = -rollIn * 0.65;
-      rightYoke.slide.position.z = -0.88 + pitchIn * 0.055;
-      rightYoke.wheel.rotation.z = -rollIn * 0.65;
-      throttleRod.position.z = -0.90 - state.throttle * 0.07;
-      flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
-
-      const intervalMs = simpleGraphics ? 42 : 16;
-      if (nowMs - lastDrawAt < intervalMs) return;
-      lastDrawAt = nowMs;
-
-      // Render PFD screen
-      const pCtx = pfdCanvas.ctx;
-      if (pCtx) {
-        pCtx.fillStyle = '#070e18';
-      pCtx.fillRect(0, 0, 320, 220);
-      drawMiniHorizon(pCtx, 48, 18, 224, 152, state.pitchDeg, state.rollDeg);
-
-      // PFD Speed & Alt strips
-      pCtx.fillStyle = 'rgba(11, 18, 28, 0.86)';
-      pCtx.fillRect(4, 18, 42, 152);
-      pCtx.fillRect(274, 18, 42, 152);
-      pCtx.fillStyle = '#67e8f9';
-      pCtx.font = '700 13px ui-monospace, monospace';
-      pCtx.textAlign = 'center';
-      pCtx.fillText(String(Math.round(state.airspeedKnots)), 25, 96);
-      pCtx.fillText(String(Math.round(state.altitudeFeet)), 295, 96);
-      pCtx.fillStyle = '#94a3b8';
-      pCtx.font = '700 9px ui-monospace, monospace';
-      pCtx.fillText('IAS', 25, 32);
-      pCtx.fillText('ALT', 295, 32);
-
-      // Bottom Heading & VSI bar
-      pCtx.fillStyle = '#0f172a';
-      pCtx.fillRect(4, 176, 312, 38);
-      pCtx.fillStyle = '#f8fafc';
-      pCtx.font = '700 14px ui-monospace, monospace';
-      pCtx.fillText(`HDG ${formatHeadingDeg(state.headingDeg)}°`, 96, 200);
-      const vsi = Math.round(state.vsiFpm / 10) * 10;
-      pCtx.fillStyle = vsi >= 0 ? '#4ade80' : '#fbbf24';
-      pCtx.fillText(`VS ${vsi >= 0 ? '+' : ''}${vsi}`, 232, 200);
-      pfdCanvas.texture.needsUpdate = true;
-      }
-
-      // Render MFD screen (Moving Map + Engine / Flaps / Trim)
-      const mCtx = mfdCanvas.ctx;
-      if (mCtx) {
-      mCtx.fillStyle = '#070e18';
-      mCtx.fillRect(0, 0, 320, 220);
-      drawMiniRadar(mCtx, 110, 110, 92, state, targetAirfield, undefined, waypoint, ambient, carrier);
-
-      mCtx.fillStyle = '#0f172a';
-      mCtx.fillRect(216, 12, 94, 196);
-      mCtx.fillStyle = '#94a3b8';
-      mCtx.font = '700 10px ui-monospace, monospace';
-      mCtx.textAlign = 'left';
-      mCtx.fillText('ENGINE', 224, 28);
-      mCtx.fillStyle = '#4ade80';
-      mCtx.font = '700 15px ui-monospace, monospace';
-      mCtx.fillText(`${Math.round(state.throttle * 100)}%`, 224, 48);
-
-      mCtx.fillStyle = '#94a3b8';
-      mCtx.font = '700 10px ui-monospace, monospace';
-      mCtx.fillText('FLAPS', 224, 78);
-      mCtx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#e2e8f0';
-      mCtx.font = '700 13px ui-monospace, monospace';
-      mCtx.fillText(state.flaps > 0.5 ? 'DOWN 30°' : 'UP 0°', 224, 96);
-
-      mCtx.fillStyle = '#94a3b8';
-      mCtx.font = '700 10px ui-monospace, monospace';
-      mCtx.fillText('AGL', 224, 126);
-      mCtx.fillStyle = '#67e8f9';
-      mCtx.font = '700 13px ui-monospace, monospace';
-      mCtx.fillText(`${Math.round(state.aglFeet)} FT`, 224, 144);
-
-      if (waypoint) {
-        mCtx.fillStyle = '#e879f9';
-        mCtx.font = '700 10px ui-monospace, monospace';
-        mCtx.fillText(waypoint.label, 224, 176);
-        mCtx.fillText(`${waypoint.distNm.toFixed(1)} NM`, 224, 192);
-      }
-      mfdCanvas.texture.needsUpdate = true;
-      }
-    },
-    dispose(): void {
-      disposeObjectTree(group);
-      pfdCanvas.texture.dispose();
-      mfdCanvas.texture.dispose();
-    },
-  };
-}
-
-export function createJetCockpit(): CockpitInterior {
-  const group = new THREE.Group();
-  group.visible = false;
-
-  const tubMat = new THREE.MeshLambertMaterial({ color: 0x151b24 });
-  const panelMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const railMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const gripMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-  const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
-
-  addPart(group, new THREE.BoxGeometry(0.92, 0.08, 1.4), tubMat, 0, 0.10, -2.95);
-  addPart(group, new THREE.BoxGeometry(0.90, 0.32, 1.45), railMat, 0, 0.30, -4.22, -0.18, 0, 0);
-  addPart(group, new THREE.BoxGeometry(0.18, 0.34, 1.35), panelMat, -0.37, 0.30, -2.95);
-  addPart(group, new THREE.BoxGeometry(0.18, 0.34, 1.35), panelMat, 0.37, 0.30, -2.95);
-  addPart(group, new THREE.BoxGeometry(0.05, 0.05, 1.55), railMat, -0.45, 0.50, -2.90);
-  addPart(group, new THREE.BoxGeometry(0.05, 0.05, 1.55), railMat, 0.45, 0.50, -2.90);
-
-  addPart(group, new THREE.BoxGeometry(0.84, 0.40, 0.12), tubMat, 0, 0.42, -3.52);
-  addPart(group, new THREE.BoxGeometry(0.86, 0.05, 0.24), gripMat, 0, 0.62, -3.48, -0.08, 0, 0);
-
-  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.06), railMat, -0.44, 0.72, -2.18, -0.25, 0, 0.16);
-  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.06), railMat, 0.44, 0.72, -2.18, -0.25, 0, -0.16);
-
-  const stickPivot = new THREE.Group();
-  stickPivot.position.set(0.28, 0.46, -3.02);
-  addPart(stickPivot, new THREE.CylinderGeometry(0.016, 0.02, 0.15, 8), gripMat, 0, 0.075, 0);
-  addPart(stickPivot, new THREE.BoxGeometry(0.036, 0.05, 0.045), gripMat, 0, 0.14, 0.005);
-  addPart(stickPivot, new THREE.BoxGeometry(0.018, 0.018, 0.015), accentMat, 0, 0.16, -0.015);
-  group.add(stickPivot);
-
-  const throttlePivot = new THREE.Group();
-  throttlePivot.position.set(-0.34, 0.48, -2.98);
-  addPart(throttlePivot, new THREE.BoxGeometry(0.065, 0.045, 0.08), gripMat, 0, 0.03, 0);
-  group.add(throttlePivot);
-
-  const hudGlassCanvas = makePanelCanvas(256, 256);
-  const leftMfdCanvas = makePanelCanvas(256, 256);
-  const rightMfdCanvas = makePanelCanvas(256, 256);
-
-  const hudGlassMat = new THREE.MeshBasicMaterial({
-    map: hudGlassCanvas.texture,
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const leftMfdMat = new THREE.MeshBasicMaterial({ map: leftMfdCanvas.texture });
-  const rightMfdMat = new THREE.MeshBasicMaterial({ map: rightMfdCanvas.texture });
-
-  addPart(group, new THREE.PlaneGeometry(0.32, 0.28), hudGlassMat, 0, 0.78, -3.38, -0.32, 0, 0);
-  addPart(group, new THREE.PlaneGeometry(0.24, 0.22), leftMfdMat, -0.22, 0.47, -3.455);
-  addPart(group, new THREE.PlaneGeometry(0.24, 0.22), rightMfdMat, 0.22, 0.47, -3.455);
-  addPart(group, new THREE.BoxGeometry(0.14, 0.16, 0.02), panelMat, 0, 0.51, -3.46);
 
   let lastDrawAt = -Infinity;
 
@@ -486,125 +424,528 @@ export function createJetCockpit(): CockpitInterior {
 
       const pitchIn = input?.pitch ?? 0;
       const rollIn = input?.roll ?? 0;
-      stickPivot.rotation.x = pitchIn * 0.28;
-      stickPivot.rotation.z = -rollIn * 0.34;
-      throttlePivot.position.z = -2.93 - state.throttle * 0.12;
+      leftYoke.slide.position.z = -0.90 + pitchIn * 0.05;
+      leftYoke.wheel.rotation.z = -rollIn * 0.68;
+      rightYoke.slide.position.z = -0.90 + pitchIn * 0.05;
+      rightYoke.wheel.rotation.z = -rollIn * 0.68;
+      throttleRod.position.z = -0.92 - state.throttle * 0.065;
+      flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
 
       const intervalMs = simpleGraphics ? 42 : 16;
       if (nowMs - lastDrawAt < intervalMs) return;
       lastDrawAt = nowMs;
 
-      // 1. Green F-16 HUD Combiner Glass
+      const ctx = panelCanvas.ctx;
+      if (!ctx) return;
+
+      // Brushed cream-tan aluminum Cessna panel backdrop + dark shock-mounted gauge plate
+      ctx.fillStyle = '#cfc5b2';
+      ctx.fillRect(0, 0, 512, 168);
+      ctx.fillStyle = '#1e1d1a';
+      ctx.fillRect(10, 8, 224, 152);
+      ctx.strokeStyle = '#6b655a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 8, 224, 152);
+
+      // Six-Pack Round Analog Gauges
+      const r = 30;
+      const cols = [52, 122, 192];
+      const rows = [46, 120];
+
+      // 1. Airspeed Indicator (ASI)
+      drawDialBezel(ctx, cols[0], rows[0], r, 'KTS');
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(cols[0], rows[0], r - 5, -Math.PI * 0.2, Math.PI * 0.72);
+      ctx.stroke();
+      ctx.strokeStyle = '#eab308';
+      ctx.beginPath();
+      ctx.arc(cols[0], rows[0], r - 5, Math.PI * 0.72, Math.PI * 1.15);
+      ctx.stroke();
+      drawDialTicks(ctx, cols[0], rows[0], r - 3, 10, -Math.PI * 0.42, Math.PI * 1.68);
+      drawDialNeedle(
+        ctx,
+        cols[0],
+        rows[0],
+        -Math.PI * 0.42 + clamp(state.airspeedKnots / 180, 0, 1.05) * Math.PI * 1.65,
+        r - 7,
+      );
+
+      // 2. Vacuum Attitude Gyro
+      drawAnalogAttitudeGyro(ctx, cols[1], rows[0], r, state.pitchDeg, state.rollDeg);
+
+      // 3. Analog 3-Pointer Altimeter
+      drawDialBezel(ctx, cols[2], rows[0], r, 'ALT');
+      drawDialTicks(ctx, cols[2], rows[0], r - 3, 10, -Math.PI / 2, Math.PI * 2);
+      const thousands = (state.altitudeFeet / 1000) % 10;
+      const hundreds = (state.altitudeFeet % 1000) / 1000;
+      drawDialNeedle(ctx, cols[2], rows[0], -Math.PI / 2 + (thousands / 10) * Math.PI * 2, r - 14, '#cbd5e1', 3);
+      drawDialNeedle(ctx, cols[2], rows[0], -Math.PI / 2 + hundreds * Math.PI * 2, r - 7, '#f8fafc', 1.8);
+
+      // 4. Turn Coordinator & Inclinometer Slip Ball
+      drawDialBezel(ctx, cols[0], rows[1], r, 'TURN');
+      ctx.save();
+      ctx.translate(cols[0], rows[1] - 4);
+      ctx.rotate(clamp(-state.rollDeg * 0.45 * DEG2RAD, -0.5, 0.5));
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(14, 0);
+      ctx.moveTo(0, -6);
+      ctx.lineTo(0, 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#e5e7eb';
+      ctx.fillRect(cols[0] - 11, rows[1] + 9, 22, 6);
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(cols[0] + clamp((input?.yaw ?? 0) * 6, -7, 7), rows[1] + 12, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 5. Directional Gyro Compass Rose
+      drawDialBezel(ctx, cols[1], rows[1], r);
+      ctx.save();
+      ctx.translate(cols[1], rows[1]);
+      ctx.rotate((-state.headingDeg * Math.PI) / 180);
+      drawDialTicks(ctx, 0, 0, r - 3, 12, -Math.PI / 2, Math.PI * 2);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('N', 0, -r + 12);
+      ctx.fillText('E', r - 12, 0);
+      ctx.fillText('S', 0, r - 12);
+      ctx.fillText('W', -r + 12, 0);
+      ctx.restore();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(cols[1], rows[1] - r + 8);
+      ctx.lineTo(cols[1] - 3.5, rows[1] - r + 2);
+      ctx.lineTo(cols[1] + 3.5, rows[1] - r + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // 6. Vertical Speed Indicator (VSI)
+      drawDialBezel(ctx, cols[2], rows[1], r, 'VSI');
+      drawDialTicks(ctx, cols[2], rows[1], r - 3, 8, Math.PI * 0.25, Math.PI * 1.5);
+      const vsiNorm = clamp(state.vsiFpm / 2000, -1, 1);
+      drawDialNeedle(ctx, cols[2], rows[1], Math.PI + vsiNorm * Math.PI * 0.72, r - 7);
+
+      // Center RPM Tachometer & Mechanical Engine/Flaps Column
+      drawDialBezel(ctx, 276, 46, 26, 'RPM');
+      drawDialTicks(ctx, 276, 46, 23, 8, Math.PI * 0.75, Math.PI * 1.45);
+      drawDialNeedle(ctx, 276, 46, Math.PI * 0.75 + (0.2 + state.throttle * 0.8) * Math.PI * 1.4, 19, '#fbbf24');
+
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(244, 84, 66, 76);
+      ctx.strokeStyle = '#52525b';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(244, 84, 66, 76);
+      ctx.fillStyle = '#ef4444';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('COM 118.4', 249, 98);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillText('NAV 113.8', 249, 113);
+      ctx.fillStyle = '#d6d3d1';
+      ctx.fillText(`FLP ${Math.round(state.flaps * 30)}°`, 249, 131);
+      ctx.fillStyle = weapons?.turretMode === 'auto' ? '#4ade80' : '#38bdf8';
+      ctx.fillText(`GUN ${weapons?.turretMode === 'auto' ? 'AUTO' : 'MAN'}`, 249, 148);
+
+      // Right Moving Map GPS Unit (beveled plastic bezel)
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(320, 10, 182, 148);
+      ctx.strokeStyle = '#52525b';
+      ctx.strokeRect(320, 10, 182, 148);
+      drawMiniRadar(ctx, 388, 84, 62, state, targetAirfield, weapons, waypoint, ambient, carrier, true);
+      ctx.fillStyle = '#e7e5e4';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`HDG ${formatHeadingDeg(state.headingDeg)}°`, 454, 28);
+      ctx.fillStyle = '#86efac';
+      ctx.fillText(`${Math.round(state.aglFeet)}`, 454, 52);
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '700 7px ui-monospace, monospace';
+      ctx.fillText('AGL FT', 454, 63);
+      if (waypoint) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '700 8px ui-monospace, monospace';
+        ctx.fillText(waypoint.label, 454, 118);
+        ctx.fillText(`${waypoint.distNm.toFixed(1)} NM`, 454, 132);
+      }
+
+      panelCanvas.texture.needsUpdate = true;
+    },
+    dispose(): void {
+      disposeObjectTree(group);
+      panelCanvas.texture.dispose();
+    },
+  };
+}
+
+function addMfdWithBezel(
+  parent: THREE.Object3D,
+  screenMat: THREE.Material,
+  bezelMat: THREE.Material,
+  buttonMat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  rx: number,
+  ry: number,
+): void {
+  const mfd = new THREE.Group();
+  mfd.position.set(x, y, z);
+  mfd.rotation.x = rx;
+  mfd.rotation.y = ry;
+  parent.add(mfd);
+
+  addPart(mfd, new THREE.BoxGeometry(0.25, 0.25, 0.022), bezelMat, 0, 0, -0.014);
+  addPart(mfd, new THREE.PlaneGeometry(0.205, 0.205), screenMat, 0, 0, 0.001);
+
+  const btnGeo = new THREE.BoxGeometry(0.015, 0.015, 0.01);
+  for (let i = -2; i <= 2; i++) {
+    const off = i * 0.038;
+    addPart(mfd, btnGeo, buttonMat, off, 0.114, -0.002);
+    addPart(mfd, btnGeo, buttonMat, off, -0.114, -0.002);
+    addPart(mfd, btnGeo, buttonMat, -0.114, off, -0.002);
+    addPart(mfd, btnGeo, buttonMat, 0.114, off, -0.002);
+  }
+}
+
+export function createJetCockpit(): CockpitInterior {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  // Modern F-16 stealth composite + titanium canopy optics + tactical alert colors
+  const compositeMat = new THREE.MeshLambertMaterial({ color: 0x0c1118 });
+  const consoleMat = new THREE.MeshLambertMaterial({ color: 0x161f2c });
+  const titaniumMat = new THREE.MeshLambertMaterial({ color: 0x3b495e });
+  const osbButtonMat = new THREE.MeshLambertMaterial({ color: 0x2b394d });
+  const gripMat = new THREE.MeshLambertMaterial({ color: 0x090c11 });
+  const mirrorMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+  const ejectYellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+  const rwrEyebrowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const hudLensMat = new THREE.MeshBasicMaterial({
+    color: 0x22c55e,
+    transparent: true,
+    opacity: 0.35,
+  });
+
+  // Narrow reclined fighter cockpit tub, sloping wrap-around side consoles & high sill rails
+  addPart(group, new THREE.BoxGeometry(0.76, 0.08, 1.35), compositeMat, 0, 0.14, -2.95);
+  addPart(group, new THREE.BoxGeometry(0.19, 0.24, 1.3), consoleMat, -0.30, 0.36, -2.95, 0, 0, 0.14);
+  addPart(group, new THREE.BoxGeometry(0.19, 0.24, 1.3), consoleMat, 0.30, 0.36, -2.95, 0, 0, -0.14);
+  addPart(group, new THREE.BoxGeometry(0.055, 0.05, 1.55), titaniumMat, -0.39, 0.56, -2.92);
+  addPart(group, new THREE.BoxGeometry(0.055, 0.05, 1.55), titaniumMat, 0.39, 0.56, -2.92);
+
+  // Sloped stealth glare shield, protruding nose cowl & center cockpit bulkhead
+  addPart(group, new THREE.BoxGeometry(0.78, 0.40, 0.12), compositeMat, 0, 0.42, -3.44);
+  addPart(group, new THREE.BoxGeometry(0.74, 0.042, 0.22), compositeMat, 0, 0.635, -3.42, -0.06, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.84, 0.26, 1.35), consoleMat, 0, 0.36, -4.18, -0.18, 0, 0);
+
+  // Frameless bubble canopy arch behind head + dual upper corner fighter rearview mirrors (NO center windshield post!)
+  addPart(group, new THREE.BoxGeometry(0.04, 0.48, 0.055), titaniumMat, -0.40, 0.76, -2.26, -0.25, 0, 0.18);
+  addPart(group, new THREE.BoxGeometry(0.04, 0.48, 0.055), titaniumMat, 0.40, 0.76, -2.26, -0.25, 0, -0.18);
+  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.00, -2.28);
+
+  for (const side of [-1, 1]) {
+    const mirror = new THREE.Group();
+    mirror.position.set(side * 0.33, 0.93, -3.22);
+    mirror.rotation.y = side * -0.35;
+    mirror.rotation.z = side * -0.14;
+    addPart(mirror, new THREE.BoxGeometry(0.085, 0.042, 0.025), compositeMat, 0, 0, 0);
+    addPart(mirror, new THREE.BoxGeometry(0.072, 0.032, 0.008), mirrorMat, 0, 0, 0.012);
+    addPart(mirror, new THREE.BoxGeometry(0.015, 0.045, 0.015), titaniumMat, side * 0.03, -0.03, -0.01);
+    group.add(mirror);
+  }
+
+  // Sculpted wide-angle F-16 HUD projector cradle, glowing collimator lens & dual titanium brackets
+  addPart(group, new THREE.BoxGeometry(0.28, 0.055, 0.18), compositeMat, 0, 0.65, -3.35);
+  addPart(group, new THREE.CircleGeometry(0.08, 20), hudLensMat, 0, 0.68, -3.34, -Math.PI / 2, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.02, 0.24, 0.12), titaniumMat, -0.175, 0.79, -3.32, -0.28, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.02, 0.24, 0.12), titaniumMat, 0.175, 0.79, -3.32, -0.28, 0, 0);
+
+  // RWR / Master Caution angled eyebrow warning bars flanking HUD base
+  addPart(group, new THREE.BoxGeometry(0.11, 0.024, 0.035), rwrEyebrowMat, -0.22, 0.64, -3.31, -0.35, 0.15, 0);
+  addPart(group, new THREE.BoxGeometry(0.11, 0.024, 0.035), rwrEyebrowMat, 0.22, 0.64, -3.31, -0.35, -0.15, 0);
+
+  // Protruding Up-Front Controller (ICP) keypad block beneath HUD
+  addPart(group, new THREE.BoxGeometry(0.165, 0.135, 0.075), compositeMat, 0, 0.56, -3.34, -0.14, 0, 0);
+
+  // Yellow-and-black ejection seat handle peeking at lower center
+  addPart(group, new THREE.BoxGeometry(0.075, 0.018, 0.02), ejectYellowMat, 0, 0.405, -3.20);
+  addPart(group, new THREE.BoxGeometry(0.025, 0.02, 0.022), gripMat, 0, 0.405, -3.198);
+
+  // Visible HOTAS right-hand side stick & left-hand AB slide throttle in lower viewport corners
+  const stickPivot = new THREE.Group();
+  stickPivot.position.set(0.25, 0.49, -2.97);
+  addPart(stickPivot, new THREE.CylinderGeometry(0.017, 0.022, 0.15, 8), gripMat, 0, 0.07, 0);
+  addPart(stickPivot, new THREE.BoxGeometry(0.04, 0.055, 0.05), gripMat, 0, 0.135, 0.004);
+  addPart(stickPivot, new THREE.BoxGeometry(0.016, 0.016, 0.016), accentMat, 0, 0.16, -0.016);
+  group.add(stickPivot);
+
+  const throttlePivot = new THREE.Group();
+  throttlePivot.position.set(-0.26, 0.515, -2.98);
+  addPart(throttlePivot, new THREE.CylinderGeometry(0.014, 0.016, 0.08, 8), titaniumMat, 0, 0.02, 0);
+  addPart(throttlePivot, new THREE.BoxGeometry(0.075, 0.046, 0.085), gripMat, 0.008, 0.055, 0);
+  group.add(throttlePivot);
+
+  // Dynamic fighter display canvases: Holographic HUD + DED Up-Front Controller + 2 Angled OSB MFDs
+  const hudGlassCanvas = makePanelCanvas(256, 256);
+  const icpCanvas = makePanelCanvas(256, 128);
+  const leftMfdCanvas = makePanelCanvas(256, 256);
+  const rightMfdCanvas = makePanelCanvas(256, 256);
+
+  const hudGlassMat = new THREE.MeshBasicMaterial({
+    map: hudGlassCanvas.texture,
+    transparent: true,
+    opacity: 0.94,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const icpMat = new THREE.MeshBasicMaterial({ map: icpCanvas.texture });
+  const leftMfdMat = new THREE.MeshBasicMaterial({ map: leftMfdCanvas.texture });
+  const rightMfdMat = new THREE.MeshBasicMaterial({ map: rightMfdCanvas.texture });
+
+  addPart(group, new THREE.PlaneGeometry(0.32, 0.27), hudGlassMat, 0, 0.79, -3.31, -0.28, 0, 0);
+  addPart(group, new THREE.PlaneGeometry(0.145, 0.095), icpMat, 0, 0.575, -3.298, -0.14, 0, 0);
+  addMfdWithBezel(group, leftMfdMat, titaniumMat, osbButtonMat, -0.225, 0.46, -3.32, -0.1, 0.15);
+  addMfdWithBezel(group, rightMfdMat, titaniumMat, osbButtonMat, 0.225, 0.46, -3.32, -0.1, -0.15);
+
+  let lastDrawAt = -Infinity;
+
+  return {
+    group,
+    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier): void {
+      if (!group.visible) return;
+
+      const pitchIn = input?.pitch ?? 0;
+      const rollIn = input?.roll ?? 0;
+      stickPivot.rotation.x = pitchIn * 0.25;
+      stickPivot.rotation.z = -rollIn * 0.3;
+      throttlePivot.position.z = -2.94 - state.throttle * 0.10;
+
+      const threatActive = Boolean(weapons && (weapons.missileWarning || weapons.ciwsWarning));
+      if (threatActive) {
+        const blink = ((nowMs / 180) | 0) % 2 === 0;
+        rwrEyebrowMat.color.setHex(blink ? 0xef4444 : 0x7f1d1d);
+      } else if (state.afterburner) {
+        rwrEyebrowMat.color.setHex(0xf59e0b);
+      } else {
+        rwrEyebrowMat.color.setHex(0x166534);
+      }
+
+      const intervalMs = simpleGraphics ? 42 : 16;
+      if (nowMs - lastDrawAt < intervalMs) return;
+      lastDrawAt = nowMs;
+
+      // 1. Wide-Angle Green F-16 HUD Combiner Glass
       const hCtx = hudGlassCanvas.ctx;
       if (hCtx) {
-      hCtx.clearRect(0, 0, 256, 256);
+        hCtx.clearRect(0, 0, 256, 256);
 
-      // Pitch ladder + horizon line rotated with bank
-      hCtx.save();
-      hCtx.translate(128, 128);
-      hCtx.rotate((-state.rollDeg * Math.PI) / 180);
-      hCtx.translate(0, clamp(state.pitchDeg * 2.2, -90, 90));
-      hCtx.strokeStyle = 'rgba(74, 222, 128, 0.9)';
-      hCtx.lineWidth = 2;
-      hCtx.beginPath();
-      hCtx.moveTo(-84, 0);
-      hCtx.lineTo(-20, 0);
-      hCtx.moveTo(20, 0);
-      hCtx.lineTo(84, 0);
-      hCtx.stroke();
-
-      hCtx.lineWidth = 1.4;
-      for (const deg of [-15, 15, 30]) {
-        const y = -deg * 2.2;
-        if (deg < 0) hCtx.setLineDash([5, 4]);
-        else hCtx.setLineDash([]);
+        hCtx.save();
+        hCtx.translate(128, 128);
+        hCtx.rotate((-state.rollDeg * Math.PI) / 180);
+        hCtx.translate(0, clamp(state.pitchDeg * 2.2, -90, 90));
+        hCtx.strokeStyle = 'rgba(74, 222, 128, 0.92)';
+        hCtx.lineWidth = 2;
         hCtx.beginPath();
-        hCtx.moveTo(-42, y);
-        hCtx.lineTo(-18, y);
-        hCtx.moveTo(18, y);
-        hCtx.lineTo(42, y);
+        hCtx.moveTo(-88, 0);
+        hCtx.lineTo(-22, 0);
+        hCtx.moveTo(22, 0);
+        hCtx.lineTo(88, 0);
         hCtx.stroke();
+
+        hCtx.lineWidth = 1.4;
+        for (const deg of [-15, 15, 30]) {
+          const y = -deg * 2.2;
+          hCtx.setLineDash(deg < 0 ? [5, 4] : []);
+          hCtx.beginPath();
+          hCtx.moveTo(-44, y);
+          hCtx.lineTo(-18, y);
+          hCtx.moveTo(18, y);
+          hCtx.lineTo(44, y);
+          hCtx.stroke();
+        }
+        hCtx.setLineDash([]);
+        hCtx.restore();
+
+        // FPM velocity vector & gun boresight cross
+        const fpmY = clamp(128 + state.aoaDeg * 2.2, 68, 192);
+        hCtx.strokeStyle = 'rgba(74, 222, 128, 0.95)';
+        hCtx.lineWidth = 1.6;
+        hCtx.beginPath();
+        hCtx.arc(128, fpmY, 10, 0, Math.PI * 2);
+        hCtx.moveTo(110, fpmY);
+        hCtx.lineTo(118, fpmY);
+        hCtx.moveTo(138, fpmY);
+        hCtx.lineTo(146, fpmY);
+        hCtx.moveTo(128, fpmY - 17);
+        hCtx.lineTo(128, fpmY - 10);
+        hCtx.stroke();
+
+        hCtx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+        hCtx.lineWidth = 1.5;
+        hCtx.strokeRect(10, 112, 46, 24);
+        hCtx.strokeRect(200, 112, 46, 24);
+        hCtx.fillStyle = '#4ade80';
+        hCtx.font = '700 14px ui-monospace, monospace';
+        hCtx.textAlign = 'center';
+        hCtx.textBaseline = 'middle';
+        hCtx.fillText(String(Math.round(state.airspeedKnots)), 33, 124);
+        hCtx.fillText(String(Math.round(state.altitudeFeet)), 223, 124);
+
+        hCtx.font = '700 12px ui-monospace, monospace';
+        hCtx.fillText(`${formatHeadingDeg(state.headingDeg)}°`, 128, 22);
+        hCtx.fillText(`M${state.mach.toFixed(2)}  ${state.gForce.toFixed(1)}G`, 128, 232);
+        if (state.afterburner) {
+          hCtx.fillStyle = '#fbbf24';
+          hCtx.fillText('AB', 33, 150);
+        }
+        if (weapons?.lockedTargetId) {
+          hCtx.fillStyle = weapons.lockStrength >= 0.98 ? '#f87171' : '#fbbf24';
+          hCtx.fillText(weapons.lockStrength >= 0.98 ? 'SHOOT' : 'TRK', 223, 150);
+        }
+        hudGlassCanvas.texture.needsUpdate = true;
       }
-      hCtx.setLineDash([]);
-      hCtx.restore();
 
-      // Fixed F-16 waterline & boresight reticle
-      hCtx.strokeStyle = 'rgba(74, 222, 128, 0.9)';
-      hCtx.lineWidth = 1.6;
-      hCtx.beginPath();
-      hCtx.arc(128, 140, 14, 0, Math.PI * 2);
-      hCtx.moveTo(106, 140);
-      hCtx.lineTo(118, 140);
-      hCtx.moveTo(138, 140);
-      hCtx.lineTo(150, 140);
-      hCtx.moveTo(128, 118);
-      hCtx.lineTo(128, 128);
-      hCtx.stroke();
+      // 2. Center ICP / DED Emerald Readout
+      const iCtx = icpCanvas.ctx;
+      if (iCtx) {
+        iCtx.fillStyle = '#031209';
+        iCtx.fillRect(0, 0, 256, 128);
+        iCtx.strokeStyle = '#166534';
+        iCtx.lineWidth = 3;
+        iCtx.strokeRect(4, 4, 248, 120);
 
-      // Speed & Alt boxes
-      hCtx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
-      hCtx.lineWidth = 1.5;
-      hCtx.strokeRect(10, 112, 46, 24);
-      hCtx.strokeRect(200, 112, 46, 24);
-      hCtx.fillStyle = '#4ade80';
-      hCtx.font = '700 14px ui-monospace, monospace';
-      hCtx.textAlign = 'center';
-      hCtx.textBaseline = 'middle';
-      hCtx.fillText(String(Math.round(state.airspeedKnots)), 33, 124);
-      hCtx.fillText(String(Math.round(state.altitudeFeet)), 223, 124);
+        iCtx.fillStyle = '#4ade80';
+        iCtx.font = '700 20px ui-monospace, monospace';
+        iCtx.textAlign = 'left';
+        const ammoStr = weapons
+          ? weapons.unlimitedAmmo
+            ? 'AIM9 UNL'
+            : `AIM9 x${weapons.ammoRemaining}`
+          : 'NAV';
+        iCtx.fillText(`A-A  ${ammoStr}`, 16, 34);
+        iCtx.fillStyle = weapons?.turretMode === 'auto' ? '#67e8f9' : '#4ade80';
+        iCtx.fillText(`GUN  ${weapons?.turretMode === 'auto' ? 'AUTO' : 'MANUAL'}`, 16, 66);
 
-      hCtx.font = '700 12px ui-monospace, monospace';
-      hCtx.fillText(`${formatHeadingDeg(state.headingDeg)}°`, 128, 22);
-      hCtx.fillText(`M${state.mach.toFixed(2)}  ${state.gForce.toFixed(1)}G`, 128, 232);
-      if (state.afterburner) {
-        hCtx.fillStyle = '#fbbf24';
-        hCtx.fillText('AB', 33, 150);
-      }
-      hudGlassCanvas.texture.needsUpdate = true;
+        iCtx.fillStyle = threatActive ? '#f87171' : '#4ade80';
+        iCtx.fillText(
+          threatActive ? '!! RWR THREAT !!' : waypoint ? `STPT ${waypoint.label}` : `TAC ${targetAirfield.id}`,
+          16,
+          102,
+        );
+        icpCanvas.texture.needsUpdate = true;
       }
 
-      // 2. Left MFD (ADI + AIM-9 Stores + Engine)
+      // 3. Left MFD: Stores Management (SMS) & Engine Nozzle Bars (No duplicate sky-horizon box!)
       const lCtx = leftMfdCanvas.ctx;
       if (lCtx) {
-      lCtx.fillStyle = '#060c14';
-      lCtx.fillRect(0, 0, 256, 256);
-      drawMiniHorizon(lCtx, 18, 16, 220, 126, state.pitchDeg, state.rollDeg);
+        lCtx.fillStyle = '#040a10';
+        lCtx.fillRect(0, 0, 256, 256);
 
-      lCtx.fillStyle = '#0f172a';
-      lCtx.fillRect(14, 154, 228, 88);
-      lCtx.fillStyle = '#4ade80';
-      lCtx.font = '700 12px ui-monospace, monospace';
-      lCtx.textAlign = 'left';
-      lCtx.fillText(`THR ${Math.round(state.throttle * 100)}% ${state.afterburner ? 'AB' : 'MIL'}`, 24, 174);
-      lCtx.fillStyle = '#67e8f9';
-      lCtx.fillText(`AOA ${state.aoaDeg.toFixed(1)}°`, 24, 196);
-      if (weapons) {
-        lCtx.fillStyle = weapons.lockedTargetId ? '#ef4444' : '#4ade80';
-        lCtx.fillText(
-          weapons.lockedTargetId ? `LOCK: ${weapons.lockedTargetId.toUpperCase()}` : `AIM-9 READY · KILLS ${weapons.kills}`,
-          24,
-          220,
-        );
-      }
-      leftMfdCanvas.texture.needsUpdate = true;
+        lCtx.fillStyle = '#4ade80';
+        lCtx.font = '700 12px ui-monospace, monospace';
+        lCtx.textAlign = 'center';
+        lCtx.fillText('SMS / ENGINE', 128, 22);
+
+        // Delta F-16 planform wireframe & live missile station markers
+        lCtx.strokeStyle = '#334155';
+        lCtx.lineWidth = 2;
+        lCtx.beginPath();
+        lCtx.moveTo(92, 38);
+        lCtx.lineTo(92, 128);
+        lCtx.moveTo(32, 108);
+        lCtx.lineTo(92, 66);
+        lCtx.lineTo(152, 108);
+        lCtx.closePath();
+        lCtx.stroke();
+
+        const stationCoords: readonly [number, number][] = [
+          [30, 108],
+          [154, 108],
+          [52, 108],
+          [132, 108],
+          [70, 104],
+          [114, 104],
+        ];
+        for (let i = 0; i < stationCoords.length; i++) {
+          const [sx, sy] = stationCoords[i];
+          const armed = !weapons || weapons.unlimitedAmmo || Boolean(weapons.ammoMask[i]);
+          lCtx.fillStyle = armed ? '#4ade80' : '#334155';
+          lCtx.fillRect(sx - 4, sy - 6, 8, 12);
+        }
+        // Dorsal turret diamond on fuselage spine
+        lCtx.fillStyle = weapons?.turretFiring ? '#facc15' : weapons?.turretMode === 'auto' ? '#67e8f9' : '#94a3b8';
+        lCtx.beginPath();
+        lCtx.arc(92, 82, 5.5, 0, Math.PI * 2);
+        lCtx.fill();
+
+        // Engine RPM / Nozzle vertical bars on right half
+        const thrFrac = clamp(state.throttle, 0, 1);
+        lCtx.fillStyle = '#0f172a';
+        lCtx.fillRect(178, 44, 24, 96);
+        lCtx.fillRect(212, 44, 24, 96);
+        lCtx.fillStyle = state.afterburner ? '#f59e0b' : '#4ade80';
+        lCtx.fillRect(180, 138 - thrFrac * 90, 20, thrFrac * 90);
+        lCtx.fillStyle = '#38bdf8';
+        const gFrac = clamp(Math.abs(state.gForce) / 9, 0, 1);
+        lCtx.fillRect(214, 138 - gFrac * 90, 20, gFrac * 90);
+
+        lCtx.fillStyle = '#94a3b8';
+        lCtx.font = '700 10px ui-monospace, monospace';
+        lCtx.fillText('RPM', 190, 152);
+        lCtx.fillText('G-LD', 224, 152);
+
+        lCtx.fillStyle = '#0b1522';
+        lCtx.fillRect(14, 168, 228, 74);
+        lCtx.textAlign = 'left';
+        lCtx.font = '700 13px ui-monospace, monospace';
+        lCtx.fillStyle = state.afterburner ? '#fbbf24' : '#4ade80';
+        lCtx.fillText(`THR ${Math.round(state.throttle * 100)}% ${state.afterburner ? 'AB' : 'MIL'}`, 24, 190);
+        lCtx.fillStyle = '#67e8f9';
+        lCtx.fillText(`AOA ${state.aoaDeg.toFixed(1)}°  SPLASH ${weapons?.kills ?? 0}`, 24, 212);
+        if (weapons) {
+          lCtx.fillStyle = weapons.lockedTargetId ? '#ef4444' : '#4ade80';
+          lCtx.fillText(
+            weapons.lockedTargetId
+              ? `TGT LOCK: ${weapons.lockedTargetId.toUpperCase()}`
+              : `TURRET: ${weapons.turretMode.toUpperCase()}`,
+            24,
+            232,
+          );
+        }
+        leftMfdCanvas.texture.needsUpdate = true;
       }
 
-      // 3. Right MFD (Tactical Radar)
+      // 4. Right MFD: FCR / HSD Tactical Scope
       const rCtx = rightMfdCanvas.ctx;
       if (rCtx) {
-      rCtx.fillStyle = '#060c14';
-      rCtx.fillRect(0, 0, 256, 256);
-      drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint, ambient, carrier);
-      rCtx.fillStyle = '#67e8f9';
-      rCtx.font = '700 11px ui-monospace, monospace';
-      rCtx.textAlign = 'center';
-      rCtx.fillText(waypoint ? `${waypoint.label} · ${waypoint.distNm.toFixed(1)} NM` : `RADAR · ${targetAirfield.id}`, 128, 240);
-      rightMfdCanvas.texture.needsUpdate = true;
+        rCtx.fillStyle = '#040a10';
+        rCtx.fillRect(0, 0, 256, 256);
+        drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint, ambient, carrier);
+        rCtx.fillStyle = '#4ade80';
+        rCtx.font = '700 11px ui-monospace, monospace';
+        rCtx.textAlign = 'center';
+        rCtx.fillText(
+          waypoint ? `HSD · ${waypoint.label} ${waypoint.distNm.toFixed(1)}NM` : `FCR · ${targetAirfield.id}`,
+          128,
+          240,
+        );
+        rightMfdCanvas.texture.needsUpdate = true;
       }
     },
     dispose(): void {
       disposeObjectTree(group);
       hudGlassCanvas.texture.dispose();
+      icpCanvas.texture.dispose();
       leftMfdCanvas.texture.dispose();
       rightMfdCanvas.texture.dispose();
     },

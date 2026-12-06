@@ -1,15 +1,56 @@
 import * as THREE from 'three';
 import { getAircraftDef } from './aircraft';
 import type { AmbientState } from './ambient';
+import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import { clamp } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
+import { getTerrainHeight } from './terrain';
 import type { ProceduralTextures } from './textures';
-import { MAX_ACTIVE_MISSILES, type TargetEntity, type WeaponEvent, type WeaponSystemState } from './weapons';
+import {
+  MAX_ACTIVE_MISSILES,
+  type MissileState,
+  type TargetEntity,
+  type TargetKind,
+  type TracerRound,
+  type WeaponEvent,
+  type WeaponSystemState,
+} from './weapons';
 
 const MAX_PUFFS = 960;
 const MAX_EXPLOSIONS = 12;
+const MAX_ENEMY_MISSILES = 8;
+const MAX_CIWS_TRACERS = 96;
+const MAX_PLAYER_BULLETS = 96;
 const _tmpVec = new THREE.Vector3();
+const _tracerDir = new THREE.Vector3();
+const _tracerQuat = new THREE.Quaternion();
+const _negZ = new THREE.Vector3(0, 0, -1);
+const _tracerDummy = new THREE.Object3D();
+
+function syncTracerInstancedMesh(
+  mesh: THREE.InstancedMesh,
+  tracers: readonly TracerRound[],
+  maxCount: number,
+): void {
+  const count = Math.min(maxCount, tracers.length);
+  mesh.count = count;
+  for (let i = 0; i < count; i++) {
+    const tr = tracers[i];
+    _tracerDummy.position.copy(tr.position);
+    if (tr.velocity.lengthSq() > 1) {
+      _tracerDir.copy(tr.velocity).normalize();
+      _tracerQuat.setFromUnitVectors(_negZ, _tracerDir);
+      _tracerDummy.quaternion.copy(_tracerQuat);
+    }
+    _tracerDummy.scale.set(1, 1, 1);
+    _tracerDummy.updateMatrix();
+    mesh.setMatrixAt(i, _tracerDummy.matrix);
+  }
+  if (count > 0) {
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+}
 
 interface PuffSlot {
   x: number;
@@ -55,9 +96,9 @@ interface MissileVisualSlot {
 
 interface TargetVisualSlot {
   id: string;
-  kind: 'drone' | 'barge';
+  kind: Exclude<TargetKind, 'carrier'>;
   root: THREE.Group;
-  prop?: THREE.Object3D;
+  spinner?: THREE.Object3D;
   smokeAcc: number;
 }
 
@@ -79,6 +120,7 @@ interface EffectsManager {
     elapsed: number,
     env?: EffectsEnvParams,
     ambient?: AmbientState,
+    carrier?: CarrierState,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -190,21 +232,46 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   });
   haloMat.color.setRGB(4.5, 2.4, 0.7);
 
+  const samBandMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45, metalness: 0.25 });
   const sidewinderGeos = createSidewinderGeometries();
-  const missileSlots: MissileVisualSlot[] = [];
-  for (let i = 0; i < MAX_ACTIVE_MISSILES; i++) {
-    const mGroup = createSidewinderVisual(missileBodyMat, missileDarkMat, missileBandMat, sidewinderGeos);
-    const plume = new THREE.Group();
-    plume.position.set(0, 0, 1.2);
-    plume.add(new THREE.Mesh(plumeOuterGeo, plumeOuterMat), new THREE.Mesh(plumeInnerGeo, plumeInnerMat));
-    const halo = new THREE.Sprite(haloMat);
-    halo.scale.setScalar(2.4);
-    plume.add(halo);
-    mGroup.add(plume);
-    mGroup.visible = false;
-    root.add(mGroup);
-    missileSlots.push({ root: mGroup, plume, halo });
+
+  function createMissileSlotPool(count: number, bandMat: THREE.Material, scale = 1): MissileVisualSlot[] {
+    const slots: MissileVisualSlot[] = [];
+    for (let i = 0; i < count; i++) {
+      const mGroup = createSidewinderVisual(missileBodyMat, missileDarkMat, bandMat, sidewinderGeos);
+      if (scale !== 1) mGroup.scale.setScalar(scale);
+      const plume = new THREE.Group();
+      plume.position.set(0, 0, 1.2);
+      plume.add(new THREE.Mesh(plumeOuterGeo, plumeOuterMat), new THREE.Mesh(plumeInnerGeo, plumeInnerMat));
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.setScalar(2.4);
+      plume.add(halo);
+      mGroup.add(plume);
+      mGroup.visible = false;
+      root.add(mGroup);
+      slots.push({ root: mGroup, plume, halo });
+    }
+    return slots;
   }
+
+  const missileSlots = createMissileSlotPool(MAX_ACTIVE_MISSILES, missileBandMat);
+  const enemyMissileSlots = createMissileSlotPool(MAX_ENEMY_MISSILES, samBandMat, 1.25);
+
+  const tracerGeo = new THREE.BoxGeometry(0.22, 0.22, 13.0);
+  const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  tracerMat.color.setRGB(6.5, 4.2, 0.9);
+  const tracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, MAX_CIWS_TRACERS);
+  tracerMesh.frustumCulled = false;
+  tracerMesh.count = 0;
+  root.add(tracerMesh);
+
+  const playerBulletGeo = new THREE.BoxGeometry(0.24, 0.24, 14.5);
+  const playerBulletMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+  playerBulletMat.color.setRGB(2.4, 5.2, 6.2);
+  const playerBulletMesh = new THREE.InstancedMesh(playerBulletGeo, playerBulletMat, MAX_PLAYER_BULLETS);
+  playerBulletMesh.frustumCulled = false;
+  playerBulletMesh.count = 0;
+  root.add(playerBulletMesh);
 
   const missileLight = new THREE.PointLight(0xff8c2b, 0, 85, 1.4);
   root.add(missileLight);
@@ -382,6 +449,11 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const droneBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff4500 });
   droneBeaconMat.color.setRGB(2.6, 0.85, 0.15);
 
+  const banditBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.55 });
+  const banditAccentMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.25 });
+  const banditGlowMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
+  banditGlowMat.color.setRGB(4.5, 1.8, 0.3);
+
   const bargeHullMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.55 });
   const bargeDeckMat = new THREE.MeshStandardMaterial({
     map: textures.targetDeck,
@@ -390,6 +462,21 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   });
   const bargeBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   bargeBeaconMat.color.setRGB(2.4, 1.6, 0.25);
+
+  const frigateHullMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.62, metalness: 0.45 });
+  const frigateSuperMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6, metalness: 0.38 });
+  const frigateDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.15 });
+  const frigateWakeMat = new THREE.MeshBasicMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  });
+
+  const radarPadMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.9, metalness: 0.08 });
+  const radarDishMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4, metalness: 0.55 });
+  const radarBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  radarBeaconMat.color.setRGB(3.2, 0.35, 0.25);
 
   const droneFuseGeo = new THREE.CylinderGeometry(0.42, 0.28, 5.4, 10);
   droneFuseGeo.rotateX(-Math.PI / 2);
@@ -402,11 +489,41 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const droneBeaconGeo = new THREE.SphereGeometry(0.22, 8, 8);
   const dronePropGeo = new THREE.BoxGeometry(1.6, 0.12, 0.05);
 
+  const banditFuseGeo = new THREE.CylinderGeometry(0.5, 0.38, 10.5, 10);
+  banditFuseGeo.rotateX(-Math.PI / 2);
+  const banditNoseGeo = new THREE.ConeGeometry(0.5, 2.4, 10);
+  banditNoseGeo.rotateX(-Math.PI / 2);
+  const banditWingGeo = new THREE.BoxGeometry(9.2, 0.14, 2.8);
+  const banditTailGeo = new THREE.BoxGeometry(0.14, 1.9, 1.6);
+  const banditCanopyGeo = new THREE.BoxGeometry(0.65, 0.45, 2.1);
+  const banditBurnerGeo = new THREE.CylinderGeometry(0.32, 0.26, 0.6, 8);
+  banditBurnerGeo.rotateX(-Math.PI / 2);
+
   const bargeHullGeo = new THREE.BoxGeometry(11, 2.2, 26);
   const bargeDeckGeo = new THREE.PlaneGeometry(10.2, 24.5);
   bargeDeckGeo.rotateX(-Math.PI / 2);
   const bargeTowerGeo = new THREE.BoxGeometry(4.2, 2.4, 3.6);
   const bargeBeaconGeo = new THREE.SphereGeometry(0.32, 8, 8);
+
+  const frigateHullGeo = new THREE.BoxGeometry(9.2, 4.6, 46);
+  const frigateBowGeo = new THREE.ConeGeometry(4.6, 10, 4);
+  frigateBowGeo.rotateY(Math.PI / 4);
+  frigateBowGeo.rotateX(-Math.PI / 2);
+  const frigateDeckGeo = new THREE.BoxGeometry(8.6, 0.4, 42);
+  const frigateBridgeGeo = new THREE.BoxGeometry(6.8, 5.4, 12);
+  const frigateMastGeo = new THREE.CylinderGeometry(0.25, 0.45, 6.2, 6);
+  const frigateRadarBarGeo = new THREE.BoxGeometry(3.4, 0.55, 0.4);
+  const frigateTurretGeo = new THREE.BoxGeometry(2.2, 1.4, 2.8);
+  const frigateBarrelGeo = new THREE.CylinderGeometry(0.12, 0.14, 3.2, 6);
+  frigateBarrelGeo.rotateX(-Math.PI / 2);
+  const frigateWakeGeo = new THREE.PlaneGeometry(8.8, 34);
+  frigateWakeGeo.rotateX(-Math.PI / 2);
+
+  const radarPadGeo = new THREE.BoxGeometry(14, 7.5, 14);
+  const radarShelterGeo = new THREE.BoxGeometry(4.5, 2.6, 5.2);
+  const radarTowerGeo = new THREE.CylinderGeometry(0.65, 1.15, 5.5, 8);
+  const radarDishGeo = new THREE.BoxGeometry(5.6, 2.2, 0.55);
+  const radarBeaconGeo = new THREE.SphereGeometry(0.45, 8, 8);
 
   const targetVisuals = new Map<string, TargetVisualSlot>();
 
@@ -442,7 +559,108 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       group.add(fuse, nose, wing, tipStripeL, tipStripeR, vTail, hTail, beacon, prop);
       root.add(group);
-      return { id: t.id, kind: t.kind, root: group, prop, smokeAcc: 0 };
+      return { id: t.id, kind: t.kind, root: group, spinner: prop, smokeAcc: 0 };
+    }
+
+    if (t.kind === 'bandit') {
+      const fuse = new THREE.Mesh(banditFuseGeo, banditBodyMat);
+      fuse.castShadow = true;
+
+      const nose = new THREE.Mesh(banditNoseGeo, banditAccentMat);
+      nose.position.set(0, 0, -6.4);
+
+      const wing = new THREE.Mesh(banditWingGeo, banditBodyMat);
+      wing.position.set(0, 0, 0.6);
+      wing.castShadow = true;
+
+      const canopy = new THREE.Mesh(banditCanopyGeo, droneDarkMat);
+      canopy.position.set(0, 0.55, -2.5);
+
+      const tailL = new THREE.Mesh(banditTailGeo, banditAccentMat);
+      tailL.position.set(-0.85, 1.0, 4.2);
+      tailL.rotation.z = 0.28;
+      const tailR = new THREE.Mesh(banditTailGeo, banditAccentMat);
+      tailR.position.set(0.85, 1.0, 4.2);
+      tailR.rotation.z = -0.28;
+
+      const burner = new THREE.Mesh(banditBurnerGeo, banditGlowMat);
+      burner.position.set(0, 0, 5.5);
+
+      group.add(fuse, nose, wing, canopy, tailL, tailR, burner);
+      root.add(group);
+      return { id: t.id, kind: t.kind, root: group, smokeAcc: 0 };
+    }
+
+    if (t.kind === 'frigate') {
+      const hull = new THREE.Mesh(frigateHullGeo, frigateHullMat);
+      hull.position.set(0, 2.1, 0);
+      hull.castShadow = true;
+      hull.receiveShadow = true;
+
+      const bow = new THREE.Mesh(frigateBowGeo, frigateHullMat);
+      bow.position.set(0, 2.1, -28);
+      bow.scale.set(1, 0.7, 1);
+
+      const deck = new THREE.Mesh(frigateDeckGeo, frigateDeckMat);
+      deck.position.set(0, 4.5, 0);
+      deck.receiveShadow = true;
+
+      const bridge = new THREE.Mesh(frigateBridgeGeo, frigateSuperMat);
+      bridge.position.set(0, 7.2, -3);
+      bridge.castShadow = true;
+
+      const mast = new THREE.Mesh(frigateMastGeo, frigateSuperMat);
+      mast.position.set(0, 12.8, -2);
+      const radarBar = new THREE.Mesh(frigateRadarBarGeo, droneStripeMat);
+      radarBar.position.set(0, 16.0, -2);
+
+      const turret = new THREE.Mesh(frigateTurretGeo, frigateSuperMat);
+      turret.position.set(0, 5.4, -14);
+      const barrel = new THREE.Mesh(frigateBarrelGeo, droneDarkMat);
+      barrel.position.set(0, 5.5, -16.4);
+      barrel.rotation.x = 0.14;
+
+      const wake = new THREE.Mesh(frigateWakeGeo, frigateWakeMat);
+      wake.position.set(0, 0.16, 40);
+
+      for (const [bx, bz] of [
+        [-4.0, -20],
+        [4.0, -20],
+        [0, 16.5],
+      ] as const) {
+        const b = new THREE.Mesh(bargeBeaconGeo, bx === 0 ? droneBeaconMat : bargeBeaconMat);
+        b.position.set(bx, bx === 0 ? 16.6 : 5.0, bz);
+        group.add(b);
+      }
+
+      group.add(hull, bow, deck, bridge, mast, radarBar, turret, barrel, wake);
+      root.add(group);
+      return { id: t.id, kind: t.kind, root: group, spinner: radarBar, smokeAcc: 0 };
+    }
+
+    if (t.kind === 'radar') {
+      const pad = new THREE.Mesh(radarPadGeo, radarPadMat);
+      pad.position.set(0, -7.2, 0);
+      pad.receiveShadow = true;
+
+      const shelter = new THREE.Mesh(radarShelterGeo, bargeHullMat);
+      shelter.position.set(-2.8, -2.2, 2.2);
+      shelter.castShadow = true;
+
+      const tower = new THREE.Mesh(radarTowerGeo, frigateSuperMat);
+      tower.position.set(1.6, -1.0, -1.2);
+      tower.castShadow = true;
+
+      const dishPivot = new THREE.Group();
+      dishPivot.position.set(1.6, 2.0, -1.2);
+      const dish = new THREE.Mesh(radarDishGeo, radarDishMat);
+      const beacon = new THREE.Mesh(radarBeaconGeo, radarBeaconMat);
+      beacon.position.set(0, 1.6, 0);
+      dishPivot.add(dish, beacon);
+
+      group.add(pad, shelter, tower, dishPivot);
+      root.add(group);
+      return { id: t.id, kind: t.kind, root: group, spinner: dishPivot, smokeAcc: 0 };
     }
 
     const hull = new THREE.Mesh(bargeHullGeo, bargeHullMat);
@@ -471,18 +689,21 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
     group.add(hull, deck, tower);
     root.add(group);
-    return { id: t.id, kind: t.kind, root: group, smokeAcc: 0 };
+    return { id: t.id, kind: 'barge', root: group, smokeAcc: 0 };
   }
 
   let shakeIntensity = 0;
   let shakeTime = 0;
   let wasOnGround = true;
+  let wasCrashed = false;
   let contrailAcc = 0;
   let airshowSmokeAcc = 0;
   let thermalWispAcc = 0;
   let missileSmokeAcc = 0;
+  let carrierDamageAcc = 0;
+  let crashSmokeAcc = 0;
 
-  function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number): void {
+  function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
     if (!slot) slot = explosions[0];
 
@@ -493,13 +714,13 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
     slot.core.position.copy(pos);
     slot.core.visible = !isWater;
-    slot.core.scale.setScalar(1.2);
+    slot.core.scale.setScalar(1.2 * scale);
     slot.coreMat.color.setRGB(8.2, 3.8, 1.0);
     slot.coreMat.opacity = 1;
 
     slot.ring.position.set(pos.x, isWater ? 0.25 : pos.y + 0.35, pos.z);
     slot.ring.visible = true;
-    slot.ring.scale.setScalar(1.5);
+    slot.ring.scale.setScalar(1.5 * scale);
     slot.ringMat.color.setHex(isWater ? 0xe0f2fe : 0xffedd5);
     slot.ringMat.opacity = 0.85;
 
@@ -556,11 +777,60 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     }
   }
 
+  function syncMissileSlots(
+    slots: readonly MissileVisualSlot[],
+    missiles: readonly MissileState[],
+    elapsed: number,
+    spawnSmokeThisFrame: boolean,
+  ): THREE.Vector3 | null {
+    let burningPos: THREE.Vector3 | null = null;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const m = missiles[i];
+      if (!m || !m.active) {
+        slot.root.visible = false;
+        continue;
+      }
+      slot.root.visible = true;
+      slot.root.position.copy(m.position);
+      slot.root.quaternion.copy(m.quaternion);
+
+      const burning = m.burnRemaining > 0;
+      slot.plume.visible = burning;
+      if (burning) {
+        const flicker = 0.85 + 0.25 * Math.sin(elapsed * 85 + i * 2.1);
+        slot.plume.scale.set(0.9 + 0.15 * flicker, 0.9 + 0.15 * flicker, 0.85 + 0.35 * flicker);
+        if (!burningPos) burningPos = m.position;
+
+        if (spawnSmokeThisFrame) {
+          _tmpVec.set(0, 0, 1.5).applyQuaternion(m.quaternion).add(m.position);
+          spawnPuff({
+            x: _tmpVec.x + (Math.random() - 0.5) * 0.25,
+            y: _tmpVec.y + (Math.random() - 0.5) * 0.25,
+            z: _tmpVec.z + (Math.random() - 0.5) * 0.25,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: 0.6 + Math.random() * 1.2,
+            vz: (Math.random() - 0.5) * 2.2,
+            life: 3.6 + Math.random() * 1.4,
+            startScale: 0.55,
+            endScale: 3.6,
+            startAlpha: 0.58,
+            c0: [0.95, 0.92, 0.88],
+            c1: [0.74, 0.77, 0.82],
+            drag: 2.2,
+            buoyancy: 0.9,
+          });
+        }
+      }
+    }
+    return burningPos;
+  }
+
   return {
     handleEvents(events, aircraftPos): void {
       for (const ev of events) {
         if (ev.type === 'launch') {
-          shakeIntensity = Math.max(shakeIntensity, 0.14);
+          shakeIntensity = Math.max(shakeIntensity, ev.hostile ? 0.04 : 0.14);
           for (let i = 0; i < 8; i++) {
             spawnPuff({
               x: ev.position.x - ev.direction.x * (1.2 + i * 0.4),
@@ -578,14 +848,63 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
               buoyancy: 1.2,
             });
           }
+        } else if (ev.type === 'turret-fire') {
+          spawnPuff({
+            x: ev.position.x + ev.direction.x * 0.4,
+            y: ev.position.y + ev.direction.y * 0.4,
+            z: ev.position.z + ev.direction.z * 0.4,
+            vx: ev.direction.x * 16 + (Math.random() - 0.5) * 3,
+            vy: ev.direction.y * 16 + (Math.random() - 0.5) * 3,
+            vz: ev.direction.z * 16 + (Math.random() - 0.5) * 3,
+            life: 0.28 + Math.random() * 0.14,
+            startScale: 0.35,
+            endScale: 1.25,
+            startAlpha: 0.48,
+            c0: [1.4, 1.25, 0.9],
+            c1: [0.7, 0.78, 0.85],
+            drag: 4.5,
+            buoyancy: 0.6,
+          });
         } else if (ev.type === 'impact') {
-          const dist = ev.position.distanceTo(aircraftPos);
-          triggerExplosion(ev.position, ev.kind === 'water', dist);
+          if (ev.kind === 'bullet-hit' && !ev.destroyed) {
+            for (let i = 0; i < 4; i++) {
+              spawnPuff({
+                x: ev.position.x + (Math.random() - 0.5) * 1.4,
+                y: ev.position.y + (Math.random() - 0.5) * 1.4,
+                z: ev.position.z + (Math.random() - 0.5) * 1.4,
+                vx: (Math.random() - 0.5) * 18,
+                vy: 3 + Math.random() * 12,
+                vz: (Math.random() - 0.5) * 18,
+                life: 0.32 + Math.random() * 0.22,
+                startScale: 0.75,
+                endScale: 2.2,
+                startAlpha: 0.85,
+                c0: i % 2 === 0 ? [3.2, 2.5, 1.5] : [2.8, 1.4, 0.4],
+                c1: [0.55, 0.5, 0.45],
+                drag: 3.2,
+                buoyancy: 0.5,
+              });
+            }
+          } else {
+            const dist = ev.position.distanceTo(aircraftPos);
+            const scale =
+              ev.kind === 'intercept'
+                ? 0.55
+                : ev.targetKind === 'carrier'
+                  ? ev.destroyed
+                    ? 1.9
+                    : 1.35
+                  : 1.0;
+            triggerExplosion(ev.position, ev.kind === 'water', dist, scale);
+            if (ev.kind === 'player') {
+              shakeIntensity = Math.max(shakeIntensity, 0.95);
+            }
+          }
         }
       }
     },
 
-    update(weapons, state, dt, elapsed, env, ambient): void {
+    update(weapons, state, dt, elapsed, env, ambient, carrier): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -594,53 +913,16 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       const simple = env?.simpleGraphics ?? false;
       const stepDt = dt > 0 ? dt : 0;
 
-      // Sync active missile meshes & spawn rocket smoke trail
-      let primaryBurning: THREE.Vector3 | null = null;
+      // Sync active player & carrier SAM missile meshes + rocket smoke trails
       const emitSmoke = stepDt > 0;
       missileSmokeAcc += stepDt;
       const smokeInterval = simple ? 1 / 32 : 1 / 90;
       const spawnSmokeThisFrame = emitSmoke && missileSmokeAcc >= smokeInterval;
       if (spawnSmokeThisFrame) missileSmokeAcc = 0;
 
-      for (let i = 0; i < MAX_ACTIVE_MISSILES; i++) {
-        const slot = missileSlots[i];
-        const m = weapons.missiles[i];
-        if (!m || !m.active) {
-          slot.root.visible = false;
-          continue;
-        }
-        slot.root.visible = true;
-        slot.root.position.copy(m.position);
-        slot.root.quaternion.copy(m.quaternion);
-
-        const burning = m.burnRemaining > 0;
-        slot.plume.visible = burning;
-        if (burning) {
-          const flicker = 0.85 + 0.25 * Math.sin(elapsed * 85 + i * 2.1);
-          slot.plume.scale.set(0.9 + 0.15 * flicker, 0.9 + 0.15 * flicker, 0.85 + 0.35 * flicker);
-          if (!primaryBurning) primaryBurning = m.position;
-
-          if (spawnSmokeThisFrame) {
-            _tmpVec.set(0, 0, 1.5).applyQuaternion(m.quaternion).add(m.position);
-            spawnPuff({
-              x: _tmpVec.x + (Math.random() - 0.5) * 0.25,
-              y: _tmpVec.y + (Math.random() - 0.5) * 0.25,
-              z: _tmpVec.z + (Math.random() - 0.5) * 0.25,
-              vx: (Math.random() - 0.5) * 2.2,
-              vy: 0.6 + Math.random() * 1.2,
-              vz: (Math.random() - 0.5) * 2.2,
-              life: 3.6 + Math.random() * 1.4,
-              startScale: 0.55,
-              endScale: 3.6,
-              startAlpha: 0.58,
-              c0: [0.95, 0.92, 0.88],
-              c1: [0.74, 0.77, 0.82],
-              drag: 2.2,
-              buoyancy: 0.9,
-            });
-          }
-        }
-      }
+      const primaryPlayerBurning = syncMissileSlots(missileSlots, weapons.missiles, elapsed, spawnSmokeThisFrame);
+      const primaryEnemyBurning = syncMissileSlots(enemyMissileSlots, weapons.enemyMissiles, elapsed, spawnSmokeThisFrame);
+      const primaryBurning = primaryPlayerBurning ?? primaryEnemyBurning;
 
       if (primaryBurning && !simple) {
         missileLight.position.copy(primaryBurning);
@@ -649,8 +931,13 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         missileLight.intensity = 0;
       }
 
-      // Sync target drones & naval barges
+      // Sync CIWS tracer bolts & player turret bullets
+      syncTracerInstancedMesh(tracerMesh, weapons.ciwsTracers, MAX_CIWS_TRACERS);
+      syncTracerInstancedMesh(playerBulletMesh, weapons.playerBullets, MAX_PLAYER_BULLETS);
+
+      // Sync target visuals (carrier is rendered by carrierVisuals.ts)
       for (const t of weapons.targets) {
+        if (t.kind === 'carrier') continue;
         let slot = targetVisuals.get(t.id);
         if (!slot) {
           slot = buildTargetSlot(t);
@@ -660,14 +947,16 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         if (!t.alive) continue;
 
         slot.root.position.copy(t.position);
-        if (t.kind === 'drone') {
+        if (t.kind === 'drone' || t.kind === 'bandit') {
           slot.root.rotation.y = -t.headingRad;
-          slot.root.rotation.z = t.angularSpeed > 0 ? -0.32 : 0.32;
-          if (slot.prop && stepDt > 0) {
-            slot.prop.rotation.z += 36 * stepDt;
+          slot.root.rotation.z = t.angularSpeed > 0 ? -0.35 : 0.35;
+          slot.root.rotation.x = 0;
+          if (slot.spinner && stepDt > 0) {
+            slot.spinner.rotation.z += 36 * stepDt;
           }
           slot.smokeAcc += stepDt;
-          if (slot.smokeAcc >= (simple ? 0.24 : 0.08)) {
+          const isBandit = t.kind === 'bandit';
+          if (slot.smokeAcc >= (simple ? 0.24 : isBandit ? 0.065 : 0.08)) {
             slot.smokeAcc = 0;
             spawnPuff({
               x: t.position.x,
@@ -676,19 +965,82 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
               vx: (Math.random() - 0.5) * 1.2,
               vy: 0.3,
               vz: (Math.random() - 0.5) * 1.2,
-              life: 3.0,
-              startScale: 0.55,
-              endScale: 2.2,
-              c0: [0.98, 0.98, 0.98],
+              life: isBandit ? 3.5 : 3.0,
+              startScale: isBandit ? 0.65 : 0.55,
+              endScale: isBandit ? 3.0 : 2.2,
+              c0: isBandit ? [0.95, 0.88, 0.82] : [0.98, 0.98, 0.98],
               c1: [0.8, 0.85, 0.9],
               drag: 1.5,
               buoyancy: 0.4,
             });
           }
+        } else if (t.kind === 'radar') {
+          slot.root.rotation.x = 0;
+          slot.root.rotation.y = 0;
+          slot.root.rotation.z = 0;
+          if (slot.spinner) {
+            slot.spinner.rotation.y = -t.headingRad;
+          }
         } else {
           slot.root.rotation.y = -t.headingRad;
           slot.root.rotation.z = 0.03 * Math.sin(elapsed * 1.6 + t.phase);
           slot.root.rotation.x = 0.02 * Math.cos(elapsed * 1.3 + t.phase);
+        }
+      }
+
+      // Damaged / sinking CVN-71 deck fire & smoke plumes
+      if (carrier && (carrier.hp < carrier.maxHp || (carrier.sunk && carrier.sinkProgress < 0.85)) && stepDt > 0) {
+        carrierDamageAcc += stepDt;
+        const dmgInterval = simple ? 0.22 : 0.09;
+        if (carrierDamageAcc >= dmgInterval) {
+          carrierDamageAcc = 0;
+          const damageLevel = carrier.maxHp - carrier.hp;
+          const yBase = CARRIER_DECK_Y + 1 - 26 * (carrier.sunk ? carrier.sinkProgress : 0);
+          spawnPuff({
+            x: carrier.position.x + (Math.random() - 0.5) * 28,
+            y: Math.max(1.5, yBase),
+            z: carrier.position.z + (Math.random() - 0.5) * 85,
+            vx: (Math.random() - 0.5) * 3,
+            vy: 6 + Math.random() * 5,
+            vz: (Math.random() - 0.5) * 3,
+            life: 4.5,
+            startScale: 2.5 + damageLevel * 0.8,
+            endScale: 12.0 + damageLevel * 3.0,
+            startAlpha: 0.78,
+            c0: damageLevel >= 2 ? [1.8, 0.65, 0.15] : [0.24, 0.22, 0.21],
+            c1: [0.09, 0.09, 0.1],
+            drag: 1.4,
+            buoyancy: 4.2,
+          });
+        }
+      }
+
+      // Crash fireball on transition & continuous wreck fire/smoke
+      if (!wasCrashed && state.crashed) {
+        const isWater = state.onGround && getTerrainHeight(state.position.x, state.position.z) <= 0 && !state.onCarrier;
+        triggerExplosion(state.position, isWater, 0, 1.35);
+      }
+      wasCrashed = state.crashed;
+      if (state.crashed && stepDt > 0) {
+        crashSmokeAcc += stepDt;
+        if (crashSmokeAcc >= (simple ? 0.18 : 0.08)) {
+          crashSmokeAcc = 0;
+          spawnPuff({
+            x: state.position.x + (Math.random() - 0.5) * 1.5,
+            y: state.position.y + 0.5,
+            z: state.position.z + (Math.random() - 0.5) * 1.5,
+            vx: (Math.random() - 0.5) * 2,
+            vy: 4 + Math.random() * 4,
+            vz: (Math.random() - 0.5) * 2,
+            life: 2.8,
+            startScale: 1.2,
+            endScale: 6.2,
+            startAlpha: 0.75,
+            c0: [1.4, 0.55, 0.15],
+            c1: [0.1, 0.1, 0.11],
+            drag: 1.8,
+            buoyancy: 3.5,
+          });
         }
       }
 
@@ -922,14 +1274,20 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       puffs.length = 0;
       puffOverwriteIdx = 0;
       puffsMesh.count = 0;
+      tracerMesh.count = 0;
+      playerBulletMesh.count = 0;
       shakeIntensity = 0;
       wasOnGround = true;
+      wasCrashed = false;
       contrailAcc = 0;
       airshowSmokeAcc = 0;
       thermalWispAcc = 0;
       missileSmokeAcc = 0;
+      carrierDamageAcc = 0;
+      crashSmokeAcc = 0;
       missileLight.intensity = 0;
       for (const s of missileSlots) s.root.visible = false;
+      for (const s of enemyMissileSlots) s.root.visible = false;
       for (const e of explosions) {
         e.active = false;
         e.core.visible = false;
@@ -942,41 +1300,84 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       scene.remove(root);
       disposeObjectTree(root);
       for (const g of Object.values(sidewinderGeos) as THREE.BufferGeometry[]) g.dispose();
-      droneFuseGeo.dispose();
-      droneNoseGeo.dispose();
-      droneWingGeo.dispose();
-      droneTipGeo.dispose();
-      droneVTailGeo.dispose();
-      droneHTailGeo.dispose();
-      droneBeaconGeo.dispose();
-      dronePropGeo.dispose();
-      bargeHullGeo.dispose();
-      bargeDeckGeo.dispose();
-      bargeTowerGeo.dispose();
-      bargeBeaconGeo.dispose();
-      missileBodyMat.dispose();
-      missileDarkMat.dispose();
-      missileBandMat.dispose();
-      plumeOuterGeo.dispose();
-      plumeOuterMat.dispose();
-      plumeInnerGeo.dispose();
-      plumeInnerMat.dispose();
-      haloMat.dispose();
-      puffGeo.dispose();
-      puffMat.dispose();
-      coreGeo.dispose();
-      ringGeo.dispose();
+      for (const g of [
+        droneFuseGeo,
+        droneNoseGeo,
+        droneWingGeo,
+        droneTipGeo,
+        droneVTailGeo,
+        droneHTailGeo,
+        droneBeaconGeo,
+        dronePropGeo,
+        banditFuseGeo,
+        banditNoseGeo,
+        banditWingGeo,
+        banditTailGeo,
+        banditCanopyGeo,
+        banditBurnerGeo,
+        bargeHullGeo,
+        bargeDeckGeo,
+        bargeTowerGeo,
+        bargeBeaconGeo,
+        frigateHullGeo,
+        frigateBowGeo,
+        frigateDeckGeo,
+        frigateBridgeGeo,
+        frigateMastGeo,
+        frigateRadarBarGeo,
+        frigateTurretGeo,
+        frigateBarrelGeo,
+        frigateWakeGeo,
+        radarPadGeo,
+        radarShelterGeo,
+        radarTowerGeo,
+        radarDishGeo,
+        radarBeaconGeo,
+        tracerGeo,
+        playerBulletGeo,
+        plumeOuterGeo,
+        plumeInnerGeo,
+        puffGeo,
+        coreGeo,
+        ringGeo,
+      ]) {
+        g.dispose();
+      }
+      for (const m of [
+        missileBodyMat,
+        missileDarkMat,
+        missileBandMat,
+        samBandMat,
+        tracerMat,
+        playerBulletMat,
+        plumeOuterMat,
+        plumeInnerMat,
+        haloMat,
+        puffMat,
+        droneBodyMat,
+        droneStripeMat,
+        droneDarkMat,
+        droneBeaconMat,
+        banditBodyMat,
+        banditAccentMat,
+        banditGlowMat,
+        bargeHullMat,
+        bargeDeckMat,
+        bargeBeaconMat,
+        frigateHullMat,
+        frigateSuperMat,
+        frigateDeckMat,
+        frigateWakeMat,
+        radarPadMat,
+        radarDishMat,
+        radarBeaconMat,
+      ]) {
+        m.dispose();
+      }
       for (const e of explosions) {
         e.coreMat.dispose();
         e.ringMat.dispose();
       }
-      droneBodyMat.dispose();
-      droneStripeMat.dispose();
-      droneDarkMat.dispose();
-      droneBeaconMat.dispose();
-      bargeHullMat.dispose();
-      bargeDeckMat.dispose();
-      bargeBeaconMat.dispose();
     },
   };
 }
