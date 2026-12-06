@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 
 describe('HTML & bundle contract', () => {
-  test('every HUD and canvas element ID queried in src exists in index.html', () => {
-    const html = readFileSync('index.html', 'utf8');
-    const hudSrc = readFileSync('src/hud.ts', 'utf8');
-    const mainSrc = readFileSync('src/main.ts', 'utf8');
+  test('every HUD and canvas element ID queried in src exists in index.html', async () => {
+    const [html, hudSrc, mainSrc] = await Promise.all([
+      Bun.file('index.html').text(),
+      Bun.file('src/hud.ts').text(),
+      Bun.file('src/main.ts').text(),
+    ]);
 
     const ids = new Set<string>();
     for (const match of hudSrc.matchAll(/getEl(?:<[^>]+>)?\('([^']+)'\)/g)) {

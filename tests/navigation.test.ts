@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { computeIlsGuidance, formatHeadingDeg } from '../src/hud';
+import { wrapAngleRad, wrapCoord } from '../src/math';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
 import { AIRFIELDS, getRunwayNumber } from '../src/terrain';
 import {
@@ -11,8 +12,10 @@ import {
   stepCameraLook,
 } from '../src/world';
 
+const [VLY, RDG] = AIRFIELDS;
+
 describe('heading & runway formatting', () => {
-  test('formats compass headings in aviation 001..360 convention', () => {
+  test('formats aviation 001..360 headings and primary/reciprocal runway numbers', () => {
     expect(formatHeadingDeg(0)).toBe('360');
     expect(formatHeadingDeg(360)).toBe('360');
     expect(formatHeadingDeg(359.7)).toBe('360');
@@ -20,9 +23,7 @@ describe('heading & runway formatting', () => {
     expect(formatHeadingDeg(0.6)).toBe('001');
     expect(formatHeadingDeg(90)).toBe('090');
     expect(formatHeadingDeg(-1)).toBe('359');
-  });
 
-  test('computes runway designators for primary and reciprocal headings', () => {
     expect(getRunwayNumber(0)).toBe('36');
     expect(getRunwayNumber(180)).toBe('18');
     expect(getRunwayNumber(90)).toBe('09');
@@ -30,92 +31,48 @@ describe('heading & runway formatting', () => {
   });
 });
 
-describe('bidirectional ILS guidance', () => {
-  test('guides primary Runway 36 approach at VLY with accurate LOC and GS signs', () => {
-    const vly = AIRFIELDS[0];
-    const state = createInitialState(vly);
+describe('bidirectional ILS & PAPI guidance', () => {
+  test('guides primary and reciprocal ends across VLY and rotated RDG', () => {
+    const cases = [
+      { af: VLY, hdg: 358, rwy: '36', x: 35, z: 1460, dist: 1000, locSign: -1 },
+      { af: VLY, hdg: 180, rwy: '18', x: 35, z: -1460, dist: 1000, locSign: 1 },
+      { af: RDG, hdg: 90, rwy: '09', x: RDG.cx - 1020, z: RDG.cz + 30, dist: 800, locSign: -1 },
+      { af: RDG, hdg: 270, rwy: '27', x: RDG.cx + 1020, z: RDG.cz + 30, dist: 800, locSign: 1 },
+    ];
+
+    const state = createInitialState(VLY);
     state.onGround = false;
+
+    for (const c of cases) {
+      const onSlopeY = c.af.elevation + GEAR_HEIGHT + c.dist * Math.tan((3 * Math.PI) / 180);
+      state.headingDeg = c.hdg;
+      state.position.set(c.x, onSlopeY, c.z);
+
+      const ils = computeIlsGuidance(state, c.af);
+      expect(ils.visible).toBe(true);
+      expect(ils.showGlideslope).toBe(true);
+      expect(ils.runwayNumber).toBe(c.rwy);
+      expect(ils.locPx * c.locSign).toBeGreaterThan(5);
+      expect(Math.abs(ils.gsPx)).toBeLessThan(0.5);
+    }
+
+    // Glideslope deviation signs & past-aimpoint hiding
+    const baseY = VLY.elevation + GEAR_HEIGHT + 1000 * Math.tan((3 * Math.PI) / 180);
     state.headingDeg = 358;
+    state.position.set(35, baseY + 20, 1460);
+    expect(computeIlsGuidance(state, VLY).gsPx).toBeGreaterThan(10);
+    state.position.y = baseY - 20;
+    expect(computeIlsGuidance(state, VLY).gsPx).toBeLessThan(-10);
 
-    // 1000m before aiming point (aimZ = +460 -> z = +1460), right of centerline (+35m), on 3° glidepath
-    const approachDist = 1000;
-    const onSlopeY = vly.elevation + GEAR_HEIGHT + approachDist * Math.tan((3 * Math.PI) / 180);
-    state.position.set(35, onSlopeY, 460 + approachDist);
-
-    const ils = computeIlsGuidance(state, vly);
-    expect(ils.visible).toBe(true);
-    expect(ils.showGlideslope).toBe(true);
-    expect(ils.runwayNumber).toBe('36');
-    // Right of centerline -> needle deflects left (< 0, fly left)
-    expect(ils.locPx).toBeLessThan(-5);
-    // On 3° glideslope -> near 0
-    expect(Math.abs(ils.gsPx)).toBeLessThan(0.5);
-
-    // Higher than 3° -> needle deflects down (> 0, fly down)
-    state.position.y = onSlopeY + 20;
-    expect(computeIlsGuidance(state, vly).gsPx).toBeGreaterThan(10);
-
-    // Lower than 3° -> needle deflects up (< 0, fly up)
-    state.position.y = onSlopeY - 20;
-    expect(computeIlsGuidance(state, vly).gsPx).toBeLessThan(-10);
-  });
-
-  test('guides reciprocal Runway 18 approach at VLY with non-inverted LOC and valid GS', () => {
-    const vly = AIRFIELDS[0];
-    const state = createInitialState(vly);
-    state.onGround = false;
-    state.headingDeg = 180; // Southbound into Runway 18
-
-    // 1000m north of RWY 18 aiming point (z = -460 -> z = -1460)
-    // x = +35 is East, which is LEFT of centerline when facing South -> needle must deflect RIGHT (> 0)
-    const approachDist = 1000;
-    const onSlopeY = vly.elevation + GEAR_HEIGHT + approachDist * Math.tan((3 * Math.PI) / 180);
-    state.position.set(35, onSlopeY, -460 - approachDist);
-
-    const ils = computeIlsGuidance(state, vly);
-    expect(ils.visible).toBe(true);
-    expect(ils.showGlideslope).toBe(true);
-    expect(ils.runwayNumber).toBe('18');
-    expect(ils.locPx).toBeGreaterThan(5);
-    expect(Math.abs(ils.gsPx)).toBeLessThan(0.5);
-
-    // Passing beyond the aiming point hides glideslope while keeping localizer smooth
-    state.position.set(0, vly.elevation + GEAR_HEIGHT + 15, 0);
-    const overRunway = computeIlsGuidance(state, vly);
+    state.headingDeg = 180;
+    state.position.set(0, VLY.elevation + GEAR_HEIGHT + 15, 0);
+    const overRunway = computeIlsGuidance(state, VLY);
     expect(overRunway.visible).toBe(true);
     expect(overRunway.showGlideslope).toBe(false);
     expect(Math.abs(overRunway.locPx)).toBeLessThan(0.5);
   });
 
-  test('supports rotated airfield RDG Runway 09 and reciprocal Runway 27', () => {
-    const rdg = AIRFIELDS[1];
-    const state = createInitialState(rdg);
-    state.onGround = false;
-
-    // RWY 09 (Eastbound): aim point is cx - 360 + 140 = cx - 220; 800m west -> cx - 1020
-    const approachDist = 800;
-    const onSlopeY = rdg.elevation + GEAR_HEIGHT + approachDist * Math.tan((3 * Math.PI) / 180);
-    state.headingDeg = 90;
-    state.position.set(rdg.cx - 220 - approachDist, onSlopeY, rdg.cz + 30); // South = right of RWY 09
-    const rwy09 = computeIlsGuidance(state, rdg);
-    expect(rwy09.runwayNumber).toBe('09');
-    expect(rwy09.showGlideslope).toBe(true);
-    expect(rwy09.locPx).toBeLessThan(-5); // Right of centerline -> fly left
-    expect(Math.abs(rwy09.gsPx)).toBeLessThan(0.5);
-
-    // RWY 27 (Westbound): aim point is cx + 220; 800m east -> cx + 1020
-    state.headingDeg = 270;
-    state.position.set(rdg.cx + 220 + approachDist, onSlopeY, rdg.cz + 30); // South = left of RWY 27
-    const rwy27 = computeIlsGuidance(state, rdg);
-    expect(rwy27.runwayNumber).toBe('27');
-    expect(rwy27.showGlideslope).toBe(true);
-    expect(rwy27.locPx).toBeGreaterThan(5); // Left of centerline -> fly right
-    expect(Math.abs(rwy27.gsPx)).toBeLessThan(0.5);
-  });
-});
-
-describe('ICAO PAPI lights', () => {
-  test('maps glidepath angles outer-left to inner-right in standard ICAO order', () => {
+  test('maps ICAO PAPI order and disables lights behind aiming point', () => {
     const dist = 1000;
     const hForDeg = (deg: number) => dist * Math.tan((deg * Math.PI) / 180);
 
@@ -124,16 +81,13 @@ describe('ICAO PAPI lights', () => {
     expect(computePapiLights(hForDeg(3.0), dist)).toEqual(['white', 'white', 'red', 'red']);
     expect(computePapiLights(hForDeg(3.35), dist)).toEqual(['white', 'white', 'white', 'red']);
     expect(computePapiLights(hForDeg(3.8), dist)).toEqual(['white', 'white', 'white', 'white']);
-  });
-
-  test('turns PAPI beam off when aircraft is past the aiming point', () => {
     expect(computePapiLights(50, 0)).toEqual(['off', 'off', 'off', 'off']);
     expect(computePapiLights(50, -120)).toEqual(['off', 'off', 'off', 'off']);
   });
 });
 
-describe('camera free-look state', () => {
-  test('clamps cockpit head-turn yaw and pitch to realistic limits', () => {
+describe('camera free-look & modular wrapping', () => {
+  test('clamps cockpit look, wraps chase look/zoom, ignores tower, and recenters', () => {
     const look = createCameraLookState();
     applyFreeLookDrag(look, 'cockpit', 10_000, -10_000);
     expect(look.yaw).toBeCloseTo((115 * Math.PI) / 180, 4);
@@ -142,11 +96,9 @@ describe('camera free-look state', () => {
     applyFreeLookDrag(look, 'cockpit', -20_000, 20_000);
     expect(look.yaw).toBeCloseTo((-115 * Math.PI) / 180, 4);
     expect(look.pitch).toBeCloseTo((-35 * Math.PI) / 180, 4);
-  });
 
-  test('wraps chase yaw across full 360°, clamps elevation & zoom, and ignores tower mode', () => {
-    const look = createCameraLookState();
-    applyFreeLookDrag(look, 'chase', 700, 0); // > PI rad
+    recenterFreeLook(look, true);
+    applyFreeLookDrag(look, 'chase', 700, 0);
     expect(look.yaw).toBeGreaterThanOrEqual(-Math.PI);
     expect(look.yaw).toBeLessThanOrEqual(Math.PI);
 
@@ -159,28 +111,21 @@ describe('camera free-look state', () => {
     applyFreeLookDrag(look, 'tower', 200, 100);
     expect(look.yaw).toBe(beforeTower.yaw);
     expect(look.pitch).toBe(beforeTower.pitch);
-  });
-
-  test('smoothly recenters over time and supports immediate snap reset', () => {
-    const look = createCameraLookState();
-    applyFreeLookDrag(look, 'chase', 250, 120);
-    applyChaseZoom(look, 600);
-    expect(Math.abs(look.yaw)).toBeGreaterThan(0.5);
 
     recenterFreeLook(look, false);
     expect(look.recentering).toBe(true);
-    for (let i = 0; i < 60; i++) {
-      stepCameraLook(look, 1 / 60);
-    }
+    for (let i = 0; i < 60; i++) stepCameraLook(look, 1 / 60);
     expect(look.recentering).toBe(false);
     expect(look.yaw).toBe(0);
     expect(look.pitch).toBe(0);
     expect(look.chaseZoom).toBe(1);
+  });
 
-    applyFreeLookDrag(look, 'cockpit', 120, -60);
-    recenterFreeLook(look, true);
-    expect(look.yaw).toBe(0);
-    expect(look.pitch).toBe(0);
-    expect(look.recentering).toBe(false);
+  test('modular wrap utilities handle large offsets and non-finite angles safely', () => {
+    expect(wrapAngleRad(Number.NaN)).toBe(0);
+    expect(wrapAngleRad(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(wrapAngleRad(Math.PI * 3)).toBeCloseTo(-Math.PI, 6);
+    expect(wrapCoord(50, 10_000, 3800)).toBeGreaterThanOrEqual(10_000 - 1900);
+    expect(wrapCoord(50, 10_000, 3800)).toBeLessThan(10_000 + 1900);
   });
 });

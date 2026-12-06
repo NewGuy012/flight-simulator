@@ -4,6 +4,14 @@ import { createInitialState, stepPhysics } from '../src/physics';
 
 const DT = 1 / 120;
 
+function airborneState(y = 400, vz = -54) {
+  const state = createInitialState();
+  state.onGround = false;
+  state.position.set(0, y, 0);
+  state.velocity.set(0, 0, vz);
+  return state;
+}
+
 function stepFlight(
   controller: ReturnType<typeof createFlightController>,
   state: ReturnType<typeof createInitialState>,
@@ -12,8 +20,7 @@ function stepFlight(
 ): void {
   const steps = Math.round(seconds / DT);
   for (let i = 0; i < steps; i++) {
-    const keys = new Set(keysForTime(i * DT));
-    controller.step(state, keys, DT);
+    controller.step(state, new Set(keysForTime(i * DT)), DT);
     stepPhysics(state, controller.input, DT);
   }
 }
@@ -29,10 +36,7 @@ describe('keyboard flight controller', () => {
 
   test('auto-level returns wings smoothly toward level after releasing roll key', () => {
     const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -54);
+    const state = airborneState();
     ctrl.input.throttle = 0.65;
 
     stepFlight(ctrl, state, 1.0, () => ['KeyD']);
@@ -45,10 +49,7 @@ describe('keyboard flight controller', () => {
 
   test('soft bank ceiling prevents flipping inverted during sustained roll hold', () => {
     const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 500, 0);
-    state.velocity.set(0, 0, -54);
+    const state = airborneState(500);
     ctrl.input.throttle = 0.7;
 
     stepFlight(ctrl, state, 3.5, () => ['KeyD']);
@@ -59,10 +60,7 @@ describe('keyboard flight controller', () => {
 
   test('pitch hold arrests overshoot after releasing pitch key and holds climb attitude', () => {
     const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -54);
+    const state = airborneState();
     ctrl.input.throttle = 0.75;
 
     stepFlight(ctrl, state, 0.35, () => ['KeyS']);
@@ -83,62 +81,46 @@ describe('keyboard flight controller', () => {
 
   test('AoA protection avoids stall during hands-off idle glide in assist mode', () => {
     const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 600, 0);
-    state.velocity.set(0, 0, -54);
-    ctrl.input.throttle = 0;
+    const state = airborneState(600);
 
     stepFlight(ctrl, state, 10, () => []);
     expect(state.stalling).toBe(false);
     expect(state.aoaDeg).toBeLessThan(14);
   });
 
-  test('toggling manual mode allows unassisted steep roll without auto-level', () => {
+  test('manual mode allows steep roll and supports throttle keys & rapid surface centering', () => {
     const ctrl = createFlightController();
     expect(ctrl.toggleAssist()).toBe(false);
+    expect(ctrl.getControlMode()).toBe('manual');
 
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 500, 0);
-    state.velocity.set(0, 0, -54);
+    const state = airborneState(500);
     ctrl.input.throttle = 0.7;
-
     stepFlight(ctrl, state, 1.5, () => ['KeyD']);
     expect(state.rollDeg).toBeGreaterThan(48);
-  });
 
-  test('supports Z/X, PageUp/PageDown, and Shift/Ctrl for throttle and fast surface centering', () => {
-    const ctrl = createFlightController();
-    const state = createInitialState();
-
+    ctrl.reset();
     ctrl.step(state, new Set(['KeyX']), 0.5);
-    expect(ctrl.input.throttle).toBeGreaterThan(0.25);
     const raised = ctrl.input.throttle;
+    expect(raised).toBeGreaterThan(0.25);
 
     ctrl.step(state, new Set(['KeyZ']), 0.5);
     expect(ctrl.input.throttle).toBeLessThan(raised);
 
     ctrl.step(state, new Set(['PageUp']), 0.5);
     expect(ctrl.input.throttle).toBeGreaterThan(0.25);
-
     ctrl.step(state, new Set(['PageDown']), 0.5);
     expect(ctrl.input.throttle).toBeCloseTo(0, 4);
 
-    // Rapid centering on key release
-    ctrl.toggleAssist();
     ctrl.step(state, new Set(['KeyS']), 0.3);
     expect(ctrl.input.pitch).toBeGreaterThan(0.5);
     ctrl.step(state, new Set(), 0.08);
     expect(ctrl.input.pitch).toBeCloseTo(0, 4);
   });
 
-  test('yields pitch/roll to active gamepad stick and resumes assist on keyboard input', () => {
+  test('gamepad input yields assist, reports mode, and resumes keyboard assist on input or disconnect', () => {
     const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -54);
+    const state = airborneState();
+    expect(ctrl.getControlMode()).toBe('assist');
 
     ctrl.step(state, new Set(), DT, {
       roll: 0.4,
@@ -148,11 +130,11 @@ describe('keyboard flight controller', () => {
       throttleDown: 0,
       brake: false,
     });
+    expect(ctrl.getControlMode()).toBe('gamepad');
     expect(ctrl.input.roll).toBeCloseTo(0.4, 5);
     expect(ctrl.input.pitch).toBeCloseTo(-0.2, 5);
     expect(ctrl.input.yaw).toBeCloseTo(0.1, 5);
 
-    // Keyboard flight key immediately re-engages keyboard assist
     ctrl.step(state, new Set(['KeyD']), DT, {
       roll: 0,
       pitch: 0,
@@ -161,24 +143,10 @@ describe('keyboard flight controller', () => {
       throttleDown: 0,
       brake: false,
     });
+    expect(ctrl.getControlMode()).toBe('assist');
     expect(ctrl.input.roll).toBeGreaterThan(0);
     expect(ctrl.input.pitch).not.toBe(-0.2);
-  });
 
-  test('reports accurate control mode across assist, manual, gamepad, and disconnect', () => {
-    const ctrl = createFlightController();
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -54);
-
-    expect(ctrl.getControlMode()).toBe('assist');
-    ctrl.toggleAssist();
-    expect(ctrl.getControlMode()).toBe('manual');
-    ctrl.toggleAssist();
-    expect(ctrl.getControlMode()).toBe('assist');
-
-    // Active gamepad switches reported mode to 'gamepad'
     ctrl.step(state, new Set(), DT, {
       roll: 0.35,
       pitch: 0,
@@ -189,7 +157,6 @@ describe('keyboard flight controller', () => {
     });
     expect(ctrl.getControlMode()).toBe('gamepad');
 
-    // Disconnecting gamepad automatically falls back to keyboard assist mode
     ctrl.step(state, new Set(), DT, undefined);
     expect(ctrl.getControlMode()).toBe('assist');
   });

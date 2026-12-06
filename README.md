@@ -30,9 +30,9 @@ bun run dev
 | `W` / `S` or `↑` / `↓` | Pitch down / up | `B` / `Space` | Wheel brakes |
 | `A` / `D` or `←` / `→` | Roll left / right | `L` | Toggle Flight Assist / Manual |
 | `Q` / `E` | Rudder left / right | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=` | Throttle down / up | `M` | Mute / unmute audio |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up | `M` | Mute / unmute audio |
 | `[` / `]` (`\`) | Pitch trim (reset / level) | `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `Dbl-Click` / `Right-Click` | Recenter camera look |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `Dbl` / `Right` / `Mid-Click` | Recenter camera look |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake, `B` flaps, `Y` camera).
 
@@ -40,7 +40,7 @@ Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` thr
 
 ```bash
 bun run dev    # Start local HMR dev server
-bun test       # Run physics, terrain & bundle tests
+bun test       # Run physics, controls, navigation & bundle tests
 bun check      # Strict TypeScript check
 bun run build  # Build production bundle to dist/
 ```

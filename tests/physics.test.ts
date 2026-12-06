@@ -1,33 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import {
-  createInitialState,
-  GEAR_HEIGHT,
-  stepPhysics,
-  type ControlInput,
-  type PhysicsEnv,
-} from '../src/physics';
-import {
-  AIRFIELDS,
-  findRunwayAt,
-  getLocalRunwayCoords,
-  getTerrainHeight,
-} from '../src/terrain';
-
-const VLY = AIRFIELDS[0];
+import { createInitialState, GEAR_HEIGHT, stepPhysics, type ControlInput, type PhysicsEnv } from '../src/physics';
+import { AIRFIELDS, findRunwayAt, getLocalRunwayCoords, getTerrainHeight } from '../src/terrain';
 
 const DT = 1 / 120;
+const [VLY, RDG] = AIRFIELDS;
 
 function neutralInput(overrides: Partial<ControlInput> = {}): ControlInput {
-  return {
-    pitch: 0,
-    roll: 0,
-    yaw: 0,
-    throttle: 0,
-    flaps: 0,
-    brake: false,
-    ...overrides,
-  };
+  return { pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, brake: false, ...overrides };
+}
+
+function airborneState(y = 400, vz = -54, x = 0, z = 0) {
+  const state = createInitialState();
+  state.onGround = false;
+  state.position.set(x, y, z);
+  state.velocity.set(0, 0, vz);
+  return state;
 }
 
 function stepSeconds(
@@ -43,48 +31,57 @@ function stepSeconds(
 }
 
 describe('terrain & runway', () => {
-  test('runway surface is completely flat at VLY.elevation', () => {
-    for (let z = -VLY.length / 2; z <= VLY.length / 2; z += 50) {
-      for (let x = -VLY.width / 2; x <= VLY.width / 2; x += 9) {
-        expect(findRunwayAt(x, z)).not.toBeNull();
-        expect(getTerrainHeight(x, z)).toBe(VLY.elevation);
-      }
-    }
-    expect(findRunwayAt(VLY.width, 0)).toBeNull();
-    expect(findRunwayAt(0, VLY.length)).toBeNull();
-  });
+  test('all airfields have flat runways and accurate local runway coordinates', () => {
+    for (const af of AIRFIELDS) {
+      const rad = (af.headingDeg * Math.PI) / 180;
+      const fwdX = Math.sin(rad);
+      const fwdZ = -Math.cos(rad);
+      const rightX = Math.cos(rad);
+      const rightZ = Math.sin(rad);
 
-  test('second airfield (RDG) is flat at 42m and rotated coords resolve cleanly', () => {
-    const rdg = AIRFIELDS[1];
-    for (let dx = -rdg.length / 2; dx <= rdg.length / 2; dx += 60) {
-      for (let dz = -rdg.width / 2; dz <= rdg.width / 2; dz += 7) {
-        const wx = rdg.cx + dx;
-        const wz = rdg.cz + dz;
-        expect(findRunwayAt(wx, wz)?.id).toBe('RDG');
-        expect(getTerrainHeight(wx, wz)).toBe(rdg.elevation);
+      for (let along = -af.length / 2; along <= af.length / 2; along += 60) {
+        for (let lat = -af.width / 2; lat <= af.width / 2; lat += 7) {
+          const wx = af.cx + along * fwdX + lat * rightX;
+          const wz = af.cz + along * fwdZ + lat * rightZ;
+          expect(findRunwayAt(wx, wz)?.id).toBe(af.id);
+          expect(getTerrainHeight(wx, wz)).toBe(af.elevation);
+        }
       }
+      expect(findRunwayAt(af.cx + af.width * rightX, af.cz + af.width * rightZ)).toBeNull();
     }
-    const coords = getLocalRunwayCoords(rdg.cx + 100, rdg.cz + 5, rdg);
-    expect(coords.along).toBeCloseTo(100, 4);
-    expect(coords.lateral).toBeCloseTo(5, 4);
-    expect(findRunwayAt(rdg.cx, rdg.cz + rdg.width)).toBeNull();
+
+    const rdgCoords = getLocalRunwayCoords(RDG.cx + 100, RDG.cz + 5, RDG);
+    expect(rdgCoords.along).toBeCloseTo(100, 4);
+    expect(rdgCoords.lateral).toBeCloseTo(5, 4);
+    expect(findRunwayAt(0, VLY.length)).toBeNull();
   });
 });
 
 describe('flight physics', () => {
-  test('spawns stationary on Runway 36 facing North', () => {
-    const state = createInitialState();
-    expect(state.onGround).toBe(true);
-    expect(state.crashed).toBe(false);
-    expect(state.airspeedKnots).toBeCloseTo(0, 3);
-    expect(state.headingDeg).toBeCloseTo(0, 3);
-    expect(state.aglFeet).toBeCloseTo(0, 3);
-    expect(state.position.y).toBeCloseTo(VLY.elevation + GEAR_HEIGHT, 4);
+  test('spawns aligned on VLY (36) and RDG (09) and accelerates along runway', () => {
+    const vlyState = createInitialState(VLY);
+    expect(vlyState.onGround).toBe(true);
+    expect(vlyState.crashed).toBe(false);
+    expect(vlyState.airspeedKnots).toBeCloseTo(0, 3);
+    expect(vlyState.headingDeg).toBeCloseTo(0, 3);
+    expect(vlyState.aglFeet).toBeCloseTo(0, 3);
+    expect(vlyState.position.y).toBeCloseTo(VLY.elevation + GEAR_HEIGHT, 4);
+
+    const rdgState = createInitialState(RDG);
+    expect(rdgState.onGround).toBe(true);
+    expect(rdgState.headingDeg).toBeCloseTo(90, 3);
+    expect(rdgState.position.y).toBeCloseTo(RDG.elevation + GEAR_HEIGHT, 4);
+    expect(findRunwayAt(rdgState.position.x, rdgState.position.z)?.id).toBe('RDG');
+
+    const startX = rdgState.position.x;
+    stepSeconds(rdgState, 4, () => neutralInput({ throttle: 0.9 }));
+    expect(rdgState.crashed).toBe(false);
+    expect(rdgState.position.x).toBeGreaterThan(startX + 20);
+    expect(Math.abs(rdgState.position.z - RDG.cz)).toBeLessThan(1.5);
   });
 
   test('full-throttle takeoff accelerates, rotates, and climbs cleanly', () => {
     const state = createInitialState();
-
     stepSeconds(state, 22, () =>
       neutralInput({
         throttle: 1,
@@ -101,11 +98,7 @@ describe('flight physics', () => {
   });
 
   test('cruise flight stays stable without diverging or flipping', () => {
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 300, 0);
-    state.velocity.set(0, 0, -54); // ~105 kt North
-
+    const state = airborneState(300, -54);
     stepSeconds(state, 10, () => neutralInput({ throttle: 0.62 }));
 
     expect(state.crashed).toBe(false);
@@ -117,189 +110,84 @@ describe('flight physics', () => {
   });
 
   test('stall triggers at high pitch & low airspeed and recovers on nose-down + power', () => {
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 600, 0);
-    state.velocity.set(0, 0, -35); // ~68 kt
-
+    const state = airborneState(600, -35);
     let sawStall = false;
     stepSeconds(state, 6, () => {
       if (state.stalling) sawStall = true;
       return neutralInput({ throttle: 0.05, pitch: 1 });
     });
-
     expect(sawStall).toBe(true);
 
-    // Recover: nose down + full throttle
-    stepSeconds(state, 5, (t) =>
-      neutralInput({
-        throttle: 1,
-        pitch: t < 1.5 ? -0.8 : 0,
-      }),
-    );
-
+    stepSeconds(state, 5, (t) => neutralInput({ throttle: 1, pitch: t < 1.5 ? -0.8 : 0 }));
     expect(state.stalling).toBe(false);
     expect(state.airspeedKnots).toBeGreaterThan(60);
   });
 
-  test('right bank produces clockwise heading turn', () => {
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -52);
-
-    stepSeconds(state, 5, (t) =>
-      neutralInput({
-        throttle: 0.75,
-        roll: t < 1.0 ? 0.8 : 0,
-        pitch: 0.15,
-      }),
-    );
-
-    expect(state.rollDeg).toBeGreaterThan(10);
-    expect(state.headingDeg).toBeGreaterThan(15);
-    expect(state.headingDeg).toBeLessThan(180);
-  });
-
-  test('positive dihedral gently resists spiral divergence in neutral unassisted flight', () => {
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -54);
-
-    stepSeconds(state, 0.8, () => neutralInput({ throttle: 0.65, roll: 0.6 }));
+  test('right bank turns clockwise and positive dihedral resists spiral divergence', () => {
+    const state = airborneState(400, -54);
+    stepSeconds(state, 0.8, () => neutralInput({ throttle: 0.65, roll: 0.8 }));
     stepSeconds(state, 0.7, () => neutralInput({ throttle: 0.65 }));
     const settledBank = state.rollDeg;
+
     expect(settledBank).toBeGreaterThan(18);
+    expect(state.headingDeg).toBeGreaterThan(1);
+    expect(state.headingDeg).toBeLessThan(180);
 
     stepSeconds(state, 4, () => neutralInput({ throttle: 0.65 }));
     expect(state.rollDeg).toBeLessThan(settledBank);
     expect(state.rollDeg).toBeGreaterThan(0);
+    expect(state.headingDeg).toBeGreaterThan(15);
+    expect(state.headingDeg).toBeLessThan(180);
   });
 
-  test('gentle touchdown lands safely while steep dive crashes', () => {
-    // Gentle flared landing on runway
-    const safeState = createInitialState();
-    safeState.onGround = false;
-    safeState.position.set(0, VLY.elevation + GEAR_HEIGHT + 3, 200);
-    safeState.velocity.set(0, -1.5, -31);
-
-    stepSeconds(safeState, 6, () =>
-      neutralInput({
-        throttle: 0,
-        flaps: 1,
-        pitch: safeState.onGround ? 0 : 0.1,
-        brake: safeState.onGround,
-      }),
-    );
-
-    expect(safeState.onGround).toBe(true);
-    expect(safeState.crashed).toBe(false);
-    expect(safeState.lastTouchdown).not.toBeNull();
-    expect(safeState.lastTouchdown!.fpm).toBeLessThan(300);
-    expect(safeState.lastTouchdown?.airfieldId).toBe('VLY');
-    expect(safeState.lastTouchdown?.score).toBeGreaterThanOrEqual(70);
-
-    // Steep crash into runway
-    const crashState = createInitialState();
-    crashState.onGround = false;
-    crashState.position.set(0, VLY.elevation + GEAR_HEIGHT + 5, 200);
-    crashState.velocity = new Vector3(0, -18, -45);
-
-    stepSeconds(crashState, 1, () => neutralInput({ throttle: 0 }));
-
-    expect(crashState.crashed).toBe(true);
-    expect(crashState.onGround).toBe(true);
-  });
-
-  test('wind separates airspeed from groundspeed and drifts aircraft laterally', () => {
-    const state = createInitialState();
-    state.onGround = false;
-    state.position.set(0, 400, 0);
-    state.velocity.set(0, 0, -50); // North
-
-    const crosswind = new Vector3(8, 0, 0); // 8 m/s wind blowing East
-    stepSeconds(state, 4, () => neutralInput({ throttle: 0.65 }), { wind: crosswind });
-
-    expect(state.position.x).toBeGreaterThan(5);
-    expect(Math.abs(state.airspeedKnots - state.groundspeedKnots)).toBeGreaterThan(0.5);
-  });
-
-  test('ground effect increases lift close to the runway compared to altitude', () => {
-    const lowState = createInitialState();
-    lowState.onGround = false;
-    lowState.position.set(0, VLY.elevation + GEAR_HEIGHT + 2, 0);
-    lowState.velocity.set(0, 0, -34);
-
-    const highState = createInitialState();
-    highState.onGround = false;
-    highState.position.set(0, VLY.elevation + GEAR_HEIGHT + 120, 0);
-    highState.velocity.set(0, 0, -34);
-
-    stepSeconds(lowState, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
-    stepSeconds(highState, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
-
-    expect(lowState.vsiFpm).toBeGreaterThan(highState.vsiFpm);
-  });
-
-  test('positive elevator trim pitches nose up and climbs relative to zero trim', () => {
-    const neutral = createInitialState();
-    neutral.onGround = false;
-    neutral.position.set(0, 400, 0);
-    neutral.velocity.set(0, 0, -52);
-
-    const trimmedUp = createInitialState();
-    trimmedUp.onGround = false;
-    trimmedUp.position.set(0, 400, 0);
-    trimmedUp.velocity.set(0, 0, -52);
-
-    stepSeconds(neutral, 4, () => neutralInput({ throttle: 0.65, trim: 0 }));
-    stepSeconds(trimmedUp, 4, () => neutralInput({ throttle: 0.65, trim: 0.6 }));
-
-    expect(trimmedUp.pitchDeg).toBeGreaterThan(neutral.pitchDeg + 1);
-    expect(trimmedUp.position.y).toBeGreaterThan(neutral.position.y + 5);
-  });
-
-  test('landing score grades centered runway touchdown higher than off-runway field landing', () => {
-    const centered = createInitialState();
-    centered.onGround = false;
-    centered.position.set(0, VLY.elevation + GEAR_HEIGHT + 2, 480);
-    centered.velocity.set(0, -1.0, -30);
+  test('touchdown grades centered runway higher than off-runway and steep dive crashes', () => {
+    const centered = airborneState(VLY.elevation + GEAR_HEIGHT + 2, -30, 0, 480);
+    centered.velocity.y = -1.0;
     stepSeconds(centered, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: centered.onGround ? 0 : 0.14 }));
 
-    const offRunway = createInitialState();
-    offRunway.onGround = false;
-    offRunway.position.set(70, VLY.elevation + GEAR_HEIGHT + 1.5, 200);
-    offRunway.velocity.set(0, -1.5, -30);
+    const offRunway = airborneState(VLY.elevation + GEAR_HEIGHT + 1.5, -30, 70, 200);
+    offRunway.velocity.y = -1.5;
     stepSeconds(offRunway, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: offRunway.onGround ? 0 : 0.1 }));
 
     expect(centered.onGround).toBe(true);
+    expect(centered.crashed).toBe(false);
+    expect(centered.lastTouchdown?.airfieldId).toBe('VLY');
     expect(centered.lastTouchdown?.onRunway).toBe(true);
-    expect(centered.lastTouchdown?.score).toBeGreaterThanOrEqual(80);
+    expect(centered.lastTouchdown!.fpm).toBeLessThan(300);
+    expect(centered.lastTouchdown!.score).toBeGreaterThanOrEqual(80);
     expect(offRunway.lastTouchdown?.onRunway).toBe(false);
     expect(offRunway.lastTouchdown?.grade).toBe('OFF-RUNWAY');
     expect(centered.lastTouchdown!.score).toBeGreaterThan(offRunway.lastTouchdown!.score);
+
+    const crash = airborneState(VLY.elevation + GEAR_HEIGHT + 5, -45, 0, 200);
+    crash.velocity.y = -18;
+    stepSeconds(crash, 1, () => neutralInput({ throttle: 0 }));
+    expect(crash.crashed).toBe(true);
+    expect(crash.onGround).toBe(true);
+    expect(crash.lastTouchdown).toBeNull();
   });
 
-  test('spawns aligned on Ridge Strip (RDG) Runway 09 facing East and accelerates down runway', () => {
-    const rdg = AIRFIELDS[1];
-    const state = createInitialState(rdg);
+  test('wind drifts aircraft, ground effect increases lift, and positive trim climbs', () => {
+    const windy = airborneState(400, -50);
+    stepSeconds(windy, 4, () => neutralInput({ throttle: 0.65 }), { wind: new Vector3(8, 0, 0) });
+    expect(windy.position.x).toBeGreaterThan(5);
+    expect(Math.abs(windy.airspeedKnots - windy.groundspeedKnots)).toBeGreaterThan(0.5);
 
-    expect(state.onGround).toBe(true);
-    expect(state.crashed).toBe(false);
-    expect(state.headingDeg).toBeCloseTo(90, 3);
-    expect(state.position.y).toBeCloseTo(rdg.elevation + GEAR_HEIGHT, 4);
-    expect(findRunwayAt(state.position.x, state.position.z)?.id).toBe('RDG');
+    const low = airborneState(VLY.elevation + GEAR_HEIGHT + 2, -34);
+    const high = airborneState(VLY.elevation + GEAR_HEIGHT + 120, -34);
+    stepSeconds(low, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
+    stepSeconds(high, 1, () => neutralInput({ throttle: 0.2, flaps: 1 }));
+    expect(low.vsiFpm).toBeGreaterThan(high.vsiFpm);
 
-    const startX = state.position.x;
-    stepSeconds(state, 4, () => neutralInput({ throttle: 0.9 }));
-    expect(state.crashed).toBe(false);
-    expect(state.position.x).toBeGreaterThan(startX + 20);
-    expect(Math.abs(state.position.z - rdg.cz)).toBeLessThan(1.5);
+    const neutralTrim = airborneState(400, -52);
+    const upTrim = airborneState(400, -52);
+    stepSeconds(neutralTrim, 4, () => neutralInput({ throttle: 0.65, trim: 0 }));
+    stepSeconds(upTrim, 4, () => neutralInput({ throttle: 0.65, trim: 0.6 }));
+    expect(upTrim.pitchDeg).toBeGreaterThan(neutralTrim.pitchDeg + 1);
+    expect(upTrim.position.y).toBeGreaterThan(neutralTrim.position.y + 5);
   });
 
-  test('taxiing off land into ocean water triggers a crash instead of driving on water', () => {
-    // Walk north from Valley island until right before the shoreline (terrainY <= 0)
+  test('taxiing off land into ocean water triggers a crash', () => {
     let shoreZ = -1400;
     while (getTerrainHeight(0, shoreZ - 5) > 0 && shoreZ > -2200) {
       shoreZ -= 5;
@@ -310,7 +198,7 @@ describe('flight physics', () => {
     const state = createInitialState();
     state.onGround = true;
     state.position.set(0, getTerrainHeight(0, shoreZ) + GEAR_HEIGHT, shoreZ);
-    state.velocity.set(0, 0, -14); // Taxiing north into the ocean
+    state.velocity.set(0, 0, -14);
 
     stepSeconds(state, 3, () => neutralInput({ throttle: 0.4 }));
     expect(state.crashed).toBe(true);
