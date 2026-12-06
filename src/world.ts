@@ -5,6 +5,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { getAircraftDef, type AircraftId } from './aircraft';
+import {
+  createJetCockpit,
+  createPropCockpit,
+  type CockpitInterior,
+  type CockpitWaypointInfo,
+} from './cockpit';
 import { createEffectsManager, createSidewinderVisual } from './effects';
 import { clamp, DEG2RAD, RAD2DEG, wrapAngleRad, wrapCoord } from './math';
 import { GEAR_HEIGHT, type ControlInput, type FlightState } from './physics';
@@ -85,6 +91,8 @@ export interface WorldUpdateOptions {
   weaponEvents?: readonly WeaponEvent[];
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
+  targetAirfield?: AirfieldDef;
+  waypoint?: CockpitWaypointInfo;
 }
 
 export interface WorldView {
@@ -902,6 +910,7 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
 interface AircraftVisual {
   root: THREE.Group;
   cabinHideable: THREE.Object3D[];
+  cockpit: CockpitInterior;
   landingLight: THREE.SpotLight;
   missileSlots: THREE.Group[];
   updateVisuals(
@@ -1049,9 +1058,13 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   landingLight.target = target;
   root.add(landingLight);
 
+  const cockpit = createPropCockpit();
+  root.add(cockpit.group);
+
   return {
     root,
     cabinHideable,
+    cockpit,
     landingLight,
     missileSlots: [],
     updateVisuals(state, input, dt, elapsed): void {
@@ -1126,6 +1139,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   const fwdBody = addMesh(root, new THREE.CylinderGeometry(0.56, 0.72, 2.35, 16), bodyLight, 0, -0.02, -3.73, true, true);
   fwdBody.rotation.x = -Math.PI / 2;
   fwdBody.scale.set(1.06, 1, 0.9);
+  cabinHideable.push(fwdBody);
 
   const midBody = addMesh(root, new THREE.CylinderGeometry(0.74, 0.78, 5.2, 16), bodyLight, 0, -0.04, 0.05, true, true);
   midBody.rotation.x = -Math.PI / 2;
@@ -1151,9 +1165,10 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   cabinHideable.push(canopy);
   cabinHideable.push(addBox(root, 0.32, 0.44, 0.18, darkMetal, 0, 0.54, -2.0));
 
-  addBox(root, 0.78, 0.16, 0.65, darkMetal, 0, 0.34, -3.88);
+  cabinHideable.push(addBox(root, 0.78, 0.16, 0.65, darkMetal, 0, 0.34, -3.88));
   const hudCombiner = addMesh(root, new THREE.PlaneGeometry(0.3, 0.24), hudGlassMat, 0, 0.58, -3.72);
   hudCombiner.rotation.x = -0.35;
+  cabinHideable.push(hudCombiner);
 
   // Swept delta main wings + LERX strakes
   const wingGeo = createExtrudedHorizontal(
@@ -1398,9 +1413,13 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   let gearDeploy = 1;
   let airbrakeDeploy = 0;
 
+  const cockpit = createJetCockpit();
+  root.add(cockpit.group);
+
   return {
     root,
     cabinHideable,
+    cockpit,
     landingLight,
     missileSlots,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false): void {
@@ -2010,6 +2029,20 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       for (const obj of activeVisual.cabinHideable) {
         obj.visible = !inCockpit;
       }
+      aircraftModels.prop.cockpit.group.visible = inCockpit && activeAircraftId === 'prop';
+      aircraftModels.jet.cockpit.group.visible = inCockpit && activeAircraftId === 'jet';
+      if (inCockpit) {
+        const cockpitAf = updateOpts?.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
+        activeVisual.cockpit.update(
+          state,
+          input,
+          cockpitAf,
+          updateOpts?.weapons,
+          updateOpts?.waypoint,
+          isSimple,
+          performance.now(),
+        );
+      }
 
       const speedFovBoost =
         acDef.afterburnerThrust > 0
@@ -2156,6 +2189,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     dispose(): void {
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
+      aircraftModels.prop.cockpit.dispose();
+      aircraftModels.jet.cockpit.dispose();
       effects.dispose();
       simpleSky.dispose();
       terrain.dispose();

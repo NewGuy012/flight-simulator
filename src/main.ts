@@ -394,6 +394,15 @@ function main(): void {
       }
     }
 
+    const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
+    waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
+    const wpDx = waypointWorldPos.x - state.position.x;
+    const wpDz = waypointWorldPos.z - state.position.z;
+    let wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
+    if (wpBrg < 0) wpBrg += 360;
+    const wpLabel = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
+    const wpDistNm = Math.hypot(wpDx, wpDz) / 1852;
+
     const activeDt = paused ? 0 : frameDt;
     world.update(state, cameraMode, activeDt, {
       input: controller.input,
@@ -403,6 +412,14 @@ function main(): void {
       weaponEvents: pendingWeaponEvents,
       windVector: windPreset.vector,
       quality,
+      targetAirfield,
+      waypoint: {
+        label: wpLabel,
+        x: waypointWorldPos.x,
+        z: waypointWorldPos.z,
+        bearingDeg: wpBrg,
+        distNm: wpDistNm,
+      },
     });
     pendingWeaponEvents.length = 0;
     snapNextCamera = false;
@@ -419,15 +436,9 @@ function main(): void {
       cueToPass = targetCue;
     }
 
-    const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
-    waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
     world.projectToScreen(waypointWorldPos, waypointScreen);
-    const wpDx = waypointWorldPos.x - state.position.x;
-    const wpDz = waypointWorldPos.z - state.position.z;
-    let wpBrg = Math.atan2(wpDx, -wpDz) * RAD2DEG;
-    if (wpBrg < 0) wpBrg += 360;
-    waypointCue.label = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
-    waypointCue.distNm = Math.hypot(wpDx, wpDz) / 1852;
+    waypointCue.label = wpLabel;
+    waypointCue.distNm = wpDistNm;
     waypointCue.bearingDeg = wpBrg;
 
     audio.update(state, paused, activeDt, weapons);

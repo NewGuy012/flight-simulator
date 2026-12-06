@@ -211,7 +211,7 @@ export function createHud(): HudController {
       assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
 
       weaponsEl.hidden = !isJet || !weapons;
-      pipperEl.setAttribute('visibility', isJet && cameraMode !== 'tower' ? 'visible' : 'hidden');
+      pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
       if (isJet && weapons) {
         const empty = !weapons.unlimitedAmmo && weapons.ammoRemaining <= 0;
         ammoEl.textContent = weapons.unlimitedAmmo

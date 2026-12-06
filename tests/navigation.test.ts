@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { getAircraftDef } from '../src/aircraft';
+import { computeBearingDeg } from '../src/cockpit';
 import {
   formatCompassReadout,
   getAirspeedTapeStep,
@@ -235,5 +236,21 @@ describe('MSFS gauge formatting & tape scales', () => {
     expect(lowPropAlt.major).toBe(100);
     expect(highPropAlt.major).toBe(200);
     expect(jetAlt.major).toBe(200);
+  });
+});
+
+describe('cockpit view & bearing alignment', () => {
+  test('configures cockpit eye and forward pitch for both prop and jet and computes compass bearings', () => {
+    const prop = getAircraftDef('prop');
+    const jet = getAircraftDef('jet');
+    expect(prop.cockpitEye[1]).toBeGreaterThan(0.3);
+    expect(prop.cockpitBasePitch).toBeLessThan(0);
+    expect(jet.cockpitEye[1]).toBeGreaterThan(0.6);
+    expect(jet.cockpitBasePitch).toBeLessThan(0);
+
+    expect(computeBearingDeg(0, 0, 0, -1000)).toBeCloseTo(0, 4);
+    expect(computeBearingDeg(0, 0, 1000, 0)).toBeCloseTo(90, 4);
+    expect(computeBearingDeg(0, 0, 0, 1000)).toBeCloseTo(180, 4);
+    expect(computeBearingDeg(0, 0, -1000, 0)).toBeCloseTo(270, 4);
   });
 });
