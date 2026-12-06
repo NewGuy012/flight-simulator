@@ -295,6 +295,11 @@
         transform: rotate(45deg) scale(1.05);
       }
 
+      .target-box.designated .target-reticle {
+        border: 2px solid var(--cyan);
+        box-shadow: 0 0 8px rgba(103, 232, 249, 0.55);
+      }
+
       .target-box.locked .target-reticle {
         border: 2.2px solid var(--red);
         box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
@@ -425,7 +430,73 @@
         font-size: 10.5px;
       }
 
+      .hud-btn.compact {
+        font-size: 9.5px;
+        padding: 1px 6px;
+        border-radius: 4px;
+      }
+
+      .hud-minimap {
+        position: absolute;
+        bottom: 16px;
+        right: 18px;
+        padding: 7px 8px 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .minimap-bar {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .minimap-title {
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+      }
+
+      .minimap-actions {
+        display: flex;
+        gap: 4px;
+      }
+
+      #hud-minimap-canvas {
+        display: block;
+        width: 148px;
+        height: 148px;
+        border-radius: 50%;
+      }
+
+      @media (max-width: 1080px) {
+        .hud-minimap {
+          top: 58px;
+          right: 12px;
+          bottom: auto;
+          padding: 5px 6px 6px;
+          gap: 4px;
+        }
+        #hud-minimap-canvas {
+          width: 120px;
+          height: 120px;
+        }
+      }
+
       @media (max-width: 720px) {
+        .hud-minimap {
+          top: 84px;
+          right: 10px;
+        }
+        #hud-minimap-canvas {
+          width: 100px;
+          height: 100px;
+        }
         .hud-center {
           width: 175px;
           height: 175px;
@@ -529,8 +600,9 @@
           <span id="hud-assist" class="pill active">ASSIST</span>
         </div>
         <div id="hud-weapons" class="weapons-row" hidden>
-          <span id="hud-ammo" class="pill armed">AIM-9 × 6</span>
+          <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
           <span id="hud-kills" class="pill">TGT 0</span>
+          <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
         </div>
       </div>
 
@@ -540,6 +612,17 @@
         <div id="hud-agl" class="sub">0 AGL</div>
         <div id="hud-vsi" class="sub">+0 FPM</div>
         <div id="hud-best" class="sub dim">BEST --</div>
+      </div>
+
+      <div id="hud-minimap" class="hud-minimap panel">
+        <div class="minimap-bar">
+          <span class="minimap-title">MAP</span>
+          <div class="minimap-actions">
+            <button type="button" id="hud-minimap-orient" class="hud-btn compact" title="Toggle Heading-Up / North-Up">HDG</button>
+            <button type="button" id="hud-minimap-zoom" class="hud-btn compact" title="Cycle map range">3 NM</button>
+          </div>
+        </div>
+        <canvas id="hud-minimap-canvas"></canvas>
       </div>
 
       <div id="hud-target-box" class="target-box" hidden>
@@ -572,6 +655,7 @@
           <div class="help-group">
             <span class="help-cat">WEAPONS</span>
             <span class="help-item"><kbd>Space</kbd>/<kbd>Enter</kbd> Missile</span>
+            <span class="help-item"><kbd>Tab</kbd> Target</span>
             <span class="help-item"><kbd>Backspace</kbd> Rearm</span>
           </div>
         </div>
@@ -590,6 +674,7 @@
           </div>
           <div class="help-group">
             <span class="help-cat">SIM</span>
+            <span class="help-item"><kbd>G</kbd> Map</span>
             <span class="help-item"><kbd>M</kbd> Sound</span>
             <span class="help-item"><kbd>K</kbd> Quality</span>
             <span class="help-item"><kbd>P</kbd> Pause</span>

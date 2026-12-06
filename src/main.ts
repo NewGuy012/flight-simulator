@@ -3,14 +3,21 @@ import { AIRCRAFT } from './aircraft';
 import { createAudio } from './audio';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
 import { createHud, type TargetHudCue } from './hud';
+import {
+  DEFAULT_MINIMAP_RANGE_IDX,
+  MINIMAP_RANGES_NM,
+  type MinimapOrient,
+} from './minimap';
 import { createInitialState, stepPhysics } from './physics';
 import { AIRFIELDS, findRunwayAt } from './terrain';
 import {
+  clearTargetDesignation,
   createWeaponState,
+  cycleTarget,
   fireMissile,
-  getLockedTarget,
   rearmWeapons,
   resetWeapons,
+  selectHudTargetCue,
   stepWeapons,
   type WeaponEvent,
 } from './weapons';
@@ -66,6 +73,9 @@ function main(): void {
   let windIdx = 0;
   let airfieldIdx = 0;
   let quality: GraphicsQuality = 'high';
+  let minimapVisible = true;
+  let minimapRangeIdx = DEFAULT_MINIMAP_RANGE_IDX;
+  let minimapOrient: MinimapOrient = 'heading';
   let paused = false;
   let snapNextCamera = true;
   let prevPadFlaps = false;
@@ -84,6 +94,7 @@ function main(): void {
     distNm: 0,
     locked: false,
     lockStrength: 0,
+    designated: false,
     screen: targetScreen,
   };
 
@@ -115,30 +126,40 @@ function main(): void {
     fireMissile(weapons, state, pendingWeaponEvents);
   }
 
-  const aircraftBtn = document.getElementById('hud-aircraft');
-  if (aircraftBtn instanceof HTMLButtonElement) {
-    aircraftBtn.addEventListener(
+  function bindHudButton(id: string, onClick: (e: MouseEvent) => void): void {
+    const el = document.getElementById(id);
+    if (!(el instanceof HTMLButtonElement)) return;
+    el.addEventListener(
       'click',
-      () => {
-        audio.unlock();
-        cycleAircraft();
-        aircraftBtn.blur();
+      (e) => {
+        onClick(e);
+        el.blur();
       },
       { signal: ac.signal },
     );
   }
 
-  const sfxBtn = document.getElementById('hud-sfx');
-  if (sfxBtn instanceof HTMLButtonElement) {
-    sfxBtn.addEventListener(
-      'click',
-      () => {
-        audio.toggleMute();
-        sfxBtn.blur();
-      },
-      { signal: ac.signal },
-    );
-  }
+  bindHudButton('hud-aircraft', () => {
+    audio.unlock();
+    cycleAircraft();
+  });
+  bindHudButton('hud-sfx', () => {
+    audio.toggleMute();
+  });
+  bindHudButton('hud-target-mode', (e) => {
+    if (state.aircraftId !== 'jet' || state.crashed) return;
+    if (e.shiftKey) {
+      clearTargetDesignation(weapons);
+    } else {
+      cycleTarget(weapons, state);
+    }
+  });
+  bindHudButton('hud-minimap-orient', () => {
+    minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading';
+  });
+  bindHudButton('hud-minimap-zoom', () => {
+    minimapRangeIdx = (minimapRangeIdx + 1) % MINIMAP_RANGES_NM.length;
+  });
 
   function cleanup(): void {
     if (disposed) return;
@@ -156,7 +177,9 @@ function main(): void {
     (e) => {
       if (e.metaKey || e.altKey) return;
       audio.unlock();
-      if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
+      if (PREVENT_DEFAULT_CODES.has(e.code) || (e.code === 'Tab' && state.aircraftId === 'jet')) {
+        e.preventDefault();
+      }
       keys.add(e.code);
 
       if (e.repeat) return;
@@ -167,6 +190,17 @@ function main(): void {
         case 'Space':
         case 'Enter':
           triggerFireMissile();
+          break;
+        case 'Tab':
+          if (state.aircraftId === 'jet' && !state.crashed) {
+            if (e.shiftKey) {
+              clearTargetDesignation(weapons);
+            } else {
+              cycleTarget(weapons, state);
+            }
+          } else {
+            handled = false;
+          }
           break;
         case 'Backspace':
           if (state.aircraftId === 'jet' && !state.crashed) {
@@ -196,6 +230,9 @@ function main(): void {
           break;
         case 'KeyK':
           quality = quality === 'high' ? 'fast' : 'high';
+          break;
+        case 'KeyG':
+          minimapVisible = !minimapVisible;
           break;
         case 'KeyM':
           audio.toggleMute();
@@ -335,29 +372,16 @@ function main(): void {
     pendingWeaponEvents.length = 0;
     snapNextCamera = false;
 
+    const selection = selectHudTargetCue(weapons, state);
     let cueToPass: TargetHudCue | null = null;
-    if (state.aircraftId === 'jet') {
-      let tracked = getLockedTarget(weapons);
-      let isLocked = tracked !== null;
-      if (!tracked) {
-        let bestDist = 7500;
-        for (const t of weapons.targets) {
-          if (!t.alive) continue;
-          const d = t.position.distanceTo(state.position);
-          if (d < bestDist) {
-            bestDist = d;
-            tracked = t;
-          }
-        }
-      }
-      if (tracked) {
-        world.projectToScreen(tracked.position, targetScreen);
-        targetCue.kind = tracked.kind;
-        targetCue.distNm = tracked.position.distanceTo(state.position) / 1852;
-        targetCue.locked = isLocked;
-        targetCue.lockStrength = isLocked ? weapons.lockStrength : 0;
-        cueToPass = targetCue;
-      }
+    if (selection) {
+      world.projectToScreen(selection.target.position, targetScreen);
+      targetCue.kind = selection.target.kind;
+      targetCue.distNm = selection.target.position.distanceTo(state.position) / 1852;
+      targetCue.locked = selection.locked;
+      targetCue.lockStrength = selection.lockStrength;
+      targetCue.designated = selection.designated;
+      cueToPass = targetCue;
     }
 
     audio.update(state, paused, activeDt, weapons);
@@ -373,6 +397,9 @@ function main(): void {
       controlMode: controller.getControlMode(),
       weapons,
       targetCue: cueToPass,
+      minimapVisible,
+      minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
+      minimapOrient,
     });
 
     rafId = requestAnimationFrame(frame);

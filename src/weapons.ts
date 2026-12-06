@@ -14,10 +14,13 @@ const MISSILE_GRAVITY = 9.81;
 const MISSILE_MAX_TURN_ACCEL = 245; // m/s^2 (~25G)
 const MISSILE_GIMBAL_COS = Math.cos(75 * DEG2RAD);
 
-const SEEKER_MAX_RANGE_M = 6500;
-const SEEKER_CONE_COS = Math.cos(22 * DEG2RAD);
+export const SEEKER_MAX_RANGE_M = 6500;
+export const SEEKER_CONE_DEG = 12;
+export const SEEKER_CONE_COS = Math.cos(SEEKER_CONE_DEG * DEG2RAD);
+const TARGET_CUE_CONE_COS = Math.cos(35 * DEG2RAD);
 const SEEKER_LOCK_TIME_SEC = 0.45;
 const SEEKER_LOCK_ARM_MIN = 0.5;
+const LOS_SAMPLE_STEPS = 16;
 
 const DRONE_RESPAWN_SEC = 10;
 const BARGE_RESPAWN_SEC = 14;
@@ -73,13 +76,22 @@ export interface WeaponSystemState {
   ammoMask: boolean[];
   ammoRemaining: number;
   maxAmmo: number;
+  unlimitedAmmo: boolean;
   cooldown: number;
+  designatedTargetId: string | null;
   lockedTargetId: string | null;
   lockStrength: number;
   kills: number;
   nextMissileId: number;
   missiles: MissileState[];
   targets: TargetEntity[];
+}
+
+export interface TargetHudSelection {
+  target: TargetEntity;
+  locked: boolean;
+  lockStrength: number;
+  designated: boolean;
 }
 
 interface TargetSpec {
@@ -96,7 +108,7 @@ interface TargetSpec {
 }
 
 const TARGET_SPECS: readonly TargetSpec[] = [
-  // Three high-visibility aerial drones orbiting Valley Bay, Mid-Strait, and Ridge
+  // Eight aerial target drones patrolling Valley Bay, Strait, Ridge, and outer corridors
   {
     id: 'drone-1',
     kind: 'drone',
@@ -133,7 +145,67 @@ const TARGET_SPECS: readonly TargetSpec[] = [
     phase: 4.0,
     hitRadius: 15,
   },
-  // Three naval target barges anchored/cruising in deep open ocean bays
+  {
+    id: 'drone-4',
+    kind: 'drone',
+    centerX: -1850,
+    centerZ: -700,
+    baseY: 540,
+    radiusX: 580,
+    radiusZ: 650,
+    angularSpeed: 0.085,
+    phase: 1.1,
+    hitRadius: 15,
+  },
+  {
+    id: 'drone-5',
+    kind: 'drone',
+    centerX: -350,
+    centerZ: 2050,
+    baseY: 500,
+    radiusX: 760,
+    radiusZ: 480,
+    angularSpeed: -0.076,
+    phase: 2.7,
+    hitRadius: 15,
+  },
+  {
+    id: 'drone-6',
+    kind: 'drone',
+    centerX: 3350,
+    centerZ: -1350,
+    baseY: 840,
+    radiusX: 620,
+    radiusZ: 560,
+    angularSpeed: 0.088,
+    phase: 0.9,
+    hitRadius: 15,
+  },
+  {
+    id: 'drone-7',
+    kind: 'drone',
+    centerX: 750,
+    centerZ: 950,
+    baseY: 1050,
+    radiusX: 880,
+    radiusZ: 620,
+    angularSpeed: 0.095,
+    phase: 4.9,
+    hitRadius: 15,
+  },
+  {
+    id: 'drone-8',
+    kind: 'drone',
+    centerX: -1350,
+    centerZ: -3350,
+    baseY: 680,
+    radiusX: 750,
+    radiusZ: 520,
+    angularSpeed: -0.08,
+    phase: 3.3,
+    hitRadius: 15,
+  },
+  // Six naval target barges anchored/cruising in deep open ocean bays
   {
     id: 'barge-1',
     kind: 'barge',
@@ -168,6 +240,42 @@ const TARGET_SPECS: readonly TargetSpec[] = [
     radiusZ: 75,
     angularSpeed: 0.042,
     phase: 3.4,
+    hitRadius: 19,
+  },
+  {
+    id: 'barge-4',
+    kind: 'barge',
+    centerX: -2200,
+    centerZ: 1200,
+    baseY: 0,
+    radiusX: 100,
+    radiusZ: 80,
+    angularSpeed: -0.044,
+    phase: 1.0,
+    hitRadius: 19,
+  },
+  {
+    id: 'barge-5',
+    kind: 'barge',
+    centerX: 1900,
+    centerZ: 1400,
+    baseY: 0,
+    radiusX: 110,
+    radiusZ: 85,
+    angularSpeed: 0.039,
+    phase: 2.6,
+    hitRadius: 19,
+  },
+  {
+    id: 'barge-6',
+    kind: 'barge',
+    centerX: -2600,
+    centerZ: -800,
+    baseY: 0,
+    radiusX: 95,
+    radiusZ: 75,
+    angularSpeed: 0.046,
+    phase: 4.3,
     hitRadius: 19,
   },
 ];
@@ -228,14 +336,19 @@ function buildAmmoMask(aircraftId: AircraftId): boolean[] {
   return Array.from({ length: count }, () => true);
 }
 
-export function createWeaponState(aircraftId: AircraftId = 'prop'): WeaponSystemState {
+export function createWeaponState(
+  aircraftId: AircraftId = 'prop',
+  unlimitedAmmo = true,
+): WeaponSystemState {
   const ammoMask = buildAmmoMask(aircraftId);
   return {
     aircraftId,
     ammoMask,
     ammoRemaining: ammoMask.length,
     maxAmmo: ammoMask.length,
+    unlimitedAmmo,
     cooldown: 0,
+    designatedTargetId: null,
     lockedTargetId: null,
     lockStrength: 0,
     kills: 0,
@@ -256,6 +369,7 @@ export function rearmWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
 
 export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId): void {
   rearmWeapons(weapons, aircraftId);
+  weapons.designatedTargetId = null;
   weapons.lockedTargetId = null;
   weapons.lockStrength = 0;
   weapons.kills = 0;
@@ -263,12 +377,121 @@ export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.targets = createInitialTargets();
 }
 
-export function getLockedTarget(weapons: WeaponSystemState): TargetEntity | null {
-  if (!weapons.lockedTargetId) return null;
-  for (const t of weapons.targets) {
-    if (t.id === weapons.lockedTargetId && t.alive) return t;
+function findAliveTargetById(targets: readonly TargetEntity[], id: string | null): TargetEntity | null {
+  if (!id) return null;
+  for (const t of targets) {
+    if (t.id === id && t.alive) return t;
   }
   return null;
+}
+
+export function getLockedTarget(weapons: WeaponSystemState): TargetEntity | null {
+  return findAliveTargetById(weapons.targets, weapons.lockedTargetId);
+}
+
+export function getDesignatedTarget(weapons: WeaponSystemState): TargetEntity | null {
+  return findAliveTargetById(weapons.targets, weapons.designatedTargetId);
+}
+
+export function clearTargetDesignation(weapons: WeaponSystemState): void {
+  weapons.designatedTargetId = null;
+}
+
+/**
+ * Cycles manual target designation across alive targets (sorted nearest-first) and wraps back to AUTO (`null`).
+ */
+export function cycleTarget(weapons: WeaponSystemState, state: FlightState): TargetEntity | null {
+  if (weapons.maxAmmo === 0 || state.crashed) return null;
+
+  const alive = weapons.targets
+    .filter((t) => t.alive)
+    .sort((a, b) => a.position.distanceTo(state.position) - b.position.distanceTo(state.position));
+
+  if (alive.length === 0) {
+    weapons.designatedTargetId = null;
+    return null;
+  }
+
+  let next: TargetEntity | null = null;
+  if (weapons.designatedTargetId === null) {
+    // Skip whichever target the auto seeker is currently tracking if other targets exist
+    next = alive.find((t) => t.id !== weapons.lockedTargetId) ?? alive[0];
+  } else {
+    const idx = alive.findIndex((t) => t.id === weapons.designatedTargetId);
+    if (idx >= 0 && idx + 1 < alive.length) {
+      next = alive[idx + 1];
+    }
+  }
+
+  weapons.designatedTargetId = next ? next.id : null;
+  if (weapons.lockedTargetId !== null && weapons.lockedTargetId !== weapons.designatedTargetId) {
+    weapons.lockedTargetId = null;
+    weapons.lockStrength = 0;
+  }
+  return next;
+}
+
+/**
+ * Returns true if the straight line segment from `origin` to `targetPos` clears terrain and sea level.
+ */
+export function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boolean {
+  for (let i = 1; i <= LOS_SAMPLE_STEPS; i++) {
+    const frac = i / (LOS_SAMPLE_STEPS + 1);
+    const x = origin.x + (targetPos.x - origin.x) * frac;
+    const y = origin.y + (targetPos.y - origin.y) * frac;
+    const z = origin.z + (targetPos.z - origin.z) * frac;
+    if (Math.max(0, getTerrainHeight(x, z)) > y + 1.5) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Selects the primary target cue for the 3D HUD (suppressed on ground; forward/visible or designated when airborne).
+ */
+export function selectHudTargetCue(weapons: WeaponSystemState, state: FlightState): TargetHudSelection | null {
+  if (weapons.maxAmmo === 0 || state.crashed || state.onGround) {
+    return null;
+  }
+
+  const locked = getLockedTarget(weapons);
+  if (locked) {
+    return {
+      target: locked,
+      locked: true,
+      lockStrength: weapons.lockStrength,
+      designated: locked.id === weapons.designatedTargetId,
+    };
+  }
+
+  const designated = getDesignatedTarget(weapons);
+  if (designated) {
+    return {
+      target: designated,
+      locked: false,
+      lockStrength: 0,
+      designated: true,
+    };
+  }
+
+  _fwd.set(0, 0, -1).applyQuaternion(state.quaternion).normalize();
+  let best: TargetEntity | null = null;
+  let bestCos = TARGET_CUE_CONE_COS;
+
+  for (const t of weapons.targets) {
+    if (!t.alive) continue;
+    _toTarget.copy(t.position).sub(state.position);
+    const dist = _toTarget.length();
+    if (dist < 25 || dist > SEEKER_MAX_RANGE_M) continue;
+    const cosAngle = _toTarget.dot(_fwd) / dist;
+    if (cosAngle >= bestCos && hasTargetLineOfSight(state.position, t.position)) {
+      bestCos = cosAngle;
+      best = t;
+    }
+  }
+
+  return best ? { target: best, locked: false, lockStrength: 0, designated: false } : null;
 }
 
 function distPointToSegmentSq(p: Vector3, a: Vector3, b: Vector3): number {
@@ -287,7 +510,13 @@ function distPointToSegmentSq(p: Vector3, a: Vector3, b: Vector3): number {
 }
 
 function updateSeeker(weapons: WeaponSystemState, state: FlightState, dt: number): void {
-  if (weapons.maxAmmo === 0 || state.crashed || weapons.ammoRemaining <= 0) {
+  // Safe seeker on ground (WOW), when crashed, unarmed, or out of missiles
+  if (
+    weapons.maxAmmo === 0 ||
+    state.crashed ||
+    state.onGround ||
+    (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)
+  ) {
     weapons.lockedTargetId = null;
     weapons.lockStrength = 0;
     return;
@@ -295,18 +524,27 @@ function updateSeeker(weapons: WeaponSystemState, state: FlightState, dt: number
 
   _fwd.set(0, 0, -1).applyQuaternion(state.quaternion).normalize();
 
+  // Clear dead/expired manual designation so seeker can fall back cleanly to auto boresight
+  const designated = getDesignatedTarget(weapons);
+  if (weapons.designatedTargetId !== null && !designated) {
+    weapons.designatedTargetId = null;
+  }
+
   let bestId: string | null = null;
   let bestScore = SEEKER_CONE_COS;
 
-  for (const t of weapons.targets) {
+  const candidates = designated ? [designated] : weapons.targets;
+  for (const t of candidates) {
     if (!t.alive) continue;
     _toTarget.copy(t.position).sub(state.position);
     const dist = _toTarget.length();
     if (dist < 25 || dist > SEEKER_MAX_RANGE_M) continue;
     const cosAngle = _toTarget.dot(_fwd) / dist;
-    // Slight hysteresis bonus keeps current lock from flickering between two targets
-    const score = cosAngle + (t.id === weapons.lockedTargetId ? 0.025 : 0);
-    if (cosAngle >= SEEKER_CONE_COS && score > bestScore) {
+    if (cosAngle < SEEKER_CONE_COS) continue;
+    if (!hasTargetLineOfSight(state.position, t.position)) continue;
+    // Hysteresis bonus keeps current auto lock from flickering between close targets
+    const score = cosAngle + (!designated && t.id === weapons.lockedTargetId ? 0.04 : 0);
+    if (score > bestScore) {
       bestScore = score;
       bestId = t.id;
     }
@@ -330,7 +568,7 @@ export function fireMissile(
   state: FlightState,
   events?: WeaponEvent[],
 ): MissileState | null {
-  if (state.crashed || weapons.cooldown > 0 || weapons.ammoRemaining <= 0) {
+  if (state.crashed || weapons.cooldown > 0 || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)) {
     return null;
   }
 
@@ -339,12 +577,17 @@ export function fireMissile(
     return null;
   }
 
-  const stationIndex = weapons.ammoMask.indexOf(true);
-  if (stationIndex < 0) return null;
+  let stationIndex: number;
+  if (weapons.unlimitedAmmo) {
+    stationIndex = (weapons.nextMissileId - 1) % acDef.missileHardpoints.length;
+  } else {
+    stationIndex = weapons.ammoMask.indexOf(true);
+    if (stationIndex < 0) return null;
+    weapons.ammoMask[stationIndex] = false;
+    weapons.ammoRemaining = Math.max(0, weapons.ammoRemaining - 1);
+  }
 
   const hp = acDef.missileHardpoints[stationIndex];
-  weapons.ammoMask[stationIndex] = false;
-  weapons.ammoRemaining = Math.max(0, weapons.ammoRemaining - 1);
   weapons.cooldown = MISSILE_COOLDOWN_SEC;
 
   _fwd.set(0, 0, -1).applyQuaternion(state.quaternion).normalize();
@@ -542,6 +785,9 @@ export function stepWeapons(
       if (weapons.lockedTargetId === hitTarget.id) {
         weapons.lockedTargetId = null;
         weapons.lockStrength = 0;
+      }
+      if (weapons.designatedTargetId === hitTarget.id) {
+        weapons.designatedTargetId = null;
       }
       weapons.kills++;
       m.active = false;

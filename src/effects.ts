@@ -5,9 +5,9 @@ import type { FlightState } from './physics';
 import type { ProceduralTextures } from './textures';
 import type { TargetEntity, WeaponEvent, WeaponSystemState } from './weapons';
 
-const MAX_ACTIVE_MISSILES = 12;
-const MAX_PUFFS = 640;
-const MAX_EXPLOSIONS = 8;
+const MAX_ACTIVE_MISSILES = 48;
+const MAX_PUFFS = 960;
+const MAX_EXPLOSIONS = 12;
 const _tmpVec = new THREE.Vector3();
 
 interface PuffSlot {

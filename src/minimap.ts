@@ -1,0 +1,522 @@
+import { DEG2RAD } from './math';
+import type { FlightState } from './physics';
+import { AIRFIELDS, getTerrainHeight, type AirfieldDef } from './terrain';
+import {
+  getLockedTarget,
+  SEEKER_CONE_DEG,
+  SEEKER_MAX_RANGE_M,
+  type WeaponSystemState,
+} from './weapons';
+
+export type MinimapOrient = 'heading' | 'north';
+
+export const NM_TO_METERS = 1852;
+export const MINIMAP_RANGES_NM = [1.5, 3, 6] as const;
+export const DEFAULT_MINIMAP_RANGE_IDX = 1; // 3 NM
+
+const CACHE_GRID = 112;
+const CACHE_COVERAGE_SCALE = 1.45;
+const CACHE_REBUILD_DRIFT = 0.22;
+
+export interface MinimapPoint {
+  x: number;
+  y: number;
+  inRange: boolean;
+  clampedX: number;
+  clampedY: number;
+  bearingRad: number;
+}
+
+export interface MinimapViewState {
+  rangeNm: number;
+  orient: MinimapOrient;
+  targetAirfield: AirfieldDef;
+  weapons?: WeaponSystemState;
+}
+
+export interface MinimapController {
+  update(state: FlightState, view: MinimapViewState): void;
+}
+
+/**
+ * Projects world (wx, wz) relative to aircraft position into 2D minimap canvas pixels.
+ * Screen bearingRad is 0 at top (up) and increases clockwise.
+ */
+export function worldToMinimap(
+  wx: number,
+  wz: number,
+  acX: number,
+  acZ: number,
+  headingDeg: number,
+  orient: MinimapOrient,
+  cx: number,
+  cy: number,
+  radiusPx: number,
+  rangeMeters: number,
+): MinimapPoint {
+  const dx = wx - acX;
+  const dz = wz - acZ;
+
+  let relX = dx;
+  let relY = dz;
+  if (orient === 'heading') {
+    const h = headingDeg * DEG2RAD;
+    const cosH = Math.cos(h);
+    const sinH = Math.sin(h);
+    relX = dx * cosH + dz * sinH;
+    relY = -dx * sinH + dz * cosH;
+  }
+
+  const scale = radiusPx / Math.max(1, rangeMeters);
+  const sx = relX * scale;
+  const sy = relY * scale;
+  const distPx = Math.hypot(sx, sy);
+  const inRange = distPx <= radiusPx;
+  const clampScale = distPx > 1e-4 ? Math.min(1, radiusPx / distPx) : 0;
+
+  return {
+    x: cx + sx,
+    y: cy + sy,
+    inRange,
+    clampedX: cx + sx * clampScale,
+    clampedY: cy + sy * clampScale,
+    bearingRad: Math.atan2(sx, -sy),
+  };
+}
+
+function writeTerrainPixel(out: Uint8ClampedArray, idx: number, heightM: number): void {
+  let r: number;
+  let g: number;
+  let b: number;
+
+  if (heightM <= -5) {
+    r = 7;
+    g = 22;
+    b = 38;
+  } else if (heightM <= 0) {
+    r = 12;
+    g = 36;
+    b = 52;
+  } else if (heightM <= 5) {
+    // Crisp shoreline accent
+    r = 40;
+    g = 114;
+    b = 104;
+  } else if (heightM <= 45) {
+    r = 24;
+    g = 72;
+    b = 58;
+  } else if (heightM <= 130) {
+    r = 44;
+    g = 96;
+    b = 68;
+  } else {
+    const t = Math.min(1, (heightM - 130) / 140);
+    r = Math.round(44 + t * 66);
+    g = Math.round(96 + t * 40);
+    b = Math.round(68 + t * 56);
+  }
+
+  out[idx] = r;
+  out[idx + 1] = g;
+  out[idx + 2] = b;
+  out[idx + 3] = 255;
+}
+
+function drawRimChevron(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  bearingRad: number,
+  color: string,
+  size = 5.5,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bearingRad);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-size * 0.72, size * 1.35);
+  ctx.lineTo(0, size * 0.95);
+  ctx.lineTo(size * 0.72, size * 1.35);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOwnAircraft(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rotRad: number,
+  isJet: boolean,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotRad);
+  ctx.beginPath();
+  if (isJet) {
+    // Swept F-16 delta silhouette
+    ctx.moveTo(0, -8.5);
+    ctx.lineTo(2.1, -2.5);
+    ctx.lineTo(7.5, 2.8);
+    ctx.lineTo(7.5, 4.4);
+    ctx.lineTo(2.1, 3.0);
+    ctx.lineTo(1.7, 6.2);
+    ctx.lineTo(3.8, 7.6);
+    ctx.lineTo(0, 6.4);
+    ctx.lineTo(-3.8, 7.6);
+    ctx.lineTo(-1.7, 6.2);
+    ctx.lineTo(-2.1, 3.0);
+    ctx.lineTo(-7.5, 4.4);
+    ctx.lineTo(-7.5, 2.8);
+    ctx.lineTo(-2.1, -2.5);
+  } else {
+    // Classic high-wing prop silhouette
+    ctx.moveTo(0, -7.5);
+    ctx.lineTo(1.4, -2.0);
+    ctx.lineTo(8.0, -1.0);
+    ctx.lineTo(8.0, 1.0);
+    ctx.lineTo(1.4, 1.2);
+    ctx.lineTo(1.1, 5.2);
+    ctx.lineTo(3.4, 6.4);
+    ctx.lineTo(3.4, 7.5);
+    ctx.lineTo(-3.4, 7.5);
+    ctx.lineTo(-3.4, 6.4);
+    ctx.lineTo(-1.1, 5.2);
+    ctx.lineTo(-1.4, 1.2);
+    ctx.lineTo(-8.0, 1.0);
+    ctx.lineTo(-8.0, -1.0);
+    ctx.lineTo(-1.4, -2.0);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#0b121c';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return {
+      update(): void {
+        // No-op if 2D canvas context is unavailable
+      },
+    };
+  }
+
+  const cacheCanvas = document.createElement('canvas');
+  cacheCanvas.width = CACHE_GRID;
+  cacheCanvas.height = CACHE_GRID;
+  const cacheCtx = cacheCanvas.getContext('2d');
+  const cacheImg = cacheCtx ? cacheCtx.createImageData(CACHE_GRID, CACHE_GRID) : null;
+
+  let cacheReady = false;
+  let cacheCenterX = 0;
+  let cacheCenterZ = 0;
+  let cacheRangeM = 0;
+
+  function rebuildTerrainCache(acX: number, acZ: number, rangeMeters: number): void {
+    if (!cacheCtx || !cacheImg) return;
+    const halfSpan = rangeMeters * CACHE_COVERAGE_SCALE;
+    const step = (halfSpan * 2) / CACHE_GRID;
+    const data = cacheImg.data;
+    const minX = acX - halfSpan + step * 0.5;
+    const minZ = acZ - halfSpan + step * 0.5;
+
+    for (let py = 0; py < CACHE_GRID; py++) {
+      const wz = minZ + py * step;
+      const rowOffset = py * CACHE_GRID * 4;
+      for (let px = 0; px < CACHE_GRID; px++) {
+        const wx = minX + px * step;
+        writeTerrainPixel(data, rowOffset + px * 4, getTerrainHeight(wx, wz));
+      }
+    }
+
+    cacheCtx.putImageData(cacheImg, 0, 0);
+    cacheReady = true;
+    cacheCenterX = acX;
+    cacheCenterZ = acZ;
+    cacheRangeM = rangeMeters;
+  }
+
+  return {
+    update(state: FlightState, view: MinimapViewState): void {
+      const cssSize = Math.max(96, Math.round(canvas.clientWidth || 148));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pixelSize = Math.round(cssSize * dpr);
+      if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
+        canvas.width = pixelSize;
+        canvas.height = pixelSize;
+      }
+
+      const rangeMeters = Math.max(500, view.rangeNm * NM_TO_METERS);
+      const acX = state.position.x;
+      const acZ = state.position.z;
+      const headingRad = state.headingDeg * DEG2RAD;
+      const mapRotRad = view.orient === 'heading' ? -headingRad : 0;
+
+      if (
+        !cacheReady ||
+        cacheRangeM !== rangeMeters ||
+        Math.hypot(acX - cacheCenterX, acZ - cacheCenterZ) > rangeMeters * CACHE_REBUILD_DRIFT
+      ) {
+        rebuildTerrainCache(acX, acZ, rangeMeters);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssSize, cssSize);
+
+      const cx = cssSize * 0.5;
+      const cy = cssSize * 0.5;
+      const radiusPx = cssSize * 0.5 - 3;
+      const pxPerMeter = radiusPx / rangeMeters;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Deep ocean base
+      ctx.fillStyle = '#071626';
+      ctx.fillRect(0, 0, cssSize, cssSize);
+
+      // Terrain & airfields in map-oriented frame
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(mapRotRad);
+
+      if (cacheReady) {
+        const halfSpan = rangeMeters * CACHE_COVERAGE_SCALE;
+        const drawX = (cacheCenterX - halfSpan - acX) * pxPerMeter;
+        const drawY = (cacheCenterZ - halfSpan - acZ) * pxPerMeter;
+        const drawSize = halfSpan * 2 * pxPerMeter;
+        ctx.drawImage(cacheCanvas, drawX, drawY, drawSize, drawSize);
+      }
+
+      // Runways
+      for (const af of AIRFIELDS) {
+        const isSelected = af.id === view.targetAirfield.id;
+        const rx = (af.cx - acX) * pxPerMeter;
+        const ry = (af.cz - acZ) * pxPerMeter;
+        const rw = Math.max(3, af.width * pxPerMeter);
+        const rl = Math.max(9, af.length * pxPerMeter);
+
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(af.headingDeg * DEG2RAD);
+
+        if (isSelected) {
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.38)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(0, -rl * 1.05);
+          ctx.lineTo(0, rl * 1.05);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.fillStyle = isSelected ? '#4ade80' : '#cbd5e1';
+        ctx.fillRect(-rw * 0.5, -rl * 0.5, rw, rl);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Range rings & crosshairs
+      ctx.strokeStyle = 'rgba(148, 197, 255, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radiusPx * 0.5, 0, Math.PI * 2);
+      ctx.moveTo(cx - radiusPx, cy);
+      ctx.lineTo(cx + radiusPx, cy);
+      ctx.moveTo(cx, cy - radiusPx);
+      ctx.lineTo(cx, cy + radiusPx);
+      ctx.stroke();
+
+      const isJet = state.aircraftId === 'jet';
+      const weapons = view.weapons;
+
+      // F-16 IR seeker cone wedge (when airborne)
+      if (isJet && weapons && weapons.ammoRemaining > 0 && !state.onGround && !state.crashed) {
+        const coneCenter = (view.orient === 'heading' ? 0 : headingRad) - Math.PI * 0.5;
+        const coneHalf = SEEKER_CONE_DEG * DEG2RAD;
+        const coneR = Math.min(radiusPx, SEEKER_MAX_RANGE_M * pxPerMeter);
+        const lockedTarget = getLockedTarget(weapons);
+        const fullLock = lockedTarget !== null && weapons.lockStrength >= 0.98;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, coneR, coneCenter - coneHalf, coneCenter + coneHalf);
+        ctx.closePath();
+        ctx.fillStyle = fullLock
+          ? 'rgba(248, 113, 113, 0.16)'
+          : lockedTarget
+            ? 'rgba(251, 191, 36, 0.14)'
+            : 'rgba(103, 232, 249, 0.08)';
+        ctx.fill();
+        ctx.strokeStyle = fullLock
+          ? 'rgba(248, 113, 113, 0.45)'
+          : lockedTarget
+            ? 'rgba(251, 191, 36, 0.4)'
+            : 'rgba(103, 232, 249, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Airfield labels & off-range chevrons
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const af of AIRFIELDS) {
+        const isSelected = af.id === view.targetAirfield.id;
+        const pt = worldToMinimap(
+          af.cx,
+          af.cz,
+          acX,
+          acZ,
+          state.headingDeg,
+          view.orient,
+          cx,
+          cy,
+          radiusPx - 2,
+          rangeMeters,
+        );
+        const labelColor = isSelected ? '#4ade80' : '#cbd5e1';
+        if (pt.inRange) {
+          ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
+          ctx.fillRect(pt.x - 12, pt.y + 5, 24, 10);
+          ctx.fillStyle = labelColor;
+          ctx.fillText(af.id, pt.x, pt.y + 10);
+        } else if (isSelected) {
+          drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
+        }
+      }
+
+      // Targets & active missiles (F-16 Jet)
+      if (isJet && weapons) {
+        for (const t of weapons.targets) {
+          if (!t.alive) continue;
+          const pt = worldToMinimap(
+            t.position.x,
+            t.position.z,
+            acX,
+            acZ,
+            state.headingDeg,
+            view.orient,
+            cx,
+            cy,
+            radiusPx - 3,
+            rangeMeters,
+          );
+          const isLocked = t.id === weapons.lockedTargetId;
+          const isFullLock = isLocked && weapons.lockStrength >= 0.98;
+          const isDesignated = t.id === weapons.designatedTargetId;
+
+          const baseColor = isFullLock
+            ? '#f87171'
+            : isLocked
+              ? '#fbbf24'
+              : t.kind === 'drone'
+                ? '#fb923c'
+                : '#38bdf8';
+
+          if (!pt.inRange) {
+            if (isDesignated || isLocked) {
+              drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, baseColor, 5.5);
+            }
+            continue;
+          }
+
+          const relRot = t.headingRad + mapRotRad;
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(relRot);
+          ctx.fillStyle = baseColor;
+          if (t.kind === 'drone') {
+            ctx.beginPath();
+            ctx.moveTo(0, -4.4);
+            ctx.lineTo(3.4, 3.4);
+            ctx.lineTo(0, 1.8);
+            ctx.lineTo(-3.4, 3.4);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.fillRect(-2.4, -3.8, 4.8, 7.6);
+          }
+          ctx.restore();
+
+          if (isLocked || isDesignated) {
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(Math.PI * 0.25);
+            ctx.strokeStyle = isLocked ? baseColor : '#67e8f9';
+            ctx.lineWidth = isFullLock ? 1.8 : 1.4;
+            ctx.strokeRect(-5.5, -5.5, 11, 11);
+            ctx.restore();
+          }
+        }
+
+        for (const m of weapons.missiles) {
+          if (!m.active) continue;
+          const pt = worldToMinimap(
+            m.position.x,
+            m.position.z,
+            acX,
+            acZ,
+            state.headingDeg,
+            view.orient,
+            cx,
+            cy,
+            radiusPx - 2,
+            rangeMeters,
+          );
+          if (!pt.inRange) continue;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#fde047';
+          ctx.fill();
+        }
+      }
+
+      // Own aircraft centered
+      drawOwnAircraft(ctx, cx, cy, view.orient === 'heading' ? 0 : headingRad, isJet);
+
+      // North marker inside rim
+      const northAngle = view.orient === 'heading' ? -headingRad : 0;
+      const nx = cx + Math.sin(northAngle) * (radiusPx - 9);
+      const ny = cy - Math.cos(northAngle) * (radiusPx - 9);
+      ctx.fillStyle = 'rgba(11, 18, 28, 0.8)';
+      ctx.beginPath();
+      ctx.arc(nx, ny, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '700 8.5px ui-monospace, monospace';
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillText('N', nx, ny + 0.5);
+
+      ctx.restore();
+
+      // Outer compass bezel
+      ctx.strokeStyle = 'rgba(148, 197, 255, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + mapRotRad;
+        const inner = i % 2 === 0 ? radiusPx - 4.5 : radiusPx - 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.sin(a) * inner, cy - Math.cos(a) * inner);
+        ctx.lineTo(cx + Math.sin(a) * radiusPx, cy - Math.cos(a) * radiusPx);
+        ctx.strokeStyle = i === 0 ? 'rgba(103, 232, 249, 0.7)' : 'rgba(148, 197, 255, 0.28)';
+        ctx.lineWidth = i === 0 ? 1.5 : 1;
+        ctx.stroke();
+      }
+    },
+  };
+}

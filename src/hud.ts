@@ -1,6 +1,12 @@
 import { getAircraftDef } from './aircraft';
 import type { ControlMode } from './controls';
 import { clamp, RAD2DEG } from './math';
+import {
+  createMinimap,
+  DEFAULT_MINIMAP_RANGE_IDX,
+  MINIMAP_RANGES_NM,
+  type MinimapOrient,
+} from './minimap';
 import type { FlightState } from './physics';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponSystemState } from './weapons';
@@ -13,6 +19,7 @@ export interface TargetHudCue {
   distNm: number;
   locked: boolean;
   lockStrength: number;
+  designated: boolean;
   screen: ProjectedScreenPoint;
 }
 
@@ -28,6 +35,9 @@ export interface HudViewState {
   controlMode: ControlMode;
   weapons?: WeaponSystemState;
   targetCue?: TargetHudCue | null;
+  minimapVisible?: boolean;
+  minimapRangeNm?: number;
+  minimapOrient?: MinimapOrient;
 }
 
 export interface IlsGuidance {
@@ -123,10 +133,15 @@ export function createHud(): HudController {
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
   const killsEl = getEl('hud-kills');
+  const targetModeEl = getEl('hud-target-mode');
   const camEl = getEl('hud-cam');
   const todEl = getEl('hud-tod');
   const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
+  const minimapEl = getEl('hud-minimap');
+  const minimapCanvasEl = getEl<HTMLCanvasElement>('hud-minimap-canvas');
+  const minimapOrientEl = getEl('hud-minimap-orient');
+  const minimapZoomEl = getEl('hud-minimap-zoom');
   const horizonEl = getEl<SVGGElement>('hud-horizon');
   const pipperEl = getEl<SVGGElement>('hud-pipper');
   const locGroupEl = getEl<SVGGElement>('hud-loc-group');
@@ -139,6 +154,7 @@ export function createHud(): HudController {
   const bannerEl = getEl('hud-banner');
   const helpEl = getEl('hud-help');
 
+  const minimap = createMinimap(minimapCanvasEl);
   let wasOnGround = true;
   let touchdownBannerUntil = 0;
   let bestScore = loadBestScore();
@@ -207,11 +223,19 @@ export function createHud(): HudController {
       weaponsEl.hidden = !isJet || !weapons;
       pipperEl.setAttribute('visibility', isJet && cameraMode !== 'tower' ? 'visible' : 'hidden');
       if (isJet && weapons) {
-        const empty = weapons.ammoRemaining <= 0;
-        ammoEl.textContent = empty ? 'AIM-9 EMPTY' : `AIM-9 × ${weapons.ammoRemaining}`;
+        const empty = !weapons.unlimitedAmmo && weapons.ammoRemaining <= 0;
+        ammoEl.textContent = weapons.unlimitedAmmo
+          ? 'AIM-9 × ∞'
+          : empty
+            ? 'AIM-9 EMPTY'
+            : `AIM-9 × ${weapons.ammoRemaining}`;
         ammoEl.classList.toggle('armed', !empty);
         ammoEl.classList.toggle('empty', empty);
         killsEl.textContent = `TGT ${weapons.kills}`;
+        targetModeEl.textContent = weapons.designatedTargetId
+          ? weapons.designatedTargetId.toUpperCase()
+          : 'SEEK: AUTO';
+        targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
       }
 
       if (isJet && targetCue && !state.crashed && cameraMode !== 'tower') {
@@ -244,18 +268,31 @@ export function createHud(): HudController {
           ? 'target-box locked'
           : targetCue.locked
             ? 'target-box tracking'
-            : 'target-box';
+            : targetCue.designated
+              ? 'target-box designated'
+              : 'target-box';
 
+        const kindLabel = targetCue.kind === 'drone' ? 'DRONE' : 'BARGE';
         const prefix = fullLock
           ? 'LOCK'
           : targetCue.locked
             ? 'TRK'
-            : targetCue.kind === 'drone'
-              ? 'DRONE'
-              : 'BARGE';
+            : targetCue.designated
+              ? `TGT ${kindLabel}`
+              : kindLabel;
         targetLabelEl.textContent = `${prefix} · ${targetCue.distNm.toFixed(1)} NM`;
       } else {
         targetBoxEl.hidden = true;
+      }
+
+      const showMinimap = view.minimapVisible ?? true;
+      minimapEl.hidden = !showMinimap;
+      if (showMinimap) {
+        const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
+        const orient = view.minimapOrient ?? 'heading';
+        minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
+        minimapZoomEl.textContent = `${rangeNm} NM`;
+        minimap.update(state, { rangeNm, orient, targetAirfield, weapons });
       }
 
       camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;

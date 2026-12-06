@@ -3,12 +3,16 @@ import { Vector3 } from 'three';
 import { createInitialState } from '../src/physics';
 import { AIRFIELDS, getTerrainHeight } from '../src/terrain';
 import {
+  clearTargetDesignation,
   createWeaponState,
+  cycleTarget,
   fireMissile,
   getLockedTarget,
+  hasTargetLineOfSight,
   MISSILE_COOLDOWN_SEC,
   rearmWeapons,
   resetWeapons,
+  selectHudTargetCue,
   stepWeapons,
   type WeaponEvent,
 } from '../src/weapons';
@@ -36,9 +40,10 @@ describe('F-16 weapons & missile system', () => {
     expect(events.length).toBe(0);
   });
 
-  test('F-16 fires 6 hardpoint missiles with cooldown, tracks empty rails, and rearms cleanly', () => {
+  test('F-16 fires unlimited missiles with cooldown cycling across all 6 hardpoint rails', () => {
     const jet = airborneJet();
     const weapons = createWeaponState('jet');
+    expect(weapons.unlimitedAmmo).toBe(true);
     expect(weapons.maxAmmo).toBe(6);
     expect(weapons.ammoRemaining).toBe(6);
 
@@ -46,44 +51,71 @@ describe('F-16 weapons & missile system', () => {
     const first = fireMissile(weapons, jet, events);
     expect(first).not.toBeNull();
     expect(first!.stationIndex).toBe(0);
-    expect(weapons.ammoMask[0]).toBe(false);
-    expect(weapons.ammoRemaining).toBe(5);
+    expect(weapons.ammoRemaining).toBe(6);
+    expect(weapons.ammoMask.every(Boolean)).toBe(true);
     expect(events.length).toBe(1);
     expect(events[0].type).toBe('launch');
 
     // Cooldown prevents instant double-fire
     expect(fireMissile(weapons, jet, events)).toBeNull();
 
-    for (let station = 1; station < 6; station++) {
+    // Can keep firing beyond 6 rails without running out of ammo
+    for (let i = 1; i < 10; i++) {
       stepWeapons(weapons, jet, MISSILE_COOLDOWN_SEC + 0.02);
       const next = fireMissile(weapons, jet, events);
       expect(next).not.toBeNull();
-      expect(next!.stationIndex).toBe(station);
+      expect(next!.stationIndex).toBe(i % 6);
+    }
+    expect(weapons.ammoRemaining).toBe(6);
+    expect(weapons.missiles.length).toBe(10);
+  });
+
+  test('finite ammo mode tracks empty rails and rearms cleanly', () => {
+    const jet = airborneJet();
+    const weapons = createWeaponState('jet', false);
+    expect(weapons.unlimitedAmmo).toBe(false);
+    expect(weapons.ammoRemaining).toBe(6);
+
+    for (let station = 0; station < 6; station++) {
+      if (station > 0) stepWeapons(weapons, jet, MISSILE_COOLDOWN_SEC + 0.02);
+      const m = fireMissile(weapons, jet);
+      expect(m?.stationIndex).toBe(station);
       expect(weapons.ammoMask[station]).toBe(false);
     }
 
     expect(weapons.ammoRemaining).toBe(0);
     stepWeapons(weapons, jet, MISSILE_COOLDOWN_SEC + 0.05);
-    expect(fireMissile(weapons, jet, events)).toBeNull();
+    expect(fireMissile(weapons, jet)).toBeNull();
 
     rearmWeapons(weapons, 'jet');
     expect(weapons.ammoRemaining).toBe(6);
     expect(weapons.ammoMask.every(Boolean)).toBe(true);
   });
 
-  test('targets spawn safely: drones aloft and barges over open ocean', () => {
+  test('targets spawn safely: 8 drones aloft and 6 barges over open ocean across orbits', () => {
     const weapons = createWeaponState('jet');
     const drones = weapons.targets.filter((t) => t.kind === 'drone');
     const barges = weapons.targets.filter((t) => t.kind === 'barge');
-    expect(drones.length).toBe(3);
-    expect(barges.length).toBe(3);
+    expect(drones.length).toBe(8);
+    expect(barges.length).toBe(6);
 
     for (const d of drones) {
       expect(d.position.y).toBeGreaterThan(350);
+      for (let i = 0; i < 16; i++) {
+        const p = (i / 16) * Math.PI * 2;
+        const x = d.centerX + d.radiusX * Math.cos(p);
+        const z = d.centerZ + d.radiusZ * Math.sin(p);
+        expect(d.baseY - 35).toBeGreaterThan(getTerrainHeight(x, z) + 150);
+      }
     }
     for (const b of barges) {
       expect(b.position.y).toBe(0);
-      expect(getTerrainHeight(b.position.x, b.position.z)).toBeLessThan(-1);
+      for (let i = 0; i < 16; i++) {
+        const p = (i / 16) * Math.PI * 2;
+        const x = b.centerX + b.radiusX * Math.cos(p);
+        const z = b.centerZ + b.radiusZ * Math.sin(p);
+        expect(getTerrainHeight(x, z)).toBeLessThan(-1);
+      }
     }
   });
 
@@ -204,5 +236,102 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.missiles.length).toBe(0);
     expect(weapons.ammoRemaining).toBe(6);
     expect(weapons.kills).toBe(0);
+    expect(weapons.designatedTargetId).toBeNull();
+  });
+
+  test('seeker stays safe on ground, enforces 12-deg cone, and checks terrain line-of-sight', () => {
+    const weapons = createWeaponState('jet');
+    const drone = weapons.targets.find((t) => t.id === 'drone-1')!;
+    const barge = weapons.targets.find((t) => t.id === 'barge-1')!;
+
+    // Disable other targets cleanly for deterministic isolation
+    for (const t of weapons.targets) {
+      if (t.id !== 'drone-1') {
+        t.alive = false;
+        t.respawnTimer = 999;
+      }
+    }
+
+    // On ground (onGround = true) even directly aligned behind drone-1: must not lock or show HUD cue
+    const onRunway = createInitialState(VLY, 'jet');
+    onRunway.position.set(drone.position.x, 12 + 1.55, drone.position.z + 1800);
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, onRunway, DT);
+    }
+    expect(weapons.lockedTargetId).toBeNull();
+    expect(weapons.lockStrength).toBe(0);
+    expect(selectHudTargetCue(weapons, onRunway)).toBeNull();
+
+    // Airborne but target is ~20 deg off-boresight: outside 12-deg seeker cone
+    const wideAngleJet = airborneJet(drone.position.x + 650, drone.position.y, drone.position.z + 1800, -240);
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, wideAngleJet, DT);
+    }
+    expect(weapons.lockedTargetId).toBeNull();
+
+    // Terrain occlusion: place jet low south of Valley ridge looking north at barge-1 behind terrain
+    drone.alive = false;
+    drone.respawnTimer = 999;
+    barge.alive = true;
+    barge.respawnTimer = 0;
+    const ridgeY = getTerrainHeight(barge.position.x, -450);
+    expect(ridgeY).toBeGreaterThan(30);
+    const occludedJet = airborneJet(barge.position.x, 22, 450, -240);
+    expect(hasTargetLineOfSight(occludedJet.position, barge.position)).toBe(false);
+
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, occludedJet, DT);
+    }
+    expect(weapons.lockedTargetId).toBeNull();
+  });
+
+  test('manual target cycling locks only designated target and wraps cleanly back to auto', () => {
+    const weapons = createWeaponState('jet');
+    for (const t of weapons.targets) {
+      const keep = t.id === 'drone-1' || t.id === 'drone-2';
+      t.alive = keep;
+      t.respawnTimer = keep ? 0 : 999;
+    }
+
+    // Both drone-1 (~1.5 deg off nose, 3.2 km) and drone-2 (~4 deg off nose, 1.9 km) are in the 12-deg cone
+    const jet = airborneJet(750, 540, 1200, -240);
+
+    // Auto mode locks whichever target is closest to boresight (drone-1)
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, jet, DT);
+    }
+    expect(weapons.lockedTargetId).toBe('drone-1');
+
+    // Cycling skips already-locked drone-1 and designates drone-2
+    const firstPick = cycleTarget(weapons, jet);
+    expect(firstPick?.id).toBe('drone-2');
+    expect(weapons.designatedTargetId).toBe('drone-2');
+
+    // Seeker now locks ONLY drone-2 even though drone-1 is closer to nose
+    for (let i = 0; i < Math.round(0.6 / DT); i++) {
+      stepWeapons(weapons, jet, DT);
+    }
+    expect(weapons.lockedTargetId).toBe('drone-2');
+
+    // Cycling advances to remaining alive target then wraps back to AUTO (null)
+    const secondPick = cycleTarget(weapons, jet);
+    expect(secondPick?.id).toBe('drone-1');
+    const wrapped = cycleTarget(weapons, jet);
+    expect(wrapped).toBeNull();
+    expect(weapons.designatedTargetId).toBeNull();
+
+    cycleTarget(weapons, jet);
+    expect(weapons.designatedTargetId).not.toBeNull();
+    clearTargetDesignation(weapons);
+    expect(weapons.designatedTargetId).toBeNull();
+
+    // Off-boresight designated target (drone-2 behind jet) remains surfaced on HUD cue
+    weapons.designatedTargetId = 'drone-2';
+    const passedJet = airborneJet(750, 540, -1500, -240);
+    stepWeapons(weapons, passedJet, DT);
+    const cue = selectHudTargetCue(weapons, passedJet);
+    expect(cue?.target.id).toBe('drone-2');
+    expect(cue?.designated).toBe(true);
+    expect(cue?.locked).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { getAircraftDef } from '../src/aircraft';
 import { computeIlsGuidance, formatHeadingDeg } from '../src/hud';
 import { wrapAngleRad, wrapCoord } from '../src/math';
+import { worldToMinimap } from '../src/minimap';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
 import { AIRFIELDS, getRunwayNumber } from '../src/terrain';
 import {
@@ -138,5 +139,42 @@ describe('camera free-look & modular wrapping', () => {
     expect(wrapAngleRad(Math.PI * 3)).toBeCloseTo(-Math.PI, 6);
     expect(wrapCoord(50, 10_000, 3800)).toBeGreaterThanOrEqual(10_000 - 1900);
     expect(wrapCoord(50, 10_000, 3800)).toBeLessThan(10_000 + 1900);
+  });
+});
+
+describe('minimap projection', () => {
+  test('maps north-up and heading-up coordinates accurately and clamps out-of-range markers', () => {
+    const cx = 74;
+    const cy = 74;
+    const r = 70;
+    const rangeM = 5000;
+
+    // North-up: North (-Z) is up, East (+X) is right regardless of heading
+    const northPt = worldToMinimap(0, -2500, 0, 0, 90, 'north', cx, cy, r, rangeM);
+    expect(northPt.inRange).toBe(true);
+    expect(northPt.x).toBeCloseTo(cx, 5);
+    expect(northPt.y).toBeCloseTo(cy - 35, 5);
+    expect(northPt.bearingRad).toBeCloseTo(0, 5);
+
+    const eastPt = worldToMinimap(2500, 0, 0, 0, 90, 'north', cx, cy, r, rangeM);
+    expect(eastPt.x).toBeCloseTo(cx + 35, 5);
+    expect(eastPt.y).toBeCloseTo(cy, 5);
+    expect(eastPt.bearingRad).toBeCloseTo(Math.PI / 2, 5);
+
+    // Heading-up facing East (090): East (+X) maps straight up, South (+Z) maps right
+    const aheadEast = worldToMinimap(2500, 0, 0, 0, 90, 'heading', cx, cy, r, rangeM);
+    expect(aheadEast.x).toBeCloseTo(cx, 5);
+    expect(aheadEast.y).toBeCloseTo(cy - 35, 5);
+    expect(aheadEast.bearingRad).toBeCloseTo(0, 5);
+
+    const rightSouth = worldToMinimap(0, 2500, 0, 0, 90, 'heading', cx, cy, r, rangeM);
+    expect(rightSouth.x).toBeCloseTo(cx + 35, 5);
+    expect(rightSouth.y).toBeCloseTo(cy, 5);
+
+    // Out-of-range target clamps cleanly onto perimeter ring
+    const farSouth = worldToMinimap(0, 12_000, 0, 0, 0, 'north', cx, cy, r, rangeM);
+    expect(farSouth.inRange).toBe(false);
+    expect(farSouth.clampedX).toBeCloseTo(cx, 5);
+    expect(farSouth.clampedY).toBeCloseTo(cy + r, 5);
   });
 });
