@@ -1,22 +1,22 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
-import { clamp, DEG2RAD } from './math';
+import { clamp, DEG2RAD, distPointToSegmentSq, GRAVITY } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
+export const MAX_ACTIVE_MISSILES = 48;
 export const MISSILE_COOLDOWN_SEC = 0.35;
-export const MISSILE_BURN_SEC = 4.5;
-export const MISSILE_MAX_AGE_SEC = 18.0;
+const MISSILE_BURN_SEC = 4.5;
+const MISSILE_MAX_AGE_SEC = 18.0;
 
 const MISSILE_THRUST_ACCEL = 115; // m/s^2
 const MISSILE_DRAG_COEFF = 0.000155; // 1/m (~860 m/s peak)
-const MISSILE_GRAVITY = 9.81;
 const MISSILE_MAX_TURN_ACCEL = 245; // m/s^2 (~25G)
 const MISSILE_GIMBAL_COS = Math.cos(75 * DEG2RAD);
 
 export const SEEKER_MAX_RANGE_M = 6500;
 export const SEEKER_CONE_DEG = 12;
-export const SEEKER_CONE_COS = Math.cos(SEEKER_CONE_DEG * DEG2RAD);
+const SEEKER_CONE_COS = Math.cos(SEEKER_CONE_DEG * DEG2RAD);
 const TARGET_CUE_CONE_COS = Math.cos(35 * DEG2RAD);
 const SEEKER_LOCK_TIME_SEC = 0.45;
 const SEEKER_LOCK_ARM_MIN = 0.5;
@@ -45,7 +45,7 @@ export interface TargetEntity {
   phase: number;
 }
 
-export interface MissileState {
+interface MissileState {
   readonly id: number;
   readonly stationIndex: number;
   readonly position: Vector3;
@@ -87,7 +87,7 @@ export interface WeaponSystemState {
   targets: TargetEntity[];
 }
 
-export interface TargetHudSelection {
+interface TargetHudSelection {
   target: TargetEntity;
   locked: boolean;
   lockStrength: number;
@@ -310,21 +310,12 @@ function syncTargetKinematics(t: TargetEntity): void {
 export function createInitialTargets(): TargetEntity[] {
   return TARGET_SPECS.map((spec) => {
     const entity: TargetEntity = {
-      id: spec.id,
-      kind: spec.kind,
+      ...spec,
       position: new Vector3(),
       velocity: new Vector3(),
       headingRad: 0,
-      hitRadius: spec.hitRadius,
       alive: true,
       respawnTimer: 0,
-      centerX: spec.centerX,
-      centerZ: spec.centerZ,
-      baseY: spec.baseY,
-      radiusX: spec.radiusX,
-      radiusZ: spec.radiusZ,
-      angularSpeed: spec.angularSpeed,
-      phase: spec.phase,
     };
     syncTargetKinematics(entity);
     return entity;
@@ -389,7 +380,7 @@ export function getLockedTarget(weapons: WeaponSystemState): TargetEntity | null
   return findAliveTargetById(weapons.targets, weapons.lockedTargetId);
 }
 
-export function getDesignatedTarget(weapons: WeaponSystemState): TargetEntity | null {
+function getDesignatedTarget(weapons: WeaponSystemState): TargetEntity | null {
   return findAliveTargetById(weapons.targets, weapons.designatedTargetId);
 }
 
@@ -397,15 +388,12 @@ export function clearTargetDesignation(weapons: WeaponSystemState): void {
   weapons.designatedTargetId = null;
 }
 
-/**
- * Cycles manual target designation across alive targets (sorted nearest-first) and wraps back to AUTO (`null`).
- */
 export function cycleTarget(weapons: WeaponSystemState, state: FlightState): TargetEntity | null {
   if (weapons.maxAmmo === 0 || state.crashed) return null;
 
   const alive = weapons.targets
     .filter((t) => t.alive)
-    .sort((a, b) => a.position.distanceTo(state.position) - b.position.distanceTo(state.position));
+    .sort((a, b) => a.position.distanceToSquared(state.position) - b.position.distanceToSquared(state.position));
 
   if (alive.length === 0) {
     weapons.designatedTargetId = null;
@@ -431,9 +419,7 @@ export function cycleTarget(weapons: WeaponSystemState, state: FlightState): Tar
   return next;
 }
 
-/**
- * Returns true if the straight line segment from `origin` to `targetPos` clears terrain and sea level.
- */
+/** Returns true when segment from origin to targetPos clears terrain and sea level. */
 export function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boolean {
   for (let i = 1; i <= LOS_SAMPLE_STEPS; i++) {
     const frac = i / (LOS_SAMPLE_STEPS + 1);
@@ -447,9 +433,6 @@ export function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boole
   return true;
 }
 
-/**
- * Selects the primary target cue for the 3D HUD (suppressed on ground; forward/visible or designated when airborne).
- */
 export function selectHudTargetCue(weapons: WeaponSystemState, state: FlightState): TargetHudSelection | null {
   if (weapons.maxAmmo === 0 || state.crashed || state.onGround) {
     return null;
@@ -492,21 +475,6 @@ export function selectHudTargetCue(weapons: WeaponSystemState, state: FlightStat
   }
 
   return best ? { target: best, locked: false, lockStrength: 0, designated: false } : null;
-}
-
-function distPointToSegmentSq(p: Vector3, a: Vector3, b: Vector3): number {
-  const abx = b.x - a.x;
-  const aby = b.y - a.y;
-  const abz = b.z - a.z;
-  const apx = p.x - a.x;
-  const apy = p.y - a.y;
-  const apz = p.z - a.z;
-  const abLenSq = abx * abx + aby * aby + abz * abz;
-  const t = abLenSq > 1e-8 ? clamp((apx * abx + apy * aby + apz * abz) / abLenSq, 0, 1) : 0;
-  const dx = a.x + abx * t - p.x;
-  const dy = a.y + aby * t - p.y;
-  const dz = a.z + abz * t - p.z;
-  return dx * dx + dy * dy + dz * dz;
 }
 
 function updateSeeker(weapons: WeaponSystemState, state: FlightState, dt: number): void {
@@ -568,7 +536,12 @@ export function fireMissile(
   state: FlightState,
   events?: WeaponEvent[],
 ): MissileState | null {
-  if (state.crashed || weapons.cooldown > 0 || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)) {
+  if (
+    state.crashed ||
+    weapons.cooldown > 0 ||
+    weapons.missiles.length >= MAX_ACTIVE_MISSILES ||
+    (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)
+  ) {
     return null;
   }
 
@@ -632,15 +605,7 @@ export function fireMissile(
 }
 
 function guideMissile(m: MissileState, targets: readonly TargetEntity[], dt: number): void {
-  if (!m.targetId) return;
-
-  let target: TargetEntity | null = null;
-  for (const t of targets) {
-    if (t.id === m.targetId && t.alive) {
-      target = t;
-      break;
-    }
-  }
+  const target = findAliveTargetById(targets, m.targetId);
   if (!target) {
     m.targetId = null;
     return;
@@ -754,7 +719,7 @@ export function stepWeapons(
     if (airSpeed > 0.5) {
       m.velocity.addScaledVector(_desiredDir, -MISSILE_DRAG_COEFF * airSpeed * dt);
     }
-    m.velocity.y -= MISSILE_GRAVITY * dt;
+    m.velocity.y -= GRAVITY * dt;
 
     // Proportional navigation steering after brief pylon clearance
     if (m.age > 0.08) {
@@ -773,7 +738,20 @@ export function stepWeapons(
     let hitTarget: TargetEntity | null = null;
     for (const t of weapons.targets) {
       if (!t.alive) continue;
-      if (distPointToSegmentSq(t.position, _prevPos, m.position) <= t.hitRadius * t.hitRadius) {
+      if (
+        distPointToSegmentSq(
+          t.position.x,
+          t.position.y,
+          t.position.z,
+          _prevPos.x,
+          _prevPos.y,
+          _prevPos.z,
+          m.position.x,
+          m.position.y,
+          m.position.z,
+        ) <=
+        t.hitRadius * t.hitRadius
+      ) {
         hitTarget = t;
         break;
       }

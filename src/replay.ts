@@ -1,14 +1,14 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
-import { clamp } from './math';
+import { clamp, lerp, normalizeDeg } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
-export const REPLAY_SAMPLE_HZ = 30;
-export const REPLAY_MAX_SECONDS = 15;
-export const REPLAY_MAX_FRAMES = REPLAY_SAMPLE_HZ * REPLAY_MAX_SECONDS; // 450 frames
+const REPLAY_SAMPLE_HZ = 30;
+const REPLAY_MAX_SECONDS = 15;
+export const REPLAY_MAX_FRAMES = REPLAY_SAMPLE_HZ * REPLAY_MAX_SECONDS;
 
-export interface ReplayFrame {
+interface ReplayFrame {
   t: number;
   aircraftId: AircraftId;
   position: Vector3;
@@ -31,7 +31,7 @@ export interface ReplayFrame {
   carrierPhase: number;
 }
 
-export interface ReplayRecorder {
+interface ReplayRecorder {
   readonly frames: ReplayFrame[];
   head: number;
   count: number;
@@ -94,8 +94,7 @@ export function clearReplay(rec: ReplayRecorder): void {
 
 function getOrderedFrame(rec: ReplayRecorder, logicalIdx: number): ReplayFrame {
   const start = rec.count < REPLAY_MAX_FRAMES ? 0 : rec.head;
-  const idx = (start + logicalIdx) % REPLAY_MAX_FRAMES;
-  return rec.frames[idx];
+  return rec.frames[(start + logicalIdx) % REPLAY_MAX_FRAMES];
 }
 
 export function recordReplayFrame(
@@ -109,8 +108,7 @@ export function recordReplayFrame(
 
   rec.clockSec += dt;
   rec.sampleAcc += dt;
-  const interval = 1 / REPLAY_SAMPLE_HZ;
-  if (rec.count > 0 && rec.sampleAcc < interval) return;
+  if (rec.count > 0 && rec.sampleAcc < 1 / REPLAY_SAMPLE_HZ) return;
   rec.sampleAcc = 0;
 
   const slot = rec.frames[rec.head];
@@ -143,11 +141,10 @@ export function startReplay(rec: ReplayRecorder): boolean {
   if (rec.count < 2) return false;
   const first = getOrderedFrame(rec, 0);
   const last = getOrderedFrame(rec, rec.count - 1);
-  const duration = Math.max(0.05, last.t - first.t);
 
   rec.active = true;
   rec.playbackSec = 0;
-  rec.durationSec = duration;
+  rec.durationSec = Math.max(0.05, last.t - first.t);
 
   // Place cinematic flyby camera near 65% along recorded path, offset laterally & above terrain
   const midIdx = Math.min(rec.count - 1, Math.floor(rec.count * 0.65));
@@ -166,8 +163,7 @@ export function startReplay(rec: ReplayRecorder): boolean {
   const camX = mid.position.x - dz * 36 + dx * 24;
   const camZ = mid.position.z + dx * 36 + dz * 24;
   const minY = Math.max(0, getTerrainHeight(camX, camZ)) + 6;
-  const camY = Math.max(minY, mid.position.y + 8);
-  rec.flybyCamPos.set(camX, camY, camZ);
+  rec.flybyCamPos.set(camX, Math.max(minY, mid.position.y + 8), camZ);
   return true;
 }
 
@@ -176,15 +172,14 @@ export function stopReplay(rec: ReplayRecorder): void {
   rec.playbackSec = 0;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 export function sampleReplayState(
   rec: ReplayRecorder,
   playbackSec: number,
   outState: FlightState,
 ): { smokeEnabled: boolean; carrierPhase: number } {
+  if (rec.count === 0) {
+    return { smokeEnabled: false, carrierPhase: 0.4 };
+  }
   const first = getOrderedFrame(rec, 0);
   const targetT = first.t + clamp(playbackSec, 0, rec.durationSec);
 
@@ -216,7 +211,8 @@ export function sampleReplayState(
   outState.groundspeedKnots = lerp(a.groundspeedKnots, b.groundspeedKnots, alpha);
   outState.altitudeFeet = lerp(a.altitudeFeet, b.altitudeFeet, alpha);
   outState.aglFeet = lerp(a.aglFeet, b.aglFeet, alpha);
-  outState.headingDeg = b.headingDeg;
+  const dHdg = (((b.headingDeg - a.headingDeg) % 360) + 540) % 360 - 180;
+  outState.headingDeg = normalizeDeg(a.headingDeg + dHdg * alpha);
   outState.pitchDeg = lerp(a.pitchDeg, b.pitchDeg, alpha);
   outState.rollDeg = lerp(a.rollDeg, b.rollDeg, alpha);
   outState.mach = lerp(a.mach, b.mach, alpha);

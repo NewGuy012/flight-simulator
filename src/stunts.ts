@@ -2,9 +2,9 @@ import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
 import { DEG2RAD } from './math';
 import type { FlightState } from './physics';
-import { AIRFIELDS, getTerrainHeight } from './terrain';
+import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
 
-export type StuntKind =
+type StuntKind =
   | 'tower-buzz'
   | 'barrel-roll'
   | 'full-loop'
@@ -20,7 +20,7 @@ export interface StuntEvent {
   readonly points: number;
 }
 
-export interface StuntTracker {
+interface StuntTracker {
   score: number;
   count: number;
   rollAccumRad: number;
@@ -29,25 +29,12 @@ export interface StuntTracker {
   skimSec: number;
   formationStreakSec: number;
   wasSubsonic: boolean;
-  cooldowns: Record<StuntKind, number>;
+  cooldowns: Map<StuntKind, number>;
 }
 
-const VLY = AIRFIELDS[0];
-const TOWER_POS = new Vector3(VLY.cx + 62, VLY.elevation + 27, VLY.cz + 160);
+const TOWER_POS = new Vector3(...getTowerPosition(AIRFIELDS[0]));
 const FULL_TURN_RAD = 330 * DEG2RAD;
 const TOWER_BUZZ_DIST_M = 95;
-
-function makeCooldowns(): Record<StuntKind, number> {
-  return {
-    'tower-buzz': 0,
-    'barrel-roll': 0,
-    'full-loop': 0,
-    'inverted-pass': 0,
-    'wave-skimmer': 0,
-    'mach-boom': 0,
-    'wingman-ace': 0,
-  };
-}
 
 export function createStuntTracker(): StuntTracker {
   return {
@@ -59,7 +46,7 @@ export function createStuntTracker(): StuntTracker {
     skimSec: 0,
     formationStreakSec: 0,
     wasSubsonic: true,
-    cooldowns: makeCooldowns(),
+    cooldowns: new Map(),
   };
 }
 
@@ -72,7 +59,7 @@ export function resetStuntTracker(tracker: StuntTracker): void {
   tracker.skimSec = 0;
   tracker.formationStreakSec = 0;
   tracker.wasSubsonic = true;
-  tracker.cooldowns = makeCooldowns();
+  tracker.cooldowns.clear();
 }
 
 function emitStunt(
@@ -86,8 +73,34 @@ function emitStunt(
 ): void {
   tracker.score += points;
   tracker.count++;
-  tracker.cooldowns[kind] = cooldownSec;
+  tracker.cooldowns.set(kind, cooldownSec);
   outEvents?.push({ kind, title, detail, points });
+}
+
+function stepSpinAccum(
+  tracker: StuntTracker,
+  field: 'rollAccumRad' | 'pitchAccumRad',
+  rate: number,
+  minRate: number,
+  kind: StuntKind,
+  title: string,
+  points: number,
+  cooldownSec: number,
+  dt: number,
+  outEvents?: StuntEvent[],
+): void {
+  if (Math.abs(rate) > minRate) {
+    if (tracker[field] !== 0 && Math.sign(rate) !== Math.sign(tracker[field])) {
+      tracker[field] = 0;
+    }
+    tracker[field] += rate * dt;
+    if (!tracker.cooldowns.has(kind) && Math.abs(tracker[field]) >= FULL_TURN_RAD) {
+      tracker[field] = 0;
+      emitStunt(tracker, kind, title, '360°', points, cooldownSec, outEvents);
+    }
+  } else {
+    tracker[field] *= Math.exp(-3 * dt);
+  }
 }
 
 export function stepStunts(
@@ -99,8 +112,9 @@ export function stepStunts(
 ): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
 
-  for (const key of Object.keys(tracker.cooldowns) as StuntKind[]) {
-    tracker.cooldowns[key] = Math.max(0, tracker.cooldowns[key] - dt);
+  for (const [key, remaining] of tracker.cooldowns) {
+    if (remaining <= dt) tracker.cooldowns.delete(key);
+    else tracker.cooldowns.set(key, remaining - dt);
   }
 
   if (state.onGround || state.crashed) {
@@ -113,9 +127,8 @@ export function stepStunts(
     return;
   }
 
-  // 1. Tower Buzz (VLY Control Tower)
   if (
-    tracker.cooldowns['tower-buzz'] <= 0 &&
+    !tracker.cooldowns.has('tower-buzz') &&
     state.airspeedKnots >= 120 &&
     state.position.distanceTo(TOWER_POS) <= TOWER_BUZZ_DIST_M
   ) {
@@ -131,61 +144,22 @@ export function stepStunts(
     );
   }
 
-  // 2. Barrel / Aileron Roll (330+ deg continuous roll)
-  if (Math.abs(state.angularVel.z) > 0.35) {
-    if (tracker.rollAccumRad !== 0 && Math.sign(state.angularVel.z) !== Math.sign(tracker.rollAccumRad)) {
-      tracker.rollAccumRad = 0;
-    }
-    tracker.rollAccumRad += state.angularVel.z * dt;
-    if (tracker.cooldowns['barrel-roll'] <= 0 && Math.abs(tracker.rollAccumRad) >= FULL_TURN_RAD) {
-      tracker.rollAccumRad = 0;
-      emitStunt(tracker, 'barrel-roll', 'BARREL ROLL', '360°', 100, 4, outEvents);
-    }
-  } else {
-    tracker.rollAccumRad *= Math.exp(-3 * dt);
-  }
+  stepSpinAccum(tracker, 'rollAccumRad', state.angularVel.z, 0.35, 'barrel-roll', 'BARREL ROLL', 100, 4, dt, outEvents);
+  stepSpinAccum(tracker, 'pitchAccumRad', state.angularVel.x, 0.25, 'full-loop', 'FULL LOOP', 150, 5, dt, outEvents);
 
-  // 3. Full Loop (330+ deg continuous pitch)
-  if (Math.abs(state.angularVel.x) > 0.25) {
-    if (tracker.pitchAccumRad !== 0 && Math.sign(state.angularVel.x) !== Math.sign(tracker.pitchAccumRad)) {
-      tracker.pitchAccumRad = 0;
-    }
-    tracker.pitchAccumRad += state.angularVel.x * dt;
-    if (tracker.cooldowns['full-loop'] <= 0 && Math.abs(tracker.pitchAccumRad) >= FULL_TURN_RAD) {
-      tracker.pitchAccumRad = 0;
-      emitStunt(tracker, 'full-loop', 'FULL LOOP', '360°', 150, 5, outEvents);
-    }
-  } else {
-    tracker.pitchAccumRad *= Math.exp(-3 * dt);
-  }
-
-  // 4. Low-Altitude Inverted Pass
   if (Math.abs(state.rollDeg) >= 140 && state.aglFeet < 1000) {
     tracker.invertedSec += dt;
-    if (tracker.cooldowns['inverted-pass'] <= 0 && tracker.invertedSec >= 2.5) {
+    if (!tracker.cooldowns.has('inverted-pass') && tracker.invertedSec >= 2.5) {
       tracker.invertedSec = 0;
-      emitStunt(
-        tracker,
-        'inverted-pass',
-        'INVERTED PASS',
-        `${Math.round(state.aglFeet)} FT AGL`,
-        150,
-        6,
-        outEvents,
-      );
+      emitStunt(tracker, 'inverted-pass', 'INVERTED PASS', `${Math.round(state.aglFeet)} FT AGL`, 150, 6, outEvents);
     }
   } else {
     tracker.invertedSec = 0;
   }
 
-  // 5. Wave Skimmer (low & fast over ocean)
-  if (
-    getTerrainHeight(state.position.x, state.position.z) <= 0 &&
-    state.aglFeet < 45 &&
-    state.airspeedKnots >= 90
-  ) {
+  if (getTerrainHeight(state.position.x, state.position.z) <= 0 && state.aglFeet < 45 && state.airspeedKnots >= 90) {
     tracker.skimSec += dt;
-    if (tracker.cooldowns['wave-skimmer'] <= 0 && tracker.skimSec >= 3.0) {
+    if (!tracker.cooldowns.has('wave-skimmer') && tracker.skimSec >= 3.0) {
       tracker.skimSec = 0;
       emitStunt(
         tracker,
@@ -201,19 +175,17 @@ export function stepStunts(
     tracker.skimSec = 0;
   }
 
-  // 6. Mach Boom transition
   if (state.mach < 0.96) {
     tracker.wasSubsonic = true;
-  } else if (tracker.wasSubsonic && state.mach >= 1.0 && tracker.cooldowns['mach-boom'] <= 0) {
+  } else if (tracker.wasSubsonic && state.mach >= 1.0 && !tracker.cooldowns.has('mach-boom')) {
     tracker.wasSubsonic = false;
     emitStunt(tracker, 'mach-boom', 'MACH BOOM', `M${state.mach.toFixed(2)}`, 200, 12, outEvents);
   }
 
-  // 7. Wingman Ace (10s continuous formation flight)
   const prox = ambient?.enabled ? ambient.nearestTraffic : null;
   if (prox?.isFormation) {
     tracker.formationStreakSec += dt;
-    if (tracker.cooldowns['wingman-ace'] <= 0 && tracker.formationStreakSec >= 10.0) {
+    if (!tracker.cooldowns.has('wingman-ace') && tracker.formationStreakSec >= 10.0) {
       tracker.formationStreakSec = 0;
       emitStunt(tracker, 'wingman-ace', 'WINGMAN ACE', prox.aircraft.callsign, 250, 15, outEvents);
     }

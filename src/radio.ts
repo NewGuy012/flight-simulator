@@ -1,10 +1,10 @@
-export interface RadioMessage {
+interface RadioMessage {
   readonly sender: string;
   readonly text: string;
   readonly untilMs: number;
 }
 
-export interface RadioState {
+interface RadioState {
   current: RadioMessage | null;
   cooldowns: Map<string, number>;
 }
@@ -21,10 +21,6 @@ export function resetRadio(radio: RadioState): void {
   radio.cooldowns.clear();
 }
 
-/**
- * Posts a procedural ATC/LSO/AWACS callout when category cooldown allows.
- * Returns true if the callout was accepted (so audio can play a VHF squelch).
- */
 export function pushRadioCall(
   radio: RadioState,
   category: string,

@@ -1,20 +1,17 @@
 import { Vector3 } from 'three';
-import { clamp, DEG2RAD, RAD2DEG } from './math';
+import { clamp, computeBearingDeg, GRAVITY, M_TO_FEET, NM_TO_METERS, normalizeDeg, RAD2DEG } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
-export type TrafficKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'patrol-jet';
-export type BirdKind = 'gull' | 'hawk';
+type TrafficKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'patrol-jet';
+type BirdKind = 'gull' | 'hawk';
 
-export const BIRD_SCATTER_RADIUS_M = 175;
-export const BIRD_EXPLOSION_SCATTER_RADIUS_M = 450;
-export const TRAFFIC_ADVISORY_RANGE_M = 1852; // 1.0 NM
-export const TRAFFIC_FORMATION_DIST_M = 260;
-export const TRAFFIC_FORMATION_ALT_FT = 350;
-export const TRAFFIC_FORMATION_HDG_DEG = 35;
-
-const M_TO_FEET = 3.28084;
-const GRAVITY = 9.81;
+const BIRD_SCATTER_RADIUS_M = 175;
+const BIRD_EXPLOSION_SCATTER_RADIUS_M = 450;
+export const TRAFFIC_ADVISORY_RANGE_M = NM_TO_METERS;
+const TRAFFIC_FORMATION_DIST_M = 260;
+const TRAFFIC_FORMATION_ALT_FT = 350;
+const TRAFFIC_FORMATION_HDG_DEG = 35;
 
 export interface TrafficAircraft {
   readonly id: string;
@@ -65,7 +62,7 @@ export interface BirdEntity {
   readonly soarBias: number;
 }
 
-export interface BirdFlock {
+interface BirdFlock {
   readonly id: string;
   readonly kind: BirdKind;
   readonly center: Vector3;
@@ -82,7 +79,7 @@ export interface BirdFlock {
   readonly birds: BirdEntity[];
 }
 
-export interface TrafficProximity {
+interface TrafficProximity {
   readonly aircraft: TrafficAircraft;
   readonly distanceM: number;
   readonly relAltFt: number;
@@ -453,32 +450,17 @@ function syncBirdKinematics(flock: BirdFlock, b: BirdEntity, dt: number, elapsed
   b.flapAngleRad = glideDihedral + Math.sin(b.flapPhase) * flapAmp;
 }
 
-/** Creates initial ambient air traffic and bird flocks across Valley and Ridge islands. */
 export function createAmbientState(): AmbientState {
   const traffic: TrafficAircraft[] = TRAFFIC_SPECS.map((spec) => {
     const t: TrafficAircraft = {
-      id: spec.id,
-      callsign: spec.callsign,
-      kind: spec.kind,
+      ...spec,
       position: new Vector3(),
       velocity: new Vector3(),
       headingRad: 0,
       pitchRad: 0,
       bankRad: 0,
       speedMps: 0,
-      phase: spec.phase,
       basePhase: spec.phase,
-      trackType: spec.trackType,
-      centerX: spec.centerX,
-      centerZ: spec.centerZ,
-      baseAlt: spec.baseAlt,
-      altAmp: spec.altAmp,
-      radiusX: spec.radiusX,
-      radiusZ: spec.radiusZ,
-      angularSpeed: spec.angularSpeed,
-      liveryHex: spec.liveryHex,
-      accentHex: spec.accentHex,
-      hasContrail: spec.hasContrail,
       strobeOn: false,
       beaconPulse: 0,
       propAngle: spec.phase,
@@ -488,43 +470,36 @@ export function createAmbientState(): AmbientState {
     return t;
   });
 
-  const flocks: BirdFlock[] = FLOCK_SPECS.map((spec) => {
+  const flocks: BirdFlock[] = FLOCK_SPECS.map(({ count, ...rest }) => {
     const flock: BirdFlock = {
-      id: spec.id,
-      kind: spec.kind,
+      ...rest,
       center: new Vector3(),
-      baseX: spec.baseX,
-      baseZ: spec.baseZ,
-      clearanceM: spec.clearanceM,
-      orbitRadius: spec.orbitRadius,
-      orbitSpeed: spec.orbitSpeed,
-      basePhase: spec.phase,
-      phase: spec.phase,
+      basePhase: rest.phase,
       scatterTimer: 0,
       scatterCooldown: 0,
       scatterOrigin: new Vector3(),
       birds: [],
     };
     syncFlockCenter(flock);
-    for (let i = 0; i < spec.count; i++) {
+    for (let i = 0; i < count; i++) {
       const bird: BirdEntity = {
-        flockId: spec.id,
+        flockId: rest.id,
         index: i,
-        kind: spec.kind,
+        kind: rest.kind,
         position: new Vector3(),
         velocity: new Vector3(),
         headingRad: 0,
         pitchRad: 0,
         bankRad: 0,
-        flapPhase: i * 0.85 + spec.phase,
-        baseFlapFreq: spec.kind === 'gull' ? 3.2 + (i % 3) * 0.35 : 2.3 + (i % 3) * 0.25,
+        flapPhase: i * 0.85 + rest.phase,
+        baseFlapFreq: rest.kind === 'gull' ? 3.2 + (i % 3) * 0.35 : 2.3 + (i % 3) * 0.25,
         flapAngleRad: 0,
-        scale: spec.kind === 'gull' ? 0.95 + (i % 3) * 0.1 : 1.18 + (i % 3) * 0.12,
+        scale: rest.kind === 'gull' ? 0.95 + (i % 3) * 0.1 : 1.18 + (i % 3) * 0.12,
         radialFrac: 0.25 + ((i * 37) % 10) / 13,
-        phaseOffset: (i / spec.count) * Math.PI * 2 + spec.phase,
+        phaseOffset: (i / count) * Math.PI * 2 + rest.phase,
         altOffset: ((i % 4) - 1.5) * 3.2,
-        scatterDirAngle: (i / spec.count) * Math.PI * 2,
-        soarBias: i * 1.1 + spec.phase,
+        scatterDirAngle: (i / count) * Math.PI * 2,
+        soarBias: i * 1.1 + rest.phase,
       };
       syncBirdKinematics(flock, bird, 0, 0);
       flock.birds.push(bird);
@@ -543,7 +518,6 @@ export function createAmbientState(): AmbientState {
   };
 }
 
-/** Resets ambient traffic phases, flock scatter states, and proximity counters. */
 export function resetAmbient(ambient: AmbientState): void {
   ambient.elapsedSec = 0;
   ambient.nearestTraffic = null;
@@ -566,28 +540,16 @@ export function resetAmbient(ambient: AmbientState): void {
   }
 }
 
-function distSq(a: Vector3, b: Vector3): number {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  const dz = a.z - b.z;
-  return dx * dx + dy * dy + dz * dz;
-}
-
 function normalizeHeadingDeltaDeg(aDeg: number, bDeg: number): number {
-  const diff = Math.abs((((aDeg - bDeg) % 360) + 540) % 360 - 180);
-  return diff;
+  return Math.abs((((aDeg - bDeg) % 360) + 540) % 360 - 180);
 }
 
 function computeClockPosition(acHeadingDeg: number, bearingDeg: number): number {
-  const rel = (((bearingDeg - acHeadingDeg) % 360) + 360) % 360;
+  const rel = normalizeDeg(bearingDeg - acHeadingDeg);
   const clock = Math.round(rel / 30) % 12;
   return clock === 0 ? 12 : clock;
 }
 
-/**
- * Advances ambient air traffic and bird flocks, checks startle reactions, and
- * tracks nearest traffic advisory / formation flight status relative to the player.
- */
 export function stepAmbient(
   ambient: AmbientState,
   state: FlightState,
@@ -611,12 +573,9 @@ export function stepAmbient(
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * safeDt;
     syncTrafficKinematics(t, ambient.elapsedSec);
 
-    const dx = t.position.x - state.position.x;
-    const dy = t.position.y - state.position.y;
-    const dz = t.position.z - state.position.z;
-    const distSq = dx * dx + dy * dy + dz * dz;
-    if (distSq < bestDistSq) {
-      bestDistSq = distSq;
+    const dSq = t.position.distanceToSquared(state.position);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
       bestTraffic = t;
     }
   }
@@ -624,14 +583,13 @@ export function stepAmbient(
   if (bestTraffic) {
     const distanceM = Math.sqrt(bestDistSq);
     const relAltFt = (bestTraffic.position.y - state.position.y) * M_TO_FEET;
-    const dx = bestTraffic.position.x - state.position.x;
-    const dz = bestTraffic.position.z - state.position.z;
-    let bearingDeg = Math.atan2(dx, -dz) * RAD2DEG;
-    if (bearingDeg < 0) bearingDeg += 360;
-
-    let trafficHdgDeg = bestTraffic.headingRad * RAD2DEG;
-    if (trafficHdgDeg < 0) trafficHdgDeg += 360;
-    const hdgDiff = normalizeHeadingDeltaDeg(state.headingDeg, trafficHdgDeg);
+    const bearingDeg = computeBearingDeg(
+      state.position.x,
+      state.position.z,
+      bestTraffic.position.x,
+      bestTraffic.position.z,
+    );
+    const hdgDiff = normalizeHeadingDeltaDeg(state.headingDeg, normalizeDeg(bestTraffic.headingRad * RAD2DEG));
 
     const isFormation =
       !state.onGround &&
@@ -665,10 +623,8 @@ export function stepAmbient(
     flock.scatterCooldown = Math.max(0, flock.scatterCooldown - safeDt);
     syncFlockCenter(flock);
 
-    const playerNear =
-      !state.crashed && distSq(flock.center, state.position) <= playerRadiusSq;
-    const blastNear =
-      shockwavePos != null && distSq(flock.center, shockwavePos) <= blastRadiusSq;
+    const playerNear = !state.crashed && flock.center.distanceToSquared(state.position) <= playerRadiusSq;
+    const blastNear = shockwavePos != null && flock.center.distanceToSquared(shockwavePos) <= blastRadiusSq;
 
     if ((playerNear || blastNear) && flock.scatterCooldown <= 0) {
       flock.scatterTimer = 2.6;

@@ -1,15 +1,17 @@
 import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
 import type { AmbientState } from './ambient';
-import { CARRIER_DECK_Y, CARRIER_ID, type CarrierState } from './carrier';
-import { DEG2RAD, RAD2DEG } from './math';
-import { createInitialState, type FlightState } from './physics';
+import { CARRIER_DECK_Y, CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
+import { computeBearingDeg, DEG2RAD, distPointToSegmentSq, M_TO_FEET, NM_TO_METERS } from './math';
+import { createInitialState, syncTelemetry, type FlightState } from './physics';
 import { AIRFIELDS, findRunwayAt, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponEvent, WeaponSystemState } from './weapons';
 
-export type MissionTimeOfDay = 'day' | 'sunset' | 'night';
+const _up = new Vector3(0, 1, 0);
 
-export interface MissionGate {
+type MissionTimeOfDay = 'day' | 'sunset' | 'night';
+
+interface MissionGate {
   readonly label: string;
   readonly x: number;
   readonly y: number;
@@ -18,7 +20,7 @@ export interface MissionGate {
   readonly headingDeg: number; // Ring facing orientation
 }
 
-export type MissionObjectiveDef =
+type MissionObjectiveDef =
   | {
       readonly kind: 'gate';
       readonly gate: MissionGate;
@@ -48,7 +50,7 @@ export type MissionObjectiveDef =
       readonly label: string;
     };
 
-export interface MissionSpawn {
+interface MissionSpawn {
   readonly airfieldId: string;
   readonly airborne?: {
     readonly x: number;
@@ -61,7 +63,7 @@ export interface MissionSpawn {
   };
 }
 
-export interface MissionDef {
+interface MissionDef {
   readonly id: string;
   readonly title: string;
   readonly aircraftId: AircraftId;
@@ -98,8 +100,6 @@ export interface MissionRuntime {
   completionTimeSec: number | null;
   completionScore: number | null;
 }
-
-export const FREE_FLIGHT_MISSION_ID = 'free';
 
 export const MISSIONS: readonly MissionDef[] = [
   // --- Regular Plane (Skyhawk 172) Missions ---
@@ -446,21 +446,15 @@ export function spawnMissionFlightState(mission: MissionDef): {
   const air = mission.spawn.airborne;
   if (air) {
     const hRad = air.headingDeg * DEG2RAD;
-    const sinH = Math.sin(hRad);
-    const cosH = Math.cos(hRad);
     state.position.set(air.x, air.y, air.z);
-    state.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -hRad);
-    state.velocity.set(sinH * air.speedMps, 0, -cosH * air.speedMps);
+    state.quaternion.setFromAxisAngle(_up, -hRad);
+    state.velocity.set(Math.sin(hRad) * air.speedMps, 0, -Math.cos(hRad) * air.speedMps);
     state.angularVel.set(0, 0, 0);
     state.onGround = false;
     state.throttle = air.throttle;
     state.flaps = air.flaps ?? 0;
     state.afterburner = ac.afterburnerThrust > 0 && air.throttle > ac.afterburnerThreshold;
-    state.airspeedKnots = air.speedMps * 1.943844;
-    state.groundspeedKnots = state.airspeedKnots;
-    state.mach = air.speedMps / 340.3;
-    state.altitudeFeet = air.y * 3.28084;
-    state.headingDeg = ((air.headingDeg % 360) + 360) % 360;
+    syncTelemetry(state);
     return {
       state,
       initialThrottle: air.throttle,
@@ -475,32 +469,6 @@ export function spawnMissionFlightState(mission: MissionDef): {
     initialFlaps: 0,
     targetAirfield,
   };
-}
-
-function distPointToSegmentSq(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-): number {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const abz = bz - az;
-  const apx = px - ax;
-  const apy = py - ay;
-  const apz = pz - az;
-  const abLenSq = abx * abx + aby * aby + abz * abz;
-  const rawT = abLenSq > 1e-8 ? (apx * abx + apy * aby + apz * abz) / abLenSq : 0;
-  const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-  const dx = ax + abx * t - px;
-  const dy = ay + aby * t - py;
-  const dz = az + abz * t - pz;
-  return dx * dx + dy * dy + dz * dz;
 }
 
 export function stepMission(
@@ -573,10 +541,7 @@ export function stepMission(
         }
       }
     } else if (step.kind === 'land') {
-      const speedKt =
-        state.onCarrier && carrier
-          ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * 1.943844
-          : state.groundspeedKnots;
+      const speedKt = getRelativeDeckSpeedKt(state, carrier);
       if (state.onGround && speedKt <= step.maxSpeedKt) {
         const rw = findRunwayAt(state.position.x, state.position.z);
         const landedId = state.onCarrier ? CARRIER_ID : (rw?.id ?? null);
@@ -602,6 +567,28 @@ export function stepMission(
   return { stepAdvanced, justCompleted: false };
 }
 
+function makeObjective(
+  label: string,
+  x: number,
+  y: number,
+  z: number,
+  state: FlightState,
+  gate?: { radius: number; headingDeg: number; nextGate: MissionGate | null },
+): MissionObjectiveView {
+  return {
+    label,
+    x,
+    y,
+    z,
+    bearingDeg: computeBearingDeg(state.position.x, state.position.z, x, z),
+    distNm: Math.hypot(x - state.position.x, z - state.position.z) / NM_TO_METERS,
+    isGate: gate !== undefined,
+    gateRadius: gate?.radius ?? 0,
+    gateHeadingDeg: gate?.headingDeg ?? 0,
+    nextGate: gate?.nextGate ?? null,
+  };
+}
+
 export function getMissionObjectiveView(
   rt: MissionRuntime,
   state: FlightState,
@@ -613,75 +600,41 @@ export function getMissionObjectiveView(
 
   const steps = rt.mission.steps;
   if (rt.stepIndex >= steps.length) {
-    // Steps done, waiting for Mach milestone
-    const fwdX = state.position.x + Math.sin(state.headingDeg * DEG2RAD) * 1800;
-    const fwdZ = state.position.z - Math.cos(state.headingDeg * DEG2RAD) * 1800;
-    return {
-      label: `MACH ${(rt.mission.requireMach ?? 1).toFixed(1)}`,
-      x: fwdX,
-      y: state.position.y,
-      z: fwdZ,
-      bearingDeg: state.headingDeg,
-      distNm: 1.0,
-      isGate: false,
-      gateRadius: 0,
-      gateHeadingDeg: 0,
-      nextGate: null,
-    };
+    const fwdX = state.position.x + Math.sin(state.headingDeg * DEG2RAD) * NM_TO_METERS;
+    const fwdZ = state.position.z - Math.cos(state.headingDeg * DEG2RAD) * NM_TO_METERS;
+    return makeObjective(`MACH ${(rt.mission.requireMach ?? 1).toFixed(1)}`, fwdX, state.position.y, fwdZ, state);
   }
 
   const step = steps[rt.stepIndex];
-  const calcBrgDist = (tx: number, tz: number) => {
-    const dx = tx - state.position.x;
-    const dz = tz - state.position.z;
-    let brg = Math.atan2(dx, -dz) * RAD2DEG;
-    if (brg < 0) brg += 360;
-    return { brg, distNm: Math.hypot(dx, dz) / 1852 };
-  };
-
   if (step.kind === 'gate') {
     const g = step.gate;
-    const { brg, distNm } = calcBrgDist(g.x, g.z);
     const nextStep = steps[rt.stepIndex + 1];
-    return {
-      label: g.label,
-      x: g.x,
-      y: g.y,
-      z: g.z,
-      bearingDeg: brg,
-      distNm,
-      isGate: true,
-      gateRadius: g.radius,
-      gateHeadingDeg: g.headingDeg,
+    return makeObjective(g.label, g.x, g.y, g.z, state, {
+      radius: g.radius,
+      headingDeg: g.headingDeg,
       nextGate: nextStep && nextStep.kind === 'gate' ? nextStep.gate : null,
-    };
+    });
   }
 
   if (step.kind === 'kills') {
     let nearestTarget = null;
-    let bestDist = Infinity;
+    let bestDistSq = Infinity;
     for (const t of weapons.targets) {
       if (!t.alive || t.kind !== step.targetKind) continue;
-      const d = t.position.distanceTo(state.position);
-      if (d < bestDist) {
-        bestDist = d;
+      const dSq = t.position.distanceToSquared(state.position);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
         nearestTarget = t;
       }
     }
     if (nearestTarget) {
-      const { brg, distNm } = calcBrgDist(nearestTarget.position.x, nearestTarget.position.z);
-      return {
-        label: nearestTarget.id.toUpperCase(),
-        x: nearestTarget.position.x,
-        y: nearestTarget.position.y,
-        z: nearestTarget.position.z,
-        bearingDeg: brg,
-        distNm,
-        isGate: false,
-        gateRadius: 0,
-        gateHeadingDeg: 0,
-        nextGate: null,
-      };
+      return makeObjective(
+        nearestTarget.id.toUpperCase(),
+        nearestTarget.position.x,
+        nearestTarget.position.y,
+        nearestTarget.position.z,
+        state,
+      );
     }
   }
 
@@ -689,57 +642,19 @@ export function getMissionObjectiveView(
     const hawk = ambient?.flocks.find((f) => f.kind === 'hawk');
     const tx = hawk ? hawk.center.x : -880;
     const tz = hawk ? hawk.center.z : -320;
-    const { brg, distNm } = calcBrgDist(tx, tz);
-    return {
-      label: `THERMAL ${step.minAltFt}FT`,
-      x: tx,
-      y: step.minAltFt / 3.28084,
-      z: tz,
-      bearingDeg: brg,
-      distNm,
-      isGate: false,
-      gateRadius: 0,
-      gateHeadingDeg: 0,
-      nextGate: null,
-    };
+    return makeObjective(`THERMAL ${step.minAltFt}FT`, tx, step.minAltFt / M_TO_FEET, tz, state);
   }
 
   if (step.kind === 'formation') {
     const lead = ambient?.traffic.find((t) => t.callsign === step.callsign);
-    if (lead) {
-      const { brg, distNm } = calcBrgDist(lead.position.x, lead.position.z);
-      return {
-        label: `JOIN ${lead.callsign}`,
-        x: lead.position.x,
-        y: lead.position.y,
-        z: lead.position.z,
-        bearingDeg: brg,
-        distNm,
-        isGate: false,
-        gateRadius: 0,
-        gateHeadingDeg: 0,
-        nextGate: null,
-      };
-    }
-    return null;
+    return lead
+      ? makeObjective(`JOIN ${lead.callsign}`, lead.position.x, lead.position.y, lead.position.z, state)
+      : null;
   }
 
-  // Land objective (supports fixed airfields & moving CVN carrier)
   if (step.kind !== 'land') return null;
   if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
-    const { brg, distNm } = calcBrgDist(carrier.position.x, carrier.position.z);
-    return {
-      label: `TRAP ${CARRIER_ID}`,
-      x: carrier.position.x,
-      y: CARRIER_DECK_Y + 24,
-      z: carrier.position.z,
-      bearingDeg: brg,
-      distNm,
-      isGate: false,
-      gateRadius: 0,
-      gateHeadingDeg: 0,
-      nextGate: null,
-    };
+    return makeObjective(`TRAP ${CARRIER_ID}`, carrier.position.x, CARRIER_DECK_Y + 24, carrier.position.z, state);
   }
   let bestAf = AIRFIELDS.find((a) => a.id === step.airfieldIds[0]) ?? AIRFIELDS[0];
   let bestDist = Infinity;
@@ -752,19 +667,7 @@ export function getMissionObjectiveView(
       bestAf = af;
     }
   }
-  const { brg, distNm } = calcBrgDist(bestAf.cx, bestAf.cz);
-  return {
-    label: `LAND ${bestAf.id}`,
-    x: bestAf.cx,
-    y: bestAf.elevation + 28,
-    z: bestAf.cz,
-    bearingDeg: brg,
-    distNm,
-    isGate: false,
-    gateRadius: 0,
-    gateHeadingDeg: 0,
-    nextGate: null,
-  };
+  return makeObjective(`LAND ${bestAf.id}`, bestAf.cx, bestAf.elevation + 28, bestAf.cz, state);
 }
 
 export function formatMissionStepText(rt: MissionRuntime): string {
