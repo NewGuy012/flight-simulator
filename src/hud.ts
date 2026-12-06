@@ -231,9 +231,9 @@ export function createHud(): HudController {
           sx = cx + (vx / len) * Math.max(w, h);
           sy = cy + (vy / len) * Math.max(w, h);
         }
-        const padX = 44;
-        const padTop = 58;
-        const padBottom = 68;
+        const padX = 68;
+        const padTop = 64;
+        const padBottom = 84;
         const clampedX = clamp(sx, padX, Math.max(padX, w - padX));
         const clampedY = clamp(sy, padTop, Math.max(padTop, h - padBottom));
         targetBoxEl.style.left = `${clampedX.toFixed(1)}px`;

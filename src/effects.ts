@@ -21,6 +21,9 @@ interface PuffSlot {
   life: number;
   startScale: number;
   endScale: number;
+  startAlpha: number;
+  angle: number;
+  spin: number;
   r0: number;
   g0: number;
   b0: number;
@@ -57,6 +60,12 @@ interface TargetVisualSlot {
   smokeAcc: number;
 }
 
+export interface EffectsEnvParams {
+  tintHex: number;
+  fogColorHex: number;
+  fogDensity: number;
+}
+
 export interface EffectsManager {
   handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
   update(
@@ -65,6 +74,7 @@ export interface EffectsManager {
     cameraPos: THREE.Vector3,
     dt: number,
     elapsed: number,
+    env?: EffectsEnvParams,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -131,12 +141,12 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const plumeOuterMat = new THREE.MeshBasicMaterial({
     color: 0xff8a1a,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  plumeOuterMat.color.setRGB(3.2, 1.3, 0.25);
+  plumeOuterMat.color.setRGB(7.2, 2.9, 0.52);
 
   const plumeInnerGeo = new THREE.ConeGeometry(0.09, 1.15, 8);
   plumeInnerGeo.rotateX(Math.PI / 2);
@@ -144,11 +154,11 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const plumeInnerMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.96,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  plumeInnerMat.color.setRGB(3.8, 3.3, 2.1);
+  plumeInnerMat.color.setRGB(7.6, 6.5, 4.4);
 
   const haloMat = new THREE.SpriteMaterial({
     map: textures.glowHalo,
@@ -158,7 +168,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  haloMat.color.setRGB(2.5, 1.4, 0.45);
+  haloMat.color.setRGB(4.5, 2.4, 0.7);
 
   const missileSlots: MissileVisualSlot[] = [];
   for (let i = 0; i < MAX_ACTIVE_MISSILES; i++) {
@@ -178,23 +188,76 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const missileLight = new THREE.PointLight(0xff8c2b, 0, 85, 1.4);
   root.add(missileLight);
 
-  // Instanced puff pool (missile smoke, fireballs, ocean spray, tire smoke)
-  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
-  const puffMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.95,
-    metalness: 0.0,
-    envMapIntensity: 0.65,
+  // Instanced billboarded soft puff pool (wispy missile smoke, fireballs, ocean spray, tire smoke)
+  const puffGeo = new THREE.PlaneGeometry(2, 2);
+  const puffColorAlpha = new Float32Array(MAX_PUFFS * 4);
+  const puffAngle = new Float32Array(MAX_PUFFS);
+  const colorAlphaAttr = new THREE.InstancedBufferAttribute(puffColorAlpha, 4);
+  const angleAttr = new THREE.InstancedBufferAttribute(puffAngle, 1);
+  puffGeo.setAttribute('aColorAlpha', colorAlphaAttr);
+  puffGeo.setAttribute('aAngle', angleAttr);
+
+  const puffMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: textures.smokePuff },
+      uTint: { value: new THREE.Color(0xffffff) },
+      uFogColor: { value: new THREE.Color(0x9ac8e4) },
+      uFogDensity: { value: 0.00024 },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      attribute vec4 aColorAlpha;
+      attribute float aAngle;
+      varying vec2 vUv;
+      varying vec4 vColorAlpha;
+      varying float vViewDist;
+      void main() {
+        vUv = uv;
+        vColorAlpha = aColorAlpha;
+        #ifdef USE_INSTANCING
+          vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float s = length(instanceMatrix[0].xyz);
+        #else
+          vec4 wp = vec4(0.0, 0.0, 0.0, 1.0);
+          float s = 1.0;
+        #endif
+        vec4 mvCenter = modelViewMatrix * wp;
+        vViewDist = -mvCenter.z;
+        float ca = cos(aAngle);
+        float sa = sin(aAngle);
+        mvCenter.xy += vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca) * s;
+        gl_Position = projectionMatrix * mvCenter;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec3 uTint;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      varying vec2 vUv;
+      varying vec4 vColorAlpha;
+      varying float vViewDist;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float alpha = tex.a * vColorAlpha.a;
+        if (alpha < 0.01) discard;
+        float emissiveBoost = clamp(max(vColorAlpha.r, vColorAlpha.g) - 1.0, 0.0, 1.0);
+        vec3 col = tex.rgb * vColorAlpha.rgb * mix(uTint, vec3(1.0), emissiveBoost);
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
   });
+
   const puffsMesh = new THREE.InstancedMesh(puffGeo, puffMat, MAX_PUFFS);
   puffsMesh.frustumCulled = false;
+  puffsMesh.renderOrder = 2;
   puffsMesh.count = 0;
   const dummy = new THREE.Object3D();
-  const tmpColor = new THREE.Color(0xffffff);
-  const tmpColor2 = new THREE.Color(0xffffff);
   for (let i = 0; i < MAX_PUFFS; i++) {
     puffsMesh.setMatrixAt(i, dummy.matrix);
-    puffsMesh.setColorAt(i, tmpColor);
   }
   root.add(puffsMesh);
 
@@ -210,13 +273,13 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     life: number;
     startScale: number;
     endScale: number;
+    startAlpha?: number;
     c0: [number, number, number];
     c1: [number, number, number];
     drag?: number;
     buoyancy?: number;
   }): void {
     if (puffs.length >= MAX_PUFFS) {
-      // Recycle oldest slot
       puffs.shift();
     }
     puffs.push({
@@ -230,6 +293,9 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       life: opts.life,
       startScale: opts.startScale,
       endScale: opts.endScale,
+      startAlpha: opts.startAlpha ?? 0.65,
+      angle: Math.random() * Math.PI * 2,
+      spin: (Math.random() - 0.5) * 0.9,
       r0: opts.c0[0],
       g0: opts.c0[1],
       b0: opts.c0[2],
@@ -388,7 +454,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     slot.core.position.copy(pos);
     slot.core.visible = !isWater;
     slot.core.scale.setScalar(1.2);
-    slot.coreMat.color.setRGB(3.8, 2.0, 0.55);
+    slot.coreMat.color.setRGB(8.2, 3.8, 1.0);
     slot.coreMat.opacity = 1;
 
     slot.ring.position.set(pos.x, isWater ? 0.25 : pos.y + 0.35, pos.z);
@@ -441,7 +507,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         life: fiery ? 1.4 + Math.random() * 1.1 : 2.2 + Math.random() * 1.4,
         startScale: 2.5 + Math.random() * 2.0,
         endScale: 9.0 + Math.random() * 6.5,
-        c0: fiery ? [3.2, 1.35, 0.22] : [0.22, 0.2, 0.19],
+        startAlpha: fiery ? 0.92 : 0.72,
+        c0: fiery ? [5.2, 2.2, 0.4] : [0.22, 0.2, 0.19],
         c1: [0.11, 0.11, 0.12],
         drag: 2.4,
         buoyancy: 6.5,
@@ -478,7 +545,12 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, _cameraPos, dt, elapsed): void {
+    update(weapons, state, _cameraPos, dt, elapsed, env): void {
+      if (env) {
+        (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
+        (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
+        (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
+      }
       const stepDt = dt > 0 ? dt : 0;
 
       // Sync active missile meshes & spawn dense rocket smoke trail
@@ -516,10 +588,11 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
               vy: 0.6 + Math.random() * 1.2,
               vz: (Math.random() - 0.5) * 2.2,
               life: 3.6 + Math.random() * 1.4,
-              startScale: 0.45,
-              endScale: 3.2,
-              c0: [0.98, 0.94, 0.88],
-              c1: [0.68, 0.72, 0.78],
+              startScale: 0.55,
+              endScale: 3.6,
+              startAlpha: 0.58,
+              c0: [0.95, 0.92, 0.88],
+              c1: [0.74, 0.77, 0.82],
               drag: 2.2,
               buoyancy: 0.9,
             });
@@ -640,6 +713,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           p.x += p.vx * stepDt;
           p.y += p.vy * stepDt;
           p.z += p.vz * stepDt;
+          p.angle += p.spin * stepDt;
           puffs[write++] = p;
         }
         puffs.length = write;
@@ -649,25 +723,24 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       for (let i = 0; i < puffs.length; i++) {
         const p = puffs[i];
         const t = p.age / p.life;
-        // Expand quickly, then taper down to zero cleanly in the final 35% of life
-        const grow = Math.min(1, t / 0.65);
-        const fadeOut = t > 0.65 ? Math.max(0.01, 1 - (t - 0.65) / 0.35) : 1;
-        const s = (p.startScale + (p.endScale - p.startScale) * grow) * fadeOut;
+        const s = p.startScale + (p.endScale - p.startScale) * Math.pow(t, 0.72);
+        const alpha = p.startAlpha * Math.pow(1 - t, 1.35);
+
         dummy.position.set(p.x, p.y, p.z);
         dummy.scale.setScalar(s);
-        dummy.rotation.x = i * 0.7;
-        dummy.rotation.y = i * 1.1;
         dummy.updateMatrix();
         puffsMesh.setMatrixAt(i, dummy.matrix);
 
-        const colT = Math.min(1, t * 1.45);
-        tmpColor.setRGB(p.r0, p.g0, p.b0);
-        tmpColor2.setRGB(p.r1, p.g1, p.b1);
-        tmpColor.lerp(tmpColor2, colT);
-        puffsMesh.setColorAt(i, tmpColor);
+        const colT = Math.min(1, t * 1.55);
+        puffColorAlpha[i * 4] = p.r0 + (p.r1 - p.r0) * colT;
+        puffColorAlpha[i * 4 + 1] = p.g0 + (p.g1 - p.g0) * colT;
+        puffColorAlpha[i * 4 + 2] = p.b0 + (p.b1 - p.b0) * colT;
+        puffColorAlpha[i * 4 + 3] = alpha;
+        puffAngle[i] = p.angle;
       }
       puffsMesh.instanceMatrix.needsUpdate = true;
-      if (puffsMesh.instanceColor) puffsMesh.instanceColor.needsUpdate = true;
+      colorAlphaAttr.needsUpdate = true;
+      angleAttr.needsUpdate = true;
 
       // Update active explosion flashes & shockwaves
       for (const e of explosions) {

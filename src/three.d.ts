@@ -7,7 +7,7 @@ declare module 'three' {
   export const RepeatWrapping: number;
   export const SRGBColorSpace: string;
   export const ACESFilmicToneMapping: number;
-  export const PCFSoftShadowMap: number;
+  export const PCFShadowMap: number;
   export const HalfFloatType: number;
 
   export class Vector2 {
@@ -108,6 +108,10 @@ declare module 'three' {
     getX(index: number): number;
     getZ(index: number): number;
     setY(index: number, y: number): this;
+  }
+
+  export class InstancedBufferAttribute extends BufferAttribute {
+    constructor(array: Float32Array, itemSize: number, normalized?: boolean, meshPerAttribute?: number);
   }
 
   export class BufferGeometry {

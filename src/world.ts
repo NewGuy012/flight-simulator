@@ -166,6 +166,7 @@ interface AirfieldVisual {
 interface TimePreset {
   skySunDir: [number, number, number];
   lightDir: [number, number, number];
+  exposure: number;
   turbidity: number;
   rayleigh: number;
   mieCoefficient: number;
@@ -193,58 +194,62 @@ interface TimePreset {
   landingLight: number;
   windowGlow: number;
   runwayGlowBoost: number;
+  haloOpacity: number;
 }
 
 const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
   day: {
     skySunDir: [0.52, 0.72, 0.38],
     lightDir: [0.52, 0.72, 0.38],
-    turbidity: 2.2,
-    rayleigh: 1.05,
-    mieCoefficient: 0.0045,
-    mieDirectionalG: 0.82,
-    cloudCoverage: 0.34,
-    cloudDensity: 0.42,
+    exposure: 0.56,
+    turbidity: 1.4,
+    rayleigh: 0.65,
+    mieCoefficient: 0.0014,
+    mieDirectionalG: 0.78,
+    cloudCoverage: 0.32,
+    cloudDensity: 0.38,
     showSunDisc: 1,
-    fog: 0xa2cde8,
-    fogDensity: 0.00027,
-    hemiSky: 0xdff2ff,
+    fog: 0x9ac8e4,
+    fogDensity: 0.00023,
+    hemiSky: 0xd9f0ff,
     hemiGround: 0x3b4d30,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.36,
     sunColor: 0xfff5e4,
-    sunIntensity: 2.25,
-    envIntensity: 0.92,
-    oceanDeep: 0x0b3a5b,
-    oceanShallow: 0x156e91,
-    oceanSky: 0x5ca4da,
+    sunIntensity: 1.25,
+    envIntensity: 0.3,
+    oceanDeep: 0x0a3959,
+    oceanShallow: 0x166d92,
+    oceanSky: 0x5ba3d8,
     oceanHorizon: 0xb7dcf2,
     oceanGlitter: 1.0,
     cloudTop: 0xffffff,
-    cloudMid: 0xe6eff8,
-    cloudBase: 0xb7c9dc,
-    cloudOpacity: 0.62,
+    cloudMid: 0xe2ecf6,
+    cloudBase: 0xb0c4d8,
+    cloudOpacity: 0.68,
     landingLight: 0,
-    windowGlow: 0.15,
-    runwayGlowBoost: 0.3,
+    windowGlow: 0.05,
+    runwayGlowBoost: 0.0,
+    haloOpacity: 0.12,
   },
   sunset: {
     skySunDir: [-0.86, 0.095, -0.35],
     lightDir: [-0.86, 0.16, -0.35],
-    turbidity: 8.5,
-    rayleigh: 2.75,
-    mieCoefficient: 0.008,
-    mieDirectionalG: 0.86,
-    cloudCoverage: 0.42,
-    cloudDensity: 0.46,
+    exposure: 0.8,
+    turbidity: 6.5,
+    rayleigh: 2.35,
+    mieCoefficient: 0.0065,
+    mieDirectionalG: 0.84,
+    cloudCoverage: 0.4,
+    cloudDensity: 0.44,
     showSunDisc: 1,
-    fog: 0xc9764e,
-    fogDensity: 0.00033,
+    fog: 0xc2704a,
+    fogDensity: 0.0003,
     hemiSky: 0xffb380,
     hemiGround: 0x2d2326,
-    hemiIntensity: 0.55,
+    hemiIntensity: 0.4,
     sunColor: 0xff8a3c,
-    sunIntensity: 1.9,
-    envIntensity: 0.85,
+    sunIntensity: 1.25,
+    envIntensity: 0.42,
     oceanDeep: 0x0f273c,
     oceanShallow: 0x26536b,
     oceanSky: 0x624d6e,
@@ -255,12 +260,14 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     cloudBase: 0x5f4d68,
     cloudOpacity: 0.66,
     landingLight: 1.4,
-    windowGlow: 1.6,
-    runwayGlowBoost: 1.0,
+    windowGlow: 1.8,
+    runwayGlowBoost: 1.8,
+    haloOpacity: 0.68,
   },
   night: {
     skySunDir: [-0.4, -0.22, -0.5],
     lightDir: [-0.4, 0.72, -0.5],
+    exposure: 1.0,
     turbidity: 2.0,
     rayleigh: 0.6,
     mieCoefficient: 0.003,
@@ -275,7 +282,7 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     hemiIntensity: 0.42,
     sunColor: 0x93c5fd,
     sunIntensity: 0.55,
-    envIntensity: 0.52,
+    envIntensity: 0.48,
     oceanDeep: 0x040d18,
     oceanShallow: 0x0a2138,
     oceanSky: 0x0b162a,
@@ -286,8 +293,9 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     cloudBase: 0x141d2e,
     cloudOpacity: 0.45,
     landingLight: 4.8,
-    windowGlow: 2.2,
-    runwayGlowBoost: 1.6,
+    windowGlow: 2.8,
+    runwayGlowBoost: 2.5,
+    haloOpacity: 0.78,
   },
 };
 
@@ -500,6 +508,7 @@ function createAirfieldGroup(
   textures: ReturnType<typeof createProceduralTextures>,
   windowMat: THREE.MeshStandardMaterial,
   edgeLightMaterials: { white: THREE.MeshBasicMaterial; green: THREE.MeshBasicMaterial; red: THREE.MeshBasicMaterial },
+  haloMaterials: { white: THREE.SpriteMaterial; green: THREE.SpriteMaterial; red: THREE.SpriteMaterial },
 ): { group: THREE.Group; visual: AirfieldVisual } {
   const group = new THREE.Group();
   group.position.set(af.cx, af.elevation, af.cz);
@@ -539,7 +548,7 @@ function createAirfieldGroup(
   const recSkid = addMesh(group, skidGeo, skidMat, 0, 0.062, -aimZ);
   recSkid.rotation.y = Math.PI;
 
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78, metalness: 0 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.85, metalness: 0 });
   const dashGeo = new THREE.PlaneGeometry(0.9, 18);
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
@@ -555,36 +564,12 @@ function createAirfieldGroup(
   }
 
   const edgeGeo = new THREE.BoxGeometry(0.6, 0.42, 0.6);
-  const whiteHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xffe4b5,
-    transparent: true,
-    opacity: 0.55,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const greenHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0x22c55e,
-    transparent: true,
-    opacity: 0.65,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const redHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xef4444,
-    transparent: true,
-    opacity: 0.65,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
 
   for (let z = -af.length / 2; z <= af.length / 2; z += 80) {
     for (const side of [-1, 1]) {
       const lx = side * (af.width / 2 + 1);
       addMesh(group, edgeGeo, edgeLightMaterials.white, lx, 0.25, z);
-      const halo = new THREE.Sprite(whiteHaloMat);
+      const halo = new THREE.Sprite(haloMaterials.white);
       halo.position.set(lx, 0.45, z);
       halo.scale.setScalar(3.4);
       group.add(halo);
@@ -592,13 +577,13 @@ function createAirfieldGroup(
   }
   for (let x = -af.width / 2; x <= af.width / 2; x += 6) {
     addMesh(group, edgeGeo, edgeLightMaterials.green, x, 0.3, af.length / 2 + 1);
-    const gh = new THREE.Sprite(greenHaloMat);
+    const gh = new THREE.Sprite(haloMaterials.green);
     gh.position.set(x, 0.48, af.length / 2 + 1);
     gh.scale.setScalar(3.6);
     group.add(gh);
 
     addMesh(group, edgeGeo, edgeLightMaterials.red, x, 0.3, -af.length / 2 - 1);
-    const rh = new THREE.Sprite(redHaloMat);
+    const rh = new THREE.Sprite(haloMaterials.red);
     rh.position.set(x, 0.48, -af.length / 2 - 1);
     rh.scale.setScalar(3.6);
     group.add(rh);
@@ -1167,7 +1152,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  abOuterMat.color.setRGB(3.4, 1.3, 0.22);
+  abOuterMat.color.setRGB(7.2, 2.8, 0.52);
 
   const abInnerMat = new THREE.MeshBasicMaterial({
     color: 0xbae6fd,
@@ -1177,7 +1162,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  abInnerMat.color.setRGB(2.4, 3.4, 4.4);
+  abInnerMat.color.setRGB(5.2, 7.0, 8.8);
 
   const afterburnerGroup = new THREE.Group();
   afterburnerGroup.position.set(0, -0.02, 5.56);
@@ -1204,7 +1189,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   }
   root.add(afterburnerGroup);
 
-  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 48, 1.4);
+  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
   afterburnerLight.position.set(0, 0.1, 7.2);
   root.add(afterburnerLight);
 
@@ -1302,7 +1287,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
           (0.65 + 0.65 * abFrac) * flicker,
         );
         nozzleGlowMat.color.setRGB(2.6, 3.4, 4.2);
-        afterburnerLight.intensity = (8 + 10 * abFrac) * flicker;
+        afterburnerLight.intensity = (4.5 + 6.5 * abFrac) * flicker;
       } else {
         afterburnerGroup.visible = false;
         afterburnerLight.intensity = 0;
@@ -1343,13 +1328,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(viewportW, viewportH);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 0.58;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const fog = new THREE.FogExp2(0xa2cde8, 0.00027);
+  const fog = new THREE.FogExp2(0x9ac8e4, 0.00024);
   scene.fog = fog;
 
   const baseFov = 65;
@@ -1362,7 +1347,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   });
   const composer = new EffectComposer(renderer, renderTarget);
   const renderPass = new RenderPass(scene, camera);
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.36, 0.55, 0.92);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.28, 0.45, 3.2);
   const outputPass = new OutputPass();
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
@@ -1428,10 +1413,36 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
+  const haloMaterials = {
+    white: new THREE.SpriteMaterial({
+      map: textures.glowHalo,
+      color: 0xffe4b5,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    green: new THREE.SpriteMaterial({
+      map: textures.glowHalo,
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    red: new THREE.SpriteMaterial({
+      map: textures.glowHalo,
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  };
 
   const airfieldVisuals: AirfieldVisual[] = [];
   for (const af of AIRFIELDS) {
-    const { group, visual } = createAirfieldGroup(af, textures, towerWindowMat, edgeLightMaterials);
+    const { group, visual } = createAirfieldGroup(af, textures, towerWindowMat, edgeLightMaterials, haloMaterials);
     scene.add(group);
     airfieldVisuals.push(visual);
   }
@@ -1494,6 +1505,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     if (tod === activeTod) return;
     activeTod = tod;
     const p = TIME_PRESETS[tod];
+    renderer.toneMappingExposure = p.exposure;
 
     configureSkyUniforms(sky, p, p.showSunDisc);
     lightDirVec.set(...p.lightDir).normalize();
@@ -1539,6 +1551,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(gBoost);
     edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(gBoost);
     edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(gBoost);
+    haloMaterials.white.opacity = p.haloOpacity;
+    haloMaterials.green.opacity = p.haloOpacity;
+    haloMaterials.red.opacity = p.haloOpacity;
 
     aircraftModels.prop.landingLight.intensity = p.landingLight;
     aircraftModels.jet.landingLight.intensity = p.landingLight;
@@ -1634,7 +1649,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   syncCanvasCursor();
 
   function updatePapiLights(state: FlightState, gearHeight: number): void {
-    const boost = activeTod ? 1 + TIME_PRESETS[activeTod].runwayGlowBoost : 1.3;
+    const p = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
+    const boost = 1 + p.runwayGlowBoost;
+    const haloOp = Math.min(0.85, p.haloOpacity + 0.14);
     for (const av of airfieldVisuals) {
       const af = av.def;
       const { along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
@@ -1647,13 +1664,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const pState = primaryLights[i];
         av.primaryPapiMats[i].color.setHex(PAPI_COLORS[pState]);
         if (pState !== 'off') av.primaryPapiMats[i].color.multiplyScalar(boost);
-        av.primaryPapiHalos[i].opacity = pState === 'off' ? 0 : 0.75;
+        av.primaryPapiHalos[i].opacity = pState === 'off' ? 0 : haloOp;
         av.primaryPapiHalos[i].color.setHex(PAPI_COLORS[pState]);
 
         const rState = reciprocalLights[i];
         av.reciprocalPapiMats[i].color.setHex(PAPI_COLORS[rState]);
         if (rState !== 'off') av.reciprocalPapiMats[i].color.multiplyScalar(boost);
-        av.reciprocalPapiHalos[i].opacity = rState === 'off' ? 0 : 0.75;
+        av.reciprocalPapiHalos[i].opacity = rState === 'off' ? 0 : haloOp;
         av.reciprocalPapiHalos[i].color.setHex(PAPI_COLORS[rState]);
       }
     }
@@ -1733,7 +1750,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         effects.handleEvents(updateOpts.weaponEvents, state.position);
       }
       if (updateOpts?.weapons) {
-        effects.update(updateOpts.weapons, state, camera.position, dt, elapsedVisualTime);
+        const p = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
+        effects.update(updateOpts.weapons, state, camera.position, dt, elapsedVisualTime, {
+          tintHex: p.cloudMid,
+          fogColorHex: p.fog,
+          fogDensity: p.fogDensity,
+        });
       }
 
       const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
@@ -1887,6 +1909,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       effects.dispose();
       nightSky.dispose();
       textures.dispose();
+      haloMaterials.white.dispose();
+      haloMaterials.green.dispose();
+      haloMaterials.red.dispose();
+      edgeLightMaterials.white.dispose();
+      edgeLightMaterials.green.dispose();
+      edgeLightMaterials.red.dispose();
+      towerWindowMat.dispose();
       pmremGenerator.dispose();
       for (const key of Object.keys(envCache) as TimeOfDay[]) {
         envCache[key]?.dispose();
