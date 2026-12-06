@@ -10,6 +10,10 @@
     <img src="https://img.shields.io/badge/Three.js-WebGL-049ef4?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js" />
     <img src="https://img.shields.io/badge/Physics-6--DOF-0f766e?style=for-the-badge" alt="6-DOF Physics" />
   </p>
+
+  <p>
+    <img src="./screenshot.png" alt="Flight Simulator Screenshot" width="840" />
+  </p>
 </div>
 
 ## Quick Start
