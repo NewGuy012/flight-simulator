@@ -27,7 +27,8 @@ bun run dev
 | `A` / `D` or `←` / `→` | Roll left / right | `L` | Toggle Flight Assist / Manual |
 | `Q` / `E` | Rudder left / right | `C` / `T` / `V` / `N` | Cam / Time / Wind / Airfield |
 | `Z` / `X`, `Ctrl` / `Shift`, `-` / `=` | Throttle down / up | `M` | Mute / unmute audio |
-| `[` / `]` (`\`) | Pitch trim (reset / level) | `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `F` / `R` / `P` / `H` | Flaps / Reset at airfield / Pause / Help |
+| `Drag` / `Scroll` | Camera free-look / chase zoom | `Dbl-Click` / `Right-Click` | Recenter camera look |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake, `B` flaps, `Y` camera).
 

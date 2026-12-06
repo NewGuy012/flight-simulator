@@ -2,6 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { computeIlsGuidance, formatHeadingDeg } from '../src/hud';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
 import { AIRFIELDS, getRunwayNumber } from '../src/terrain';
+import {
+  applyChaseZoom,
+  applyFreeLookDrag,
+  computePapiLights,
+  createCameraLookState,
+  recenterFreeLook,
+  stepCameraLook,
+} from '../src/world';
 
 describe('heading & runway formatting', () => {
   test('formats compass headings in aviation 001..360 convention', () => {
@@ -103,5 +111,76 @@ describe('bidirectional ILS guidance', () => {
     expect(rwy27.showGlideslope).toBe(true);
     expect(rwy27.locPx).toBeGreaterThan(5); // Left of centerline -> fly right
     expect(Math.abs(rwy27.gsPx)).toBeLessThan(0.5);
+  });
+});
+
+describe('ICAO PAPI lights', () => {
+  test('maps glidepath angles outer-left to inner-right in standard ICAO order', () => {
+    const dist = 1000;
+    const hForDeg = (deg: number) => dist * Math.tan((deg * Math.PI) / 180);
+
+    expect(computePapiLights(hForDeg(2.0), dist)).toEqual(['red', 'red', 'red', 'red']);
+    expect(computePapiLights(hForDeg(2.65), dist)).toEqual(['white', 'red', 'red', 'red']);
+    expect(computePapiLights(hForDeg(3.0), dist)).toEqual(['white', 'white', 'red', 'red']);
+    expect(computePapiLights(hForDeg(3.35), dist)).toEqual(['white', 'white', 'white', 'red']);
+    expect(computePapiLights(hForDeg(3.8), dist)).toEqual(['white', 'white', 'white', 'white']);
+  });
+
+  test('turns PAPI beam off when aircraft is past the aiming point', () => {
+    expect(computePapiLights(50, 0)).toEqual(['off', 'off', 'off', 'off']);
+    expect(computePapiLights(50, -120)).toEqual(['off', 'off', 'off', 'off']);
+  });
+});
+
+describe('camera free-look state', () => {
+  test('clamps cockpit head-turn yaw and pitch to realistic limits', () => {
+    const look = createCameraLookState();
+    applyFreeLookDrag(look, 'cockpit', 10_000, -10_000);
+    expect(look.yaw).toBeCloseTo((115 * Math.PI) / 180, 4);
+    expect(look.pitch).toBeCloseTo((55 * Math.PI) / 180, 4);
+
+    applyFreeLookDrag(look, 'cockpit', -20_000, 20_000);
+    expect(look.yaw).toBeCloseTo((-115 * Math.PI) / 180, 4);
+    expect(look.pitch).toBeCloseTo((-35 * Math.PI) / 180, 4);
+  });
+
+  test('wraps chase yaw across full 360°, clamps elevation & zoom, and ignores tower mode', () => {
+    const look = createCameraLookState();
+    applyFreeLookDrag(look, 'chase', 700, 0); // > PI rad
+    expect(look.yaw).toBeGreaterThanOrEqual(-Math.PI);
+    expect(look.yaw).toBeLessThanOrEqual(Math.PI);
+
+    applyChaseZoom(look, -5000);
+    expect(look.chaseZoom).toBeCloseTo(0.65, 4);
+    applyChaseZoom(look, 5000);
+    expect(look.chaseZoom).toBeCloseTo(2.0, 4);
+
+    const beforeTower = { ...look };
+    applyFreeLookDrag(look, 'tower', 200, 100);
+    expect(look.yaw).toBe(beforeTower.yaw);
+    expect(look.pitch).toBe(beforeTower.pitch);
+  });
+
+  test('smoothly recenters over time and supports immediate snap reset', () => {
+    const look = createCameraLookState();
+    applyFreeLookDrag(look, 'chase', 250, 120);
+    applyChaseZoom(look, 600);
+    expect(Math.abs(look.yaw)).toBeGreaterThan(0.5);
+
+    recenterFreeLook(look, false);
+    expect(look.recentering).toBe(true);
+    for (let i = 0; i < 60; i++) {
+      stepCameraLook(look, 1 / 60);
+    }
+    expect(look.recentering).toBe(false);
+    expect(look.yaw).toBe(0);
+    expect(look.pitch).toBe(0);
+    expect(look.chaseZoom).toBe(1);
+
+    applyFreeLookDrag(look, 'cockpit', 120, -60);
+    recenterFreeLook(look, true);
+    expect(look.yaw).toBe(0);
+    expect(look.pitch).toBe(0);
+    expect(look.recentering).toBe(false);
   });
 });

@@ -21,17 +21,134 @@ export interface WorldUpdateOptions {
 
 export interface WorldView {
   update(state: FlightState, cameraMode: CameraMode, dt: number, opts?: boolean | WorldUpdateOptions): void;
+  resetCameraLook(immediate?: boolean): void;
   resize(width: number, height: number): void;
   dispose(): void;
 }
 
+export type PapiLightState = 'white' | 'red' | 'off';
+
+export interface CameraLookState {
+  yaw: number;       // rad (+ = look right)
+  pitch: number;     // rad (+ = look up)
+  chaseZoom: number; // 0.65..2.0 (1.0 = default distance)
+  recentering: boolean;
+}
+
 const TERRAIN_SEGS = 120;
 const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
-const PAPI_THRESHOLDS = [2.5, 2.83, 3.17, 3.5] as const;
+export const PAPI_THRESHOLDS = [2.5, 2.83, 3.17, 3.5] as const;
+
+const PAPI_COLORS: Record<PapiLightState, number> = {
+  white: 0xffffff,
+  red: 0xef4444,
+  off: 0x1e293b,
+};
+
+const CHASE_BASE_DIST = Math.hypot(3.1, 11.2);
+const CHASE_BASE_ELEV = Math.atan2(3.1, 11.2);
+const CHASE_MIN_ELEV = -0.35; // ~ -20°
+const CHASE_MAX_ELEV = 1.15;  // ~ +66°
+const CHASE_MIN_PITCH = CHASE_BASE_ELEV - CHASE_MAX_ELEV;
+const CHASE_MAX_PITCH = CHASE_BASE_ELEV - CHASE_MIN_ELEV;
+const CHASE_MIN_ZOOM = 0.65;
+const CHASE_MAX_ZOOM = 2.0;
+
+const COCKPIT_MAX_YAW = (115 * Math.PI) / 180;
+const COCKPIT_MIN_PITCH = (-35 * Math.PI) / 180;
+const COCKPIT_MAX_PITCH = (55 * Math.PI) / 180;
+const COCKPIT_BASE_PITCH = Math.atan2(0.28 - 0.42, 22 - 0.75);
+const LOOK_SENSITIVITY = 0.0055;
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function wrapAngleRad(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/**
+ * Returns 4 ICAO PAPI light states ordered outer-left -> inner-right from
+ * the approaching pilot's perspective. Returns 'off' when behind the PAPI beam.
+ */
+export function computePapiLights(
+  heightAboveM: number,
+  approachDistM: number,
+): readonly PapiLightState[] {
+  if (approachDistM <= 0) {
+    return ['off', 'off', 'off', 'off'];
+  }
+  const effectiveDist = Math.max(20, approachDistM);
+  const angleDeg = Math.atan2(Math.max(0, heightAboveM), effectiveDist) * (180 / Math.PI);
+  return PAPI_THRESHOLDS.map((thresh) => (angleDeg > thresh ? 'white' : 'red'));
+}
+
+export function createCameraLookState(): CameraLookState {
+  return { yaw: 0, pitch: 0, chaseZoom: 1, recentering: false };
+}
+
+export function applyFreeLookDrag(
+  look: CameraLookState,
+  mode: CameraMode,
+  dx: number,
+  dy: number,
+): void {
+  if (mode === 'tower') return;
+  look.recentering = false;
+  look.yaw += dx * LOOK_SENSITIVITY;
+  look.pitch -= dy * LOOK_SENSITIVITY;
+
+  if (mode === 'cockpit') {
+    look.yaw = clamp(look.yaw, -COCKPIT_MAX_YAW, COCKPIT_MAX_YAW);
+    look.pitch = clamp(look.pitch, COCKPIT_MIN_PITCH, COCKPIT_MAX_PITCH);
+  } else {
+    look.yaw = wrapAngleRad(look.yaw);
+    look.pitch = clamp(look.pitch, CHASE_MIN_PITCH, CHASE_MAX_PITCH);
+  }
+}
+
+export function applyChaseZoom(look: CameraLookState, deltaY: number): void {
+  look.recentering = false;
+  look.chaseZoom = clamp(look.chaseZoom * Math.exp(deltaY * 0.0012), CHASE_MIN_ZOOM, CHASE_MAX_ZOOM);
+}
+
+export function recenterFreeLook(look: CameraLookState, immediate = false): void {
+  if (immediate) {
+    look.yaw = 0;
+    look.pitch = 0;
+    look.chaseZoom = 1;
+    look.recentering = false;
+    return;
+  }
+  look.recentering = true;
+}
+
+export function stepCameraLook(look: CameraLookState, dt: number): void {
+  if (!look.recentering || dt <= 0) return;
+  const alpha = 1 - Math.exp(-10 * dt);
+  look.yaw += (0 - look.yaw) * alpha;
+  look.pitch += (0 - look.pitch) * alpha;
+  look.chaseZoom += (1 - look.chaseZoom) * alpha;
+  if (
+    Math.abs(look.yaw) < 1e-3 &&
+    Math.abs(look.pitch) < 1e-3 &&
+    Math.abs(look.chaseZoom - 1) < 1e-3
+  ) {
+    look.yaw = 0;
+    look.pitch = 0;
+    look.chaseZoom = 1;
+    look.recentering = false;
+  }
+}
 
 interface AirfieldVisual {
   def: AirfieldDef;
-  papiMats: THREE.MeshBasicMaterial[];
+  primaryPapiMats: THREE.MeshBasicMaterial[];
+  reciprocalPapiMats: THREE.MeshBasicMaterial[];
 }
 
 interface TimePreset {
@@ -290,16 +407,26 @@ function createAirfieldGroup(af: AirfieldDef): { group: THREE.Group; visual: Air
     group.add(endBeacon);
   }
 
-  // 4 PAPI glideslope approach lights on left side of entry aiming point
+  // Dual-end ICAO PAPI glideslope bars on the pilot's left side of each aiming point,
+  // ordered outer-left (i=0, 2.5°) -> inner-right (i=3, 3.5°) from approach view.
   const papiGeo = new THREE.BoxGeometry(1.6, 1.0, 1.4);
-  const papiMats: THREE.MeshBasicMaterial[] = [];
+  const primaryPapiMats: THREE.MeshBasicMaterial[] = [];
+  const reciprocalPapiMats: THREE.MeshBasicMaterial[] = [];
   const aimZ = af.length / 2 - 140;
   for (let i = 0; i < 4; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    const unit = new THREE.Mesh(papiGeo, mat);
-    unit.position.set(-(af.width / 2 + 6.5) - i * 3.4, 0.55, aimZ);
-    group.add(unit);
-    papiMats.push(mat);
+    const outerOffset = af.width / 2 + 6.5 + (3 - i) * 3.4;
+
+    const primMat = new THREE.MeshBasicMaterial({ color: PAPI_COLORS.red });
+    const primUnit = new THREE.Mesh(papiGeo, primMat);
+    primUnit.position.set(-outerOffset, 0.55, aimZ);
+    group.add(primUnit);
+    primaryPapiMats.push(primMat);
+
+    const recMat = new THREE.MeshBasicMaterial({ color: PAPI_COLORS.off });
+    const recUnit = new THREE.Mesh(papiGeo, recMat);
+    recUnit.position.set(outerOffset, 0.55, -aimZ);
+    group.add(recUnit);
+    reciprocalPapiMats.push(recMat);
   }
 
   if (af.hasTower) {
@@ -328,7 +455,7 @@ function createAirfieldGroup(af: AirfieldDef): { group: THREE.Group; visual: Air
     group.add(shack);
   }
 
-  return { group, visual: { def: af, papiMats } };
+  return { group, visual: { def: af, primaryPapiMats, reciprocalPapiMats } };
 }
 
 function createClouds(): { group: THREE.Group; clusters: THREE.Group[] } {
@@ -578,8 +705,80 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const chaseOffset = new THREE.Vector3();
   const lookOffset = new THREE.Vector3();
   const upVec = new THREE.Vector3();
+  const cameraLook = createCameraLookState();
   let initializedCam = false;
   let activeTod: TimeOfDay = 'day';
+  let activeCamMode: CameraMode = 'chase';
+  let activePointerId: number | null = null;
+  let isDragging = false;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+
+  function syncCanvasCursor(): void {
+    canvas.classList.toggle('can-look', activeCamMode !== 'tower');
+    canvas.classList.toggle('looking', isDragging);
+  }
+
+  function onPointerDown(e: PointerEvent): void {
+    if (e.button === 1 && activeCamMode !== 'tower') {
+      e.preventDefault();
+      recenterFreeLook(cameraLook, false);
+      return;
+    }
+    if (e.button !== 0 || activeCamMode === 'tower') return;
+    activePointerId = e.pointerId;
+    isDragging = true;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    canvas.setPointerCapture?.(e.pointerId);
+    syncCanvasCursor();
+  }
+
+  function onPointerMove(e: PointerEvent): void {
+    if (!isDragging || e.pointerId !== activePointerId) return;
+    const dx = e.clientX - lastPointerX;
+    const dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    applyFreeLookDrag(cameraLook, activeCamMode, dx, dy);
+  }
+
+  function onPointerEnd(e: PointerEvent): void {
+    if (e.pointerId !== activePointerId) return;
+    isDragging = false;
+    activePointerId = null;
+    if (canvas.hasPointerCapture?.(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+    syncCanvasCursor();
+  }
+
+  function onWheel(e: WheelEvent): void {
+    if (activeCamMode !== 'chase') return;
+    e.preventDefault();
+    applyChaseZoom(cameraLook, e.deltaY);
+  }
+
+  function onDoubleClick(): void {
+    if (activeCamMode === 'tower') return;
+    recenterFreeLook(cameraLook, false);
+  }
+
+  function onContextMenu(e: MouseEvent): void {
+    e.preventDefault();
+    if (activeCamMode !== 'tower') {
+      recenterFreeLook(cameraLook, false);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerEnd);
+  canvas.addEventListener('pointercancel', onPointerEnd);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('dblclick', onDoubleClick);
+  canvas.addEventListener('contextmenu', onContextMenu);
+  syncCanvasCursor();
 
   function applyTimeOfDay(tod: TimeOfDay): void {
     if (tod === activeTod) return;
@@ -598,18 +797,19 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     aircraft.landingLight.intensity = p.landingLight;
   }
 
-  function updatePapiLights(state: FlightState, focusAf: AirfieldDef): void {
+  function updatePapiLights(state: FlightState): void {
     for (const av of airfieldVisuals) {
       const af = av.def;
-      if (af.id !== focusAf.id) continue;
-      const { lateral, along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
-      const aimAlong = -af.length / 2 + 140;
-      const distHoriz = Math.max(20, Math.hypot(aimAlong - along, lateral * 0.5));
+      const { along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
       const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - af.elevation);
-      const angleDeg = Math.atan2(heightAbove, distHoriz) * (180 / Math.PI);
+      const aimOffset = af.length / 2 - 140;
+
+      const primaryLights = computePapiLights(heightAbove, -aimOffset - along);
+      const reciprocalLights = computePapiLights(heightAbove, along - aimOffset);
 
       for (let i = 0; i < 4; i++) {
-        av.papiMats[i].color.setHex(angleDeg > PAPI_THRESHOLDS[i] ? 0xffffff : 0xef4444);
+        av.primaryPapiMats[i].color.setHex(PAPI_COLORS[primaryLights[i]]);
+        av.reciprocalPapiMats[i].color.setHex(PAPI_COLORS[reciprocalLights[i]]);
       }
     }
   }
@@ -625,6 +825,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         typeof optsOrSnap === 'boolean' ? { snapCamera: optsOrSnap } : (optsOrSnap ?? {});
       const snapCamera = opts.snapCamera ?? false;
       const input = opts.input;
+
+      if (cameraMode !== activeCamMode) {
+        activeCamMode = cameraMode;
+        if (cameraMode === 'tower') {
+          isDragging = false;
+          activePointerId = null;
+        }
+        syncCanvasCursor();
+      }
 
       if (opts.timeOfDay) {
         applyTimeOfDay(opts.timeOfDay);
@@ -644,8 +853,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         c.position.z = state.position.z + dz;
       }
 
-      const focusAf = opts.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
-      updatePapiLights(state, focusAf);
+      updatePapiLights(state);
 
       aircraft.root.position.copy(state.position);
       aircraft.root.quaternion.copy(state.quaternion);
@@ -672,6 +880,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       shadowDisc.scale.setScalar(shadowScale);
       (shadowDisc.material as THREE.MeshBasicMaterial).opacity = Math.max(0.05, 0.38 * shadowScale);
 
+      const lookDt = dt > 0 ? dt : 1 / 60;
+      stepCameraLook(cameraLook, lookDt);
+
       const inCockpit = cameraMode === 'cockpit';
       for (const obj of aircraft.cabinHideable) {
         obj.visible = !inCockpit;
@@ -679,8 +890,17 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       let desiredFov = baseFov;
       if (inCockpit) {
+        const pitch = COCKPIT_BASE_PITCH + cameraLook.pitch;
+        const cosP = Math.cos(pitch);
+        const dirX = cosP * Math.sin(cameraLook.yaw);
+        const dirY = Math.sin(pitch);
+        const dirZ = -cosP * Math.cos(cameraLook.yaw);
+
         desiredCamPos.set(0, 0.42, -0.75).applyQuaternion(state.quaternion).add(state.position);
-        desiredLookAt.set(0, 0.28, -22).applyQuaternion(state.quaternion).add(state.position);
+        desiredLookAt
+          .set(dirX * 22, 0.42 + dirY * 22, -0.75 + dirZ * 22)
+          .applyQuaternion(state.quaternion)
+          .add(state.position);
         upVec.set(0, 1, 0).applyQuaternion(state.quaternion);
 
         camera.position.copy(desiredCamPos);
@@ -700,21 +920,31 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.lookAt(state.position);
         currentLookAt.copy(state.position);
       } else {
-        chaseOffset.set(0, 3.1, 11.2).applyQuaternion(state.quaternion);
+        const r = CHASE_BASE_DIST * cameraLook.chaseZoom;
+        const elev = clamp(CHASE_BASE_ELEV - cameraLook.pitch, CHASE_MIN_ELEV, CHASE_MAX_ELEV);
+        const az = -cameraLook.yaw;
+        const cosE = Math.cos(elev);
+        chaseOffset
+          .set(r * cosE * Math.sin(az), r * Math.sin(elev), r * cosE * Math.cos(az))
+          .applyQuaternion(state.quaternion);
         desiredCamPos.copy(state.position).add(chaseOffset);
         const camTerrainY = Math.max(0, getTerrainHeight(desiredCamPos.x, desiredCamPos.z)) + 1.2;
         if (desiredCamPos.y < camTerrainY) desiredCamPos.y = camTerrainY;
 
-        lookOffset.set(0, 0.6, -12).applyQuaternion(state.quaternion);
+        const centerWeight = clamp(Math.hypot(cameraLook.yaw, cameraLook.pitch) / 0.35, 0, 1);
+        lookOffset
+          .set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight))
+          .applyQuaternion(state.quaternion);
         desiredLookAt.copy(state.position).add(lookOffset);
         upVec.set(0, 1, 0);
 
-        if (snapCamera || !initializedCam) {
+        if (snapCamera || !initializedCam || isDragging) {
           camera.position.copy(desiredCamPos);
           currentLookAt.copy(desiredLookAt);
           initializedCam = true;
         } else {
-          const alpha = 1 - Math.exp(-8 * dt);
+          const camDt = cameraLook.recentering ? lookDt : dt;
+          const alpha = 1 - Math.exp(-8 * camDt);
           camera.position.lerp(desiredCamPos, alpha);
           currentLookAt.lerp(desiredLookAt, alpha);
         }
@@ -730,6 +960,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       renderer.render(scene, camera);
     },
 
+    resetCameraLook(immediate = true): void {
+      recenterFreeLook(cameraLook, immediate);
+    },
+
     resize(width: number, height: number): void {
       camera.aspect = width / Math.max(1, height);
       camera.updateProjectionMatrix();
@@ -737,6 +971,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     },
 
     dispose(): void {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerEnd);
+      canvas.removeEventListener('pointercancel', onPointerEnd);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('dblclick', onDoubleClick);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.classList.remove('can-look', 'looking');
       renderer.dispose();
     },
   };

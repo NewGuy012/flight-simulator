@@ -81,6 +81,7 @@ function main(): void {
         break;
       case 'KeyC':
         cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
+        world.resetCameraLook(true);
         snapNextCamera = true;
         break;
       case 'KeyT':
@@ -108,6 +109,7 @@ function main(): void {
         state = createInitialState(AIRFIELDS[airfieldIdx]);
         controller.reset();
         audio.reset();
+        world.resetCameraLook(true);
         paused = false;
         snapNextCamera = true;
         break;
@@ -148,6 +150,7 @@ function main(): void {
     const padCam = Boolean(pad.buttons[3]?.pressed);
     if (padCam && !prevPadCam) {
       cameraIdx = (cameraIdx + 1) % CAMERA_MODES.length;
+      world.resetCameraLook(true);
       snapNextCamera = true;
     }
     prevPadCam = padCam;
