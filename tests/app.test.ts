@@ -117,6 +117,8 @@ describe('audio controller', () => {
 
     // One-shot SFX accept non-finite inputs without throwing
     audio.playMissileLaunch();
+    audio.playTurretShot();
+    audio.playFlarePop();
     audio.playExplosion(Number.NaN, false);
     audio.playExplosion(200, true);
     audio.playBirdScatter();

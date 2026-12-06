@@ -8,6 +8,7 @@ import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 import type { ProceduralTextures } from './textures';
 import {
+  MAX_ACTIVE_FLARES,
   MAX_ACTIVE_MISSILES,
   type MissileState,
   type TargetEntity,
@@ -272,6 +273,31 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   playerBulletMesh.frustumCulled = false;
   playerBulletMesh.count = 0;
   root.add(playerBulletMesh);
+
+  const flareCoreGeo = new THREE.SphereGeometry(0.28, 6, 6);
+  const flareCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+  flareCoreMat.color.setRGB(9.5, 6.8, 2.2);
+  const flareCoreMesh = new THREE.InstancedMesh(flareCoreGeo, flareCoreMat, MAX_ACTIVE_FLARES);
+  flareCoreMesh.frustumCulled = false;
+  flareCoreMesh.count = 0;
+  root.add(flareCoreMesh);
+
+  const flareHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0xffd166,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  flareHaloMat.color.setRGB(4.5, 3.2, 1.1);
+  const flareHalos: THREE.Sprite[] = [];
+  for (let i = 0; i < MAX_ACTIVE_FLARES; i++) {
+    const sp = new THREE.Sprite(flareHaloMat);
+    sp.visible = false;
+    root.add(sp);
+    flareHalos.push(sp);
+  }
 
   const missileLight = new THREE.PointLight(0xff8c2b, 0, 85, 1.4);
   root.add(missileLight);
@@ -700,6 +726,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let airshowSmokeAcc = 0;
   let thermalWispAcc = 0;
   let missileSmokeAcc = 0;
+  let flareSmokeAcc = 0;
   let carrierDamageAcc = 0;
   let crashSmokeAcc = 0;
 
@@ -890,15 +917,17 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             const scale =
               ev.kind === 'intercept'
                 ? 0.55
-                : ev.kind === 'traffic'
-                  ? ev.trafficKind === 'airliner'
-                    ? 1.7
-                    : 1.15
-                  : ev.targetKind === 'carrier'
-                    ? ev.destroyed
-                      ? 1.9
-                      : 1.35
-                    : 1.0;
+                : ev.kind === 'decoy'
+                  ? 0.7
+                  : ev.kind === 'traffic'
+                    ? ev.trafficKind === 'airliner'
+                      ? 1.7
+                      : 1.15
+                    : ev.targetKind === 'carrier'
+                      ? ev.destroyed
+                        ? 1.9
+                        : 1.35
+                      : 1.0;
             triggerExplosion(ev.position, ev.kind === 'water', dist, scale);
             if (ev.kind === 'player') {
               shakeIntensity = Math.max(shakeIntensity, 0.95);
@@ -926,11 +955,65 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       const primaryPlayerBurning = syncMissileSlots(missileSlots, weapons.missiles, elapsed, spawnSmokeThisFrame);
       const primaryEnemyBurning = syncMissileSlots(enemyMissileSlots, weapons.enemyMissiles, elapsed, spawnSmokeThisFrame);
-      const primaryBurning = primaryPlayerBurning ?? primaryEnemyBurning;
+
+      // Sync active countermeasure flares (incandescent cores, glow halos & twin smoke ribbons)
+      flareSmokeAcc += stepDt;
+      const flareSmokeInterval = simple ? 0.065 : 0.028;
+      const spawnFlareSmoke = emitSmoke && flareSmokeAcc >= flareSmokeInterval;
+      if (spawnFlareSmoke) flareSmokeAcc = 0;
+
+      const flareCount = Math.min(MAX_ACTIVE_FLARES, weapons.flares.length);
+      flareCoreMesh.count = flareCount;
+      let primaryFlarePos: THREE.Vector3 | null = null;
+      for (let i = 0; i < MAX_ACTIVE_FLARES; i++) {
+        const sp = flareHalos[i];
+        if (i >= flareCount || !weapons.flares[i].active) {
+          sp.visible = false;
+          continue;
+        }
+        const f = weapons.flares[i];
+        const fade = clamp(1 - f.age / f.life, 0, 1);
+        const flicker = 0.85 + 0.25 * Math.sin(elapsed * 78 + f.id * 1.9);
+        const coreScale = (0.65 + 0.65 * fade) * flicker;
+
+        dummy.position.copy(f.position);
+        dummy.scale.setScalar(coreScale);
+        dummy.updateMatrix();
+        flareCoreMesh.setMatrixAt(i, dummy.matrix);
+
+        sp.visible = true;
+        sp.position.copy(f.position);
+        sp.scale.setScalar((2.4 + 3.6 * fade) * flicker);
+        if (!primaryFlarePos) primaryFlarePos = f.position;
+
+        if (spawnFlareSmoke && fade > 0.12) {
+          spawnPuff({
+            x: f.position.x + (Math.random() - 0.5) * 0.25,
+            y: f.position.y + (Math.random() - 0.5) * 0.25,
+            z: f.position.z + (Math.random() - 0.5) * 0.25,
+            vx: (Math.random() - 0.5) * 1.8,
+            vy: 0.4 + Math.random() * 0.8,
+            vz: (Math.random() - 0.5) * 1.8,
+            life: 2.2 + Math.random() * 0.8,
+            startScale: 0.35,
+            endScale: 2.6,
+            startAlpha: 0.58 * fade,
+            c0: [1.8, 1.45, 0.95],
+            c1: [0.85, 0.88, 0.92],
+            drag: 2.0,
+            buoyancy: 0.6,
+          });
+        }
+      }
+      if (flareCount > 0) {
+        flareCoreMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      const primaryBurning = primaryPlayerBurning ?? primaryEnemyBurning ?? primaryFlarePos;
 
       if (primaryBurning && !simple) {
         missileLight.position.copy(primaryBurning);
-        missileLight.intensity = 7.5;
+        missileLight.intensity = primaryPlayerBurning || primaryEnemyBurning ? 7.5 : 5.2;
       } else {
         missileLight.intensity = 0;
       }
@@ -1280,6 +1363,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       puffsMesh.count = 0;
       tracerMesh.count = 0;
       playerBulletMesh.count = 0;
+      flareCoreMesh.count = 0;
+      for (const sp of flareHalos) sp.visible = false;
       shakeIntensity = 0;
       wasOnGround = true;
       wasCrashed = false;
@@ -1287,6 +1372,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       airshowSmokeAcc = 0;
       thermalWispAcc = 0;
       missileSmokeAcc = 0;
+      flareSmokeAcc = 0;
       carrierDamageAcc = 0;
       crashSmokeAcc = 0;
       missileLight.intensity = 0;
@@ -1339,6 +1425,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         radarBeaconGeo,
         tracerGeo,
         playerBulletGeo,
+        flareCoreGeo,
         plumeOuterGeo,
         plumeInnerGeo,
         puffGeo,
@@ -1354,6 +1441,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         samBandMat,
         tracerMat,
         playerBulletMat,
+        flareCoreMat,
+        flareHaloMat,
         plumeOuterMat,
         plumeInnerMat,
         haloMat,

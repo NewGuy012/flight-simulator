@@ -8,6 +8,7 @@ interface AudioController {
   update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
+  playFlarePop(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
   playStuntChime(): void;
@@ -290,6 +291,16 @@ export function createAudio(): AudioController {
       if (!g) return;
       playTone(g, { type: 'sawtooth', f0: 240, f1: 85, g0: 0.085, dur: 0.05, stopPad: 0.01 });
       playNoise(g, { filterType: 'bandpass', f0: 1550, f1: 680, q: 1.4, g0: 0.095, dur: 0.04, stopPad: 0.01 });
+    },
+
+    playFlarePop(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      for (let i = 0; i < 2; i++) {
+        const delay = i * 0.055;
+        playTone(g, { type: 'triangle', f0: 290, f1: 95, g0: 0.14, dur: 0.06, delay, stopPad: 0.015 });
+        playNoise(g, { filterType: 'bandpass', f0: 2400, f1: 1100, q: 1.3, g0: 0.12, dur: 0.18, delay, stopPad: 0.02 });
+      }
     },
 
     update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {
