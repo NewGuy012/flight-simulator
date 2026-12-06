@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { AmbientState, BirdEntity, TrafficAircraft } from './ambient';
+import { createExtrudedShape, disposeObjectTree } from './meshUtils';
 import type { ProceduralTextures } from './textures';
 
-export interface AmbientVisuals {
-  update(ambient: AmbientState, simpleGraphics: boolean): void;
+interface AmbientVisuals {
+  update(ambient: AmbientState): void;
   dispose(): void;
 }
 
@@ -38,83 +39,46 @@ function setCraftOrientation(
   out.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
 }
 
-function createExtrudedWing(points: readonly (readonly [number, number])[], thickness: number): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i++) {
-    shape.lineTo(points[i][0], points[i][1]);
-  }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, thickness / 2, 0);
-  return geo;
-}
-
-/**
- * Builds and animates 3D instanced bird flocks and ambient air traffic models.
- */
 export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTextures): AmbientVisuals {
   const root = new THREE.Group();
   scene.add(root);
 
-  const disposables: Array<{ dispose(): void }> = [];
-  const track = <T extends { dispose(): void }>(item: T): T => {
-    disposables.push(item);
-    return item;
-  };
-
-  // --- Instanced Bird Flocks (3 draw calls total for all birds) ---
   const flatBirds: BirdEntity[] = [];
-  // Count birds dynamically via initial reference or fixed max capacity (64 >= 56)
   const MAX_BIRDS = 64;
 
-  const birdBodyGeo = track(new THREE.ConeGeometry(0.14, 1.05, 6));
+  const birdBodyGeo = new THREE.ConeGeometry(0.14, 1.05, 6);
   birdBodyGeo.rotateX(-Math.PI / 2);
 
-  // Swept gull/raptor half-wings hinged at root x = 0
-  const rightWingGeo = track(
-    createExtrudedWing(
-      [
-        [0, -0.22],
-        [0.48, -0.18],
-        [1.02, 0.08],
-        [0.92, 0.24],
-        [0.44, 0.14],
-        [0, 0.18],
-      ],
-      0.04,
-    ),
+  const rightWingGeo = createExtrudedShape(
+    [
+      [0, -0.22],
+      [0.48, -0.18],
+      [1.02, 0.08],
+      [0.92, 0.24],
+      [0.44, 0.14],
+      [0, 0.18],
+    ],
+    0.04,
   );
-  const leftWingGeo = track(
-    createExtrudedWing(
-      [
-        [0, -0.22],
-        [-0.48, -0.18],
-        [-1.02, 0.08],
-        [-0.92, 0.24],
-        [-0.44, 0.14],
-        [0, 0.18],
-      ],
-      0.04,
-    ),
+  const leftWingGeo = createExtrudedShape(
+    [
+      [0, -0.22],
+      [-0.48, -0.18],
+      [-1.02, 0.08],
+      [-0.92, 0.24],
+      [-0.44, 0.14],
+      [0, 0.18],
+    ],
+    0.04,
   );
 
-  const birdMat = track(
-    new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      flatShading: true,
-    }),
-  );
-
+  const birdMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
   const birdBodyMesh = new THREE.InstancedMesh(birdBodyGeo, birdMat, MAX_BIRDS);
   const birdLeftWingMesh = new THREE.InstancedMesh(leftWingGeo, birdMat, MAX_BIRDS);
   const birdRightWingMesh = new THREE.InstancedMesh(rightWingGeo, birdMat, MAX_BIRDS);
 
   for (const im of [birdBodyMesh, birdLeftWingMesh, birdRightWingMesh]) {
     im.frustumCulled = false;
-    im.castShadow = false;
-    im.receiveShadow = false;
     im.count = 0;
     root.add(im);
   }
@@ -123,60 +87,53 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
 
-  // --- Shared Traffic Materials & Geometries ---
-  const darkMetalMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 }));
-  const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 }));
-  const redNavMat = track(new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 });
+  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   redNavMat.color.setRGB(2.6, 0.28, 0.2);
-  const greenNavMat = track(new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   greenNavMat.color.setRGB(0.25, 2.5, 0.65);
-  const strobeMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   strobeMat.color.setRGB(4.2, 4.2, 4.2);
-  const exhaustMat = track(new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  const exhaustMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
   exhaustMat.color.setRGB(2.8, 1.2, 0.28);
 
-  const navBulbGeo = track(new THREE.SphereGeometry(0.14, 6, 6));
-  const strobeBulbGeo = track(new THREE.SphereGeometry(0.18, 6, 6));
-  const strobeHaloMat = track(
-    new THREE.SpriteMaterial({
-      map: textures.glowHalo,
-      color: 0xf8fafc,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
+  const navBulbGeo = new THREE.SphereGeometry(0.14, 6, 6);
+  const strobeBulbGeo = new THREE.SphereGeometry(0.18, 6, 6);
+  const strobeHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
-  const airlinerWingGeo = track(
-    createExtrudedWing(
-      [
-        [-1.3, -2.6],
-        [-15.8, 6.4],
-        [-15.8, 8.1],
-        [-1.3, 3.2],
-        [1.3, 3.2],
-        [15.8, 8.1],
-        [15.8, 6.4],
-        [1.3, -2.6],
-      ],
-      0.34,
-    ),
+  const airlinerWingGeo = createExtrudedShape(
+    [
+      [-1.3, -2.6],
+      [-15.8, 6.4],
+      [-15.8, 8.1],
+      [-1.3, 3.2],
+      [1.3, 3.2],
+      [15.8, 8.1],
+      [15.8, 6.4],
+      [1.3, -2.6],
+    ],
+    0.34,
   );
-  const patrolWingGeo = track(
-    createExtrudedWing(
-      [
-        [-0.65, -3.5],
-        [-5.1, 1.1],
-        [-5.1, 2.1],
-        [-0.75, 2.3],
-        [0.75, 2.3],
-        [5.1, 2.1],
-        [5.1, 1.1],
-        [0.65, -3.5],
-      ],
-      0.14,
-    ),
+  const patrolWingGeo = createExtrudedShape(
+    [
+      [-0.65, -3.5],
+      [-5.1, 1.1],
+      [-5.1, 2.1],
+      [-0.75, 2.3],
+      [0.75, 2.3],
+      [5.1, 2.1],
+      [5.1, 1.1],
+      [0.65, -3.5],
+    ],
+    0.14,
   );
 
   const trafficSlots = new Map<string, TrafficVisualSlot>();
@@ -211,56 +168,55 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
 
   function buildTrafficSlot(t: TrafficAircraft): TrafficVisualSlot {
     const group = new THREE.Group();
-    const liveryMat = track(new THREE.MeshStandardMaterial({ color: t.liveryHex, roughness: 0.42, metalness: 0.22 }));
-    const accentMat = track(new THREE.MeshStandardMaterial({ color: t.accentHex, roughness: 0.42, metalness: 0.22 }));
-    const beaconMat = track(new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    const liveryMat = new THREE.MeshStandardMaterial({ color: t.liveryHex, roughness: 0.42, metalness: 0.22 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: t.accentHex, roughness: 0.42, metalness: 0.22 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const props: THREE.Object3D[] = [];
     let strobeMeshes: THREE.Object3D[] = [];
     let strobeHalos: THREE.Sprite[] = [];
 
     if (t.kind === 'ga-prop') {
-      const fuse = new THREE.Mesh(track(new THREE.BoxGeometry(1.05, 0.98, 4.4)), liveryMat);
-      const nose = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.78, 1.5)), liveryMat);
+      const fuse = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.98, 4.4), liveryMat);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.78, 1.5), liveryMat);
       nose.position.set(0, -0.04, -2.5);
-      const tail = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.45, 2.5, 8)), liveryMat);
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.45, 2.5, 8), liveryMat);
       tail.rotation.x = Math.PI / 2;
       tail.position.set(0, 0.05, 3.1);
-      const wing = new THREE.Mesh(track(new THREE.BoxGeometry(10.6, 0.16, 1.45)), liveryMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.16, 1.45), liveryMat);
       wing.position.set(0, 0.65, -0.2);
-      const stripe = new THREE.Mesh(track(new THREE.BoxGeometry(10.64, 0.18, 0.3)), accentMat);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(10.64, 0.18, 0.3), accentMat);
       stripe.position.set(0, 0.65, -0.65);
-      const vTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 1.35, 1.0)), accentMat);
+      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, 1.0), accentMat);
       vTail.position.set(0, 0.72, 3.8);
-      const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(3.3, 0.1, 0.65)), liveryMat);
+      const hTail = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.1, 0.65), liveryMat);
       hTail.position.set(0, 0.16, 3.85);
-      const cockpit = new THREE.Mesh(track(new THREE.BoxGeometry(0.94, 0.44, 1.1)), glassMat);
+      const cockpit = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.44, 1.1), glassMat);
       cockpit.position.set(0, 0.4, -1.2);
-
-      const prop = new THREE.Mesh(track(new THREE.BoxGeometry(1.9, 0.12, 0.05)), darkMetalMat);
+      const prop = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.05), darkMetalMat);
       prop.position.set(0, -0.02, -3.32);
       props.push(prop);
 
       group.add(fuse, nose, tail, wing, stripe, vTail, hTail, cockpit, prop);
       ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 5.3, 0.65, -0.2, 1.42, 4.0, beaconMat));
     } else if (t.kind === 'twin-prop') {
-      const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10)), liveryMat);
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10), liveryMat);
       fuse.rotation.x = Math.PI / 2;
-      const nose = new THREE.Mesh(track(new THREE.ConeGeometry(0.72, 1.8, 10)), accentMat);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.8, 10), accentMat);
       nose.rotation.x = -Math.PI / 2;
       nose.position.set(0, -0.04, -6.5);
-      const wing = new THREE.Mesh(track(new THREE.BoxGeometry(16.6, 0.22, 2.0)), liveryMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.22, 2.0), liveryMat);
       wing.position.set(0, 0.55, -0.4);
-      const vTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 2.4, 1.7)), accentMat);
+      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.4, 1.7), accentMat);
       vTail.position.set(0, 1.35, 4.8);
-      const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(5.6, 0.14, 1.1)), liveryMat);
+      const hTail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 1.1), liveryMat);
       hTail.position.set(0, 2.45, 5.1);
-      const visor = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 0.42, 1.1)), glassMat);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 1.1), glassMat);
       visor.position.set(0, 0.42, -4.6);
       group.add(fuse, nose, wing, vTail, hTail, visor);
 
-      const nacelleGeo = track(new THREE.CylinderGeometry(0.32, 0.28, 2.1, 8));
+      const nacelleGeo = new THREE.CylinderGeometry(0.32, 0.28, 2.1, 8);
       nacelleGeo.rotateX(Math.PI / 2);
-      const propGeo = track(new THREE.BoxGeometry(2.3, 0.15, 0.06));
+      const propGeo = new THREE.BoxGeometry(2.3, 0.15, 0.06);
       for (const sx of [-3.1, 3.1] as const) {
         const nac = new THREE.Mesh(nacelleGeo, accentMat);
         nac.position.set(sx, 0.35, -1.1);
@@ -271,26 +227,26 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       }
       ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 8.3, 0.55, -0.4, 2.6, 5.3, beaconMat));
     } else if (t.kind === 'airliner') {
-      const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12)), liveryMat);
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12), liveryMat);
       fuse.rotation.x = Math.PI / 2;
-      const nose = new THREE.Mesh(track(new THREE.ConeGeometry(1.52, 3.6, 12)), liveryMat);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(1.52, 3.6, 12), liveryMat);
       nose.rotation.x = -Math.PI / 2;
       nose.position.set(0, -0.08, -14.3);
-      const tailCone = new THREE.Mesh(track(new THREE.ConeGeometry(1.45, 4.6, 12)), liveryMat);
+      const tailCone = new THREE.Mesh(new THREE.ConeGeometry(1.45, 4.6, 12), liveryMat);
       tailCone.rotation.x = Math.PI / 2;
       tailCone.position.set(0, 0.1, 14.8);
-      const visor = new THREE.Mesh(track(new THREE.BoxGeometry(1.75, 0.46, 1.4)), glassMat);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.46, 1.4), glassMat);
       visor.position.set(0, 0.68, -12.6);
       const wing = new THREE.Mesh(airlinerWingGeo, liveryMat);
       wing.position.set(0, -0.35, -0.5);
-      const vTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 5.2, 3.8)), accentMat);
+      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 5.2, 3.8), accentMat);
       vTail.position.set(0, 3.0, 11.4);
       vTail.rotation.x = 0.28;
-      const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(9.6, 0.2, 2.1)), liveryMat);
+      const hTail = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.2, 2.1), liveryMat);
       hTail.position.set(0, 0.65, 12.2);
       group.add(fuse, nose, tailCone, visor, wing, vTail, hTail);
 
-      const podGeo = track(new THREE.CylinderGeometry(0.68, 0.62, 3.4, 10));
+      const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.4, 10);
       podGeo.rotateX(Math.PI / 2);
       for (const sx of [-5.2, 5.2] as const) {
         const pod = new THREE.Mesh(podGeo, accentMat);
@@ -299,23 +255,22 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       }
       ({ strobeMeshes, strobeHalos } = addNavAndStrobe(group, 15.8, -0.2, 7.2, 5.65, 12.2, beaconMat));
     } else {
-      // Sleek swept patrol jet
-      const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10)), liveryMat);
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), liveryMat);
       fuse.rotation.x = Math.PI / 2;
-      const nose = new THREE.Mesh(track(new THREE.ConeGeometry(0.6, 2.8, 10)), darkMetalMat);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.8, 10), darkMetalMat);
       nose.rotation.x = -Math.PI / 2;
       nose.position.set(0, -0.04, -6.7);
-      const canopy = new THREE.Mesh(track(new THREE.SphereGeometry(0.55, 10, 8)), glassMat);
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), glassMat);
       canopy.scale.set(0.9, 0.75, 2.6);
       canopy.position.set(0, 0.55, -2.5);
       const wing = new THREE.Mesh(patrolWingGeo, liveryMat);
       wing.position.set(0, 0.02, 0);
-      const vTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 2.35, 1.9)), accentMat);
+      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 1.9), accentMat);
       vTail.position.set(0, 1.35, 4.1);
       vTail.rotation.x = 0.24;
-      const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(4.8, 0.1, 1.2)), liveryMat);
+      const hTail = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.1, 1.2), liveryMat);
       hTail.position.set(0, 0.0, 4.4);
-      const exhaust = new THREE.Mesh(track(new THREE.ConeGeometry(0.34, 1.4, 8)), exhaustMat);
+      const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.4, 8), exhaustMat);
       exhaust.rotation.x = Math.PI / 2;
       exhaust.position.set(0, -0.02, 6.0);
       group.add(fuse, nose, canopy, wing, vTail, hTail, exhaust);
@@ -327,11 +282,10 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   }
 
   return {
-    update(ambient: AmbientState, simpleGraphics: boolean): void {
+    update(ambient: AmbientState): void {
       root.visible = ambient.enabled;
       if (!ambient.enabled) return;
 
-      // Sync instanced birds
       flatBirds.length = 0;
       for (const flock of ambient.flocks) {
         for (const b of flock.birds) {
@@ -354,13 +308,11 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         dummy.updateMatrix();
         birdBodyMesh.setMatrixAt(i, dummy.matrix);
 
-        // Left wing flaps negatively around local +Z to raise -X wingtip upward
         _qFlap.setFromAxisAngle(_fwdZAxis, -b.flapAngleRad);
         dummy.quaternion.copy(_qBase).multiply(_qFlap);
         dummy.updateMatrix();
         birdLeftWingMesh.setMatrixAt(i, dummy.matrix);
 
-        // Right wing flaps positively around local +Z to raise +X wingtip upward
         _qFlap.setFromAxisAngle(_fwdZAxis, b.flapAngleRad);
         dummy.quaternion.copy(_qBase).multiply(_qFlap);
         dummy.updateMatrix();
@@ -385,7 +337,6 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         birdColorsInitialized = true;
       }
 
-      // Sync ambient traffic aircraft
       for (const t of ambient.traffic) {
         let slot = trafficSlots.get(t.id);
         if (!slot) {
@@ -411,9 +362,22 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
 
     dispose(): void {
       scene.remove(root);
-      for (const d of disposables) {
-        d.dispose();
-      }
+      disposeObjectTree(root);
+      birdBodyGeo.dispose();
+      rightWingGeo.dispose();
+      leftWingGeo.dispose();
+      birdMat.dispose();
+      darkMetalMat.dispose();
+      glassMat.dispose();
+      redNavMat.dispose();
+      greenNavMat.dispose();
+      strobeMat.dispose();
+      exhaustMat.dispose();
+      navBulbGeo.dispose();
+      strobeBulbGeo.dispose();
+      strobeHaloMat.dispose();
+      airlinerWingGeo.dispose();
+      patrolWingGeo.dispose();
     },
   };
 }

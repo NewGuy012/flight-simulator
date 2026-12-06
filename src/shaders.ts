@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { createRng } from './math';
 
-export interface OceanEnvUniforms {
+const _origin = new THREE.Vector3();
+
+interface OceanEnvUniforms {
   deepColor: number;
   shallowColor: number;
   skyColor: number;
@@ -11,7 +14,7 @@ export interface OceanEnvUniforms {
   sunGlitterScale: number;
 }
 
-export interface OceanController {
+interface OceanController {
   material: THREE.ShaderMaterial;
   update(time: number, sunDir: THREE.Vector3, env?: OceanEnvUniforms): void;
 }
@@ -195,7 +198,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, wetFactor);`,
   };
 }
 
-export interface NightSkyExtras {
+interface NightSkyExtras {
   group: THREE.Group;
   setMode(mode: 'day' | 'sunset' | 'night', moonDir: THREE.Vector3): void;
   dispose(): void;
@@ -207,11 +210,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
   const starCount = 1400;
   const positions = new Float32Array(starCount * 3);
   const colors = new Float32Array(starCount * 3);
-  let seed = 7719;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+  const rand = createRng(7719);
 
   for (let i = 0; i < starCount; i++) {
     const theta = rand() * Math.PI * 2;
@@ -295,7 +294,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       moon.visible = mode === 'night';
       if (mode === 'night') {
         moon.position.copy(moonDir).normalize().multiplyScalar(3800);
-        moon.lookAt(new THREE.Vector3(0, 0, 0));
+        moon.lookAt(_origin);
       }
     },
     dispose(): void {
@@ -308,7 +307,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
   };
 }
 
-export interface MachConeVisual {
+interface MachConeVisual {
   mesh: THREE.Mesh;
   update(mach: number, crashed: boolean, elapsed: number): void;
   dispose(): void;

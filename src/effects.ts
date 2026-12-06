@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { getAircraftDef } from './aircraft';
 import type { AmbientState } from './ambient';
 import { clamp } from './math';
+import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
 import type { ProceduralTextures } from './textures';
-import type { TargetEntity, WeaponEvent, WeaponSystemState } from './weapons';
+import { MAX_ACTIVE_MISSILES, type TargetEntity, type WeaponEvent, type WeaponSystemState } from './weapons';
 
-const MAX_ACTIVE_MISSILES = 48;
 const MAX_PUFFS = 960;
 const MAX_EXPLOSIONS = 12;
 const _tmpVec = new THREE.Vector3();
@@ -61,7 +61,7 @@ interface TargetVisualSlot {
   smokeAcc: number;
 }
 
-export interface EffectsEnvParams {
+interface EffectsEnvParams {
   tintHex: number;
   fogColorHex: number;
   fogDensity: number;
@@ -70,12 +70,11 @@ export interface EffectsEnvParams {
   showThermals?: boolean;
 }
 
-export interface EffectsManager {
+interface EffectsManager {
   handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
   update(
     weapons: WeaponSystemState,
     state: FlightState,
-    cameraPos: THREE.Vector3,
     dt: number,
     elapsed: number,
     env?: EffectsEnvParams,
@@ -86,43 +85,59 @@ export interface EffectsManager {
   dispose(): void;
 }
 
-// Shared AIM-9 Sidewinder geometry & material builder for both wing rails and active projectiles
+export interface SidewinderGeometries {
+  body: THREE.BufferGeometry;
+  nose: THREE.BufferGeometry;
+  band: THREE.BufferGeometry;
+  canardH: THREE.BufferGeometry;
+  canardV: THREE.BufferGeometry;
+  finH: THREE.BufferGeometry;
+  finV: THREE.BufferGeometry;
+}
+
+export function createSidewinderGeometries(): SidewinderGeometries {
+  const body = new THREE.CylinderGeometry(0.068, 0.068, 2.35, 10);
+  body.rotateX(-Math.PI / 2);
+  const nose = new THREE.ConeGeometry(0.068, 0.28, 10);
+  nose.rotateX(-Math.PI / 2);
+  const band = new THREE.CylinderGeometry(0.071, 0.071, 0.12, 10);
+  band.rotateX(-Math.PI / 2);
+  return {
+    body,
+    nose,
+    band,
+    canardH: new THREE.BoxGeometry(0.32, 0.018, 0.16),
+    canardV: new THREE.BoxGeometry(0.018, 0.32, 0.16),
+    finH: new THREE.BoxGeometry(0.42, 0.022, 0.26),
+    finV: new THREE.BoxGeometry(0.022, 0.42, 0.26),
+  };
+}
+
 export function createSidewinderVisual(
   bodyMat: THREE.Material,
   darkMat: THREE.Material,
   bandMat: THREE.Material,
+  geos: SidewinderGeometries = createSidewinderGeometries(),
 ): THREE.Group {
   const group = new THREE.Group();
 
-  const bodyGeo = new THREE.CylinderGeometry(0.068, 0.068, 2.35, 10);
-  bodyGeo.rotateX(-Math.PI / 2);
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  const body = new THREE.Mesh(geos.body, bodyMat);
   body.castShadow = true;
   group.add(body);
 
-  const noseGeo = new THREE.ConeGeometry(0.068, 0.28, 10);
-  noseGeo.rotateX(-Math.PI / 2);
-  const nose = new THREE.Mesh(noseGeo, darkMat);
+  const nose = new THREE.Mesh(geos.nose, darkMat);
   nose.position.set(0, 0, -1.31);
   group.add(nose);
 
-  const bandGeo = new THREE.CylinderGeometry(0.071, 0.071, 0.12, 10);
-  bandGeo.rotateX(-Math.PI / 2);
-  const band = new THREE.Mesh(bandGeo, bandMat);
+  const band = new THREE.Mesh(geos.band, bandMat);
   band.position.set(0, 0, -0.55);
   group.add(band);
 
-  // Forward guidance canards + aft stabilizer fins
-  const canardH = new THREE.BoxGeometry(0.32, 0.018, 0.16);
-  const canardV = new THREE.BoxGeometry(0.018, 0.32, 0.16);
-  const finH = new THREE.BoxGeometry(0.42, 0.022, 0.26);
-  const finV = new THREE.BoxGeometry(0.022, 0.42, 0.26);
-
   for (const [geo, z] of [
-    [canardH, -0.82],
-    [canardV, -0.82],
-    [finH, 0.94],
-    [finV, 0.94],
+    [geos.canardH, -0.82],
+    [geos.canardV, -0.82],
+    [geos.finH, 0.94],
+    [geos.finV, 0.94],
   ] as const) {
     const m = new THREE.Mesh(geo, darkMat);
     m.position.set(0, 0, z);
@@ -175,9 +190,10 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   });
   haloMat.color.setRGB(4.5, 2.4, 0.7);
 
+  const sidewinderGeos = createSidewinderGeometries();
   const missileSlots: MissileVisualSlot[] = [];
   for (let i = 0; i < MAX_ACTIVE_MISSILES; i++) {
-    const mGroup = createSidewinderVisual(missileBodyMat, missileDarkMat, missileBandMat);
+    const mGroup = createSidewinderVisual(missileBodyMat, missileDarkMat, missileBandMat, sidewinderGeos);
     const plume = new THREE.Group();
     plume.position.set(0, 0, 1.2);
     plume.add(new THREE.Mesh(plumeOuterGeo, plumeOuterMat), new THREE.Mesh(plumeInnerGeo, plumeInnerMat));
@@ -267,6 +283,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   root.add(puffsMesh);
 
   const puffs: PuffSlot[] = [];
+  let puffOverwriteIdx = 0;
 
   function spawnPuff(opts: {
     x: number;
@@ -284,10 +301,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     drag?: number;
     buoyancy?: number;
   }): void {
-    if (puffs.length >= MAX_PUFFS) {
-      puffs.shift();
-    }
-    puffs.push({
+    const slot: PuffSlot = {
       x: opts.x,
       y: opts.y,
       z: opts.z,
@@ -309,7 +323,14 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       b1: opts.c1[2],
       drag: opts.drag ?? 1.6,
       buoyancy: opts.buoyancy ?? 1.8,
-    });
+    };
+    if (puffs.length < MAX_PUFFS) {
+      puffs.push(slot);
+      puffOverwriteIdx = 0;
+    } else {
+      puffs[puffOverwriteIdx] = slot;
+      puffOverwriteIdx = (puffOverwriteIdx + 1) % MAX_PUFFS;
+    }
   }
 
   // Explosion flash & shockwave pool
@@ -370,39 +391,53 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const bargeBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   bargeBeaconMat.color.setRGB(2.4, 1.6, 0.25);
 
+  const droneFuseGeo = new THREE.CylinderGeometry(0.42, 0.28, 5.4, 10);
+  droneFuseGeo.rotateX(-Math.PI / 2);
+  const droneNoseGeo = new THREE.ConeGeometry(0.42, 1.4, 10);
+  droneNoseGeo.rotateX(-Math.PI / 2);
+  const droneWingGeo = new THREE.BoxGeometry(7.6, 0.12, 1.15);
+  const droneTipGeo = new THREE.BoxGeometry(0.9, 0.14, 1.17);
+  const droneVTailGeo = new THREE.BoxGeometry(0.12, 1.35, 0.9);
+  const droneHTailGeo = new THREE.BoxGeometry(2.6, 0.09, 0.65);
+  const droneBeaconGeo = new THREE.SphereGeometry(0.22, 8, 8);
+  const dronePropGeo = new THREE.BoxGeometry(1.6, 0.12, 0.05);
+
+  const bargeHullGeo = new THREE.BoxGeometry(11, 2.2, 26);
+  const bargeDeckGeo = new THREE.PlaneGeometry(10.2, 24.5);
+  bargeDeckGeo.rotateX(-Math.PI / 2);
+  const bargeTowerGeo = new THREE.BoxGeometry(4.2, 2.4, 3.6);
+  const bargeBeaconGeo = new THREE.SphereGeometry(0.32, 8, 8);
+
   const targetVisuals = new Map<string, TargetVisualSlot>();
 
   function buildTargetSlot(t: TargetEntity): TargetVisualSlot {
     const group = new THREE.Group();
     if (t.kind === 'drone') {
-      const fuseGeo = new THREE.CylinderGeometry(0.42, 0.28, 5.4, 10);
-      fuseGeo.rotateX(-Math.PI / 2);
-      const fuse = new THREE.Mesh(fuseGeo, droneBodyMat);
+      const fuse = new THREE.Mesh(droneFuseGeo, droneBodyMat);
       fuse.castShadow = true;
 
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.4, 10), droneStripeMat);
-      nose.rotation.x = -Math.PI / 2;
+      const nose = new THREE.Mesh(droneNoseGeo, droneStripeMat);
       nose.position.set(0, 0, -3.4);
 
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.12, 1.15), droneBodyMat);
+      const wing = new THREE.Mesh(droneWingGeo, droneBodyMat);
       wing.position.set(0, 0.12, -0.3);
       wing.castShadow = true;
 
-      const tipStripeL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 1.17), droneStripeMat);
+      const tipStripeL = new THREE.Mesh(droneTipGeo, droneStripeMat);
       tipStripeL.position.set(-3.2, 0.12, -0.3);
-      const tipStripeR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 1.17), droneStripeMat);
+      const tipStripeR = new THREE.Mesh(droneTipGeo, droneStripeMat);
       tipStripeR.position.set(3.2, 0.12, -0.3);
 
-      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, 0.9), droneStripeMat);
+      const vTail = new THREE.Mesh(droneVTailGeo, droneStripeMat);
       vTail.position.set(0, 0.72, 2.25);
 
-      const hTail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.09, 0.65), droneBodyMat);
+      const hTail = new THREE.Mesh(droneHTailGeo, droneBodyMat);
       hTail.position.set(0, 0.15, 2.3);
 
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), droneBeaconMat);
+      const beacon = new THREE.Mesh(droneBeaconGeo, droneBeaconMat);
       beacon.position.set(0, 0.45, 0.1);
 
-      const prop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.05), droneDarkMat);
+      const prop = new THREE.Mesh(dronePropGeo, droneDarkMat);
       prop.position.set(0, 0, 2.8);
 
       group.add(fuse, nose, wing, tipStripeL, tipStripeR, vTail, hTail, beacon, prop);
@@ -410,28 +445,26 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       return { id: t.id, kind: t.kind, root: group, prop, smokeAcc: 0 };
     }
 
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(11, 2.2, 26), bargeHullMat);
+    const hull = new THREE.Mesh(bargeHullGeo, bargeHullMat);
     hull.position.set(0, 0.9, 0);
     hull.castShadow = true;
     hull.receiveShadow = true;
 
-    const deck = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 24.5), bargeDeckMat);
-    deck.rotation.x = -Math.PI / 2;
+    const deck = new THREE.Mesh(bargeDeckGeo, bargeDeckMat);
     deck.position.set(0, 2.04, 0);
     deck.receiveShadow = true;
 
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 3.6), bargeHullMat);
+    const tower = new THREE.Mesh(bargeTowerGeo, bargeHullMat);
     tower.position.set(0, 3.2, 8.8);
     tower.castShadow = true;
 
-    const beaconGeo = new THREE.SphereGeometry(0.32, 8, 8);
     for (const [bx, bz] of [
       [-4.8, -11.6],
       [4.8, -11.6],
       [-4.8, 11.6],
       [4.8, 11.6],
     ] as const) {
-      const b = new THREE.Mesh(beaconGeo, bargeBeaconMat);
+      const b = new THREE.Mesh(bargeBeaconGeo, bargeBeaconMat);
       b.position.set(bx, 2.3, bz);
       group.add(b);
     }
@@ -552,7 +585,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, _cameraPos, dt, elapsed, env, ambient): void {
+    update(weapons, state, dt, elapsed, env, ambient): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -887,6 +920,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
     reset(): void {
       puffs.length = 0;
+      puffOverwriteIdx = 0;
       puffsMesh.count = 0;
       shakeIntensity = 0;
       wasOnGround = true;
@@ -905,6 +939,21 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     },
 
     dispose(): void {
+      scene.remove(root);
+      disposeObjectTree(root);
+      for (const g of Object.values(sidewinderGeos) as THREE.BufferGeometry[]) g.dispose();
+      droneFuseGeo.dispose();
+      droneNoseGeo.dispose();
+      droneWingGeo.dispose();
+      droneTipGeo.dispose();
+      droneVTailGeo.dispose();
+      droneHTailGeo.dispose();
+      droneBeaconGeo.dispose();
+      dronePropGeo.dispose();
+      bargeHullGeo.dispose();
+      bargeDeckGeo.dispose();
+      bargeTowerGeo.dispose();
+      bargeBeaconGeo.dispose();
       missileBodyMat.dispose();
       missileDarkMat.dispose();
       missileBandMat.dispose();

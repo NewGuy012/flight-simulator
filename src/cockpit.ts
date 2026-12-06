@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { AmbientState } from './ambient';
 import { CARRIER_ID, type CarrierState } from './carrier';
-import { clamp, DEG2RAD, RAD2DEG } from './math';
+import { clamp, DEG2RAD, formatHeadingDeg } from './math';
+export { computeBearingDeg } from './math';
+import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { AIRFIELDS, type AirfieldDef } from './terrain';
 import type { WeaponSystemState } from './weapons';
@@ -256,97 +258,70 @@ export function createPropCockpit(): CockpitInterior {
   const chromeMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
   const throttleKnobMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
 
-  const disposables: Array<{ dispose(): void }> = [
-    dashMat,
-    trimMat,
-    pillarMat,
-    leatherMat,
-    woodAccentMat,
-    chromeMat,
-    throttleKnobMat,
-  ];
-  const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    disposables.push(g);
-    return g;
-  };
+  addPart(group, new THREE.BoxGeometry(1.06, 0.06, 1.35), dashMat, 0, -0.22, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.06, 0.56, 1.35), trimMat, -0.53, 0.04, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.06, 0.56, 1.35), trimMat, 0.53, 0.04, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.08, 0.05, 1.25), woodAccentMat, -0.50, 0.30, -0.55);
+  addPart(group, new THREE.BoxGeometry(0.08, 0.05, 1.25), woodAccentMat, 0.50, 0.30, -0.55);
 
-  // Cabin floor, side door sills, lower firewall & glare-shield coaming (positioned around eye [0, 0.44, -0.52])
-  addPart(group, regGeo(new THREE.BoxGeometry(1.06, 0.06, 1.35)), dashMat, 0, -0.22, -0.55);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.06, 0.56, 1.35)), trimMat, -0.53, 0.04, -0.55);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.06, 0.56, 1.35)), trimMat, 0.53, 0.04, -0.55);
-  // Warm side trim sills like MSFS King Air / Cessna interior
-  addPart(group, regGeo(new THREE.BoxGeometry(0.08, 0.05, 1.25)), woodAccentMat, -0.50, 0.30, -0.55);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.08, 0.05, 1.25)), woodAccentMat, 0.50, 0.30, -0.55);
+  addPart(group, new THREE.BoxGeometry(1.02, 0.34, 0.10), dashMat, 0, 0.16, -1.06);
+  addPart(group, new THREE.BoxGeometry(1.04, 0.045, 0.24), leatherMat, 0, 0.34, -1.03, -0.06, 0, 0);
 
-  // Instrument panel backing & overhanging curved glareshield
-  addPart(group, regGeo(new THREE.BoxGeometry(1.02, 0.34, 0.10)), dashMat, 0, 0.16, -1.06);
-  addPart(group, regGeo(new THREE.BoxGeometry(1.04, 0.045, 0.24)), leatherMat, 0, 0.34, -1.03, -0.06, 0, 0);
+  // Windshield pillars, overhead brow & magnetic compass
+  addPart(group, new THREE.BoxGeometry(0.055, 0.46, 0.055), pillarMat, -0.49, 0.51, -0.94, 0.56, 0, -0.14);
+  addPart(group, new THREE.BoxGeometry(0.055, 0.46, 0.055), pillarMat, 0.49, 0.51, -0.94, 0.56, 0, 0.14);
+  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.045), pillarMat, 0, 0.52, -0.95, 0.56, 0, 0);
+  addPart(group, new THREE.BoxGeometry(1.04, 0.06, 0.52), pillarMat, 0, 0.69, -0.60);
+  addPart(group, new THREE.BoxGeometry(0.045, 0.42, 0.05), pillarMat, -0.51, 0.49, -0.42, 0, 0, -0.1);
+  addPart(group, new THREE.BoxGeometry(0.045, 0.42, 0.05), pillarMat, 0.51, 0.49, -0.42, 0, 0, 0.1);
+  addPart(group, new THREE.BoxGeometry(0.075, 0.055, 0.065), dashMat, 0, 0.63, -0.82);
+  addPart(group, new THREE.BoxGeometry(0.012, 0.24, 0.012), dashMat, -0.06, 0.42, -1.03, 0.54, 0, -0.34);
+  addPart(group, new THREE.BoxGeometry(0.012, 0.24, 0.012), dashMat, 0.06, 0.42, -1.03, 0.54, 0, -0.28);
 
-  // Windshield A-pillars, center post + overhead brow & magnetic compass (matches reference Image 2!)
-  addPart(group, regGeo(new THREE.BoxGeometry(0.055, 0.46, 0.055)), pillarMat, -0.49, 0.51, -0.94, 0.56, 0, -0.14);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.055, 0.46, 0.055)), pillarMat, 0.49, 0.51, -0.94, 0.56, 0, 0.14);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.04, 0.46, 0.045)), pillarMat, 0, 0.52, -0.95, 0.56, 0, 0);
-  addPart(group, regGeo(new THREE.BoxGeometry(1.04, 0.06, 0.52)), pillarMat, 0, 0.69, -0.60);
-  // Side window divider posts
-  addPart(group, regGeo(new THREE.BoxGeometry(0.045, 0.42, 0.05)), pillarMat, -0.51, 0.49, -0.42, 0, 0, -0.1);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.045, 0.42, 0.05)), pillarMat, 0.51, 0.49, -0.42, 0, 0, 0.1);
-  // Magnetic compass housing on top center post + resting wipers
-  addPart(group, regGeo(new THREE.BoxGeometry(0.075, 0.055, 0.065)), dashMat, 0, 0.63, -0.82);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.012, 0.24, 0.012)), dashMat, -0.06, 0.42, -1.03, 0.54, 0, -0.34);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.012, 0.24, 0.012)), dashMat, 0.06, 0.42, -1.03, 0.54, 0, -0.28);
-
-  // Dual G1000 Glass Avionics Screens (PFD left + MFD right)
   const pfdCanvas = makePanelCanvas(320, 220);
   const mfdCanvas = makePanelCanvas(320, 220);
-  disposables.push(pfdCanvas.texture, mfdCanvas.texture);
-
   const pfdMat = new THREE.MeshBasicMaterial({ map: pfdCanvas.texture });
   const mfdMat = new THREE.MeshBasicMaterial({ map: mfdCanvas.texture });
-  disposables.push(pfdMat, mfdMat);
 
-  addPart(group, regGeo(new THREE.PlaneGeometry(0.32, 0.21)), pfdMat, -0.21, 0.21, -1.005);
-  addPart(group, regGeo(new THREE.PlaneGeometry(0.32, 0.21)), mfdMat, 0.18, 0.21, -1.005);
+  addPart(group, new THREE.PlaneGeometry(0.32, 0.21), pfdMat, -0.21, 0.21, -1.005);
+  addPart(group, new THREE.PlaneGeometry(0.32, 0.21), mfdMat, 0.18, 0.21, -1.005);
+  addPart(group, new THREE.BoxGeometry(0.34, 0.23, 0.015), trimMat, -0.21, 0.21, -1.014);
+  addPart(group, new THREE.BoxGeometry(0.34, 0.23, 0.015), trimMat, 0.18, 0.21, -1.014);
 
-  // Illuminated standby attitude indicator & bezels
-  addPart(group, regGeo(new THREE.BoxGeometry(0.34, 0.23, 0.015)), trimMat, -0.21, 0.21, -1.014);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.34, 0.23, 0.015)), trimMat, 0.18, 0.21, -1.014);
-
-  // Animated twin-horn Yokes (pilot left + co-pilot right, matching MSFS interior)
   function createYokeAssembly(xPos: number): { slide: THREE.Group; wheel: THREE.Group } {
     const slide = new THREE.Group();
     slide.position.set(xPos, 0.05, -0.88);
     group.add(slide);
 
-    addPart(slide, regGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 10)), chromeMat, 0, 0, -0.10, Math.PI / 2);
+    addPart(slide, new THREE.CylinderGeometry(0.018, 0.018, 0.28, 10), chromeMat, 0, 0, -0.10, Math.PI / 2);
     const wheel = new THREE.Group();
     wheel.position.set(0, 0, 0.04);
     slide.add(wheel);
 
-    addPart(wheel, regGeo(new THREE.BoxGeometry(0.24, 0.032, 0.028)), leatherMat, 0, -0.02, 0);
-    addPart(wheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, -0.115, 0.03, 0, 0, 0, 0.12);
-    addPart(wheel, regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.03)), leatherMat, 0.115, 0.03, 0, 0, 0, -0.12);
-    addPart(wheel, regGeo(new THREE.BoxGeometry(0.08, 0.05, 0.034)), dashMat, 0, -0.01, 0.005);
+    addPart(wheel, new THREE.BoxGeometry(0.24, 0.032, 0.028), leatherMat, 0, -0.02, 0);
+    addPart(wheel, new THREE.BoxGeometry(0.032, 0.13, 0.03), leatherMat, -0.115, 0.03, 0, 0, 0, 0.12);
+    addPart(wheel, new THREE.BoxGeometry(0.032, 0.13, 0.03), leatherMat, 0.115, 0.03, 0, 0, 0, -0.12);
+    addPart(wheel, new THREE.BoxGeometry(0.08, 0.05, 0.034), dashMat, 0, -0.01, 0.005);
     return { slide, wheel };
   }
 
   const leftYoke = createYokeAssembly(-0.22);
   const rightYoke = createYokeAssembly(0.22);
 
-  // Center throttle & flaps quadrant
-  addPart(group, regGeo(new THREE.BoxGeometry(0.14, 0.12, 0.22)), trimMat, 0.02, -0.02, -0.88);
+  addPart(group, new THREE.BoxGeometry(0.14, 0.12, 0.22), trimMat, 0.02, -0.02, -0.88);
   const throttleRod = new THREE.Group();
   throttleRod.position.set(0.0, 0.03, -0.94);
-  addPart(throttleRod, regGeo(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8)), chromeMat, 0, 0, 0.06, Math.PI / 2);
-  addPart(throttleRod, regGeo(new THREE.SphereGeometry(0.02, 10, 8)), throttleKnobMat, 0, 0, 0.12);
+  addPart(throttleRod, new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8), chromeMat, 0, 0, 0.06, Math.PI / 2);
+  addPart(throttleRod, new THREE.SphereGeometry(0.02, 10, 8), throttleKnobMat, 0, 0, 0.12);
   group.add(throttleRod);
 
   const flapsLever = new THREE.Group();
   flapsLever.position.set(0.055, 0.04, -0.86);
-  addPart(flapsLever, regGeo(new THREE.BoxGeometry(0.012, 0.08, 0.014)), chromeMat, 0, 0.03, 0);
-  addPart(flapsLever, regGeo(new THREE.BoxGeometry(0.024, 0.018, 0.024)), pillarMat, 0, 0.07, 0);
+  addPart(flapsLever, new THREE.BoxGeometry(0.012, 0.08, 0.014), chromeMat, 0, 0.03, 0);
+  addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), pillarMat, 0, 0.07, 0);
   group.add(flapsLever);
 
-  let lastDrawAt = 0;
+  let lastDrawAt = -Infinity;
 
   return {
     group,
@@ -393,8 +368,7 @@ export function createPropCockpit(): CockpitInterior {
       pCtx.fillRect(4, 176, 312, 38);
       pCtx.fillStyle = '#f8fafc';
       pCtx.font = '700 14px ui-monospace, monospace';
-      const hdgNum = Math.round(((state.headingDeg % 360) + 360) % 360) || 360;
-      pCtx.fillText(`HDG ${String(hdgNum).padStart(3, '0')}°`, 96, 200);
+      pCtx.fillText(`HDG ${formatHeadingDeg(state.headingDeg)}°`, 96, 200);
       const vsi = Math.round(state.vsiFpm / 10) * 10;
       pCtx.fillStyle = vsi >= 0 ? '#4ade80' : '#fbbf24';
       pCtx.fillText(`VS ${vsi >= 0 ? '+' : ''}${vsi}`, 232, 200);
@@ -442,7 +416,9 @@ export function createPropCockpit(): CockpitInterior {
       }
     },
     dispose(): void {
-      for (const d of disposables) d.dispose();
+      disposeObjectTree(group);
+      pfdCanvas.texture.dispose();
+      mfdCanvas.texture.dispose();
     },
   };
 }
@@ -457,47 +433,34 @@ export function createJetCockpit(): CockpitInterior {
   const gripMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
   const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
 
-  const disposables: Array<{ dispose(): void }> = [tubMat, panelMat, railMat, gripMat, accentMat];
-  const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    disposables.push(g);
-    return g;
-  };
+  addPart(group, new THREE.BoxGeometry(0.92, 0.08, 1.4), tubMat, 0, 0.10, -2.95);
+  addPart(group, new THREE.BoxGeometry(0.90, 0.32, 1.45), railMat, 0, 0.30, -4.22, -0.18, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.18, 0.34, 1.35), panelMat, -0.37, 0.30, -2.95);
+  addPart(group, new THREE.BoxGeometry(0.18, 0.34, 1.35), panelMat, 0.37, 0.30, -2.95);
+  addPart(group, new THREE.BoxGeometry(0.05, 0.05, 1.55), railMat, -0.45, 0.50, -2.90);
+  addPart(group, new THREE.BoxGeometry(0.05, 0.05, 1.55), railMat, 0.45, 0.50, -2.90);
 
-  // F-16 Cockpit Tub, Side Consoles & Canopy Sill Rails (eye is at [0, 0.76, -2.68])
-  addPart(group, regGeo(new THREE.BoxGeometry(0.92, 0.08, 1.4)), tubMat, 0, 0.10, -2.95);
-  // Forward nose deck sloping down from glareshield toward radome when fwdBody cylinder is hidden
-  addPart(group, regGeo(new THREE.BoxGeometry(0.90, 0.32, 1.45)), railMat, 0, 0.30, -4.22, -0.18, 0, 0);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.18, 0.34, 1.35)), panelMat, -0.37, 0.30, -2.95);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.18, 0.34, 1.35)), panelMat, 0.37, 0.30, -2.95);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.05, 0.05, 1.55)), railMat, -0.45, 0.50, -2.90);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.05, 0.05, 1.55)), railMat, 0.45, 0.50, -2.90);
+  addPart(group, new THREE.BoxGeometry(0.84, 0.40, 0.12), tubMat, 0, 0.42, -3.52);
+  addPart(group, new THREE.BoxGeometry(0.86, 0.05, 0.24), gripMat, 0, 0.62, -3.48, -0.08, 0, 0);
 
-  // Instrument panel, center pedestal, and sloped glareshield
-  addPart(group, regGeo(new THREE.BoxGeometry(0.84, 0.40, 0.12)), tubMat, 0, 0.42, -3.52);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.86, 0.05, 0.24)), gripMat, 0, 0.62, -3.48, -0.08, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.06), railMat, -0.44, 0.72, -2.18, -0.25, 0, 0.16);
+  addPart(group, new THREE.BoxGeometry(0.04, 0.46, 0.06), railMat, 0.44, 0.72, -2.18, -0.25, 0, -0.16);
 
-  // Subtle curved canopy bow arch behind pilot seat so side/aft views look framed
-  addPart(group, regGeo(new THREE.BoxGeometry(0.04, 0.46, 0.06)), railMat, -0.44, 0.72, -2.18, -0.25, 0, 0.16);
-  addPart(group, regGeo(new THREE.BoxGeometry(0.04, 0.46, 0.06)), railMat, 0.44, 0.72, -2.18, -0.25, 0, -0.16);
-
-  // Animated HOTAS side-stick (right) and throttle quadrant (left)
   const stickPivot = new THREE.Group();
   stickPivot.position.set(0.28, 0.46, -3.02);
-  addPart(stickPivot, regGeo(new THREE.CylinderGeometry(0.016, 0.02, 0.15, 8)), gripMat, 0, 0.075, 0);
-  addPart(stickPivot, regGeo(new THREE.BoxGeometry(0.036, 0.05, 0.045)), gripMat, 0, 0.14, 0.005);
-  addPart(stickPivot, regGeo(new THREE.BoxGeometry(0.018, 0.018, 0.015)), accentMat, 0, 0.16, -0.015);
+  addPart(stickPivot, new THREE.CylinderGeometry(0.016, 0.02, 0.15, 8), gripMat, 0, 0.075, 0);
+  addPart(stickPivot, new THREE.BoxGeometry(0.036, 0.05, 0.045), gripMat, 0, 0.14, 0.005);
+  addPart(stickPivot, new THREE.BoxGeometry(0.018, 0.018, 0.015), accentMat, 0, 0.16, -0.015);
   group.add(stickPivot);
 
   const throttlePivot = new THREE.Group();
   throttlePivot.position.set(-0.34, 0.48, -2.98);
-  addPart(throttlePivot, regGeo(new THREE.BoxGeometry(0.065, 0.045, 0.08)), gripMat, 0, 0.03, 0);
+  addPart(throttlePivot, new THREE.BoxGeometry(0.065, 0.045, 0.08), gripMat, 0, 0.03, 0);
   group.add(throttlePivot);
 
-  // Live HUD Combiner Glass + Left & Right MFDs
   const hudGlassCanvas = makePanelCanvas(256, 256);
   const leftMfdCanvas = makePanelCanvas(256, 256);
   const rightMfdCanvas = makePanelCanvas(256, 256);
-  disposables.push(hudGlassCanvas.texture, leftMfdCanvas.texture, rightMfdCanvas.texture);
 
   const hudGlassMat = new THREE.MeshBasicMaterial({
     map: hudGlassCanvas.texture,
@@ -509,15 +472,13 @@ export function createJetCockpit(): CockpitInterior {
   });
   const leftMfdMat = new THREE.MeshBasicMaterial({ map: leftMfdCanvas.texture });
   const rightMfdMat = new THREE.MeshBasicMaterial({ map: rightMfdCanvas.texture });
-  disposables.push(hudGlassMat, leftMfdMat, rightMfdMat);
 
-  addPart(group, regGeo(new THREE.PlaneGeometry(0.32, 0.28)), hudGlassMat, 0, 0.78, -3.38, -0.32, 0, 0);
-  addPart(group, regGeo(new THREE.PlaneGeometry(0.24, 0.22)), leftMfdMat, -0.22, 0.47, -3.455);
-  addPart(group, regGeo(new THREE.PlaneGeometry(0.24, 0.22)), rightMfdMat, 0.22, 0.47, -3.455);
-  // Center UFC readout block
-  addPart(group, regGeo(new THREE.BoxGeometry(0.14, 0.16, 0.02)), panelMat, 0, 0.51, -3.46);
+  addPart(group, new THREE.PlaneGeometry(0.32, 0.28), hudGlassMat, 0, 0.78, -3.38, -0.32, 0, 0);
+  addPart(group, new THREE.PlaneGeometry(0.24, 0.22), leftMfdMat, -0.22, 0.47, -3.455);
+  addPart(group, new THREE.PlaneGeometry(0.24, 0.22), rightMfdMat, 0.22, 0.47, -3.455);
+  addPart(group, new THREE.BoxGeometry(0.14, 0.16, 0.02), panelMat, 0, 0.51, -3.46);
 
-  let lastDrawAt = 0;
+  let lastDrawAt = -Infinity;
 
   return {
     group,
@@ -594,8 +555,7 @@ export function createJetCockpit(): CockpitInterior {
       hCtx.fillText(String(Math.round(state.altitudeFeet)), 223, 124);
 
       hCtx.font = '700 12px ui-monospace, monospace';
-      const hdgNum = Math.round(((state.headingDeg % 360) + 360) % 360) || 360;
-      hCtx.fillText(`${String(hdgNum).padStart(3, '0')}°`, 128, 22);
+      hCtx.fillText(`${formatHeadingDeg(state.headingDeg)}°`, 128, 22);
       hCtx.fillText(`M${state.mach.toFixed(2)}  ${state.gForce.toFixed(1)}G`, 128, 232);
       if (state.afterburner) {
         hCtx.fillStyle = '#fbbf24';
@@ -644,13 +604,10 @@ export function createJetCockpit(): CockpitInterior {
       }
     },
     dispose(): void {
-      for (const d of disposables) d.dispose();
+      disposeObjectTree(group);
+      hudGlassCanvas.texture.dispose();
+      leftMfdCanvas.texture.dispose();
+      rightMfdCanvas.texture.dispose();
     },
   };
-}
-
-export function computeBearingDeg(fromX: number, fromZ: number, toX: number, toZ: number): number {
-  let brg = Math.atan2(toX - fromX, -(toZ - fromZ)) * RAD2DEG;
-  if (brg < 0) brg += 360;
-  return brg;
 }

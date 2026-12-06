@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRng } from './math';
 
 export interface ProceduralTextures {
   runwayAlbedo: THREE.CanvasTexture;
@@ -23,14 +24,6 @@ function makeCanvas(width: number, height: number): {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Failed to create 2D canvas context');
   return { canvas, ctx };
-}
-
-function createRng(seedInit: number): () => number {
-  let seed = seedInit >>> 0;
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
 }
 
 function configureTexture(
