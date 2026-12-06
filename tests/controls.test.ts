@@ -126,7 +126,7 @@ describe('keyboard flight controller', () => {
     expect(ctrl.input.throttle).toBeCloseTo(0, 4);
 
     // Rapid centering on key release
-    ctrl.setAssist(false);
+    ctrl.toggleAssist();
     ctrl.step(state, new Set(['KeyS']), 0.3);
     expect(ctrl.input.pitch).toBeGreaterThan(0.5);
     ctrl.step(state, new Set(), 0.08);

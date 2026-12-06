@@ -1,9 +1,9 @@
 import type { ControlMode } from './controls';
+import { clamp, RAD2DEG } from './math';
 import { GEAR_HEIGHT, type FlightState } from './physics';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import type { CameraMode, TimeOfDay } from './world';
 
-const RAD2DEG = 180 / Math.PI;
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
 export interface HudViewState {
@@ -36,56 +36,38 @@ function getEl<T extends Element = HTMLElement>(id: string): T {
   return el as unknown as T;
 }
 
-/** Formats compass headings and bearings in aviation convention: 001°..360°. */
+// Formats headings in aviation convention: 001..360
 export function formatHeadingDeg(deg: number): string {
   const rounded = Math.round(deg) % 360;
   const norm = rounded < 0 ? rounded + 360 : rounded;
   return String(norm === 0 ? 360 : norm).padStart(3, '0');
 }
 
-/**
- * Computes bidirectional ILS localizer and glideslope deflections (in SVG px)
- * for whichever runway end (primary or reciprocal) matches the active approach.
- */
+// Bidirectional ILS localizer/glideslope deflections (SVG px) for active approach end
 export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuidance {
-  const dx = af.cx - state.position.x;
-  const dz = af.cz - state.position.z;
-  const distMeters = Math.hypot(dx, dz);
+  const distMeters = Math.hypot(af.cx - state.position.x, af.cz - state.position.z);
   const active = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, af);
   const visible = !state.onGround && distMeters < 5556;
 
   if (!visible) {
-    return {
-      visible: false,
-      showGlideslope: false,
-      runwayNumber: active.runwayNumber,
-      locPx: 0,
-      gsPx: 0,
-    };
+    return { visible: false, showGlideslope: false, runwayNumber: active.runwayNumber, locPx: 0, gsPx: 0 };
   }
 
   // Localizer antenna at departure end keeps lateral guidance smooth through touchdown
   const distToLoc = Math.max(150, active.departureEndAlong - active.activeAlong);
   const locAngleDeg = Math.atan2(active.activeLateral, distToLoc) * RAD2DEG;
-  const locPx = Math.max(-38, Math.min(38, (-locAngleDeg / 3.5) * 38));
+  const locPx = clamp((-locAngleDeg / 3.5) * 38, -38, 38);
 
   const approachDist = active.aimAlong - active.activeAlong;
   const showGlideslope = approachDist >= 15;
   let gsPx = 0;
   if (showGlideslope) {
     const heightAbove = Math.max(0, state.position.y - GEAR_HEIGHT - af.elevation);
-    const gsAngleDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG;
-    const gsErrDeg = gsAngleDeg - 3.0;
-    gsPx = Math.max(-38, Math.min(38, (gsErrDeg / 1.5) * 38));
+    const gsErrDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG - 3.0;
+    gsPx = clamp((gsErrDeg / 1.5) * 38, -38, 38);
   }
 
-  return {
-    visible: true,
-    showGlideslope,
-    runwayNumber: active.runwayNumber,
-    locPx,
-    gsPx,
-  };
+  return { visible: true, showGlideslope, runwayNumber: active.runwayNumber, locPx, gsPx };
 }
 
 function loadBestScore(): number | null {
@@ -93,7 +75,7 @@ function loadBestScore(): number | null {
     const raw = localStorage.getItem(BEST_SCORE_KEY);
     if (!raw) return null;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) ? parsed : null;
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
   } catch {
     return null;
   }
@@ -150,14 +132,11 @@ export function createHud(): HudController {
 
       const vsi = Math.round(state.vsiFpm / 10) * 10;
       vsiEl.textContent = `${vsi >= 0 ? '+' : ''}${vsi} FPM`;
-
       hdgEl.textContent = `${formatHeadingDeg(state.headingDeg)}°`;
 
-      // Target airfield bearing, active runway designator & distance
       const dx = targetAirfield.cx - state.position.x;
       const dz = targetAirfield.cz - state.position.z;
-      const distMeters = Math.hypot(dx, dz);
-      const distNm = (distMeters / 1852).toFixed(1);
+      const distNm = (Math.hypot(dx, dz) / 1852).toFixed(1);
       let rwyBrg = Math.atan2(dx, -dz) * RAD2DEG;
       if (rwyBrg < 0) rwyBrg += 360;
       const rel = ((rwyBrg - state.headingDeg + 540) % 360) - 180;
@@ -172,10 +151,10 @@ export function createHud(): HudController {
 
       flapsEl.textContent = state.flaps > 0.5 ? 'FLAPS DOWN' : 'FLAPS UP';
       flapsEl.classList.toggle('active', state.flaps > 0.5);
-
       brkEl.classList.toggle('active', brake);
       windEl.textContent = windLabel;
       windEl.classList.toggle('active', windLabel !== 'CALM');
+
       assistEl.textContent =
         controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL';
       assistEl.classList.toggle('active', controlMode === 'assist');
@@ -186,17 +165,14 @@ export function createHud(): HudController {
       sfxEl.textContent = muted ? 'MUTE' : 'SFX';
       sfxEl.classList.toggle('muted', muted);
 
-      // Artificial horizon pitch & roll
-      const pitchPx = Math.max(-75, Math.min(75, state.pitchDeg * 2.5));
+      const pitchPx = clamp(state.pitchDeg * 2.5, -75, 75);
       horizonEl.setAttribute(
         'transform',
         `rotate(${(-state.rollDeg).toFixed(2)}) translate(0, ${pitchPx.toFixed(2)})`,
       );
 
-      // Bidirectional ILS localizer & glideslope needles within 3 NM while airborne
       locGroupEl.setAttribute('visibility', ils.visible ? 'visible' : 'hidden');
       gsGroupEl.setAttribute('visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
-
       if (ils.visible) {
         locNeedleEl.setAttribute('transform', `translate(${ils.locPx.toFixed(1)}, 0)`);
         if (ils.showGlideslope) {
@@ -206,7 +182,6 @@ export function createHud(): HudController {
 
       stallEl.hidden = !state.stalling;
 
-      // Detect fresh safe touchdown for scored banner & best score persistence
       if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
         touchdownBannerUntil = performance.now() + 5000;
         if (state.lastTouchdown.onRunway && (bestScore === null || state.lastTouchdown.score > bestScore)) {
@@ -218,25 +193,26 @@ export function createHud(): HudController {
         touchdownBannerUntil = 0;
       }
       wasOnGround = state.onGround;
-
       bestEl.textContent = bestScore !== null ? `BEST ${bestScore}` : 'BEST --';
 
+      let bannerClass = '';
+      let bannerText = '';
       if (state.crashed) {
-        bannerEl.hidden = false;
-        bannerEl.className = 'hud-banner crash';
-        bannerEl.textContent = 'CRASHED — Press R to Reset';
+        bannerClass = 'hud-banner crash';
+        bannerText = 'CRASHED — Press R to Reset';
       } else if (paused) {
-        bannerEl.hidden = false;
-        bannerEl.className = 'hud-banner pause';
-        bannerEl.textContent = 'PAUSED — Press P to Resume';
+        bannerClass = 'hud-banner pause';
+        bannerText = 'PAUSED — Press P to Resume';
       } else if (performance.now() < touchdownBannerUntil && state.lastTouchdown) {
         const td = state.lastTouchdown;
         const clInfo = td.onRunway ? ` · ±${td.centerlineErrorM.toFixed(1)}m CL` : '';
-        bannerEl.hidden = false;
-        bannerEl.className = 'hud-banner touchdown';
-        bannerEl.textContent = `${td.grade} · ${td.score}/100 · ${td.fpm} FPM${clInfo}`;
-      } else {
-        bannerEl.hidden = true;
+        bannerClass = 'hud-banner touchdown';
+        bannerText = `${td.grade} · ${td.score}/100 · ${td.fpm} FPM${clInfo}`;
+      }
+      bannerEl.hidden = !bannerText;
+      if (bannerText) {
+        bannerEl.className = bannerClass;
+        bannerEl.textContent = bannerText;
       }
     },
 

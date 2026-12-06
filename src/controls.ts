@@ -1,6 +1,5 @@
+import { clamp, DEG2RAD } from './math';
 import type { ControlInput, FlightState } from './physics';
-
-const DEG2RAD = Math.PI / 180;
 
 const PITCH_RAMP_IN_RATE = 3.4;
 const ROLL_RAMP_IN_RATE = 4.0;
@@ -37,18 +36,12 @@ export type ControlMode = 'assist' | 'manual' | 'gamepad';
 
 export interface FlightController {
   readonly input: ControlInput;
-  isAssistEnabled(): boolean;
   getControlMode(): ControlMode;
   toggleAssist(): boolean;
-  setAssist(enabled: boolean, state?: FlightState): void;
   toggleFlaps(): void;
-  resetTrim(assistLevel?: boolean): void;
+  resetTrim(): void;
   reset(): void;
   step(state: FlightState, keys: ReadonlySet<string>, dt: number, pad?: GamepadInput): void;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
 }
 
 function moveToward(current: number, target: number, maxDelta: number): number {
@@ -63,23 +56,18 @@ function hasAnyKey(keys: ReadonlySet<string>, codes: readonly string[]): boolean
   return false;
 }
 
-/**
- * Applies a progressive non-linear response curve to keyboard axes so short taps
- * give fine, precise adjustments while sustained holds reach full authority.
- */
+// Progressive curve: fine adjustments on short taps, full authority on sustained holds
 export function shapeKeyboardAxis(v: number): number {
   return Math.sign(v) * (0.45 * Math.abs(v) + 0.55 * v * v);
 }
 
-/** Applies a symmetric analog deadzone with smooth rescaling from 0..1. */
 export function deadzone(v: number, dz = 0.08): number {
   if (Math.abs(v) <= dz) return 0;
   return ((Math.abs(v) - dz) / (1 - dz)) * Math.sign(v);
 }
 
 function stepKeyboardAxis(current: number, target: number, rampInRate: number, dt: number): number {
-  const releasingOrReversing = target === 0 || target * current < 0;
-  const rate = releasingOrReversing ? RELEASE_RATE : rampInRate;
+  const rate = target === 0 || target * current < 0 ? RELEASE_RATE : rampInRate;
   return moveToward(current, target, rate * dt);
 }
 
@@ -91,26 +79,17 @@ function applySoftLimit(
   maxAngle: number,
   resistGain = 0,
 ): number {
+  const sign = Math.sign(cmd);
+  if (sign === 0) return cmd;
   const pred = angle + angleRate * 0.22;
-  const span = maxAngle - softStart;
-  if (cmd > 0 && pred > softStart) {
-    const t = clamp((pred - softStart) / span, 0, 1.3);
-    const resist = resistGain > 0 ? clamp(maxAngle - angle, -0.3, 0.3) * resistGain : 0;
-    return clamp(cmd * (1 - t) + resist, -0.35, 1);
-  }
-  if (cmd < 0 && pred < -softStart) {
-    const t = clamp((-pred - softStart) / span, 0, 1.3);
-    const resist = resistGain > 0 ? clamp(-maxAngle - angle, -0.3, 0.3) * resistGain : 0;
-    return clamp(cmd * (1 - t) + resist, -1, 0.35);
-  }
-  return cmd;
+  if (sign * pred <= softStart) return cmd;
+
+  const t = clamp((sign * pred - softStart) / (maxAngle - softStart), 0, 1.3);
+  const resist = resistGain > 0 ? clamp(sign * maxAngle - angle, -0.3, 0.3) * resistGain : 0;
+  const out = cmd * (1 - t) + resist;
+  return sign > 0 ? clamp(out, -0.35, 1) : clamp(out, -1, 0.35);
 }
 
-/**
- * Creates a keyboard-friendly flight controller with progressive axis shaping
- * and toggleable Flight Assist (auto-level, pitch hold, turn compensation, and
- * soft bank/pitch/AoA envelope protection).
- */
 export function createFlightController(): FlightController {
   const input: ControlInput = {
     pitch: 0,
@@ -128,18 +107,11 @@ export function createFlightController(): FlightController {
   let kbRoll = 0;
   let kbYaw = 0;
   let targetFlaps = 0;
-  let trimSetting = 0;
   let targetPitchRad = 0;
-  let pitchHoldActive = false;
-  let settlingPitch = false;
+  let pitchHold: 'off' | 'settling' | 'active' = 'off';
 
   function clampAssistPitch(rad: number): number {
     return clamp(rad, -MAX_ASSIST_PITCH_RAD, MAX_ASSIST_PITCH_RAD);
-  }
-
-  function resetPitchHold(): void {
-    pitchHoldActive = false;
-    settlingPitch = false;
   }
 
   function computeAssistRoll(rollOut: number, kbRollTarget: number, state: FlightState): number {
@@ -170,13 +142,12 @@ export function createFlightController(): FlightController {
 
     // Suppress attitude hold while deeply inverted until auto-level recovers wings
     if (Math.abs(rollRad) > INVERTED_GUARD_RAD) {
-      resetPitchHold();
+      pitchHold = 'off';
       return clamp(pitchOut - 0.5 * state.angularVel.x, -1, 1);
     }
 
     if (kbPitchTarget !== 0) {
-      settlingPitch = true;
-      pitchHoldActive = false;
+      pitchHold = 'settling';
       targetPitchRad = clampAssistPitch(pitchRad);
       return applySoftLimit(
         pitchOut,
@@ -187,19 +158,18 @@ export function createFlightController(): FlightController {
       );
     }
 
-    if (settlingPitch) {
+    if (pitchHold === 'settling') {
       targetPitchRad = clampAssistPitch(pitchRad);
       if (Math.abs(state.angularVel.x) < 0.04 && Math.abs(kbPitch) < 0.02) {
-        settlingPitch = false;
-        pitchHoldActive = true;
+        pitchHold = 'active';
       } else {
         return clamp(pitchOut - 0.95 * state.angularVel.x, -1, 1);
       }
     }
 
-    if (!pitchHoldActive) {
+    if (pitchHold === 'off') {
       targetPitchRad = clampAssistPitch(pitchRad);
-      pitchHoldActive = true;
+      pitchHold = 'active';
     }
     if (trimDir !== 0) {
       targetPitchRad = clampAssistPitch(targetPitchRad + trimDir * (8 * DEG2RAD) * dt);
@@ -210,10 +180,9 @@ export function createFlightController(): FlightController {
     const turnLiftComp = 0.24 * (1 - Math.cos(rollRad));
     let holdCmd = clamp(2.8 * pitchErr * bankGain + turnLiftComp - 0.72 * state.angularVel.x, -0.65, 0.65);
 
-    // AoA protection yields pitch hold near stall so low throttle won't stall hands-off
+    // AoA protection yields pitch hold near stall
     if (state.aoaDeg > 13.0) {
-      const excess = (state.aoaDeg - 13.0) / 3.0;
-      holdCmd = Math.min(holdCmd, -0.35 * excess);
+      holdCmd = Math.min(holdCmd, -0.35 * ((state.aoaDeg - 13.0) / 3.0));
       targetPitchRad = Math.min(targetPitchRad, pitchRad - 1.5 * DEG2RAD);
     }
     return clamp(pitchOut + holdCmd, -1, 1);
@@ -222,10 +191,6 @@ export function createFlightController(): FlightController {
   return {
     input,
 
-    isAssistEnabled(): boolean {
-      return assistEnabled;
-    },
-
     getControlMode(): ControlMode {
       if (activeSource === 'gamepad') return 'gamepad';
       return assistEnabled ? 'assist' : 'manual';
@@ -233,30 +198,19 @@ export function createFlightController(): FlightController {
 
     toggleAssist(): boolean {
       assistEnabled = !assistEnabled;
-      resetPitchHold();
+      pitchHold = 'off';
       return assistEnabled;
-    },
-
-    setAssist(enabled: boolean, state?: FlightState): void {
-      assistEnabled = enabled;
-      resetPitchHold();
-      if (enabled && state && !state.onGround) {
-        targetPitchRad = clampAssistPitch(state.pitchDeg * DEG2RAD);
-        pitchHoldActive = true;
-      }
     },
 
     toggleFlaps(): void {
       targetFlaps = targetFlaps > 0.5 ? 0 : 1;
     },
 
-    resetTrim(assistLevel = true): void {
-      trimSetting = 0;
+    resetTrim(): void {
       input.trim = 0;
-      if (assistEnabled && assistLevel) {
+      if (assistEnabled) {
         targetPitchRad = 0;
-        pitchHoldActive = true;
-        settlingPitch = false;
+        pitchHold = 'active';
       }
     },
 
@@ -272,13 +226,14 @@ export function createFlightController(): FlightController {
       kbRoll = 0;
       kbYaw = 0;
       targetFlaps = 0;
-      trimSetting = 0;
       targetPitchRad = 0;
       activeSource = 'keyboard';
-      resetPitchHold();
+      pitchHold = 'off';
     },
 
     step(state: FlightState, keys: ReadonlySet<string>, dt: number, pad?: GamepadInput): void {
+      if (!Number.isFinite(dt) || dt <= 0) return;
+
       const kbPitchTarget = (hasAnyKey(keys, PITCH_UP_KEYS) ? 1 : 0) - (hasAnyKey(keys, PITCH_DOWN_KEYS) ? 1 : 0);
       const kbRollTarget = (hasAnyKey(keys, ROLL_RIGHT_KEYS) ? 1 : 0) - (hasAnyKey(keys, ROLL_LEFT_KEYS) ? 1 : 0);
       const kbYawTarget = (hasAnyKey(keys, YAW_RIGHT_KEYS) ? 1 : 0) - (hasAnyKey(keys, YAW_LEFT_KEYS) ? 1 : 0);
@@ -294,8 +249,7 @@ export function createFlightController(): FlightController {
         1,
       );
 
-      trimSetting = clamp(trimSetting + trimDir * 0.35 * dt, -1, 1);
-      input.trim = trimSetting;
+      input.trim = clamp((input.trim ?? 0) + trimDir * 0.35 * dt, -1, 1);
       input.flaps = moveToward(input.flaps, targetFlaps, 1.5 * dt);
       input.brake = hasAnyKey(keys, BRAKE_KEYS) || Boolean(pad?.brake);
 
@@ -313,7 +267,7 @@ export function createFlightController(): FlightController {
         input.pitch = pad.pitch;
         input.roll = pad.roll;
         input.yaw = pad.yaw;
-        resetPitchHold();
+        pitchHold = 'off';
         return;
       }
 
@@ -324,7 +278,7 @@ export function createFlightController(): FlightController {
       if (!assistEnabled || state.onGround) {
         if (state.onGround) {
           targetPitchRad = 0;
-          resetPitchHold();
+          pitchHold = 'off';
         }
         input.pitch = pitchOut;
         input.roll = rollOut;
