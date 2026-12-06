@@ -20,8 +20,5 @@
   },
   "dependencies": {
     "three": "0.187.0"
-  },
-  "devDependencies": {
-    "@types/bun": "1.4.5"
   }
 }

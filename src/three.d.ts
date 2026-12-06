@@ -1,9 +1,7 @@
 declare module 'three' {
   export const AdditiveBlending: number;
-  export const NormalBlending: number;
   export const DoubleSide: number;
   export const BackSide: number;
-  export const FrontSide: number;
   export const RepeatWrapping: number;
   export const SRGBColorSpace: string;
   export const ACESFilmicToneMapping: number;
@@ -34,6 +32,7 @@ declare module 'three' {
     length(): number;
     lengthSq(): number;
     distanceTo(v: Vector3): number;
+    distanceToSquared(v: Vector3): number;
     dot(v: Vector3): number;
     normalize(): this;
     crossVectors(a: Vector3, b: Vector3): this;
@@ -100,6 +99,7 @@ declare module 'three' {
     renderOrder: number;
     add(...objects: Object3D[]): this;
     remove(...objects: Object3D[]): this;
+    traverse(cb: (object: Object3D) => void): void;
     lookAt(target: Vector3): void;
     updateMatrix(): void;
   }
@@ -204,18 +204,6 @@ declare module 'three' {
       side?: number;
     });
   }
-  export class MeshPhongMaterial extends Material {
-    color: Color;
-    constructor(params?: {
-      color?: number;
-      emissive?: number;
-      shininess?: number;
-      transparent?: boolean;
-      opacity?: number;
-      side?: number;
-    });
-  }
-
   export interface ShaderCompileObject {
     vertexShader: string;
     fragmentShader: string;
