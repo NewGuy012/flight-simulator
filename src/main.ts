@@ -364,6 +364,12 @@ function main(): void {
   bindHudButton('hud-mission-next', () => {
     startNextMission();
   });
+  bindHudButton('hud-fail-retry', () => {
+    resetFlight();
+  });
+  bindHudButton('hud-fail-to-free', () => {
+    exitToFreeFlight();
+  });
   bindHudButton('hud-cam', () => {
     cycleCamera();
   });
@@ -386,7 +392,7 @@ function main(): void {
     hud.toggleHelp();
   });
   bindHudButton('hud-target-mode', (e) => {
-    if (state.crashed) return;
+    if (state.crashed || weapons.friendlyFirePenalty !== null) return;
     if (e.shiftKey) {
       clearTargetDesignation(weapons);
     } else {
@@ -394,6 +400,7 @@ function main(): void {
     }
   });
   bindHudButton('hud-turret-mode', () => {
+    if (state.crashed || weapons.friendlyFirePenalty !== null) return;
     toggleTurretMode(weapons);
   });
   bindHudButton('hud-minimap-orient', () => {
@@ -434,7 +441,7 @@ function main(): void {
           triggerFireMissile();
           break;
         case 'Tab':
-          if (!state.crashed) {
+          if (!state.crashed && weapons.friendlyFirePenalty === null) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -445,7 +452,7 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (state.aircraftId === 'jet' && !state.crashed) {
+          if (state.aircraftId === 'jet' && !state.crashed && weapons.friendlyFirePenalty === null) {
             rearmWeapons(weapons, state.aircraftId);
           }
           break;
@@ -629,6 +636,7 @@ function main(): void {
         const prevX = state.position.x;
         const prevY = state.position.y;
         const prevZ = state.position.z;
+        const sortieFailed = Boolean(activeMission?.failed || weapons.friendlyFirePenalty);
         stepCarrier(carrier, FIXED_DT);
         lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
         controller.step(state, keys, FIXED_DT, padInput);
@@ -641,7 +649,8 @@ function main(): void {
           localWind,
           carrier,
           suppressCarrierAutoLock,
-          turretFireHeld,
+          turretFireHeld && !sortieFailed,
+          ambient,
         );
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
@@ -649,8 +658,10 @@ function main(): void {
           if (ev.type === 'impact') stepBlastPos = ev.position;
         }
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
-        stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
-        if (activeMission && !activeMission.completed) {
+        if (!sortieFailed) {
+          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
+        }
+        if (activeMission && !activeMission.completed && !activeMission.failed) {
           const mRes = stepMission(
             activeMission,
             state,
@@ -678,6 +689,7 @@ function main(): void {
       if (
         state.onGround &&
         !state.crashed &&
+        weapons.friendlyFirePenalty === null &&
         getRelativeDeckSpeedKt(state, carrier) < 2 &&
         weapons.maxAmmo > 0 &&
         weapons.ammoRemaining < weapons.maxAmmo &&
@@ -709,6 +721,20 @@ function main(): void {
           sayRadio('intercept', 'AWACS', 'CVN-71 Phalanx CIWS intercepted inbound missile!', 4000);
         } else if (ev.kind === 'player') {
           sayRadio('mayday', 'AWACS', 'Mayday! Aircraft hit by CVN-71 air defenses!', 4000);
+        } else if (ev.kind === 'traffic') {
+          sayRadio(
+            'mayday',
+            'AIRSPACE CTRL',
+            `MAYDAY — Friendly fire! You downed ${ev.trafficCallsign ?? 'civilian traffic'}! Press R to retry!`,
+            1500,
+          );
+        } else if (ev.kind === 'bullet-hit' && ev.trafficCallsign && !ev.destroyed) {
+          sayRadio(
+            'friendly-warn',
+            'ATC',
+            `Check fire! Friendly traffic ${ev.trafficCallsign} taking rounds!`,
+            4000,
+          );
         } else if ((ev.kind === 'target' || (ev.kind === 'bullet-hit' && ev.destroyed)) && ev.targetKind) {
           if (ev.targetKind === 'carrier') {
             if (ev.destroyed) {

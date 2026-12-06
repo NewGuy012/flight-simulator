@@ -153,6 +153,27 @@ describe('missions', () => {
     expect(rtStrike.completed).toBe(false);
     const cvnSink: WeaponEvent = { type: 'impact', position: new Vector3(0, 18, -2500), kind: 'target', targetKind: 'carrier', destroyed: true, hpRemaining: 0, maxHp: 3 };
     expect(stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [cvnSink], ambient, carrier).justCompleted).toBe(true);
+
+    // Shooting down ambient traffic fails the mission immediately and blocks completion
+    const hop = getMissionById('prop-island-hop')!;
+    const { state: hopState } = spawnMissionFlightState(hop);
+    const rtHop = createMissionRuntime(hop);
+    const tfcKill: WeaponEvent = {
+      type: 'impact',
+      position: new Vector3(0, 420, -200),
+      kind: 'traffic',
+      trafficCallsign: 'N172V',
+      trafficKind: 'ga-prop',
+      destroyed: true,
+    };
+    const failRes = stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.2, [tfcKill], ambient, carrier);
+    expect(failRes.justFailed).toBe(true);
+    expect(rtHop.failed).toBe(true);
+    expect(rtHop.failReason).toContain('N172V');
+    expect(formatMissionStepText(rtHop)).toContain('FAILED');
+    expect(getMissionObjectiveView(rtHop, hopState, jetWeapons, ambient, carrier)).toBeNull();
+    expect(stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.5, [], ambient, carrier).justCompleted).toBe(false);
+    expect(rtHop.completed).toBe(false);
   });
 });
 

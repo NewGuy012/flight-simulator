@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
+import type { AmbientState, TrafficAircraft } from './ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_TARGET_ID,
@@ -156,8 +157,10 @@ export type WeaponEvent =
   | {
       type: 'impact';
       position: Vector3;
-      kind: 'ground' | 'water' | 'target' | 'intercept' | 'player' | 'bullet-hit';
+      kind: 'ground' | 'water' | 'target' | 'intercept' | 'player' | 'bullet-hit' | 'traffic';
       targetKind?: TargetKind;
+      trafficCallsign?: string;
+      trafficKind?: TrafficAircraft['kind'];
       destroyed?: boolean;
       hpRemaining?: number;
       maxHp?: number;
@@ -193,6 +196,7 @@ export interface WeaponSystemState {
   missileWarning: boolean;
   ciwsWarning: boolean;
   carrierHostile: boolean;
+  friendlyFirePenalty: string | null;
 }
 
 interface TargetHudSelection {
@@ -873,6 +877,7 @@ export function createWeaponState(
     missileWarning: false,
     ciwsWarning: false,
     carrierHostile: false,
+    friendlyFirePenalty: null,
   };
 }
 
@@ -913,6 +918,7 @@ export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.missileWarning = false;
   weapons.ciwsWarning = false;
   weapons.carrierHostile = false;
+  weapons.friendlyFirePenalty = null;
 }
 
 function findAliveTargetById(targets: readonly TargetEntity[], id: string | null): TargetEntity | null {
@@ -1115,6 +1121,7 @@ export function fireMissile(
 ): MissileState | null {
   if (
     state.crashed ||
+    weapons.friendlyFirePenalty !== null ||
     weapons.cooldown > 0 ||
     weapons.missiles.length >= MAX_ACTIVE_MISSILES ||
     (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)
@@ -1422,6 +1429,24 @@ function destroyPointTarget(
   });
 }
 
+function destroyTrafficAircraft(
+  weapons: WeaponSystemState,
+  traffic: TrafficAircraft,
+  events: WeaponEvent[],
+): void {
+  traffic.alive = false;
+  traffic.bulletHits = 0;
+  weapons.friendlyFirePenalty ??= `SHOT DOWN TRAFFIC (${traffic.callsign})`;
+  events.push({
+    type: 'impact',
+    position: traffic.position.clone(),
+    kind: 'traffic',
+    trafficCallsign: traffic.callsign,
+    trafficKind: traffic.kind,
+    destroyed: true,
+  });
+}
+
 function stepCarrierDefense(
   weapons: WeaponSystemState,
   state: FlightState,
@@ -1686,6 +1711,35 @@ function stepCarrierDefense(
   weapons.missileWarning = !state.crashed && weapons.enemyMissiles.some((m) => m.active && m.targetId === 'player');
 }
 
+const MANUAL_TRAFFIC_CONE_COS = Math.cos(24 * DEG2RAD);
+const BORE_TRAFFIC_MISSILE_COS = Math.cos(14 * DEG2RAD);
+
+function solveTurretAimSolution(
+  targetPos: Vector3,
+  targetVel: Vector3,
+  state: FlightState,
+  minPitchRad: number,
+  maxForwardCos = -1,
+): { dist: number; yaw: number; pitch: number } | null {
+  const dist = targetPos.distanceTo(state.position);
+  if (dist < 12 || dist > TURRET_MAX_RANGE_M) return null;
+  if (!hasTargetLineOfSight(state.position, targetPos)) return null;
+
+  const leadT = dist / TURRET_BULLET_SPEED_MPS;
+  _leadPos
+    .copy(targetPos)
+    .addScaledVector(targetVel, leadT)
+    .addScaledVector(state.velocity, -leadT * 0.6);
+  _localDir.copy(_leadPos).sub(state.position).applyQuaternion(_qInv);
+  const len = _localDir.length();
+  if (len < 1e-3) return null;
+  _localDir.divideScalar(len);
+  if (maxForwardCos > -1 && -_localDir.z < maxForwardCos) return null;
+  const pitch = Math.asin(clamp(_localDir.y, -1, 1));
+  if (pitch < minPitchRad || pitch > TURRET_MAX_PITCH) return null;
+  return { dist, yaw: Math.atan2(_localDir.x, -_localDir.z), pitch };
+}
+
 function findTurretTarget(
   weapons: WeaponSystemState,
   state: FlightState,
@@ -1696,23 +1750,8 @@ function findTurretTarget(
 
   const tryTarget = (t: TargetEntity | null) => {
     if (!t || !t.alive) return null;
-    const dist = t.position.distanceTo(state.position);
-    if (dist < 12 || dist > TURRET_MAX_RANGE_M) return null;
-    if (!hasTargetLineOfSight(state.position, t.position)) return null;
-
-    const leadT = dist / TURRET_BULLET_SPEED_MPS;
-    _leadPos
-      .copy(t.position)
-      .addScaledVector(t.velocity, leadT)
-      .addScaledVector(state.velocity, -leadT * 0.6);
-    _localDir.copy(_leadPos).sub(state.position).applyQuaternion(_qInv);
-    const len = _localDir.length();
-    if (len < 1e-3) return null;
-    _localDir.divideScalar(len);
-    const pitch = Math.asin(clamp(_localDir.y, -1, 1));
-    if (pitch < minPitchRad || pitch > TURRET_MAX_PITCH) return null;
-    const yaw = Math.atan2(_localDir.x, -_localDir.z);
-    return { target: t, dist, yaw, pitch };
+    const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad);
+    return sol ? { target: t, ...sol } : null;
   };
 
   const designated = getDesignatedTarget(weapons);
@@ -1737,6 +1776,23 @@ function findTurretTarget(
   return best;
 }
 
+function findManualTrafficAim(
+  state: FlightState,
+  ambient: AmbientState,
+  minPitchRad: number,
+): { dist: number; yaw: number; pitch: number } | null {
+  _qInv.copy(state.quaternion).invert();
+  let best: { dist: number; yaw: number; pitch: number } | null = null;
+  for (const t of ambient.traffic) {
+    if (!t.alive) continue;
+    const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS);
+    if (sol && (!best || sol.dist < best.dist)) {
+      best = sol;
+    }
+  }
+  return best;
+}
+
 function updateTurretAndBullets(
   weapons: WeaponSystemState,
   state: FlightState,
@@ -1745,18 +1801,24 @@ function updateTurretAndBullets(
   suppressCarrierAutoLock: boolean,
   turretFireHeld: boolean,
   events: WeaponEvent[],
+  ambient?: AmbientState,
 ): void {
   weapons.turretCooldown = Math.max(0, weapons.turretCooldown - dt);
   weapons.turretFiring = false;
 
   const minPitch = state.onGround ? TURRET_MIN_PITCH_GND : TURRET_MIN_PITCH_AIR;
+  const manualAllowed = turretFireHeld && weapons.friendlyFirePenalty === null;
   const solution = state.crashed
     ? null
     : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
+  const manualTraffic =
+    !state.crashed && manualAllowed && !solution && ambient?.enabled
+      ? findManualTrafficAim(state, ambient, minPitch)
+      : null;
 
   weapons.turretTargetId = solution ? solution.target.id : null;
-  const desiredYaw = solution ? solution.yaw : 0;
-  const desiredPitch = solution ? solution.pitch : 0.02;
+  const desiredYaw = solution ? solution.yaw : manualTraffic ? manualTraffic.yaw : 0;
+  const desiredPitch = solution ? solution.pitch : manualTraffic ? manualTraffic.pitch : 0.02;
 
   const maxSlew = TURRET_SLEW_RATE * dt;
   const yawDiff = wrapAngleRad(desiredYaw - weapons.turretYaw);
@@ -1783,12 +1845,13 @@ function updateTurretAndBullets(
   const aimErr = Math.hypot(wrapAngleRad(desiredYaw - weapons.turretYaw), desiredPitch - weapons.turretPitch);
   const autoFire =
     weapons.turretMode === 'auto' &&
+    weapons.friendlyFirePenalty === null &&
     !state.onGround &&
     solution !== null &&
     solution.dist <= TURRET_AUTO_RANGE_M &&
     aimErr <= 0.16;
 
-  if (!state.crashed && (turretFireHeld || autoFire)) {
+  if (!state.crashed && weapons.friendlyFirePenalty === null && (manualAllowed || autoFire)) {
     weapons.turretFiring = true;
     if (weapons.turretCooldown <= 0) {
       weapons.turretCooldown = TURRET_FIRE_INTERVAL_SEC;
@@ -1913,6 +1976,48 @@ function updateTurretAndBullets(
       continue;
     }
 
+    if (ambient?.enabled) {
+      let hitTraffic: TrafficAircraft | null = null;
+      for (const t of ambient.traffic) {
+        if (!t.alive) continue;
+        const r = Math.max(8, t.hitRadius * 0.85);
+        if (
+          distPointToSegmentSq(
+            t.position.x,
+            t.position.y,
+            t.position.z,
+            _tracerPrev.x,
+            _tracerPrev.y,
+            _tracerPrev.z,
+            b.position.x,
+            b.position.y,
+            b.position.z,
+          ) <=
+          r * r
+        ) {
+          hitTraffic = t;
+          break;
+        }
+      }
+      if (hitTraffic) {
+        b.active = false;
+        hitTraffic.bulletHits++;
+        if (hitTraffic.bulletHits >= hitTraffic.maxBulletHits) {
+          destroyTrafficAircraft(weapons, hitTraffic, events);
+        } else {
+          events.push({
+            type: 'impact',
+            position: hitTraffic.position.clone(),
+            kind: 'bullet-hit',
+            trafficCallsign: hitTraffic.callsign,
+            trafficKind: hitTraffic.kind,
+            destroyed: false,
+          });
+        }
+        continue;
+      }
+    }
+
     const surfaceY = Math.max(0, getTerrainHeight(b.position.x, b.position.z));
     if (b.position.y <= surfaceY && b.age > 0.05) {
       b.active = false;
@@ -1929,6 +2034,7 @@ export function stepWeapons(
   carrier?: CarrierState,
   suppressCarrierAutoLock = false,
   turretFireHeld = false,
+  ambient?: AmbientState,
 ): WeaponEvent[] {
   const events: WeaponEvent[] = [];
   if (!Number.isFinite(dt) || dt <= 0) return events;
@@ -2007,6 +2113,27 @@ export function stepWeapons(
       const target = findAliveTargetById(weapons.targets, m.targetId);
       if (!target) {
         m.targetId = null;
+        if (ambient?.enabled) {
+          const speedNow = m.velocity.length();
+          if (speedNow > 1) {
+            let boreTraffic: TrafficAircraft | null = null;
+            let bestCos = BORE_TRAFFIC_MISSILE_COS;
+            for (const t of ambient.traffic) {
+              if (!t.alive) continue;
+              _toTarget.copy(t.position).sub(m.position);
+              const d = _toTarget.length();
+              if (d < 15 || d > 1800) continue;
+              const cosAngle = _toTarget.dot(m.velocity) / (d * speedNow);
+              if (cosAngle >= bestCos && hasTargetLineOfSight(m.position, t.position)) {
+                bestCos = cosAngle;
+                boreTraffic = t;
+              }
+            }
+            if (boreTraffic) {
+              guideMissileToward(m, boreTraffic.position, boreTraffic.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+            }
+          }
+        }
       } else {
         guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
       }
@@ -2061,6 +2188,35 @@ export function stepWeapons(
       continue;
     }
 
+    if (ambient?.enabled) {
+      let hitTraffic: TrafficAircraft | null = null;
+      for (const t of ambient.traffic) {
+        if (!t.alive) continue;
+        if (
+          distPointToSegmentSq(
+            t.position.x,
+            t.position.y,
+            t.position.z,
+            _prevPos.x,
+            _prevPos.y,
+            _prevPos.z,
+            m.position.x,
+            m.position.y,
+            m.position.z,
+          ) <=
+          t.hitRadius * t.hitRadius
+        ) {
+          hitTraffic = t;
+          break;
+        }
+      }
+      if (hitTraffic) {
+        m.active = false;
+        destroyTrafficAircraft(weapons, hitTraffic, events);
+        continue;
+      }
+    }
+
     // 3. Terrain / ocean surface collision (short clearance guard right off ground launch)
     const terrainY = getTerrainHeight(m.position.x, m.position.z);
     const surfaceY = Math.max(0, terrainY);
@@ -2075,7 +2231,7 @@ export function stepWeapons(
     }
   }
 
-  updateTurretAndBullets(weapons, state, dt, carrier, suppressCarrierAutoLock, turretFireHeld, events);
+  updateTurretAndBullets(weapons, state, dt, carrier, suppressCarrierAutoLock, turretFireHeld, events, ambient);
 
   if (carrier) {
     stepCarrierDefense(weapons, state, carrier, dt, wind, events);

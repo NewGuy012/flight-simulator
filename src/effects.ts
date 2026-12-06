@@ -890,11 +890,15 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             const scale =
               ev.kind === 'intercept'
                 ? 0.55
-                : ev.targetKind === 'carrier'
-                  ? ev.destroyed
-                    ? 1.9
-                    : 1.35
-                  : 1.0;
+                : ev.kind === 'traffic'
+                  ? ev.trafficKind === 'airliner'
+                    ? 1.7
+                    : 1.15
+                  : ev.targetKind === 'carrier'
+                    ? ev.destroyed
+                      ? 1.9
+                      : 1.35
+                    : 1.0;
             triggerExplosion(ev.position, ev.kind === 'water', dist, scale);
             if (ev.kind === 'player') {
               shakeIntensity = Math.max(shakeIntensity, 0.95);
@@ -1159,7 +1163,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       if (ambient?.enabled && stepDt > 0) {
         const trafficInterval = simple ? 0.42 : 0.18;
         for (const t of ambient.traffic) {
-          if (!t.hasContrail) continue;
+          if (!t.alive || !t.hasContrail) continue;
           t.contrailAcc += stepDt;
           if (t.contrailAcc < trafficInterval) continue;
           t.contrailAcc = 0;

@@ -493,6 +493,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
 
       if (view.ambient?.enabled) {
         for (const t of view.ambient.traffic) {
+          if (!t.alive) continue;
           const pt = project(t.position.x, t.position.z);
           if (!pt.inRange) continue;
 

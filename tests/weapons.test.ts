@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
+import { createAmbientState, resetAmbient, stepAmbient } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_RESPAWN_SEC,
@@ -442,5 +443,85 @@ describe('F-16 weapons & missile system', () => {
     expect(bulletHits).toBeGreaterThan(0);
     expect(jetWeapons.carrierHostile).toBe(true);
     expect(carrier.hp).toBeLessThan(3);
+  });
+
+  test('ambient traffic can be shot down manually by turret or unlocked missile, locks out weapons, and stays safe from auto-fire', () => {
+    const ambient = createAmbientState();
+    const targetTraffic = ambient.traffic[0]; // N172V ga-prop
+    const weapons = createWeaponState('prop');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+
+    // Put airborne Prop 300m directly behind N172V pointing straight at it
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    const toTraffic = new Vector3().copy(targetTraffic.position);
+    prop.position.set(toTraffic.x, toTraffic.y, toTraffic.z + 300);
+    const dirToT = new Vector3().copy(targetTraffic.position).sub(prop.position).normalize();
+    prop.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
+    prop.velocity.copy(dirToT).multiplyScalar(55);
+
+    // TURRET: AUTO must NEVER auto-engage ambient traffic
+    toggleTurretMode(weapons);
+    for (let i = 0; i < Math.round(1.0 / DT); i++) {
+      stepAmbient(ambient, prop, DT);
+      stepWeapons(weapons, prop, DT, undefined, undefined, false, false, ambient);
+    }
+    expect(targetTraffic.alive).toBe(true);
+    expect(weapons.turretFiring).toBe(false);
+    expect(weapons.friendlyFirePenalty).toBeNull();
+
+    // Manual burst fire (/ or 4) tracks and shoots down ambient traffic without adding combat kills
+    prop.position.set(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 280);
+    dirToT.copy(targetTraffic.position).sub(prop.position).normalize();
+    prop.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
+
+    let trafficDownEv: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(4.0 / DT) && targetTraffic.alive; i++) {
+      stepAmbient(ambient, prop, DT);
+      const evs = stepWeapons(weapons, prop, DT, undefined, undefined, false, true, ambient);
+      const hit = evs.find((e) => e.type === 'impact' && e.kind === 'traffic');
+      if (hit) trafficDownEv = hit;
+    }
+    expect(targetTraffic.alive).toBe(false);
+    expect(trafficDownEv?.type === 'impact' && trafficDownEv.trafficCallsign).toBe(targetTraffic.callsign);
+    expect(weapons.friendlyFirePenalty).toContain(targetTraffic.callsign);
+    expect(weapons.kills).toBe(0);
+
+    // Unlocked bore AIM-9 shot downs airliner, locks out further firing, and resets cleanly
+    resetAmbient(ambient);
+    resetWeapons(weapons, 'jet');
+    for (const t of weapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+    const airliner = ambient.traffic[3]; // A320
+    const jet = airborneJet(airliner.position.x, airliner.position.y, airliner.position.z + 750, -240);
+    const dirA = new Vector3().copy(airliner.position).sub(jet.position).normalize();
+    jet.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirA);
+    jet.velocity.copy(dirA).multiplyScalar(240);
+
+    stepWeapons(weapons, jet, DT, undefined, undefined, false, false, ambient);
+    expect(weapons.lockedTargetId).toBeNull(); // Does not auto-lock civilian traffic
+    expect(fireMissile(weapons, jet)).not.toBeNull();
+
+    let missileKillEv: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(5.0 / DT) && airliner.alive; i++) {
+      stepAmbient(ambient, jet, DT);
+      const evs = stepWeapons(weapons, jet, DT, undefined, undefined, false, false, ambient);
+      const hit = evs.find((e) => e.type === 'impact' && e.kind === 'traffic');
+      if (hit) missileKillEv = hit;
+    }
+    expect(airliner.alive).toBe(false);
+    expect(missileKillEv?.type === 'impact' && missileKillEv.trafficCallsign).toBe('A320');
+    expect(weapons.friendlyFirePenalty).toContain('A320');
+    expect(fireMissile(weapons, jet)).toBeNull();
+
+    resetAmbient(ambient);
+    resetWeapons(weapons, 'jet');
+    expect(airliner.alive).toBe(true);
+    expect(weapons.friendlyFirePenalty).toBeNull();
   });
 });

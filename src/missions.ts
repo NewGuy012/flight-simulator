@@ -97,6 +97,8 @@ export interface MissionRuntime {
   elapsedSec: number;
   maxMach: number;
   completed: boolean;
+  failed: boolean;
+  failReason: string | null;
   completionTimeSec: number | null;
   completionScore: number | null;
 }
@@ -497,6 +499,8 @@ export function createMissionRuntime(mission: MissionDef): MissionRuntime {
     elapsedSec: 0,
     maxMach: 0,
     completed: false,
+    failed: false,
+    failReason: null,
     completionTimeSec: null,
     completionScore: null,
   };
@@ -551,9 +555,17 @@ export function stepMission(
   events: readonly WeaponEvent[],
   ambient?: AmbientState,
   carrier?: CarrierState,
-): { stepAdvanced: boolean; justCompleted: boolean } {
-  if (rt.completed || state.crashed || dt <= 0) {
-    return { stepAdvanced: false, justCompleted: false };
+): { stepAdvanced: boolean; justCompleted: boolean; justFailed: boolean } {
+  if (rt.completed || rt.failed || state.crashed || dt <= 0) {
+    return { stepAdvanced: false, justCompleted: false, justFailed: false };
+  }
+
+  for (const ev of events) {
+    if (ev.type === 'impact' && ev.kind === 'traffic' && ev.destroyed) {
+      rt.failed = true;
+      rt.failReason = `SHOT DOWN TRAFFIC (${ev.trafficCallsign ?? 'CIVILIAN'})`;
+      return { stepAdvanced: false, justCompleted: false, justFailed: true };
+    }
   }
 
   rt.elapsedSec += dt;
@@ -606,6 +618,12 @@ export function stepMission(
         stepAdvanced = true;
       }
     } else if (step.kind === 'formation') {
+      const lead = ambient?.traffic.find((t) => t.callsign === step.callsign);
+      if (lead && !lead.alive) {
+        rt.failed = true;
+        rt.failReason = `ESCORT LOST (${step.callsign})`;
+        return { stepAdvanced: false, justCompleted: false, justFailed: true };
+      }
       const prox = ambient?.enabled ? ambient.nearestTraffic : null;
       if (prox?.isFormation && prox.aircraft.callsign === step.callsign) {
         rt.stepFormationSec += dt;
@@ -636,10 +654,10 @@ export function stepMission(
   if (allStepsDone && machSatisfied) {
     rt.completed = true;
     rt.completionTimeSec = rt.elapsedSec;
-    return { stepAdvanced, justCompleted: true };
+    return { stepAdvanced, justCompleted: true, justFailed: false };
   }
 
-  return { stepAdvanced, justCompleted: false };
+  return { stepAdvanced, justCompleted: false, justFailed: false };
 }
 
 function makeObjective(
@@ -671,7 +689,7 @@ export function getMissionObjectiveView(
   ambient?: AmbientState,
   carrier?: CarrierState,
 ): MissionObjectiveView | null {
-  if (rt.completed) return null;
+  if (rt.completed || rt.failed) return null;
 
   const steps = rt.mission.steps;
   if (rt.stepIndex >= steps.length) {
@@ -755,6 +773,7 @@ const TARGET_PLURAL_NOUN: Record<TargetKind, string> = {
 };
 
 export function formatMissionStepText(rt: MissionRuntime): string {
+  if (rt.failed) return rt.failReason ? `FAILED · ${rt.failReason}` : 'MISSION FAILED';
   if (rt.completed) return 'MISSION COMPLETE';
   const steps = rt.mission.steps;
   if (rt.stepIndex >= steps.length) {

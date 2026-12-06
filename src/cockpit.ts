@@ -314,6 +314,7 @@ function drawMiniRadar(
     ctx.strokeStyle = '#67e8f9';
     ctx.lineWidth = 1.2;
     for (const t of ambient.traffic) {
+      if (!t.alive) continue;
       const [tx, ty] = projectPt(t.position.x, t.position.z);
       ctx.beginPath();
       ctx.moveTo(tx, ty - 3.5);

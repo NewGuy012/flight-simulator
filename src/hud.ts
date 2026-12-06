@@ -187,6 +187,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const missionTimerEl = getEl('hud-mission-timer');
   const missionStepEl = getEl('hud-mission-step');
   const missionDoneBarEl = getEl('hud-mission-done-bar');
+  const failBarEl = getEl('hud-fail-bar');
+  const failToFreeEl = getEl('hud-fail-to-free');
   const missionModalEl = getEl('hud-mission-modal');
   const missionsPropEl = getEl('hud-missions-prop');
   const missionsJetEl = getEl('hud-missions-jet');
@@ -336,14 +338,17 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       weaponsEl.hidden = !weapons;
       pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
       if (weapons) {
+        const weaponsSafed = weapons.friendlyFirePenalty !== null;
         ammoEl.hidden = !isJet;
         if (isJet) {
-          const empty = !weapons.unlimitedAmmo && weapons.ammoRemaining <= 0;
-          ammoEl.textContent = weapons.unlimitedAmmo
-            ? 'AIM-9 × ∞'
-            : empty
-              ? 'AIM-9 EMPTY'
-              : `AIM-9 × ${weapons.ammoRemaining}`;
+          const empty = weaponsSafed || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0);
+          ammoEl.textContent = weaponsSafed
+            ? 'SAFED'
+            : weapons.unlimitedAmmo
+              ? 'AIM-9 × ∞'
+              : empty
+                ? 'AIM-9 EMPTY'
+                : `AIM-9 × ${weapons.ammoRemaining}`;
           ammoEl.classList.toggle('armed', !empty);
           ammoEl.classList.toggle('empty', empty);
         }
@@ -354,8 +359,12 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
             ? 'SEEK: AUTO'
             : 'TGT: AUTO';
         targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
-        turretModeEl.textContent = weapons.turretMode === 'auto' ? 'TURRET: AUTO' : 'TURRET: MAN';
-        turretModeEl.classList.toggle('on', weapons.turretMode === 'auto');
+        turretModeEl.textContent = weaponsSafed
+          ? 'TURRET: LOCKED'
+          : weapons.turretMode === 'auto'
+            ? 'TURRET: AUTO'
+            : 'TURRET: MAN';
+        turretModeEl.classList.toggle('on', !weaponsSafed && weapons.turretMode === 'auto');
       }
 
       if (targetCue && !state.crashed && cameraMode !== 'tower') {
@@ -539,6 +548,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       let bannerClass = '';
       let bannerText = '';
       const missionCompleted = Boolean(mission?.completed);
+      const missionFailed = Boolean(mission?.failed);
+      const friendlyFire = weapons?.friendlyFirePenalty ?? null;
+      const failBannerActive = missionFailed || Boolean(friendlyFire);
       if (replayInfo) {
         bannerClass = 'hud-banner pause';
         bannerText = `REPLAY · ${replayInfo.elapsedSec.toFixed(1)}s / ${replayInfo.durationSec.toFixed(1)}s · C Cam · I/Esc Exit`;
@@ -548,6 +560,12 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerText = mission
           ? `MISSION FAILED${state.crashReason ? ` · ${state.crashReason}` : ''} — Press R to Retry`
           : `${crashHead} — Press R to Reset`;
+      } else if (failBannerActive) {
+        bannerClass = 'hud-banner crash';
+        const failHead = mission?.failReason ?? friendlyFire ?? 'FRIENDLY FIRE';
+        bannerText = mission
+          ? `MISSION FAILED · ${failHead} — Press R to Retry`
+          : `SORTIE FAILED · ${failHead} — Press R to Retry`;
       } else if (missionCompleted && mission) {
         bannerClass = 'hud-banner touchdown';
         const scorePart = mission.completionScore !== null ? ` · Landing ${mission.completionScore}/100` : '';
@@ -569,7 +587,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerEl.className = bannerClass;
         bannerEl.textContent = bannerText;
       }
-      missionDoneBarEl.hidden = !missionCompleted || state.crashed;
+      missionDoneBarEl.hidden = !missionCompleted || state.crashed || failBannerActive;
+      const showFailBar = Boolean(!replayInfo && ((mission && state.crashed) || failBannerActive));
+      failBarEl.hidden = !showFailBar;
+      failToFreeEl.hidden = !mission;
     },
 
     showStunt(ev: StuntEvent, nowMs = performance.now()): void {

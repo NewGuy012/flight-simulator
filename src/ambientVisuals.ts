@@ -343,6 +343,8 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
           slot = buildTrafficSlot(t);
           trafficSlots.set(t.id, slot);
         }
+        slot.root.visible = t.alive;
+        if (!t.alive) continue;
         slot.root.position.copy(t.position);
         setCraftOrientation(slot.root.quaternion, t.headingRad, t.pitchRad, t.bankRad);
 

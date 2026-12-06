@@ -40,6 +40,10 @@ export interface TrafficAircraft {
   beaconPulse: number;
   propAngle: number;
   contrailAcc: number;
+  readonly hitRadius: number;
+  readonly maxBulletHits: number;
+  bulletHits: number;
+  alive: boolean;
 }
 
 export interface BirdEntity {
@@ -450,8 +454,16 @@ function syncBirdKinematics(flock: BirdFlock, b: BirdEntity, dt: number, elapsed
   b.flapAngleRad = glideDihedral + Math.sin(b.flapPhase) * flapAmp;
 }
 
+const TRAFFIC_COMBAT_SPECS: Record<TrafficKind, { hitRadius: number; maxBulletHits: number }> = {
+  'ga-prop': { hitRadius: 11, maxBulletHits: 3 },
+  'twin-prop': { hitRadius: 13, maxBulletHits: 4 },
+  'patrol-jet': { hitRadius: 13, maxBulletHits: 4 },
+  airliner: { hitRadius: 20, maxBulletHits: 6 },
+};
+
 export function createAmbientState(): AmbientState {
   const traffic: TrafficAircraft[] = TRAFFIC_SPECS.map((spec) => {
+    const combat = TRAFFIC_COMBAT_SPECS[spec.kind];
     const t: TrafficAircraft = {
       ...spec,
       position: new Vector3(),
@@ -465,6 +477,10 @@ export function createAmbientState(): AmbientState {
       beaconPulse: 0,
       propAngle: spec.phase,
       contrailAcc: 0,
+      hitRadius: combat.hitRadius,
+      maxBulletHits: combat.maxBulletHits,
+      bulletHits: 0,
+      alive: true,
     };
     syncTrafficKinematics(t, 0);
     return t;
@@ -527,6 +543,8 @@ export function resetAmbient(ambient: AmbientState): void {
   for (const t of ambient.traffic) {
     t.phase = t.basePhase;
     t.contrailAcc = 0;
+    t.bulletHits = 0;
+    t.alive = true;
     syncTrafficKinematics(t, 0);
   }
   for (const flock of ambient.flocks) {
@@ -569,6 +587,7 @@ export function stepAmbient(
   let bestDistSq = Infinity;
 
   for (const t of ambient.traffic) {
+    if (!t.alive) continue;
     t.phase += t.angularSpeed * safeDt;
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * safeDt;
     syncTrafficKinematics(t, ambient.elapsedSec);
