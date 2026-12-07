@@ -3,6 +3,7 @@ import { getAircraftDef } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
+import type { FirefightingEvent, FirefightingState } from './firefighting';
 import { clamp } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
@@ -115,6 +116,7 @@ interface EffectsEnvParams {
 
 interface EffectsManager {
   handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
+  handleFireEvents(events: readonly FirefightingEvent[]): void;
   update(
     weapons: WeaponSystemState,
     state: FlightState,
@@ -124,6 +126,7 @@ interface EffectsManager {
     ambient?: AmbientState,
     carrier?: CarrierState,
     eject?: EjectionState,
+    firefighting?: FirefightingState,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -303,6 +306,33 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
   const missileLight = new THREE.PointLight(0xff8c2b, 0, 85, 1.4);
   root.add(missileLight);
+
+  // Wildfire perimeter glow rings & beacon halos (up to 4 zones)
+  const MAX_FIRE_MARKERS = 4;
+  const fireRingGeo = new THREE.RingGeometry(0.75, 1.0, 24);
+  fireRingGeo.rotateX(-Math.PI / 2);
+  const fireRingMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b1a,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  fireRingMat.color.setRGB(3.5, 1.2, 0.2);
+  const fireRings: THREE.Mesh[] = [];
+  const fireHalos: THREE.Sprite[] = [];
+  for (let i = 0; i < MAX_FIRE_MARKERS; i++) {
+    const ring = new THREE.Mesh(fireRingGeo, fireRingMat);
+    ring.visible = false;
+    root.add(ring);
+    fireRings.push(ring);
+
+    const halo = new THREE.Sprite(haloMat);
+    halo.visible = false;
+    root.add(halo);
+    fireHalos.push(halo);
+  }
 
   // Instanced billboarded soft puff pool (wispy missile smoke, fireballs, ocean spray, tire smoke)
   const puffGeo = new THREE.PlaneGeometry(2, 2);
@@ -733,6 +763,9 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let crashSmokeAcc = 0;
   let ejectRocketAcc = 0;
   let wasPilotLanded = false;
+  let wildfireSmokeAcc = 0;
+  let scoopSprayAcc = 0;
+  let waterDropAcc = 0;
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
@@ -941,7 +974,35 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, dt, elapsed, env, ambient, carrier, eject): void {
+    handleFireEvents(events): void {
+      for (const ev of events) {
+        if (ev.type === 'fire-hit' || ev.type === 'fire-extinguished') {
+          const count = ev.type === 'fire-extinguished' ? 14 : 4;
+          for (let i = 0; i < count; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 4 + Math.random() * 10;
+            spawnPuff({
+              x: ev.position.x + (Math.random() - 0.5) * 10,
+              y: ev.position.y + 2,
+              z: ev.position.z + (Math.random() - 0.5) * 10,
+              vx: Math.cos(ang) * spd,
+              vy: 8 + Math.random() * 14,
+              vz: Math.sin(ang) * spd,
+              life: ev.type === 'fire-extinguished' ? 2.4 : 1.3,
+              startScale: 2.2,
+              endScale: ev.type === 'fire-extinguished' ? 12 : 7,
+              startAlpha: 0.72,
+              c0: [0.95, 0.98, 1.0],
+              c1: [0.8, 0.88, 0.94],
+              drag: 1.9,
+              buoyancy: 3.5,
+            });
+          }
+        }
+      }
+    },
+
+    update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -1229,6 +1290,115 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
       wasPilotLanded = pilotLandedNow;
 
+      // Wildfires: glowing base ring, billowing smoke & ember plumes, water scooping spray, and water drops
+      if (firefighting?.active) {
+        for (let i = 0; i < MAX_FIRE_MARKERS; i++) {
+          const fire = firefighting.fires[i];
+          const ring = fireRings[i];
+          const halo = fireHalos[i];
+          if (!fire || fire.extinguished || fire.intensity <= 0.02) {
+            ring.visible = false;
+            halo.visible = false;
+            continue;
+          }
+          const pulse = 0.94 + 0.1 * Math.sin(elapsed * 5.2 + i * 1.7);
+          const r = fire.radiusM * (0.45 + 0.55 * fire.intensity) * pulse;
+          ring.visible = true;
+          ring.position.set(fire.x, fire.y + 1.4, fire.z);
+          ring.scale.setScalar(r);
+
+          halo.visible = true;
+          halo.position.set(fire.x, fire.y + 16, fire.z);
+          halo.scale.setScalar(r * 2.1);
+        }
+
+        if (stepDt > 0) {
+          wildfireSmokeAcc += stepDt;
+          if (wildfireSmokeAcc >= (simple ? 0.2 : 0.08)) {
+            wildfireSmokeAcc = 0;
+            for (const fire of firefighting.fires) {
+              if (fire.extinguished || fire.intensity <= 0.02) continue;
+              const ang = Math.random() * Math.PI * 2;
+              const dist = Math.random() * fire.radiusM * 0.72;
+              const fiery = Math.random() < 0.42;
+              spawnPuff({
+                x: fire.x + Math.cos(ang) * dist,
+                y: fire.y + 2.5,
+                z: fire.z + Math.sin(ang) * dist,
+                vx: (Math.random() - 0.5) * 4,
+                vy: 10 + Math.random() * 10 * fire.intensity,
+                vz: (Math.random() - 0.5) * 4,
+                life: fiery ? 2.2 : 5.4,
+                startScale: 3.5 + fire.intensity * 3.0,
+                endScale: fiery ? 11 : 22,
+                startAlpha: fiery ? 0.88 : 0.7,
+                c0: fiery ? [4.6, 1.85, 0.32] : [0.24, 0.21, 0.2],
+                c1: [0.12, 0.12, 0.14],
+                drag: 0.95,
+                buoyancy: 5.5 * fire.intensity,
+              });
+            }
+          }
+
+          if (firefighting.scooping) {
+            scoopSprayAcc += stepDt;
+            if (scoopSprayAcc >= (simple ? 0.06 : 0.025)) {
+              scoopSprayAcc = 0;
+              for (const side of [-1, 1] as const) {
+                _tmpVec.set(side * 1.1, -1.2, 0.4).applyQuaternion(state.quaternion).add(state.position);
+                spawnPuff({
+                  x: _tmpVec.x,
+                  y: Math.max(0.3, _tmpVec.y),
+                  z: _tmpVec.z,
+                  vx: state.velocity.x * 0.25 + side * (4 + Math.random() * 3),
+                  vy: 4 + Math.random() * 5,
+                  vz: state.velocity.z * 0.25 + (Math.random() - 0.5) * 3,
+                  life: 0.9,
+                  startScale: 0.65,
+                  endScale: 3.0,
+                  c0: [0.95, 0.99, 1.0],
+                  c1: [0.76, 0.89, 0.97],
+                  drag: 2.2,
+                  buoyancy: -6,
+                });
+              }
+            }
+          }
+
+          if (firefighting.drops.length > 0) {
+            waterDropAcc += stepDt;
+            if (waterDropAcc >= (simple ? 0.065 : 0.03)) {
+              waterDropAcc = 0;
+              for (let i = 0; i < firefighting.drops.length; i += 2) {
+                const d = firefighting.drops[i];
+                if (!d.active) continue;
+                spawnPuff({
+                  x: d.position.x + (Math.random() - 0.5) * 1.6,
+                  y: d.position.y,
+                  z: d.position.z + (Math.random() - 0.5) * 1.6,
+                  vx: d.velocity.x * 0.35 + (Math.random() - 0.5) * 2.5,
+                  vy: d.velocity.y * 0.35,
+                  vz: d.velocity.z * 0.35 + (Math.random() - 0.5) * 2.5,
+                  life: 0.85,
+                  startScale: 1.4,
+                  endScale: 4.8,
+                  startAlpha: 0.72,
+                  c0: [0.85, 0.96, 1.0],
+                  c1: [0.68, 0.88, 0.98],
+                  drag: 1.4,
+                  buoyancy: -6,
+                });
+              }
+            }
+          }
+        }
+      } else {
+        for (let i = 0; i < MAX_FIRE_MARKERS; i++) {
+          fireRings[i].visible = false;
+          fireHalos[i].visible = false;
+        }
+      }
+
       if (env?.smokeEnabled && !state.crashed && stepDt > 0) {
         airshowSmokeAcc += stepDt;
         const smkInterval = simple ? 0.08 : 0.032;
@@ -1426,6 +1596,11 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       crashSmokeAcc = 0;
       ejectRocketAcc = 0;
       wasPilotLanded = false;
+      wildfireSmokeAcc = 0;
+      scoopSprayAcc = 0;
+      waterDropAcc = 0;
+      for (const r of fireRings) r.visible = false;
+      for (const h of fireHalos) h.visible = false;
       missileLight.intensity = 0;
       for (const s of missileSlots) s.root.visible = false;
       for (const s of enemyMissileSlots) s.root.visible = false;
@@ -1482,6 +1657,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         puffGeo,
         coreGeo,
         ringGeo,
+        fireRingGeo,
       ]) {
         g.dispose();
       }
@@ -1515,6 +1691,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         radarPadMat,
         radarDishMat,
         radarBeaconMat,
+        fireRingMat,
       ]) {
         m.dispose();
       }

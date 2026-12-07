@@ -1,0 +1,311 @@
+import { Vector3 } from 'three';
+import { getAircraftDef } from './aircraft';
+import { clamp, GRAVITY } from './math';
+import type { FlightState } from './physics';
+import { getTerrainHeight } from './terrain';
+
+export const WATER_TANK_CAPACITY_KG = 350;
+const SCOOP_MAX_AGL_M = 4.6;
+const SCOOP_MIN_KT = 45;
+const SCOOP_MAX_KT = 108;
+const SCOOP_MAX_ROLL_DEG = 18;
+const SCOOP_MAX_PITCH_DEG = 14;
+const SCOOP_FILL_RATE_PER_SEC = 0.34;
+const SCOOP_DRAG_N = 850;
+const DROP_RELEASE_SEC = 1.4;
+const DROP_PACKET_INTERVAL_SEC = 0.055;
+const FIRE_HIT_RADIUS_PAD_M = 48;
+
+const _dropFwd = new Vector3();
+const _dropOffset = new Vector3();
+
+interface WildfireSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly x: number;
+  readonly z: number;
+  readonly baseRadiusM: number;
+  readonly maxRadiusM: number;
+}
+
+const WILDFIRE_SPECS: readonly WildfireSpec[] = [
+  { id: 'fire-vly-west', label: 'VALLEY WEST FIRE', x: -740, z: -260, baseRadiusM: 46, maxRadiusM: 76 },
+  { id: 'fire-vly-south', label: 'VALLEY SOUTH FIRE', x: 560, z: 720, baseRadiusM: 48, maxRadiusM: 80 },
+  { id: 'fire-rdg-north', label: 'RIDGE NORTH FIRE', x: 2150, z: -2220, baseRadiusM: 46, maxRadiusM: 78 },
+];
+
+export interface WildfireZone {
+  readonly id: string;
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly baseRadiusM: number;
+  readonly maxRadiusM: number;
+  radiusM: number;
+  intensity: number;
+  extinguished: boolean;
+}
+
+export interface WaterDropPacket {
+  readonly position: Vector3;
+  readonly velocity: Vector3;
+  age: number;
+  active: boolean;
+  volumeFrac: number;
+}
+
+export interface FirefightingEvent {
+  readonly type: 'scoop-start' | 'tank-full' | 'drop-start' | 'fire-hit' | 'fire-extinguished';
+  readonly position: Vector3;
+  readonly fireLabel?: string;
+}
+
+export interface FirefightingState {
+  active: boolean;
+  tankLoadFrac: number;
+  tankCapacityKg: number;
+  scooping: boolean;
+  dropping: boolean;
+  dropTimerSec: number;
+  dropEmitAcc: number;
+  extraMassKg: number;
+  extraDragN: number;
+  fires: WildfireZone[];
+  drops: WaterDropPacket[];
+  extinguishedCount: number;
+  wasFullSignaled: boolean;
+}
+
+function buildFires(fireIds?: readonly string[]): WildfireZone[] {
+  const specs = fireIds ? WILDFIRE_SPECS.filter((s) => fireIds.includes(s.id)) : WILDFIRE_SPECS;
+  return specs.map((s) => ({
+    id: s.id,
+    label: s.label,
+    x: s.x,
+    y: Math.max(0, getTerrainHeight(s.x, s.z)),
+    z: s.z,
+    baseRadiusM: s.baseRadiusM,
+    maxRadiusM: s.maxRadiusM,
+    radiusM: s.baseRadiusM,
+    intensity: 1,
+    extinguished: false,
+  }));
+}
+
+export function createFirefightingState(active = false): FirefightingState {
+  return {
+    active,
+    tankLoadFrac: 0,
+    tankCapacityKg: WATER_TANK_CAPACITY_KG,
+    scooping: false,
+    dropping: false,
+    dropTimerSec: 0,
+    dropEmitAcc: 0,
+    extraMassKg: 0,
+    extraDragN: 0,
+    fires: buildFires(),
+    drops: [],
+    extinguishedCount: 0,
+    wasFullSignaled: false,
+  };
+}
+
+export function resetFirefighting(
+  ff: FirefightingState,
+  opts?: { active?: boolean; initialLoadFrac?: number; fireIds?: readonly string[] },
+): void {
+  const active = opts?.active ?? false;
+  const initLoad = clamp(opts?.initialLoadFrac ?? 0, 0, 1);
+  ff.active = active;
+  ff.tankLoadFrac = active ? initLoad : 0;
+  ff.scooping = false;
+  ff.dropping = false;
+  ff.dropTimerSec = 0;
+  ff.dropEmitAcc = 0;
+  ff.extraMassKg = ff.active ? ff.tankLoadFrac * ff.tankCapacityKg : 0;
+  ff.extraDragN = 0;
+  ff.fires = buildFires(opts?.fireIds);
+  ff.drops.length = 0;
+  ff.extinguishedCount = 0;
+  ff.wasFullSignaled = ff.tankLoadFrac >= 1;
+}
+
+export function triggerWaterDrop(
+  ff: FirefightingState,
+  state: FlightState,
+  outEvents?: FirefightingEvent[],
+): boolean {
+  if (
+    !ff.active ||
+    state.crashed ||
+    state.pilotless ||
+    state.aircraftId !== 'prop' ||
+    ff.dropping ||
+    ff.tankLoadFrac <= 0.05
+  ) {
+    return false;
+  }
+  ff.dropping = true;
+  ff.dropTimerSec = DROP_RELEASE_SEC;
+  ff.dropEmitAcc = DROP_PACKET_INTERVAL_SEC;
+  ff.wasFullSignaled = false;
+  outEvents?.push({ type: 'drop-start', position: state.position.clone() });
+  return true;
+}
+
+export function stepFirefighting(
+  ff: FirefightingState,
+  state: FlightState,
+  dt: number,
+  wind?: Vector3,
+  outEvents?: FirefightingEvent[],
+): void {
+  if (!ff.active || !Number.isFinite(dt) || dt <= 0) {
+    ff.scooping = false;
+    ff.dropping = false;
+    ff.extraMassKg = 0;
+    ff.extraDragN = 0;
+    return;
+  }
+
+  // 1. Ocean water scooping check for C172 skimming just above water
+  const acDef = getAircraftDef(state.aircraftId);
+  const terrainY = getTerrainHeight(state.position.x, state.position.z);
+  const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
+  const canScoop =
+    state.aircraftId === 'prop' &&
+    !state.crashed &&
+    !state.pilotless &&
+    !state.onGround &&
+    !ff.dropping &&
+    terrainY <= 0 &&
+    aglMeters >= 0 &&
+    aglMeters <= SCOOP_MAX_AGL_M &&
+    state.airspeedKnots >= SCOOP_MIN_KT &&
+    state.airspeedKnots <= SCOOP_MAX_KT &&
+    Math.abs(state.rollDeg) <= SCOOP_MAX_ROLL_DEG &&
+    Math.abs(state.pitchDeg) <= SCOOP_MAX_PITCH_DEG &&
+    ff.tankLoadFrac < 1;
+
+  if (canScoop) {
+    if (!ff.scooping) {
+      outEvents?.push({ type: 'scoop-start', position: state.position.clone() });
+    }
+    ff.scooping = true;
+    ff.tankLoadFrac = Math.min(1, ff.tankLoadFrac + SCOOP_FILL_RATE_PER_SEC * dt);
+    ff.extraDragN = SCOOP_DRAG_N;
+    if (ff.tankLoadFrac >= 1 && !ff.wasFullSignaled) {
+      ff.wasFullSignaled = true;
+      outEvents?.push({ type: 'tank-full', position: state.position.clone() });
+    }
+  } else {
+    ff.scooping = false;
+    ff.extraDragN = 0;
+  }
+
+  // 2. Water drop curtain emission
+  if (ff.dropping) {
+    ff.dropTimerSec -= dt;
+    const drainRate = 1 / DROP_RELEASE_SEC;
+    const drained = Math.min(ff.tankLoadFrac, drainRate * dt);
+    ff.tankLoadFrac = Math.max(0, ff.tankLoadFrac - drained);
+    ff.dropEmitAcc += dt;
+    while (ff.dropEmitAcc >= DROP_PACKET_INTERVAL_SEC && (drained > 0 || ff.dropTimerSec > 0)) {
+      ff.dropEmitAcc -= DROP_PACKET_INTERVAL_SEC;
+      _dropOffset.set(0, -0.75, 0.2).applyQuaternion(state.quaternion).add(state.position);
+      _dropFwd.copy(state.velocity).multiplyScalar(0.72);
+      _dropFwd.y -= 5.0;
+      ff.drops.push({
+        position: _dropOffset.clone(),
+        velocity: _dropFwd.clone(),
+        age: 0,
+        active: true,
+        volumeFrac: 1,
+      });
+    }
+    if (ff.dropTimerSec <= 0 || ff.tankLoadFrac <= 0.005) {
+      ff.dropping = false;
+      ff.tankLoadFrac = ff.tankLoadFrac <= 0.005 ? 0 : ff.tankLoadFrac;
+    }
+  }
+
+  // 3. Step falling water drops & extinguish overlapping wildfire zones
+  const wx = wind?.x ?? 0;
+  const wz = wind?.z ?? 0;
+  const dragScale = Math.exp(-0.65 * dt);
+  let writeIdx = 0;
+  for (let i = 0; i < ff.drops.length; i++) {
+    const p = ff.drops[i];
+    if (!p.active) continue;
+    p.age += dt;
+    if (p.age > 10) {
+      p.active = false;
+      continue;
+    }
+    p.velocity.x = (p.velocity.x - wx) * dragScale + wx;
+    p.velocity.z = (p.velocity.z - wz) * dragScale + wz;
+    p.velocity.y -= GRAVITY * dt;
+    p.position.addScaledVector(p.velocity, dt);
+
+    const groundY = Math.max(0, getTerrainHeight(p.position.x, p.position.z));
+    if (p.position.y <= groundY) {
+      p.position.y = groundY;
+      p.active = false;
+      for (const fire of ff.fires) {
+        if (fire.extinguished) continue;
+        const hitR = fire.radiusM + FIRE_HIT_RADIUS_PAD_M;
+        const dx = p.position.x - fire.x;
+        const dz = p.position.z - fire.z;
+        if (dx * dx + dz * dz <= hitR * hitR) {
+          fire.intensity = Math.max(0, fire.intensity - 0.14 * p.volumeFrac);
+          outEvents?.push({ type: 'fire-hit', position: p.position.clone(), fireLabel: fire.label });
+          if (fire.intensity <= 0.02) {
+            fire.intensity = 0;
+            fire.extinguished = true;
+            ff.extinguishedCount++;
+            outEvents?.push({
+              type: 'fire-extinguished',
+              position: new Vector3(fire.x, fire.y, fire.z),
+              fireLabel: fire.label,
+            });
+          }
+          break;
+        }
+      }
+      continue;
+    }
+    ff.drops[writeIdx++] = p;
+  }
+  ff.drops.length = writeIdx;
+
+  // 4. Slow wildfire expansion while burning
+  for (const fire of ff.fires) {
+    if (!fire.extinguished) {
+      fire.radiusM = Math.min(fire.maxRadiusM, fire.radiusM + 0.3 * dt);
+    }
+  }
+
+  ff.extraMassKg = state.aircraftId === 'prop' ? ff.tankLoadFrac * ff.tankCapacityKg : 0;
+}
+
+export function sampleFireUpdraftMps(ff: FirefightingState | undefined, pos: Vector3): number {
+  if (!ff || !ff.active) return 0;
+  let peak = 0;
+  const maxR = 260;
+  const maxRSq = maxR * maxR;
+  for (const fire of ff.fires) {
+    if (fire.extinguished || fire.intensity <= 0.05) continue;
+    const altAbove = pos.y - fire.y;
+    if (altAbove < 10 || altAbove > 650) continue;
+    const dx = pos.x - fire.x;
+    const dz = pos.z - fire.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq >= maxRSq) continue;
+    const radial = 1 - dSq / maxRSq;
+    const altFade = clamp(altAbove / 50, 0, 1) * clamp((650 - altAbove) / 140, 0, 1);
+    const strength = radial * radial * altFade * fire.intensity;
+    if (strength > peak) peak = strength;
+  }
+  return peak;
+}

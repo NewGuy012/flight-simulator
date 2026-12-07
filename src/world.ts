@@ -10,6 +10,7 @@ import { createAmbientVisuals } from './ambientVisuals';
 import { type CarrierState } from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
+import type { FirefightingEvent, FirefightingState } from './firefighting';
 import {
   copyOrderedTrailPoints,
   GHOST_MAX_SAMPLES,
@@ -100,6 +101,8 @@ interface WorldUpdateOptions {
   ambient?: AmbientState;
   carrier?: CarrierState;
   eject?: EjectionState;
+  firefighting?: FirefightingState;
+  fireEvents?: readonly FirefightingEvent[];
   smokeEnabled?: boolean;
   fogScale?: number;
   cloudDropM?: number;
@@ -2329,6 +2332,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
         effects.handleEvents(updateOpts.weaponEvents, focusPos);
       }
+      if (updateOpts?.fireEvents && updateOpts.fireEvents.length > 0) {
+        effects.handleFireEvents(updateOpts.fireEvents);
+      }
       if (updateOpts?.weapons) {
         effects.update(
           updateOpts.weapons,
@@ -2346,6 +2352,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts.ambient,
           updateOpts.carrier,
           eject,
+          updateOpts.firefighting,
         );
       }
       ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);

@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
+import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
 import { clamp } from './math';
 
 export interface WeatherPreset {
@@ -69,6 +70,7 @@ export function sampleLocalWind(
   pos: Vector3,
   ambient: AmbientState | undefined,
   outWind: Vector3,
+  firefighting?: FirefightingState,
 ): number {
   outWind.copy(preset.baseWind);
 
@@ -97,5 +99,10 @@ export function sampleLocalWind(
     outWind.y += thermalStrength * preset.thermalPeakMps;
   }
 
-  return thermalStrength;
+  const fireUpdraft = sampleFireUpdraftMps(firefighting, pos);
+  if (fireUpdraft > 0) {
+    outWind.y += fireUpdraft * 5.5;
+  }
+
+  return Math.max(thermalStrength, fireUpdraft);
 }

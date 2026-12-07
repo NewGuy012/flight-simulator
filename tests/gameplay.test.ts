@@ -24,6 +24,13 @@ import {
   stepMission,
 } from '../src/missions';
 import {
+  createFirefightingState,
+  resetFirefighting,
+  stepFirefighting,
+  triggerWaterDrop,
+  type FirefightingEvent,
+} from '../src/firefighting';
+import {
   computeGhostSplitSec,
   copyOrderedTrailPoints,
   createGhostRecorder,
@@ -492,5 +499,59 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(rec.playbackSec).toBeCloseTo(2.0, 2);
     scrubReplay(rec, -3.0);
     expect(rec.playbackSec).toBeGreaterThan(rec.durationSec - 1.5);
+  });
+
+  test('water bomber scoops over ocean, extinguishes wildfires, and completes firefighting missions', () => {
+    const ff = createFirefightingState(true);
+    resetFirefighting(ff, { active: true, initialLoadFrac: 0, fireIds: ['fire-vly-west', 'fire-vly-south'] });
+    const fireEvents: FirefightingEvent[] = [];
+
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.airspeedKnots = 72;
+    prop.velocity.set(0, 0, -37);
+
+    // Over dry land should NOT scoop
+    prop.position.set(0, 50, 0);
+    stepFirefighting(ff, prop, 0.2, undefined, fireEvents);
+    expect(ff.scooping).toBe(false);
+    expect(ff.tankLoadFrac).toBe(0);
+
+    // Over ocean skimming at ~3m AGL fills tank & produces drag
+    prop.position.set(900, 3.0 + 1.35, -1900);
+    for (let i = 0; i < 35; i++) {
+      stepFirefighting(ff, prop, 0.1, undefined, fireEvents);
+    }
+    expect(ff.tankLoadFrac).toBe(1);
+    expect(ff.extraMassKg).toBeCloseTo(350, 1);
+    expect(fireEvents.some((e) => e.type === 'tank-full')).toBe(true);
+
+    // Drop water right over fire-vly-west until extinguished
+    const targetFire = ff.fires[0];
+    prop.position.set(targetFire.x, targetFire.y + 42, targetFire.z + 25);
+    prop.velocity.set(0, 0, -32);
+    expect(triggerWaterDrop(ff, prop, fireEvents)).toBe(true);
+    for (let i = 0; i < 60; i++) {
+      stepFirefighting(ff, prop, 0.1, undefined, fireEvents);
+    }
+    expect(targetFire.extinguished).toBe(true);
+    expect(ff.extinguishedCount).toBe(1);
+    expect(fireEvents.some((e) => e.type === 'fire-extinguished')).toBe(true);
+
+    // Firefighting mission progression & scoop objective guidance
+    const msn = getMissionById('prop-wildfire-rescue')!;
+    const rt = createMissionRuntime(msn);
+    const propWeapons = createWeaponState('prop');
+    ff.tankLoadFrac = 0.05;
+    ff.dropping = false;
+    expect(getMissionObjectiveView(rt, prop, propWeapons, undefined, undefined, ff)?.label).toBe('SCOOP OCEAN');
+
+    ff.tankLoadFrac = 1.0;
+    expect(getMissionObjectiveView(rt, prop, propWeapons, undefined, undefined, ff)?.label).toBe(ff.fires[1].label);
+
+    ff.extinguishedCount = 2;
+    const stepRes = stepMission(rt, prop, prop.position.x, prop.position.y, prop.position.z, 0.1, [], undefined, undefined, ff);
+    expect(stepRes.stepAdvanced).toBe(true);
+    expect(formatMissionStepText(rt)).toContain('Valley Intl');
   });
 });

@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
+import type { FirefightingState } from './firefighting';
 import { computeBearingDeg, DEG2RAD, distPointToSegmentSq, M_TO_FEET, NM_TO_METERS } from './math';
 import { createInitialState, syncTelemetry, type FlightState } from './physics';
 import { AIRFIELDS, findRunwayAt, type AirfieldDef } from './terrain';
@@ -48,6 +49,11 @@ type MissionObjectiveDef =
       readonly callsign: string;
       readonly durationSec: number;
       readonly label: string;
+    }
+  | {
+      readonly kind: 'extinguish';
+      readonly count: number;
+      readonly label: string;
     };
 
 interface MissionSpawn {
@@ -73,6 +79,8 @@ interface MissionDef {
   readonly spawn: MissionSpawn;
   readonly targetAirfieldId: string;
   readonly requireMach?: number;
+  readonly fireIds?: readonly string[];
+  readonly initialWaterLoadFrac?: number;
   readonly steps: readonly MissionObjectiveDef[];
 }
 
@@ -239,6 +247,67 @@ export const MISSIONS: readonly MissionDef[] = [
         airfieldIds: ['VLY'],
         maxSpeedKt: 12,
         label: 'Land at Valley Intl (VLY)',
+      },
+    ],
+  },
+  {
+    id: 'prop-wildfire-rescue',
+    title: 'Valley Wildfire',
+    aircraftId: 'prop',
+    summary: 'Water bomber sortie from VLY: douse 2 Valley Island wildfires, skim the ocean to refill, and land at VLY.',
+    timeOfDay: 'day',
+    windIndex: 1,
+    spawn: { airfieldId: 'VLY' },
+    targetAirfieldId: 'VLY',
+    fireIds: ['fire-vly-west', 'fire-vly-south'],
+    initialWaterLoadFrac: 1,
+    steps: [
+      {
+        kind: 'extinguish',
+        count: 2,
+        label: 'Extinguish Valley Fires',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['VLY'],
+        maxSpeedKt: 12,
+        label: 'Land at Valley Intl (VLY)',
+      },
+    ],
+  },
+  {
+    id: 'prop-ridge-inferno',
+    title: 'Sunset Ridge Inferno',
+    aircraftId: 'prop',
+    summary: 'Scoop ocean water in the strait at sunset, extinguish all 3 island blazes, and recover at Ridge Strip.',
+    timeOfDay: 'sunset',
+    windIndex: 3, // THERMALS
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 680,
+        y: 165,
+        z: -1450,
+        headingDeg: 45,
+        speedMps: 47,
+        throttle: 0.68,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'RDG',
+    fireIds: ['fire-vly-west', 'fire-vly-south', 'fire-rdg-north'],
+    initialWaterLoadFrac: 0,
+    steps: [
+      {
+        kind: 'extinguish',
+        count: 3,
+        label: 'Extinguish All 3 Wildfires',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['RDG'],
+        maxSpeedKt: 12,
+        label: 'Land at Ridge Strip (RDG)',
       },
     ],
   },
@@ -555,6 +624,7 @@ export function stepMission(
   events: readonly WeaponEvent[],
   ambient?: AmbientState,
   carrier?: CarrierState,
+  firefighting?: FirefightingState,
 ): { stepAdvanced: boolean; justCompleted: boolean; justFailed: boolean } {
   if (rt.completed || rt.failed || state.crashed || dt <= 0) {
     return { stepAdvanced: false, justCompleted: false, justFailed: false };
@@ -639,6 +709,13 @@ export function stepMission(
           stepAdvanced = true;
         }
       }
+    } else if (step.kind === 'extinguish') {
+      rt.stepKills = firefighting?.extinguishedCount ?? 0;
+      if (rt.stepKills >= step.count) {
+        rt.stepIndex++;
+        rt.stepKills = 0;
+        stepAdvanced = true;
+      }
     } else if (step.kind === 'land') {
       const speedKt = getRelativeDeckSpeedKt(state, carrier);
       if (state.onGround && speedKt <= step.maxSpeedKt) {
@@ -694,6 +771,7 @@ export function getMissionObjectiveView(
   weapons: WeaponSystemState,
   ambient?: AmbientState,
   carrier?: CarrierState,
+  firefighting?: FirefightingState,
 ): MissionObjectiveView | null {
   if (rt.completed || rt.failed) return null;
 
@@ -751,6 +829,27 @@ export function getMissionObjectiveView(
       : null;
   }
 
+  if (step.kind === 'extinguish') {
+    if (firefighting && firefighting.tankLoadFrac < 0.2 && !firefighting.dropping) {
+      return makeObjective('SCOOP OCEAN', 900, 12, -1900, state);
+    }
+    let nearestFire = null;
+    let bestDistSq = Infinity;
+    for (const fire of firefighting?.fires ?? []) {
+      if (fire.extinguished) continue;
+      const dx = fire.x - state.position.x;
+      const dz = fire.z - state.position.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        nearestFire = fire;
+      }
+    }
+    if (nearestFire) {
+      return makeObjective(nearestFire.label, nearestFire.x, nearestFire.y + 35, nearestFire.z, state);
+    }
+  }
+
   if (step.kind !== 'land') return null;
   if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
     return makeObjective(`TRAP ${CARRIER_ID}`, carrier.position.x, CARRIER_DECK_Y + 24, carrier.position.z, state);
@@ -800,6 +899,9 @@ export function formatMissionStepText(rt: MissionRuntime): string {
   }
   if (step.kind === 'formation') {
     return `${prefix}${step.label} (${rt.stepFormationSec.toFixed(0)}/${step.durationSec}s)`;
+  }
+  if (step.kind === 'extinguish') {
+    return `${prefix}Fires Out: ${rt.stepKills}/${step.count}`;
   }
   return `${prefix}${step.label}`;
 }

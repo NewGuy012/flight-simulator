@@ -24,6 +24,13 @@ import {
   type EjectionEvent,
 } from './ejection';
 import {
+  createFirefightingState,
+  resetFirefighting,
+  stepFirefighting,
+  triggerWaterDrop,
+  type FirefightingEvent,
+} from './firefighting';
+import {
   computeGhostSplitSec,
   createGhostRecorder,
   createTrailRecorder,
@@ -171,6 +178,7 @@ function main(): void {
   const stunts = createStuntTracker();
   const radio = createRadioState();
   const eject = createEjectionState();
+  const firefighting = createFirefightingState(false);
   const ghostRec = createGhostRecorder();
   const trail = createTrailRecorder();
   const replay = createReplayRecorder();
@@ -218,6 +226,7 @@ function main(): void {
   const pendingAmbientEvents: AmbientEvent[] = [];
   const pendingStuntEvents: StuntEvent[] = [];
   const pendingEjectionEvents: EjectionEvent[] = [];
+  const pendingFireEvents: FirefightingEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -266,6 +275,7 @@ function main(): void {
     pendingAmbientEvents.length = 0;
     pendingStuntEvents.length = 0;
     pendingEjectionEvents.length = 0;
+    pendingFireEvents.length = 0;
     controller.reset({ throttle, flaps });
     audio.reset();
     world.resetEffects();
@@ -295,6 +305,12 @@ function main(): void {
 
     ambient.enabled = true;
     resetCarrier(carrier);
+    const isFireMission = Boolean(m.fireIds || m.initialWaterLoadFrac !== undefined);
+    resetFirefighting(firefighting, {
+      active: isFireMission,
+      initialLoadFrac: m.initialWaterLoadFrac ?? 0,
+      fireIds: m.fireIds,
+    });
     resetSimulationSubsystems(spawned.initialThrottle, spawned.initialFlaps);
     activeMission = createMissionRuntime(m);
     hud.setMissionModalOpen(false, m.id, missionRecords);
@@ -302,6 +318,7 @@ function main(): void {
 
   function exitToFreeFlight(): void {
     activeMission = null;
+    resetFirefighting(firefighting, { active: false });
     paused = false;
     pausedBeforeModal = false;
     hud.setMissionModalOpen(false, null, missionRecords);
@@ -315,6 +332,10 @@ function main(): void {
     }
     const ac = AIRCRAFT[aircraftIdx];
     resetCarrier(carrier);
+    resetFirefighting(firefighting, {
+      active: ac.id === 'prop' && firefighting.active,
+      initialLoadFrac: ac.id === 'prop' && firefighting.active ? 1 : 0,
+    });
     if (airfieldIdx >= AIRFIELDS.length) {
       state = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), ac);
       state.position.y = CARRIER_DECK_Y + ac.gearHeight;
@@ -365,7 +386,27 @@ function main(): void {
 
   function triggerFireMissile(): void {
     if (paused || replay.active || state.crashed || state.pilotless) return;
+    if (state.aircraftId === 'prop' && firefighting.active) {
+      triggerWaterDrop(firefighting, state, pendingFireEvents);
+      return;
+    }
     fireMissile(weapons, state, pendingWeaponEvents);
+  }
+
+  function toggleOrTriggerWaterOps(): void {
+    if (paused || replay.active || state.crashed || state.pilotless || state.aircraftId !== 'prop') return;
+    if (!firefighting.active) {
+      resetFirefighting(firefighting, { active: true, initialLoadFrac: 1 });
+      if (pushRadioCall(radio, 'fire-ops', 'VLY OPS', 'Wildfires reported! Drop with Space/8, skim ocean to refill!', performance.now(), 2500)) {
+        audio.playRadioSquelch();
+      }
+      return;
+    }
+    if (firefighting.tankLoadFrac > 0.05 && !state.onGround) {
+      triggerWaterDrop(firefighting, state, pendingFireEvents);
+    } else if (!activeMission) {
+      resetFirefighting(firefighting, { active: false });
+    }
   }
 
   function triggerDeployFlares(): void {
@@ -446,6 +487,10 @@ function main(): void {
   });
   bindHudButton('hud-smoke', () => {
     smokeEnabled = !smokeEnabled;
+  });
+  bindHudButton('hud-water', () => {
+    audio.unlock();
+    toggleOrTriggerWaterOps();
   });
   bindHudButton('hud-ghost', () => {
     ghostEnabled = !ghostEnabled;
@@ -553,6 +598,9 @@ function main(): void {
           break;
         case 'Digit7':
           ghostEnabled = !ghostEnabled;
+          break;
+        case 'Digit8':
+          toggleOrTriggerWaterOps();
           break;
         case 'Digit5':
         case 'Period':
@@ -761,9 +809,22 @@ function main(): void {
         const prevZ = state.position.z;
         const sortieFailed = Boolean(activeMission?.failed || weapons.friendlyFirePenalty);
         stepCarrier(carrier, FIXED_DT);
-        lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
+        lastThermalStrength = sampleLocalWind(
+          weatherPreset,
+          simElapsedSec,
+          state.position,
+          ambient,
+          localWind,
+          firefighting,
+        );
         controller.step(state, keys, FIXED_DT, padInput);
-        stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
+        stepPhysics(state, controller.input, FIXED_DT, {
+          wind: localWind,
+          carrier,
+          extraMassKg: firefighting.extraMassKg,
+          extraDragN: firefighting.extraDragN,
+        });
+        stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents);
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         recordTrailPoint(trail, state, FIXED_DT);
@@ -800,6 +861,7 @@ function main(): void {
             stepEvents,
             ambient,
             carrier,
+            firefighting,
           );
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
             const mId = activeMission.mission.id;
@@ -896,6 +958,20 @@ function main(): void {
       sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
     }
+    if (pendingFireEvents.length > 0) {
+      for (const ev of pendingFireEvents) {
+        if (ev.type === 'scoop-start') {
+          sayRadio('scoop', 'VLY OPS', 'Skimming water — tank filling!', 5000);
+        } else if (ev.type === 'tank-full') {
+          sayRadio('tank-full', 'VLY OPS', 'Water tank 100% full — pull up!', 5000);
+        } else if (ev.type === 'drop-start') {
+          audio.playWaterDrop();
+        } else if (ev.type === 'fire-extinguished') {
+          audio.playFireExtinguished();
+          sayRadio('fire-out', 'VLY OPS', `${ev.fireLabel ?? 'Wildfire'} extinguished!`, 3000);
+        }
+      }
+    }
     if (pendingEjectionEvents.length > 0) {
       for (const ev of pendingEjectionEvents) {
         if (ev.type === 'armed') {
@@ -977,7 +1053,7 @@ function main(): void {
     prevFrameOnCarrier = state.onCarrier;
 
     const missionObjective = activeMission
-      ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier)
+      ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier, firefighting)
       : null;
     const activeRwy = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, targetAirfield);
 
@@ -1063,6 +1139,8 @@ function main(): void {
       ambient,
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
+      firefighting: replay.active ? undefined : firefighting,
+      fireEvents: replay.active ? undefined : pendingFireEvents,
       smokeEnabled: renderSmoke,
       fogScale: weatherPreset.fogScale,
       cloudDropM: weatherPreset.cloudDropM,
@@ -1087,6 +1165,7 @@ function main(): void {
       },
     });
     pendingWeaponEvents.length = 0;
+    pendingFireEvents.length = 0;
     snapNextCamera = false;
 
     const selection = selectHudTargetCue(weapons, renderState, suppressCarrierAutoLock);
@@ -1109,7 +1188,14 @@ function main(): void {
     waypointCue.distNm = wpDistNm;
     waypointCue.bearingDeg = wpBrg;
 
-    audio.update(renderState, paused || replay.active, activeDt, weapons, replay.active ? undefined : eject);
+    audio.update(
+      renderState,
+      paused || replay.active,
+      activeDt,
+      weapons,
+      replay.active ? undefined : eject,
+      replay.active ? undefined : firefighting,
+    );
     hud.update(renderState, {
       cameraMode,
       timeOfDay,
@@ -1124,6 +1210,7 @@ function main(): void {
       ambient,
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
+      firefighting: replay.active ? undefined : firefighting,
       smokeEnabled: renderSmoke,
       ghostEnabled,
       missileCamEnabled,

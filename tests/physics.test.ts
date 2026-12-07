@@ -15,6 +15,11 @@ import {
   stepCarrier,
 } from '../src/carrier';
 import {
+  createFirefightingState,
+  resetFirefighting,
+  WATER_TANK_CAPACITY_KG,
+} from '../src/firefighting';
+import {
   crashAircraft,
   createInitialState,
   GEAR_HEIGHT,
@@ -512,5 +517,23 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     stepSeconds(jet, 25, () => neutralInput({ pitch: 1, roll: -1, throttle: 0 }));
     expect(jet.throttle).toBeCloseTo(0.7, 5);
     expect(jet.crashed).toBe(true);
+  });
+
+  test('water bomber extra mass reduces Skyhawk climb and wildfires generate thermal updrafts', () => {
+    const light = airborne(220, -48, 0, -400, 'prop');
+    const heavy = airborne(220, -48, 0, -400, 'prop');
+    stepSeconds(light, 2.5, () => neutralInput({ pitch: 0.2, throttle: 1 }), { extraMassKg: 0 });
+    stepSeconds(heavy, 2.5, () => neutralInput({ pitch: 0.2, throttle: 1 }), {
+      extraMassKg: WATER_TANK_CAPACITY_KG,
+    });
+    expect(light.position.y).toBeGreaterThan(heavy.position.y + 0.5);
+
+    const ff = createFirefightingState(true);
+    resetFirefighting(ff, { active: true, initialLoadFrac: 1 });
+    const fire = ff.fires[0];
+    const windOut = new Vector3();
+    const strength = sampleLocalWind(WEATHER_PRESETS[0], 0, new Vector3(fire.x, fire.y + 120, fire.z), undefined, windOut, ff);
+    expect(strength).toBeGreaterThan(0.5);
+    expect(windOut.y).toBeGreaterThan(2.5);
   });
 });

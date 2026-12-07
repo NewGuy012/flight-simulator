@@ -3,6 +3,7 @@ import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
+import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
 import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
@@ -70,6 +71,7 @@ interface HudViewState {
   ambient?: AmbientState;
   carrier?: CarrierState;
   eject?: EjectionState;
+  firefighting?: FirefightingState;
   smokeEnabled?: boolean;
   ghostEnabled?: boolean;
   missileCamEnabled?: boolean;
@@ -170,6 +172,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const assistEl = getEl('hud-assist');
   const trafficBtnEl = getEl('hud-traffic');
   const smokeBtnEl = getEl('hud-smoke');
+  const waterBtnEl = getEl('hud-water');
   const ghostBtnEl = getEl('hud-ghost');
   const mcamBtnEl = getEl('hud-mcam');
   const ejectBtnEl = getEl('hud-eject');
@@ -294,6 +297,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         ambient,
         carrier,
         eject,
+        firefighting,
         smokeEnabled = false,
         ghostEnabled = true,
         missileCamEnabled = false,
@@ -350,6 +354,23 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
 
       const pilotOut = Boolean(eject && eject.phase !== 'none');
+      waterBtnEl.hidden = state.aircraftId !== 'prop' || pilotOut;
+      if (!waterBtnEl.hidden) {
+        if (!firefighting?.active) {
+          waterBtnEl.textContent = 'FIRE OPS';
+          waterBtnEl.className = 'hud-btn compact muted';
+        } else if (firefighting.scooping) {
+          waterBtnEl.textContent = `SCOOP ${Math.round(firefighting.tankLoadFrac * 100)}%`;
+          waterBtnEl.className = 'hud-btn compact on';
+        } else if (firefighting.dropping) {
+          waterBtnEl.textContent = 'DROPPING';
+          waterBtnEl.className = 'hud-btn compact jet';
+        } else {
+          waterBtnEl.textContent = `H2O ${Math.round(firefighting.tankLoadFrac * 100)}%`;
+          waterBtnEl.className =
+            firefighting.tankLoadFrac > 0.05 ? 'hud-btn compact on' : 'hud-btn compact empty';
+        }
+      }
       if (pilotOut && eject) {
         ejectBtnEl.textContent = eject.phase === 'landed' ? 'CHUTE OK' : 'CHUTE';
         ejectBtnEl.className = 'hud-btn compact on';
@@ -529,6 +550,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
             weapons,
             ambient,
             carrier,
+            firefighting,
             missionObjective,
             ghost: ghostEnabled ? ghostMinimap : null,
           });

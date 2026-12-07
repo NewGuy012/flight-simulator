@@ -34,6 +34,8 @@ export interface ControlInput {
 export interface PhysicsEnv {
   wind?: Vector3;   // world wind vector in m/s
   carrier?: CarrierState;
+  extraMassKg?: number;
+  extraDragN?: number;
 }
 
 export interface TouchdownReport {
@@ -408,7 +410,8 @@ export function stepPhysics(
   }
 
   const aircraft = getAircraftDef(state.aircraftId);
-  const weight = aircraft.mass * GRAVITY;
+  const totalMass = aircraft.mass + Math.max(0, env?.extraMassKg ?? 0);
+  const weight = totalMass * GRAVITY;
   const pilotOut = Boolean(state.pilotless);
   const effPitch = pilotOut ? 0 : input.pitch;
   const effRoll = pilotOut ? 0 : input.roll;
@@ -509,7 +512,7 @@ export function stepPhysics(
   if (state.catapultTimer > 0) {
     state.catapultTimer = Math.max(0, state.catapultTimer - dt);
     const catAccel = aircraft.afterburnerThrust > 0 ? 36 : 16;
-    _force.addScaledVector(_fwd, aircraft.mass * catAccel);
+    _force.addScaledVector(_fwd, totalMass * catAccel);
   }
 
   if (airspeed > 0.2) {
@@ -519,7 +522,8 @@ export function stepPhysics(
     else _liftDir.copy(_up);
 
     _force.addScaledVector(_liftDir, qDyn * aircraft.wingArea * cl * geLiftScale);
-    _force.addScaledVector(_vHat, -(qDyn * aircraft.wingArea * cd));
+    const extraDrag = Math.max(0, env?.extraDragN ?? 0);
+    _force.addScaledVector(_vHat, -(qDyn * aircraft.wingArea * cd + extraDrag));
 
     _sideDir.crossVectors(_vHat, _liftDir).normalize();
     _force.addScaledVector(_sideDir, -qDyn * aircraft.wingArea * aircraft.sideForceCoeff * beta);
@@ -599,7 +603,7 @@ export function stepPhysics(
     state.quaternion.multiply(_dq).normalize();
   }
 
-  _accel.copy(_force).divideScalar(aircraft.mass);
+  _accel.copy(_force).divideScalar(totalMass);
 
   if (state.onGround) {
     const onDeck = state.onCarrier && carrier !== undefined && !carrier.sunk;
@@ -615,7 +619,7 @@ export function stepPhysics(
     const wireDecel = onDeck && state.arrestingWire !== null ? 28 : 0;
 
     if (relSpeed > 0.01) {
-      const decel = (mu * normalForce) / aircraft.mass + wireDecel;
+      const decel = (mu * normalForce) / totalMass + wireDecel;
       const dv = Math.min(relSpeed, decel * dt);
       const scale = (relSpeed - dv) / relSpeed;
       relVx *= scale;

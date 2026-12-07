@@ -1,5 +1,6 @@
 import { getAircraftDef } from './aircraft';
 import type { EjectionState } from './ejection';
+import type { FirefightingState } from './firefighting';
 import { clamp } from './math';
 import type { FlightState } from './physics';
 import type { WeaponSystemState } from './weapons';
@@ -12,6 +13,7 @@ interface AudioController {
     dt: number,
     weapons?: WeaponSystemState,
     eject?: EjectionState,
+    firefighting?: FirefightingState,
   ): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
@@ -19,6 +21,8 @@ interface AudioController {
   playCanopyBlow(): void;
   playEjectRocket(): void;
   playChuteOpen(): void;
+  playWaterDrop(): void;
+  playFireExtinguished(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
   playStuntChime(): void;
@@ -48,6 +52,7 @@ interface AudioGraph {
   jetAbGain: GainNode;
   windGain: GainNode;
   windFilter: BiquadFilterNode;
+  scoopGain: GainNode;
   stallGain: GainNode;
   seekerOsc: OscillatorNode;
   seekerGain: GainNode;
@@ -176,8 +181,10 @@ export function createAudio(): AudioController {
 
       const { filter: windFilter, gain: windGain } = makeChannel('bandpass', 650, 0.7);
       const { filter: jetRoarFilter, gain: jetRoarGain } = makeChannel('lowpass', 340, 0.8);
+      const { filter: scoopFilter, gain: scoopGain } = makeChannel('bandpass', 920, 0.9);
       noise.connect(windFilter);
       noise.connect(jetRoarFilter);
+      noise.connect(scoopFilter);
       noise.start();
 
       const { filter: jetWhineFilter, gain: jetWhineGain } = makeChannel('bandpass', 520, 2.0);
@@ -213,6 +220,7 @@ export function createAudio(): AudioController {
         jetAbGain,
         windGain,
         windFilter,
+        scoopGain,
         stallGain,
         seekerOsc,
         seekerGain,
@@ -334,12 +342,28 @@ export function createAudio(): AudioController {
       playNoise(g, { filterType: 'bandpass', f0: 680, f1: 240, q: 0.9, g0: 0.26, dur: 0.3, stopPad: 0.03 });
     },
 
+    playWaterDrop(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sine', f0: 210, f1: 85, g0: 0.14, dur: 0.25, stopPad: 0.02 });
+      playNoise(g, { filterType: 'bandpass', f0: 1350, f1: 480, q: 0.75, g0: 0.24, dur: 1.15, stopPad: 0.04 });
+    },
+
+    playFireExtinguished(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playNoise(g, { filterType: 'highpass', f0: 1800, f1: 700, q: 1.1, g0: 0.18, dur: 0.48, stopPad: 0.03 });
+      playTone(g, { type: 'sine', f0: 740, g0: 0.09, dur: 0.16, delay: 0.05 });
+      playTone(g, { type: 'sine', f0: 1110, g0: 0.09, dur: 0.2, delay: 0.14 });
+    },
+
     update(
       state: FlightState,
       paused: boolean,
       dt: number,
       weapons?: WeaponSystemState,
       eject?: EjectionState,
+      firefighting?: FirefightingState,
     ): void {
       if (!graph) {
         wasOnGround = state.onGround;
@@ -380,6 +404,7 @@ export function createAudio(): AudioController {
         jetAbGain,
         windGain,
         windFilter,
+        scoopGain,
         stallGain,
         seekerOsc,
         seekerGain,
@@ -392,7 +417,7 @@ export function createAudio(): AudioController {
       master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
 
       if (!active) {
-        for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, stallGain, seekerGain]) {
+        for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, stallGain, seekerGain]) {
           g.gain.setTargetAtTime(0, now, 0.04);
         }
         return;
@@ -461,9 +486,12 @@ export function createAudio(): AudioController {
         const chuteNorm = clamp(chuteSpeed / 45, 0, 1.1);
         windFilter.frequency.setTargetAtTime(480 + chuteNorm * 420, now, 0.08);
         windGain.gain.setTargetAtTime(eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08);
+        scoopGain.gain.setTargetAtTime(0, now, 0.04);
         stallGain.gain.setTargetAtTime(0, now, 0.02);
         return;
       }
+
+      scoopGain.gain.setTargetAtTime(firefighting?.scooping ? 0.14 : 0, now, 0.05);
 
       const speedNorm = Math.min(1.4, airspeedKt / acDef.windAudioRefKt);
       const airbrakeBoost = state.airbrake ? 0.07 : 0;

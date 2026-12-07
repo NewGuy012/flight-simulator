@@ -1,5 +1,6 @@
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
+import type { FirefightingState } from './firefighting';
 import { ensureCanvasSize } from './gauges';
 import type { GhostTrack } from './ghost';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
@@ -48,6 +49,7 @@ interface MinimapViewState {
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
   carrier?: CarrierState;
+  firefighting?: FirefightingState;
   missionObjective?: MissionObjectiveView | null;
   ghost?: {
     active: boolean;
@@ -546,6 +548,25 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
         ctx.textAlign = 'center';
+      }
+
+      if (view.firefighting?.active) {
+        for (const fire of view.firefighting.fires) {
+          if (fire.extinguished || fire.intensity <= 0.02) continue;
+          const fpt = project(fire.x, fire.z, 3);
+          if (!fpt.inRange) {
+            drawRimChevron(ctx, fpt.clampedX, fpt.clampedY, fpt.bearingRad, '#f97316', 5.2);
+            continue;
+          }
+          const rPx = Math.max(4.2, fire.radiusM * pxPerMeter);
+          ctx.beginPath();
+          ctx.arc(fpt.x, fpt.y, rPx, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
+          ctx.fill();
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
       }
 
       const ghost = view.ghost;
