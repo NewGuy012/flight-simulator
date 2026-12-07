@@ -7,7 +7,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { getAircraftDef, type AircraftId } from './aircraft';
 import type { AmbientState } from './ambient';
 import { createAmbientVisuals } from './ambientVisuals';
-import { type CarrierState } from './carrier';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_ID,
+  carrierLocalToWorld,
+  type CarrierState,
+} from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
@@ -146,7 +151,16 @@ interface CameraLookState {
   yaw: number;       // rad (+ = look right)
   pitch: number;     // rad (+ = look up)
   chaseZoom: number; // 0.65..2.0
+  towerZoom: number; // 0.35..2.0
   recentering: boolean;
+}
+
+interface TowerCameraTarget {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly airfieldId: string | null;
+  readonly onCarrier: boolean;
 }
 
 const TERRAIN_SEGS = 168;
@@ -169,10 +183,18 @@ const CHASE_MAX_PITCH = CHASE_BASE_ELEV - CHASE_MIN_ELEV;
 const CHASE_MIN_ZOOM = 0.65;
 const CHASE_MAX_ZOOM = 2.0;
 
+const TOWER_MIN_ZOOM = 0.35;
+const TOWER_MAX_ZOOM = 2.0;
+const TOWER_MIN_AUTO_FOV = 9;
+const TOWER_MIN_FOV = 4;
+const TOWER_MAX_FOV = 80;
+const TOWER_ZOOM_TARGET_RADIUS_M = 240;
+
 const COCKPIT_MAX_YAW = 115 * DEG2RAD;
 const COCKPIT_MIN_PITCH = -35 * DEG2RAD;
 const COCKPIT_MAX_PITCH = 55 * DEG2RAD;
 const LOOK_SENSITIVITY = 0.0055;
+const _towerCarrierTmp = new THREE.Vector3();
 
 // ICAO PAPI order (outer-left -> inner-right from pilot perspective), 'off' past aiming point
 export function computePapiLights(
@@ -186,8 +208,48 @@ export function computePapiLights(
   return PAPI_THRESHOLDS.map((thresh) => (angleDeg > thresh ? 'white' : 'red'));
 }
 
+/** Computes telephoto Tower Cam FOV from distance and manual scroll-zoom multiplier. */
+export function computeTowerFov(distM: number, zoom = 1, baseFov = 65): number {
+  const autoFov = clamp(
+    2 * RAD2DEG * Math.atan(TOWER_ZOOM_TARGET_RADIUS_M / Math.max(200, distM)),
+    TOWER_MIN_AUTO_FOV,
+    baseFov,
+  );
+  return clamp(autoFov * zoom, TOWER_MIN_FOV, TOWER_MAX_FOV);
+}
+
+/** Resolves the active Tower Cam position (airfield tower or CVN-71 Pri-Fly when active). */
+export function resolveTowerCameraTarget(
+  targetPos: THREE.Vector3,
+  onCarrierNow: boolean,
+  carrier?: CarrierState,
+  targetAirfield?: AirfieldDef,
+): TowerCameraTarget {
+  const nearestAf = getNearestAirfield(targetPos.x, targetPos.z);
+  const afDistSq =
+    (targetPos.x - nearestAf.cx) * (targetPos.x - nearestAf.cx) +
+    (targetPos.z - nearestAf.cz) * (targetPos.z - nearestAf.cz);
+  if (carrier && !carrier.sunk) {
+    const carrierDistSq =
+      (targetPos.x - carrier.position.x) * (targetPos.x - carrier.position.x) +
+      (targetPos.z - carrier.position.z) * (targetPos.z - carrier.position.z);
+    if (onCarrierNow || (targetAirfield?.id === CARRIER_ID && carrierDistSq < afDistSq)) {
+      carrierLocalToWorld(-4, CARRIER_DECK_Y + 15.5, 19.5, carrier, _towerCarrierTmp);
+      return {
+        x: _towerCarrierTmp.x,
+        y: _towerCarrierTmp.y,
+        z: _towerCarrierTmp.z,
+        airfieldId: null,
+        onCarrier: true,
+      };
+    }
+  }
+  const [tx, ty, tz] = getTowerPosition(nearestAf);
+  return { x: tx, y: ty, z: tz, airfieldId: nearestAf.id, onCarrier: false };
+}
+
 export function createCameraLookState(): CameraLookState {
-  return { yaw: 0, pitch: 0, chaseZoom: 1, recentering: false };
+  return { yaw: 0, pitch: 0, chaseZoom: 1, towerZoom: 1, recentering: false };
 }
 
 export function applyFreeLookDrag(
@@ -210,9 +272,19 @@ export function applyFreeLookDrag(
   }
 }
 
+function applyZoomMultiplier(zoom: number, deltaY: number, minZoom: number, maxZoom: number): number {
+  return clamp(zoom * Math.exp(deltaY * 0.0012), minZoom, maxZoom);
+}
+
 export function applyChaseZoom(look: CameraLookState, deltaY: number): void {
   look.recentering = false;
-  look.chaseZoom = clamp(look.chaseZoom * Math.exp(deltaY * 0.0012), CHASE_MIN_ZOOM, CHASE_MAX_ZOOM);
+  look.chaseZoom = applyZoomMultiplier(look.chaseZoom, deltaY, CHASE_MIN_ZOOM, CHASE_MAX_ZOOM);
+}
+
+/** Adjusts Tower Cam zoom multiplier via scroll wheel while keeping tracking active. */
+export function applyTowerZoom(look: CameraLookState, deltaY: number): void {
+  look.recentering = false;
+  look.towerZoom = applyZoomMultiplier(look.towerZoom, deltaY, TOWER_MIN_ZOOM, TOWER_MAX_ZOOM);
 }
 
 export function recenterFreeLook(look: CameraLookState, immediate = false): void {
@@ -220,6 +292,7 @@ export function recenterFreeLook(look: CameraLookState, immediate = false): void
     look.yaw = 0;
     look.pitch = 0;
     look.chaseZoom = 1;
+    look.towerZoom = 1;
     look.recentering = false;
     return;
   }
@@ -232,10 +305,12 @@ export function stepCameraLook(look: CameraLookState, dt: number): void {
   look.yaw *= 1 - alpha;
   look.pitch *= 1 - alpha;
   look.chaseZoom += (1 - look.chaseZoom) * alpha;
+  look.towerZoom += (1 - look.towerZoom) * alpha;
   if (
     Math.abs(look.yaw) < 1e-3 &&
     Math.abs(look.pitch) < 1e-3 &&
-    Math.abs(look.chaseZoom - 1) < 1e-3
+    Math.abs(look.chaseZoom - 1) < 1e-3 &&
+    Math.abs(look.towerZoom - 1) < 1e-3
   ) {
     recenterFreeLook(look, true);
   }
@@ -249,6 +324,7 @@ interface AirfieldVisual {
   reciprocalPapiHalos: THREE.SpriteMaterial[];
   windsockPivot: THREE.Group;
   windsockCone: THREE.Mesh;
+  towerGroup: THREE.Group | null;
   beaconGroup: THREE.Group | null;
 }
 
@@ -592,7 +668,10 @@ function createTrees(): {
       for (const af of AIRFIELDS) {
         const { lateral, along } = getLocalRunwayCoords(x, z, af);
         const inRunway = Math.abs(lateral) < af.width + 32 && Math.abs(along) < af.length / 2 + 110;
-        const inTower = af.hasTower && lateral > 40 && lateral < 105 && along > -260 && along < -120;
+        const [tx, , tz] = getTowerPosition(af);
+        const inTower = af.hasTower
+          ? lateral > 40 && lateral < 105 && along > -260 && along < -120
+          : Math.hypot(x - tx, z - tz) < 18;
         if (inRunway || inTower) {
           clear = false;
           break;
@@ -810,13 +889,16 @@ function createAirfieldGroup(
   windsockPivot.add(windsockCone);
   group.add(windsockPivot);
 
+  let towerGroup: THREE.Group | null = null;
   let beaconGroup: THREE.Group | null = null;
   if (af.hasTower) {
     const towerMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.72, metalness: 0.08 });
     const hangarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.35 });
-    addBox(group, 6, 22, 6, towerMat, TOWER_LOCAL_X, 11, TOWER_LOCAL_Z, true, true);
-    addMesh(group, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, TOWER_LOCAL_X, 24, TOWER_LOCAL_Z, true, false);
-    addMesh(group, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, TOWER_LOCAL_X, 26.3, TOWER_LOCAL_Z, true, true);
+    towerGroup = new THREE.Group();
+    addBox(towerGroup, 6, 22, 6, towerMat, TOWER_LOCAL_X, 11, TOWER_LOCAL_Z, true, true);
+    addMesh(towerGroup, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, TOWER_LOCAL_X, 24, TOWER_LOCAL_Z, true, false);
+    addMesh(towerGroup, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, TOWER_LOCAL_X, 26.3, TOWER_LOCAL_Z, true, true);
+    group.add(towerGroup);
     addBox(group, 28, 10, 34, hangarMat, 68, 5, 220, true, true);
 
     // Rotating dual-lens green/white airport beacon
@@ -828,7 +910,7 @@ function createAirfieldGroup(
     whiteLens.color.setRGB(3.0, 3.0, 2.6);
     addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), greenLens, 0, 0, 0.5);
     addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), whiteLens, 0, 0, -0.5);
-    group.add(beaconGroup);
+    towerGroup.add(beaconGroup);
   } else {
     addBox(
       group,
@@ -854,6 +936,7 @@ function createAirfieldGroup(
       reciprocalPapiHalos,
       windsockPivot,
       windsockCone,
+      towerGroup,
       beaconGroup,
     },
   };
@@ -2386,6 +2469,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const desiredCamPos = new THREE.Vector3();
   const desiredLookAt = new THREE.Vector3();
   const currentLookAt = new THREE.Vector3();
+  const towerPosVec = new THREE.Vector3();
+  const terrainFocusVec = new THREE.Vector3();
   const chaseOffset = new THREE.Vector3();
   const lookOffset = new THREE.Vector3();
   const upVec = new THREE.Vector3();
@@ -2538,7 +2623,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   }
 
   function triggerRecenter(): void {
-    if (activeCamMode !== 'tower') recenterFreeLook(cameraLook, false);
+    recenterFreeLook(cameraLook, false);
   }
 
   function onPointerDown(e: PointerEvent): void {
@@ -2587,9 +2672,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   canvas.addEventListener(
     'wheel',
     (e) => {
-      if (activeCamMode !== 'chase') return;
-      e.preventDefault();
-      applyChaseZoom(cameraLook, e.deltaY);
+      if (activeCamMode === 'chase') {
+        e.preventDefault();
+        applyChaseZoom(cameraLook, e.deltaY);
+      } else if (activeCamMode === 'tower') {
+        e.preventDefault();
+        applyTowerZoom(cameraLook, e.deltaY);
+      }
     },
     { passive: false, signal: listeners.signal },
   );
@@ -2687,9 +2776,29 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const focusPos =
         updateOpts?.overrideCamLookAt ??
         (pilotOut && eject ? eject.pilotPos : state.position);
+      const liveTowerMode = cameraMode === 'tower' && !updateOpts?.overrideCamPos;
+      const onCarrierNow = Boolean(pilotOut && eject ? eject.onCarrier : state.onCarrier);
+      const towerTarget = liveTowerMode
+        ? resolveTowerCameraTarget(focusPos, onCarrierNow, updateOpts?.carrier, updateOpts?.targetAirfield)
+        : null;
 
-      terrain.recenterIfNeeded(focusPos.x, focusPos.z);
-      ocean.position.set(focusPos.x, 0, focusPos.z);
+      if (towerTarget) {
+        towerPosVec.set(towerTarget.x, towerTarget.y, towerTarget.z);
+        terrainFocusVec.copy(focusPos).lerp(towerPosVec, 0.5);
+        const maxShift = WORLD_SIZE * 0.42;
+        const dx = terrainFocusVec.x - focusPos.x;
+        const dz = terrainFocusVec.z - focusPos.z;
+        const shiftLen = Math.hypot(dx, dz);
+        if (shiftLen > maxShift) {
+          const s = maxShift / shiftLen;
+          terrainFocusVec.set(focusPos.x + dx * s, focusPos.y, focusPos.z + dz * s);
+        }
+        terrain.recenterIfNeeded(terrainFocusVec.x, terrainFocusVec.z);
+        ocean.position.set(terrainFocusVec.x, 0, terrainFocusVec.z);
+      } else {
+        terrain.recenterIfNeeded(focusPos.x, focusPos.z);
+        ocean.position.set(focusPos.x, 0, focusPos.z);
+      }
       const todPreset = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
@@ -2761,6 +2870,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const windSpeed = windVec ? Math.hypot(windVec.x, windVec.z) : 0;
       const windDirRad = windSpeed > 0.3 && windVec ? Math.atan2(windVec.x, windVec.z) : 0;
       for (const av of airfieldVisuals) {
+        if (av.towerGroup) {
+          // Hide the watch tower mesh when the camera is stationed inside/on that tower
+          av.towerGroup.visible = towerTarget?.airfieldId !== av.def.id;
+        }
         if (av.beaconGroup) {
           av.beaconGroup.rotation.y = elapsedVisualTime * 2.4;
         }
@@ -2878,7 +2991,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         ambientVisuals.update(updateOpts.ambient);
       }
       if (updateOpts?.carrier) {
-        carrierVisuals.update(updateOpts.carrier, state);
+        carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier));
       }
 
       const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
@@ -2926,13 +3039,22 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           : 0;
       let desiredFov = baseFov + speedFovBoost;
 
+      const applyTowerCamera = (lookTarget: THREE.Vector3): void => {
+        camera.position.copy(towerPosVec);
+        const dist = camera.position.distanceTo(lookTarget);
+        desiredFov = computeTowerFov(dist, cameraLook.towerZoom, baseFov);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(lookTarget);
+        currentLookAt.copy(lookTarget);
+      };
+
       if (updateOpts?.overrideCamPos) {
         const lookPt = updateOpts.overrideCamLookAt ?? focusPos;
         camera.position.copy(updateOpts.overrideCamPos);
         const dist = camera.position.distanceTo(lookPt);
         desiredFov = updateOpts.overrideCamLookAt
           ? 64
-          : clamp(68 - dist * 0.04, 28, baseFov);
+          : computeTowerFov(dist, cameraLook.towerZoom, baseFov);
         camera.up.set(0, 1, 0);
         camera.lookAt(lookPt);
         currentLookAt.copy(lookPt);
@@ -2952,13 +3074,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           camera.lookAt(desiredLookAt);
           currentLookAt.copy(desiredLookAt);
         } else if (cameraMode === 'tower') {
-          const nearest = getNearestAirfield(eject.pilotPos.x, eject.pilotPos.z);
-          camera.position.set(...getTowerPosition(nearest));
-          const dist = camera.position.distanceTo(eject.pilotPos);
-          desiredFov = clamp(68 - dist * 0.035, 32, baseFov);
-          camera.up.set(0, 1, 0);
-          camera.lookAt(eject.pilotPos);
-          currentLookAt.copy(eject.pilotPos);
+          applyTowerCamera(eject.pilotPos);
         } else {
           const r = 13.5 * cameraLook.chaseZoom;
           const elev = clamp(0.28 - cameraLook.pitch, -0.25, 1.15);
@@ -3006,13 +3122,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.lookAt(desiredLookAt);
         currentLookAt.copy(desiredLookAt);
       } else if (cameraMode === 'tower') {
-        const nearest = getNearestAirfield(state.position.x, state.position.z);
-        camera.position.set(...getTowerPosition(nearest));
-        const dist = camera.position.distanceTo(state.position);
-        desiredFov = clamp(68 - dist * 0.035, 32, baseFov);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(state.position);
-        currentLookAt.copy(state.position);
+        applyTowerCamera(state.position);
       } else {
         const r = acDef.chaseDist * cameraLook.chaseZoom;
         const elev = clamp(acDef.chaseElev - cameraLook.pitch, CHASE_MIN_ELEV, CHASE_MAX_ELEV);

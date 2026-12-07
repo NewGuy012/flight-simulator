@@ -15,7 +15,7 @@ import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
 
 interface CarrierVisuals {
-  update(carrier: CarrierState, state: FlightState): void;
+  update(carrier: CarrierState, state: FlightState, hideIsland?: boolean): void;
   dispose(): void;
 }
 
@@ -167,13 +167,18 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   root.add(samSponson, samBase, samPod);
 
   return {
-    update(carrier: CarrierState, state: FlightState): void {
+    update(carrier: CarrierState, state: FlightState, hideIsland = false): void {
       const sink = carrier.sunk ? carrier.sinkProgress : 0;
       root.visible = !carrier.sunk || sink < 0.99;
       root.position.set(carrier.position.x, -26 * sink, carrier.position.z);
       root.rotation.x = 0.08 * sink;
       root.rotation.y = -carrier.headingRad;
       root.rotation.z = 0.24 * sink;
+      const showIsland = !hideIsland;
+      island.visible = showIsland;
+      bridge.visible = showIsland;
+      mast.visible = showIsland;
+      radar.visible = showIsland;
       radar.rotation.y = carrier.radarAngle;
       wake.visible = !carrier.sunk;
 

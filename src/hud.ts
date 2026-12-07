@@ -337,7 +337,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         failures,
         emergPanelOpen = false,
         smokeEnabled = false,
-        ghostEnabled = true,
+        ghostEnabled = false,
         missileCamEnabled = false,
         missileCamActive = false,
         ghostSplitSec = null,

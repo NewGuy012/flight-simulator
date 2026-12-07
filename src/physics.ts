@@ -4,8 +4,10 @@ import {
   CARRIER_DECK_Y,
   CARRIER_ID,
   detectCarrierWire,
+  getCarrierDeckVelocity,
   getCarrierHitboxCollision,
   getCarrierLocalCoords,
+  getCarrierYawRateRad,
   isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
@@ -122,6 +124,8 @@ const _sideDir = new Vector3();
 const _force = new Vector3();
 const _accel = new Vector3();
 const _angAccel = new Vector3();
+const _deckVel = new Vector3();
+const WORLD_UP = new Vector3(0, 1, 0);
 
 function setBodyAxes(q: Quaternion): void {
   _fwd.set(0, 0, -1).applyQuaternion(q);
@@ -624,8 +628,18 @@ export function stepPhysics(
   const ctrlAuth = clamp(0.1 + 1.15 * airFactor, 0.1, 1.35) * hydScale;
   const rollRad = getRollRad();
 
+  const onDeck = state.onGround && state.onCarrier && carrier !== undefined && !carrier.sunk;
+  const carrierYawRate = onDeck ? getCarrierYawRateRad(carrier) : 0;
+  if (onDeck) {
+    getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _deckVel);
+  } else {
+    _deckVel.set(0, 0, 0);
+  }
+  const refVx = _deckVel.x;
+  const refVz = _deckVel.z;
+
   if (state.onGround) {
-    const groundSpeed = Math.hypot(state.velocity.x, state.velocity.z);
+    const surfaceSpeed = Math.hypot(state.velocity.x - refVx, state.velocity.z - refVz);
     const pitchRad = getPitchRad();
     const aeroElevAuthority = clamp((vFwd - aircraft.groundElevSpeedStart) / aircraft.groundElevSpeedSpan, 0, 1);
     const elevAuthority = Math.max(aeroElevAuthority, vtolBlend * 0.72);
@@ -640,7 +654,7 @@ export function stepPhysics(
 
     const rollTorque = 18.0 * rollRad - 8.5 * state.angularVel.z;
     const steerInput = clamp(effYaw + effRoll * 0.65, -1, 1);
-    const steerAuthority = clamp(groundSpeed / 8, 0, 1.2);
+    const steerAuthority = clamp(surfaceSpeed / 8, 0, 1.2);
     const yawTorque = -steerInput * 1.25 * steerAuthority - 6.0 * state.angularVel.y;
 
     _angAccel.set(pitchTorque, yawTorque, rollTorque);
@@ -689,13 +703,16 @@ export function stepPhysics(
     _dq.setFromAxisAngle(axis, angSpeed * dt);
     state.quaternion.multiply(_dq).normalize();
   }
+  if (onDeck && carrierYawRate !== 0) {
+    // Turn parked/rolling deck aircraft around world +Y in lockstep with the carrier
+    _dq.setFromAxisAngle(WORLD_UP, -carrierYawRate * dt);
+    _dq.multiply(state.quaternion);
+    state.quaternion.copy(_dq).normalize();
+  }
 
   _accel.copy(_force).divideScalar(totalMass);
 
   if (state.onGround) {
-    const onDeck = state.onCarrier && carrier !== undefined && !carrier.sunk;
-    const refVx = onDeck ? carrier.velocity.x : 0;
-    const refVz = onDeck ? carrier.velocity.z : 0;
     let relVx = state.velocity.x - refVx;
     let relVz = state.velocity.z - refVz;
     const relSpeed = Math.hypot(relVx, relVz);
@@ -735,6 +752,16 @@ export function stepPhysics(
       _vLocal.applyQuaternion(state.quaternion);
       relVx = _vLocal.x + _accel.x * dt;
       relVz = _vLocal.z + _accel.z * dt;
+    }
+
+    if (onDeck && carrierYawRate !== 0 && (relVx !== 0 || relVz !== 0)) {
+      const dH = carrierYawRate * dt;
+      const cosD = Math.cos(dH);
+      const sinD = Math.sin(dH);
+      const rotVx = relVx * cosD - relVz * sinD;
+      const rotVz = relVx * sinD + relVz * cosD;
+      relVx = rotVx;
+      relVz = rotVz;
     }
 
     const prevX = state.position.x;

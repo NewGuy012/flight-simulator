@@ -171,6 +171,8 @@ describe('HTML, security & bundle contract', () => {
     expect(mainSrc).not.toContain('innerHTML');
 
     expect(html).toContain('SOUND: OFF');
+    expect(html).toContain('id="hud-ghost" class="hud-btn compact muted"');
+    expect(mainSrc).toContain('let ghostEnabled = false;');
     expect(html).toContain('id="hud-emerg-panel"');
     for (const cat of ['FLIGHT', 'AIRCRAFT', 'WEAPONS', 'CAMERA', 'WORLD', 'SIM']) {
       expect(html).toContain(`<span class="help-cat">${cat}</span>`);

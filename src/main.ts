@@ -8,6 +8,7 @@ import {
   carrierToAirfieldDef,
   computeMeatballOffset,
   createCarrierState,
+  getCarrierDeckVelocity,
   getRelativeDeckSpeedKt,
   resetCarrier,
   setCarrierPhase,
@@ -70,7 +71,7 @@ import {
   stepMission,
   type MissionRuntime,
 } from './missions';
-import { createInitialState, stepPhysics } from './physics';
+import { createInitialState, stepPhysics, syncTelemetry } from './physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
 import {
   advanceReplay,
@@ -213,7 +214,7 @@ function main(): void {
   let lastThermalStrength = 0;
   let smokeEnabled = false;
   let emergPanelOpen = false;
-  let ghostEnabled = true;
+  let ghostEnabled = false;
   let missileCamEnabled = false;
   let wasMissileCamActive = false;
   let lastBirdAudioMs = 0;
@@ -377,9 +378,10 @@ function main(): void {
     if (airfieldIdx >= AIRFIELDS.length) {
       state = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), ac);
       state.position.y = CARRIER_DECK_Y + ac.gearHeight;
-      state.velocity.copy(carrier.velocity);
+      getCarrierDeckVelocity(state.position.x, state.position.z, carrier, state.velocity);
       state.onCarrier = true;
       state.nozzleDeg = carrierDeckNozzle;
+      syncTelemetry(state, undefined, carrier);
     } else {
       state = createInitialState(AIRFIELDS[airfieldIdx], ac);
     }

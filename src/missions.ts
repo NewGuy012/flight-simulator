@@ -6,6 +6,7 @@ import {
   CARRIER_ID,
   carrierToAirfieldDef,
   createCarrierState,
+  getCarrierDeckVelocity,
   getRelativeDeckSpeedKt,
   type CarrierState,
 } from './carrier';
@@ -824,7 +825,7 @@ export function spawnMissionFlightState(
 
   if (mission.spawn.airfieldId === CARRIER_ID) {
     state.position.y = CARRIER_DECK_Y + ac.gearHeight;
-    state.velocity.copy(carrierRef.velocity);
+    getCarrierDeckVelocity(state.position.x, state.position.z, carrierRef, state.velocity);
     state.onCarrier = true;
     syncTelemetry(state, undefined, carrierRef);
   }

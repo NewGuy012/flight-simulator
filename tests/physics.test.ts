@@ -10,6 +10,7 @@ import {
   createCarrierState,
   damageCarrier,
   detectCarrierWire,
+  getCarrierDeckVelocity,
   getCarrierLocalCoords,
   isOnCarrierDeck,
   stepCarrier,
@@ -564,8 +565,44 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(isArmedAircraft('vtol')).toBe(true);
     expect(vtolDef.defaultAirfieldId).toBe('CVN');
 
+    // Parked F-35B on CVN-71 deck rotates and translates rigidly with the turning carrier before liftoff
+    const deckCarrier = createCarrierState();
+    const parked = createInitialState(carrierToAirfieldDef(deckCarrier), 'vtol');
+    parked.position.y = CARRIER_DECK_Y + vtolDef.gearHeight;
+    getCarrierDeckVelocity(parked.position.x, parked.position.z, deckCarrier, parked.velocity);
+    parked.onCarrier = true;
+    parked.nozzleDeg = 45;
+    const initialCarrierHeading = deckCarrier.headingDeg;
+    const parkedIdle = neutralInput({ throttle: 0, nozzleTargetDeg: 45 });
+    for (let i = 0; i < 30 * 120; i++) {
+      stepCarrier(deckCarrier, DT);
+      stepPhysics(parked, parkedIdle, DT, { carrier: deckCarrier });
+    }
+    const carrierHeadingDelta = (((deckCarrier.headingDeg - initialCarrierHeading) % 360) + 540) % 360 - 180;
+    const parkedHeadingError = (((parked.headingDeg - deckCarrier.headingDeg) % 360) + 540) % 360 - 180;
+    const parkedLocal = getCarrierLocalCoords(parked.position.x, parked.position.z, deckCarrier);
+    expect(Math.abs(carrierHeadingDelta)).toBeGreaterThan(45);
+    expect(parked.crashed).toBe(false);
+    expect(parked.onGround).toBe(true);
+    expect(parked.onCarrier).toBe(true);
+    expect(Math.abs(parkedHeadingError)).toBeLessThan(0.15);
+    expect(parkedLocal.along).toBeCloseTo(-10, 1);
+    expect(parkedLocal.lateral).toBeCloseTo(0, 1);
+
+    // Once lifted vertically off deck, F-35B decouples from carrier yaw rotation
+    const liftoffInput = neutralInput({ throttle: 0.9, nozzleTargetDeg: 90 });
+    for (let i = 0; i < 4 * 120; i++) {
+      stepCarrier(deckCarrier, DT);
+      stepPhysics(parked, liftoffInput, DT, { carrier: deckCarrier });
+    }
+    expect(parked.onGround).toBe(false);
+    expect(parked.onCarrier).toBe(false);
+    const airborneHeadingError = (((parked.headingDeg - deckCarrier.headingDeg) % 360) + 540) % 360 - 180;
+    expect(Math.abs(airborneHeadingError)).toBeGreaterThan(2);
+
     const carrier = createCarrierState();
     const shipAf = carrierToAirfieldDef(carrier);
+
     const vtol = createInitialState(shipAf, 'vtol');
     vtol.position.y = CARRIER_DECK_Y + vtolDef.gearHeight;
     vtol.velocity.copy(carrier.velocity);

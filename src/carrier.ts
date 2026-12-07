@@ -319,6 +319,29 @@ export const CARRIER_CIWS_FWD_LOCAL = { along: 98, y: CARRIER_DECK_Y + 2.4, late
 export const CARRIER_CIWS_AFT_LOCAL = { along: -112, y: CARRIER_DECK_Y + 2.4, lateral: 22.5 } as const;
 export const CARRIER_SAM_LOCAL = { along: -74, y: CARRIER_DECK_Y + 3.2, lateral: 22.5 } as const;
 
+/** Returns the carrier's instantaneous clockwise yaw angular rate (rad/s). */
+export function getCarrierYawRateRad(carrier: CarrierState): number {
+  const speedSq = carrier.velocity.x * carrier.velocity.x + carrier.velocity.z * carrier.velocity.z;
+  if (speedSq < 1e-8 || carrier.angularSpeed === 0) return 0;
+  return (
+    (carrier.radiusX * carrier.radiusZ * carrier.angularSpeed * carrier.angularSpeed * carrier.angularSpeed) /
+    speedSq
+  );
+}
+
+/** Computes world-space deck surface velocity (m/s) at (x, z), including carrier yaw rotation. */
+export function getCarrierDeckVelocity(
+  x: number,
+  z: number,
+  carrier: CarrierState,
+  out: Vector3,
+): Vector3 {
+  const yawRate = getCarrierYawRateRad(carrier);
+  const rx = x - carrier.position.x;
+  const rz = z - carrier.position.z;
+  return out.set(carrier.velocity.x - rz * yawRate, 0, carrier.velocity.z + rx * yawRate);
+}
+
 /** Converts carrier deck-local (along, y, lateral) coords into world coordinates. */
 export function carrierLocalToWorld(
   along: number,

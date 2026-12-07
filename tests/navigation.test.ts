@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { Vector3 } from 'three';
 import { getAircraftDef } from '../src/aircraft';
+import { carrierToAirfieldDef, createCarrierState } from '../src/carrier';
 import { getAirspeedTapeStep, getAltitudeTapeStep } from '../src/gauges';
 import { computeIlsGuidance } from '../src/hud';
 import {
@@ -12,15 +14,18 @@ import {
 } from '../src/math';
 import { worldToMinimap } from '../src/minimap';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
-import { AIRFIELDS, getRunwayNumber } from '../src/terrain';
+import { AIRFIELDS, getRunwayNumber, getTowerPosition } from '../src/terrain';
 import {
   applyChaseZoom,
   applyFreeLookDrag,
+  applyTowerZoom,
   computePapiLights,
+  computeTowerFov,
   createCameraLookState,
   DEFAULT_GRAPHICS_QUALITY,
   getQualityRenderConfig,
   recenterFreeLook,
+  resolveTowerCameraTarget,
   stepCameraLook,
 } from '../src/world';
 
@@ -127,12 +132,71 @@ describe('camera, minimap, gauges & quality presets', () => {
     const beforeTower = { ...look };
     applyFreeLookDrag(look, 'tower', 200, 100);
     expect(look.yaw).toBe(beforeTower.yaw);
+    applyTowerZoom(look, -5000);
+    expect(look.towerZoom).toBeCloseTo(0.35, 4);
+    applyTowerZoom(look, 5000);
+    expect(look.towerZoom).toBeCloseTo(2.0, 4);
 
     recenterFreeLook(look, false);
     for (let i = 0; i < 60; i++) stepCameraLook(look, 1 / 60);
     expect(look.recentering).toBe(false);
     expect(look.yaw).toBe(0);
     expect(look.chaseZoom).toBe(1);
+    expect(look.towerZoom).toBe(1);
+  });
+
+  test('computes telephoto tower FOV and resolves airfield vs CVN-71 Pri-Fly tower targets', () => {
+    expect(computeTowerFov(150)).toBe(65);
+    expect(computeTowerFov(600)).toBeGreaterThan(35);
+    expect(computeTowerFov(2220)).toBeLessThan(15);
+    expect(computeTowerFov(2220)).toBeGreaterThan(10);
+    expect(computeTowerFov(5000)).toBe(9);
+    expect(computeTowerFov(2220, 0.35)).toBeCloseTo(computeTowerFov(2220) * 0.35, 4);
+    expect(computeTowerFov(5000, 0.35)).toBe(4);
+
+    const carrier = createCarrierState();
+    const carrierAf = carrierToAirfieldDef(carrier);
+
+    // Flying north of VLY while targeting VLY stays on VLY watch tower
+    const vlyCam = resolveTowerCameraTarget(new Vector3(0, 74, -2220), false, carrier, VLY);
+    expect(vlyCam.airfieldId).toBe('VLY');
+    expect(vlyCam.onCarrier).toBe(false);
+    expect([vlyCam.x, vlyCam.y, vlyCam.z]).toEqual(getTowerPosition(VLY));
+
+    // Flying near RDG picks RDG vantage
+    const rdgCam = resolveTowerCameraTarget(new Vector3(2350, 90, -1880), false, carrier, VLY);
+    expect(rdgCam.airfieldId).toBe('RDG');
+    expect(rdgCam.onCarrier).toBe(false);
+
+    // On carrier deck or approaching CVN-71 with CVN selected uses carrier Pri-Fly
+    const deckCam = resolveTowerCameraTarget(
+      new Vector3(carrier.position.x, 18.6, carrier.position.z),
+      true,
+      carrier,
+      carrierAf,
+    );
+    expect(deckCam.onCarrier).toBe(true);
+    expect(deckCam.airfieldId).toBeNull();
+    expect(deckCam.y).toBeCloseTo(33.5, 4);
+
+    const approachCam = resolveTowerCameraTarget(
+      new Vector3(carrier.position.x, 80, carrier.position.z + 400),
+      false,
+      carrier,
+      carrierAf,
+    );
+    expect(approachCam.onCarrier).toBe(true);
+
+    // Sunk carrier falls back to nearest land airfield tower
+    carrier.sunk = true;
+    const sunkFallback = resolveTowerCameraTarget(
+      new Vector3(carrier.position.x, 80, carrier.position.z + 400),
+      true,
+      carrier,
+      carrierAf,
+    );
+    expect(sunkFallback.onCarrier).toBe(false);
+    expect(sunkFallback.airfieldId).toBe('VLY');
   });
 
   test('maps minimap coordinates, scales HUD tapes, and caps simple quality DPR', () => {
