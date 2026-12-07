@@ -19,6 +19,7 @@ import {
   resetFirefighting,
   WATER_TANK_CAPACITY_KG,
 } from '../src/firefighting';
+import { createFailureState, resetFailures } from '../src/failures';
 import {
   crashAircraft,
   createInitialState,
@@ -625,5 +626,47 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(rwyHover.crashed).toBe(false);
     expect(rwyHover.onGround).toBe(true);
     expect(rwyHover.lastTouchdown?.grade).toBe('VTOL OK');
+  });
+
+  test('emergency failures disable thrust, lock flaps, degrade hydraulics, and allow survivable belly landings', () => {
+    const failures = createFailureState();
+
+    // engineOut: full throttle accelerates zero forward speed
+    resetFailures(failures, { initialFailures: { engineOut: true } });
+    const deadEngine = createInitialState(VLY, 'prop');
+    stepSeconds(deadEngine, 3.0, () => neutralInput({ throttle: 1.0 }), { failures });
+    expect(deadEngine.airspeedKnots).toBeCloseTo(0, 2);
+
+    // flapJam: freezes flaps at jammed setting regardless of input
+    resetFailures(failures, { initialFailures: { flapJam: true }, currentFlaps: 0.4 });
+    const jammedFlap = airborne(500, -52, 0, 0, 'prop');
+    stepSeconds(jammedFlap, 0.5, () => neutralInput({ throttle: 0.6, flaps: 1.0 }), { failures });
+    expect(jammedFlap.flaps).toBeCloseTo(0.4, 3);
+
+    // hydraulicsDegraded: noticeably lowers roll rate vs normal flight
+    const healthy = airborne(800, -160, 0, 0, 'jet');
+    stepSeconds(healthy, 0.8, () => neutralInput({ throttle: 0.7, roll: 0.8 }));
+    resetFailures(failures, { initialFailures: { hydraulicsDegraded: true } });
+    const hydFail = airborne(800, -160, 0, 0, 'jet');
+    stepSeconds(hydFail, 0.8, () => neutralInput({ throttle: 0.7, roll: 0.8 }), { failures });
+    expect(Math.abs(hydFail.rollDeg)).toBeLessThan(Math.abs(healthy.rollDeg) * 0.72);
+
+    // gearJam: survivable flared touchdown on paved runway grades 'BELLY SAFE' and decelerates quickly
+    resetFailures(failures, { initialFailures: { gearJam: true } });
+    const jetDef = getAircraftDef('jet');
+    const belly = airborne(VLY.elevation + jetDef.gearHeight + 0.35, -72, VLY.cx, VLY.cz + 180, 'jet');
+    belly.velocity.set(0, -1.4, -72);
+    stepSeconds(belly, 3.5, () => neutralInput({ throttle: 0, flaps: 0, pitch: 0.05 }), { failures });
+    expect(belly.crashed).toBe(false);
+    expect(belly.onGround).toBe(true);
+    expect(belly.lastTouchdown?.grade).toBe('BELLY SAFE');
+    expect(belly.airspeedKnots).toBeLessThan(125);
+
+    // gearJam: steep hard sink (> 3.8 m/s) or off-runway crash-lands
+    const hardBelly = airborne(VLY.elevation + jetDef.gearHeight + 1.5, -75, VLY.cx, VLY.cz, 'jet');
+    hardBelly.velocity.set(0, -5.5, -75);
+    stepSeconds(hardBelly, 1.0, () => neutralInput({ throttle: 0 }), { failures });
+    expect(hardBelly.crashed).toBe(true);
+    expect(hardBelly.crashReason).toBe('GEAR-UP CRASH LANDING');
   });
 });

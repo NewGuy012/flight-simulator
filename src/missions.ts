@@ -9,6 +9,7 @@ import {
   getRelativeDeckSpeedKt,
   type CarrierState,
 } from './carrier';
+import type { FailureKind, FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { computeBearingDeg, DEG2RAD, distPointToSegmentSq, M_TO_FEET, NM_TO_METERS } from './math';
 import { createInitialState, syncTelemetry, type FlightState } from './physics';
@@ -61,6 +62,10 @@ type MissionObjectiveDef =
       readonly kind: 'extinguish';
       readonly count: number;
       readonly label: string;
+    }
+  | {
+      readonly kind: 'clear-fire';
+      readonly label: string;
     };
 
 interface MissionSpawn {
@@ -81,6 +86,7 @@ interface MissionDef {
   readonly id: string;
   readonly title: string;
   readonly aircraftId: AircraftId;
+  readonly badge?: string;
   readonly summary: string;
   readonly timeOfDay: MissionTimeOfDay;
   readonly windIndex: number; // 0: CALM, 1: 8KT HDW, 2: 15KT XW
@@ -89,6 +95,7 @@ interface MissionDef {
   readonly requireMach?: number;
   readonly fireIds?: readonly string[];
   readonly initialWaterLoadFrac?: number;
+  readonly initialFailures?: Partial<Record<FailureKind, boolean>>;
   readonly steps: readonly MissionObjectiveDef[];
 }
 
@@ -316,6 +323,38 @@ export const MISSIONS: readonly MissionDef[] = [
         airfieldIds: ['RDG'],
         maxSpeedKt: 12,
         label: 'Land at Ridge Strip (RDG)',
+      },
+    ],
+  },
+  {
+    id: 'prop-mayday-glide',
+    title: 'Dead-Stick Miracle',
+    aircraftId: 'prop',
+    badge: 'EMERGENCY',
+    summary: 'Engine failure south of Valley! Trim for best glide, slip to lose altitude, and land safely on Runway 36.',
+    timeOfDay: 'day',
+    windIndex: 1,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: 0,
+        y: 780,
+        z: 2200,
+        headingDeg: 0,
+        speedMps: 44,
+        throttle: 0,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    initialFailures: { engineOut: true },
+    steps: [
+      {
+        kind: 'land',
+        airfieldIds: ['VLY'],
+        maxSpeedKt: 12,
+        minScore: 45,
+        label: 'Dead-Stick Land on VLY Runway 36',
       },
     ],
   },
@@ -593,6 +632,41 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+  {
+    id: 'jet-fire-recovery',
+    title: 'Mayday: Fire & Gear Jam',
+    aircraftId: 'jet',
+    badge: 'EMERGENCY',
+    summary: 'Airborne F-16 turbine fire with jammed landing gear! Cut throttle (<15%), fire the Halon bottle, and belly-land on VLY.',
+    timeOfDay: 'sunset',
+    windIndex: 1,
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: -360,
+        y: 650,
+        z: 3200,
+        headingDeg: 6,
+        speedMps: 145,
+        throttle: 0.72,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    initialFailures: { engineFire: true, gearJam: true },
+    steps: [
+      {
+        kind: 'clear-fire',
+        label: 'Cut Throttle (Z) & Pull Fire Bottle',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['VLY'],
+        maxSpeedKt: 22,
+        label: 'Belly-Land Safely on VLY Runway',
+      },
+    ],
+  },
 
   // --- STOVL Jump Jet (Lightning F-35B) Missions ---
   {
@@ -640,6 +714,38 @@ export const MISSIONS: readonly MissionDef[] = [
         airfieldIds: ['RDG'],
         maxSpeedKt: 20,
         label: 'VTOL Land at Ridge Strip (RDG)',
+      },
+    ],
+  },
+  {
+    id: 'vtol-hyd-carrier',
+    title: 'Degraded STOVL Recovery',
+    aircraftId: 'vtol',
+    badge: 'EMERGENCY',
+    summary: 'F-35B hydraulic failure in a 15 kt strait crosswind! Anticipate sluggish controls & roll drift to hover-land on CVN-71.',
+    timeOfDay: 'day',
+    windIndex: 2,
+    spawn: {
+      airfieldId: CARRIER_ID,
+      initialNozzleDeg: 0,
+      airborne: {
+        x: 220,
+        y: 360,
+        z: -1500,
+        headingDeg: 0,
+        speedMps: 110,
+        throttle: 0.65,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: CARRIER_ID,
+    initialFailures: { hydraulicsDegraded: true },
+    steps: [
+      {
+        kind: 'land',
+        airfieldIds: [CARRIER_ID],
+        maxSpeedKt: 22,
+        label: 'VTOL Land on CVN-71 Deck',
       },
     ],
   },
@@ -743,6 +849,7 @@ export function stepMission(
   ambient?: AmbientState,
   carrier?: CarrierState,
   firefighting?: FirefightingState,
+  failures?: FailureState,
 ): { stepAdvanced: boolean; justCompleted: boolean; justFailed: boolean } {
   if (rt.completed || rt.failed || state.crashed || dt <= 0) {
     return { stepAdvanced: false, justCompleted: false, justFailed: false };
@@ -832,6 +939,11 @@ export function stepMission(
       if (rt.stepKills >= step.count) {
         rt.stepIndex++;
         rt.stepKills = 0;
+        stepAdvanced = true;
+      }
+    } else if (step.kind === 'clear-fire') {
+      if (!failures?.engineFire) {
+        rt.stepIndex++;
         stepAdvanced = true;
       }
     } else if (step.kind === 'land') {
@@ -966,6 +1078,11 @@ export function getMissionObjectiveView(
     if (nearestFire) {
       return makeObjective(nearestFire.label, nearestFire.x, nearestFire.y + 35, nearestFire.z, state);
     }
+  }
+
+  if (step.kind === 'clear-fire') {
+    const af = AIRFIELDS.find((a) => a.id === rt.mission.targetAirfieldId) ?? AIRFIELDS[0];
+    return makeObjective(`FIRE DRILL → ${af.id}`, af.cx, af.elevation + 28, af.cz, state);
   }
 
   if (step.kind !== 'land') return null;

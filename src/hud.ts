@@ -3,6 +3,7 @@ import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
+import { getActiveFailureLabels, hasActiveFailure, type FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
@@ -74,6 +75,8 @@ interface HudViewState {
   eject?: EjectionState;
   firefighting?: FirefightingState;
   storm?: StormCellState;
+  failures?: FailureState;
+  emergPanelOpen?: boolean;
   smokeEnabled?: boolean;
   ghostEnabled?: boolean;
   missileCamEnabled?: boolean;
@@ -179,6 +182,16 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const ghostBtnEl = getEl('hud-ghost');
   const mcamBtnEl = getEl('hud-mcam');
   const ejectBtnEl = getEl('hud-eject');
+  const emergBtnEl = getEl('hud-emerg');
+  const fireBottleBtnEl = getEl('hud-fire-bottle');
+  const cautionEl = getEl('hud-caution');
+  const emergPanelEl = getEl('hud-emerg-panel');
+  const failBirdsBtnEl = getEl('hud-fail-birds');
+  const failEngOutBtnEl = getEl('hud-fail-engout');
+  const failFireBtnEl = getEl('hud-fail-fire');
+  const failGearBtnEl = getEl('hud-fail-gear');
+  const failFlapsBtnEl = getEl('hud-fail-flaps');
+  const failHydBtnEl = getEl('hud-fail-hyd');
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
@@ -272,6 +285,11 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           badge.className = 'mission-item-badge';
           badge.textContent = `DONE · ${formatDuration(bestSec)}`;
           top.appendChild(badge);
+        } else if (m.badge) {
+          const badge = document.createElement('span');
+          badge.className = 'mission-item-badge emerg';
+          badge.textContent = m.badge;
+          top.appendChild(badge);
         }
 
         const windName = WEATHER_PRESETS[m.windIndex]?.label ?? 'CALM';
@@ -316,6 +334,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         eject,
         firefighting,
         storm,
+        failures,
+        emergPanelOpen = false,
         smokeEnabled = false,
         ghostEnabled = true,
         missileCamEnabled = false,
@@ -405,6 +425,43 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       } else {
         ejectBtnEl.textContent = 'EJECT';
         ejectBtnEl.className = 'hud-btn compact empty';
+      }
+
+      const failLabels = failures ? getActiveFailureLabels(failures) : [];
+      const anyFail = failures ? hasActiveFailure(failures) : false;
+      emergBtnEl.className = anyFail
+        ? 'hud-btn compact empty'
+        : emergPanelOpen
+          ? 'hud-btn compact on'
+          : 'hud-btn compact muted';
+      cautionEl.hidden = !anyFail || pilotOut || state.crashed;
+      if (!cautionEl.hidden) {
+        cautionEl.textContent = `CAUTION · ${failLabels.join(' · ')}`;
+      }
+      const showBottle = Boolean(failures?.engineFire && !pilotOut && !state.crashed);
+      fireBottleBtnEl.hidden = !showBottle;
+      if (showBottle && failures) {
+        if (failures.fireBottlesRemaining <= 0) {
+          fireBottleBtnEl.textContent = 'BOTTLE EMPTY';
+          fireBottleBtnEl.className = 'hud-btn compact muted';
+        } else if (state.throttle > 0.15) {
+          fireBottleBtnEl.textContent = 'BOTTLE (CUT THR)';
+          fireBottleBtnEl.className = 'hud-btn compact jet';
+        } else {
+          fireBottleBtnEl.textContent = 'PULL FIRE BOTTLE';
+          fireBottleBtnEl.className = 'hud-btn compact on';
+        }
+      }
+
+      emergPanelEl.hidden = !emergPanelOpen;
+      if (emergPanelOpen && failures) {
+        failBirdsBtnEl.textContent = failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF';
+        failBirdsBtnEl.className = failures.randomEnabled ? 'hud-btn compact on' : 'hud-btn compact muted';
+        failEngOutBtnEl.className = failures.engineOut ? 'hud-btn compact empty' : 'hud-btn compact muted';
+        failFireBtnEl.className = failures.engineFire ? 'hud-btn compact jet' : 'hud-btn compact muted';
+        failGearBtnEl.className = failures.gearJam ? 'hud-btn compact empty' : 'hud-btn compact muted';
+        failFlapsBtnEl.className = failures.flapJam ? 'hud-btn compact empty' : 'hud-btn compact muted';
+        failHydBtnEl.className = failures.hydraulicsDegraded ? 'hud-btn compact empty' : 'hud-btn compact muted';
       }
 
       const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;

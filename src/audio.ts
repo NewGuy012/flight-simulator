@@ -1,5 +1,6 @@
 import { getAircraftDef, isJetClass } from './aircraft';
 import type { EjectionState } from './ejection';
+import type { FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { clamp } from './math';
 import type { FlightState } from './physics';
@@ -17,6 +18,7 @@ interface AudioController {
     firefighting?: FirefightingState,
     storm?: StormCellState,
     inCockpit?: boolean,
+    failures?: FailureState,
   ): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
@@ -32,6 +34,9 @@ interface AudioController {
   playStuntChime(): void;
   playSonicBoom(): void;
   playRadioSquelch(): void;
+  playCautionChime(): void;
+  playFireBottle(): void;
+  playBellyScrape(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -135,6 +140,7 @@ export function createAudio(): AudioController {
   let stallTimer = 0;
   let seekerTimer = 0;
   let rwrTimer = 0;
+  let fireBellTimer = 0;
 
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
@@ -375,6 +381,27 @@ export function createAudio(): AudioController {
       playNoise(g, { filterType: 'lowpass', f0: 360, f1: 72, q: 0.7, g0: 0.38 * atten, dur: 1.85, stopPad: 0.08 });
     },
 
+    playCautionChime(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'triangle', f0: 784, g0: 0.14, dur: 0.11 });
+      playTone(g, { type: 'triangle', f0: 523, g0: 0.14, dur: 0.14, delay: 0.12 });
+    },
+
+    playFireBottle(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playNoise(g, { filterType: 'highpass', f0: 1650, f1: 580, q: 0.9, g0: 0.24, dur: 0.55, stopPad: 0.03 });
+      playTone(g, { type: 'sine', f0: 580, f1: 860, g0: 0.09, dur: 0.18, delay: 0.06 });
+    },
+
+    playBellyScrape(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playNoise(g, { filterType: 'bandpass', f0: 1400, f1: 420, q: 1.2, g0: 0.28, dur: 0.75, stopPad: 0.04 });
+      playTone(g, { type: 'sawtooth', f0: 140, f1: 55, g0: 0.18, dur: 0.45 });
+    },
+
     update(
       state: FlightState,
       paused: boolean,
@@ -384,6 +411,7 @@ export function createAudio(): AudioController {
       firefighting?: FirefightingState,
       storm?: StormCellState,
       inCockpit = false,
+      failures?: FailureState,
     ): void {
       if (!graph) {
         wasOnGround = state.onGround;
@@ -449,7 +477,7 @@ export function createAudio(): AudioController {
       const throttle = Number.isFinite(state.throttle) ? clamp(state.throttle, 0, 1) : 0;
       const airspeedKt = safePos(state.airspeedKnots);
       const engineAtten =
-        state.crashed
+        state.crashed || failures?.engineOut
           ? 0
           : pilotOut && eject
             ? clamp(1 / (1 + eject.pilotPos.distanceTo(state.position) * 0.008), 0, 1)
@@ -547,6 +575,20 @@ export function createAudio(): AudioController {
         stallTimer = 0;
         stallGain.gain.setTargetAtTime(0, now, 0.02);
       }
+
+      if (!pilotOut && failures?.engineFire) {
+        fireBellTimer += safeDt;
+        if (fireBellTimer >= 1.15) {
+          fireBellTimer = 0;
+          const ag = getActiveGraph();
+          if (ag) {
+            playTone(ag, { type: 'square', f0: 880, g0: 0.045, dur: 0.09 });
+            playTone(ag, { type: 'square', f0: 660, g0: 0.04, dur: 0.09, delay: 0.11 });
+          }
+        }
+      } else {
+        fireBellTimer = 0;
+      }
     },
 
     toggleMute(): boolean {
@@ -572,6 +614,7 @@ export function createAudio(): AudioController {
       stallTimer = 0;
       seekerTimer = 0;
       rwrTimer = 0;
+      fireBellTimer = 0;
     },
 
     dispose(): void {

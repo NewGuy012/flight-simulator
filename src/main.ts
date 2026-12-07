@@ -24,6 +24,16 @@ import {
   type EjectionEvent,
 } from './ejection';
 import {
+  createFailureState,
+  dischargeFireBottle,
+  hasActiveFailure,
+  resetFailures,
+  stepFailures,
+  triggerFailure,
+  type FailureEvent,
+  type FailureKind,
+} from './failures';
+import {
   createFirefightingState,
   resetFirefighting,
   stepFirefighting,
@@ -185,6 +195,7 @@ function main(): void {
   const stunts = createStuntTracker();
   const radio = createRadioState();
   const eject = createEjectionState();
+  const failures = createFailureState(false);
   const firefighting = createFirefightingState(false);
   const storm = createStormCellState(false);
   const ghostRec = createGhostRecorder();
@@ -201,6 +212,7 @@ function main(): void {
   let simElapsedSec = 0;
   let lastThermalStrength = 0;
   let smokeEnabled = false;
+  let emergPanelOpen = false;
   let ghostEnabled = true;
   let missileCamEnabled = false;
   let wasMissileCamActive = false;
@@ -237,6 +249,7 @@ function main(): void {
   const pendingEjectionEvents: EjectionEvent[] = [];
   const pendingFireEvents: FirefightingEvent[] = [];
   const pendingStormEvents: StormEvent[] = [];
+  const pendingFailureEvents: FailureEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -288,6 +301,7 @@ function main(): void {
     pendingEjectionEvents.length = 0;
     pendingFireEvents.length = 0;
     pendingStormEvents.length = 0;
+    pendingFailureEvents.length = 0;
     controller.reset({ throttle, flaps, nozzleTargetDeg });
     audio.reset();
     world.resetEffects();
@@ -324,6 +338,16 @@ function main(): void {
       fireIds: m.fireIds,
     });
     resetSimulationSubsystems(spawned.initialThrottle, spawned.initialFlaps, spawned.initialNozzleDeg);
+    resetFailures(failures, {
+      initialFailures: m.initialFailures,
+      currentFlaps: spawned.initialFlaps,
+    });
+    if (hasActiveFailure(failures)) {
+      pendingFailureEvents.push({
+        type: 'triggered',
+        message: `EMERGENCY · ${m.title.toUpperCase()} — Execute failure checklist!`,
+      });
+    }
     activeMission = createMissionRuntime(m);
     hud.setMissionModalOpen(false, m.id, missionRecords);
   }
@@ -331,6 +355,7 @@ function main(): void {
   function exitToFreeFlight(): void {
     activeMission = null;
     resetFirefighting(firefighting, { active: false });
+    resetFailures(failures);
     paused = false;
     pausedBeforeModal = false;
     hud.setMissionModalOpen(false, null, missionRecords);
@@ -359,6 +384,7 @@ function main(): void {
       state = createInitialState(AIRFIELDS[airfieldIdx], ac);
     }
     resetSimulationSubsystems(0, 0, carrierDeckNozzle);
+    resetFailures(failures);
   }
 
   function exitReplay(snapCamera: boolean): void {
@@ -525,6 +551,43 @@ function main(): void {
   bindHudButton('hud-eject', () => {
     audio.unlock();
     triggerEject();
+  });
+  function toggleDrillFailure(kind: FailureKind): void {
+    audio.unlock();
+    const active = triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
+    if (active) audio.playCautionChime();
+  }
+  bindHudButton('hud-emerg', () => {
+    audio.unlock();
+    emergPanelOpen = !emergPanelOpen;
+  });
+  bindHudButton('hud-emerg-close', () => {
+    emergPanelOpen = false;
+  });
+  bindHudButton('hud-fire-bottle', () => {
+    audio.unlock();
+    const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
+    if (res === 'extinguished') {
+      audio.playFireBottle();
+    } else if (res === 'throttle-high') {
+      audio.playCautionChime();
+    }
+  });
+  bindHudButton('hud-fail-birds', () => {
+    audio.unlock();
+    failures.randomEnabled = !failures.randomEnabled;
+    if (failures.randomEnabled) {
+      ambient.enabled = true;
+    }
+  });
+  bindHudButton('hud-fail-engout', () => toggleDrillFailure('engineOut'));
+  bindHudButton('hud-fail-fire', () => toggleDrillFailure('engineFire'));
+  bindHudButton('hud-fail-gear', () => toggleDrillFailure('gearJam'));
+  bindHudButton('hud-fail-flaps', () => toggleDrillFailure('flapJam'));
+  bindHudButton('hud-fail-hyd', () => toggleDrillFailure('hydraulicsDegraded'));
+  bindHudButton('hud-fail-clear', () => {
+    resetFailures(failures, { randomEnabled: false });
+    pendingFailureEvents.push({ type: 'cleared', message: 'All emergency failures cleared.' });
   });
   bindHudButton('hud-help-btn', () => {
     hud.toggleHelp();
@@ -712,6 +775,9 @@ function main(): void {
             snapNextCamera = true;
           }
           break;
+        case 'Backquote':
+          emergPanelOpen = !emergPanelOpen;
+          break;
         case 'KeyO':
           if (replay.active) exitReplay(false);
           setMissionModal(!hud.isMissionModalOpen());
@@ -721,6 +787,8 @@ function main(): void {
             exitReplay(true);
           } else if (hud.isMissionModalOpen()) {
             setMissionModal(false);
+          } else if (emergPanelOpen) {
+            emergPanelOpen = false;
           } else {
             handled = false;
           }
@@ -855,7 +923,9 @@ function main(): void {
           carrier,
           extraMassKg: firefighting.extraMassKg,
           extraDragN: firefighting.extraDragN,
+          failures,
         });
+        stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents);
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
@@ -894,6 +964,7 @@ function main(): void {
             ambient,
             carrier,
             firefighting,
+            failures,
           );
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
             const mId = activeMission.mission.id;
@@ -999,6 +1070,22 @@ function main(): void {
         }
       }
       pendingStormEvents.length = 0;
+    }
+    if (pendingFailureEvents.length > 0) {
+      for (const ev of pendingFailureEvents) {
+        if (ev.type === 'belly-landing') {
+          audio.playBellyScrape();
+          sayRadio('emerg', 'VLY TWR', ev.message, 3500);
+        } else if (ev.type === 'fire-extinguished') {
+          sayRadio('emerg', 'PILOT', ev.message, 2500);
+        } else if (ev.type === 'bird-strike' || ev.type === 'fire-seized' || ev.type === 'triggered') {
+          audio.playCautionChime();
+          sayRadio('emerg', 'WARN', ev.message, 2000);
+        } else if (ev.type === 'cleared') {
+          sayRadio('emerg', 'SYS', ev.message, 1500);
+        }
+      }
+      pendingFailureEvents.length = 0;
     }
     if (pendingFireEvents.length > 0) {
       for (const ev of pendingFireEvents) {
@@ -1185,6 +1272,7 @@ function main(): void {
       firefighting: replay.active ? undefined : firefighting,
       fireEvents: replay.active ? undefined : pendingFireEvents,
       storm: replay.active ? undefined : storm,
+      failures: replay.active ? undefined : failures,
       smokeEnabled: renderSmoke,
       fogScale: weatherPreset.fogScale * (replay.active ? 1 : stormEnv.fogBoost),
       cloudDropM: weatherPreset.cloudDropM,
@@ -1241,6 +1329,7 @@ function main(): void {
       replay.active ? undefined : firefighting,
       replay.active ? undefined : storm,
       cameraMode === 'cockpit' && eject.phase === 'none',
+      replay.active ? undefined : failures,
     );
     hud.update(renderState, {
       cameraMode,
@@ -1262,6 +1351,8 @@ function main(): void {
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
       storm: replay.active ? undefined : storm,
+      failures: replay.active ? undefined : failures,
+      emergPanelOpen: !replay.active && emergPanelOpen,
       smokeEnabled: renderSmoke,
       ghostEnabled,
       missileCamEnabled,

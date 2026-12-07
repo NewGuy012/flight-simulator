@@ -10,6 +10,7 @@ import { createAmbientVisuals } from './ambientVisuals';
 import { type CarrierState } from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
+import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
 import {
   copyOrderedTrailPoints,
@@ -106,6 +107,7 @@ interface WorldUpdateOptions {
   firefighting?: FirefightingState;
   fireEvents?: readonly FirefightingEvent[];
   storm?: StormCellState;
+  failures?: FailureState;
   smokeEnabled?: boolean;
   fogScale?: number;
   cloudDropM?: number;
@@ -947,6 +949,7 @@ interface AircraftVisual {
     elapsed: number,
     weapons?: WeaponSystemState,
     inCockpit?: boolean,
+    failures?: FailureState,
   ): void;
 }
 
@@ -1153,8 +1156,12 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
     cockpit,
     landingLight,
     missileSlots: [],
-    updateVisuals(state, input, dt, elapsed): void {
-      const propRps = state.crashed ? 0 : 4 + state.throttle * 34;
+    updateVisuals(state, input, dt, elapsed, _weapons, _inCockpit, failures): void {
+      const propRps = state.crashed
+        ? 0
+        : failures?.engineOut
+          ? Math.max(0.2, state.airspeedKnots * 0.03)
+          : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
       tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
 
@@ -1499,7 +1506,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
     cockpit,
     landingLight,
     missileSlots,
-    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false): void {
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
       const pitchDefl = input?.pitch ?? 0;
       const rollDefl = input?.roll ?? 0;
       const yawDefl = input?.yaw ?? 0;
@@ -1523,7 +1530,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       const stepDt = dt > 0 ? dt : 0;
       if (stepDt > 0) {
         airbrakeDeploy += (abBrakeTarget - airbrakeDeploy) * (1 - Math.exp(-10 * stepDt));
-        const wantGear = state.onGround || state.aglFeet < 75 || state.flaps > 0.25;
+        const wantGear = !failures?.gearJam && (state.onGround || state.aglFeet < 75 || state.flaps > 0.25);
         gearDeploy += ((wantGear ? 1 : 0) - gearDeploy) * (1 - Math.exp(-4.5 * stepDt));
       }
       leftAirbrake.rotation.y = -airbrakeDeploy * 0.65;
@@ -1531,7 +1538,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       landingGear.visible = gearDeploy > 0.03;
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
 
-      if (state.afterburner && !state.crashed) {
+      if (state.afterburner && !state.crashed && !failures?.engineOut) {
         const abFrac = clamp((state.throttle - 0.8) / 0.2, 0.15, 1);
         const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
         afterburnerGroup.visible = true;
@@ -1545,7 +1552,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       } else {
         afterburnerGroup.visible = false;
         afterburnerLight.intensity = 0;
-        if (state.crashed || state.throttle < 0.05) {
+        if (state.crashed || failures?.engineOut || state.throttle < 0.05) {
           nozzleGlowMat.color.setHex(0x1e293b);
         } else if (state.throttle < 0.45) {
           nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
@@ -1822,7 +1829,7 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
     cockpit,
     landingLight,
     missileSlots,
-    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false): void {
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
       const pitchDefl = input?.pitch ?? 0;
       const rollDefl = input?.roll ?? 0;
       const yawDefl = input?.yaw ?? 0;
@@ -1844,7 +1851,9 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
 
       const stepDt = dt > 0 ? dt : 0;
       if (stepDt > 0) {
-        const wantGear = state.onGround || state.aglFeet < 85 || state.flaps > 0.25 || (state.nozzleDeg ?? 0) >= 35;
+        const wantGear =
+          !failures?.gearJam &&
+          (state.onGround || state.aglFeet < 85 || state.flaps > 0.25 || (state.nozzleDeg ?? 0) >= 35);
         gearDeploy += ((wantGear ? 1 : 0) - gearDeploy) * (1 - Math.exp(-4.5 * stepDt));
       }
       landingGear.visible = gearDeploy > 0.03;
@@ -1856,7 +1865,8 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
       liftFanDoorPivot.rotation.x = nozFrac * 1.15;
       nozzlePivot.rotation.x = -nozDeg * DEG2RAD;
 
-      if (nozDeg > 15 && !state.crashed && state.throttle > 0.1) {
+      const engineDead = state.crashed || Boolean(failures?.engineOut);
+      if (nozDeg > 15 && !engineDead && state.throttle > 0.1) {
         const liftGlow = clamp(nozFrac * state.throttle * 1.4, 0.2, 1.5);
         liftFanGlowMat.color.setRGB(0.25 * liftGlow, 0.7 * liftGlow, 1.1 * liftGlow);
         liftFanNozzleMat.color.setRGB(1.8 * liftGlow, 0.85 * liftGlow, 0.25 * liftGlow);
@@ -1865,7 +1875,7 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
         liftFanNozzleMat.color.setHex(0x1e293b);
       }
 
-      const showJetFlame = !state.crashed && (state.afterburner || (nozDeg >= 30 && state.throttle > 0.35));
+      const showJetFlame = !engineDead && (state.afterburner || (nozDeg >= 30 && state.throttle > 0.35));
       if (showJetFlame) {
         const powerFrac = state.afterburner
           ? clamp((state.throttle - 0.8) / 0.2, 0.25, 1)
@@ -2786,7 +2796,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const inAircraftCockpit = inCockpit && !pilotOut;
       activeVisual.root.position.copy(state.position);
       activeVisual.root.quaternion.copy(state.quaternion);
-      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit);
+      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures);
 
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
         effects.handleEvents(updateOpts.weaponEvents, focusPos);
@@ -2812,6 +2822,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts.carrier,
           eject,
           updateOpts.firefighting,
+          updateOpts.failures,
         );
       }
       ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);

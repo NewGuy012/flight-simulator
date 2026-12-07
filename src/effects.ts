@@ -3,6 +3,7 @@ import { getAircraftDef, isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
+import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
 import { clamp } from './math';
 import { disposeObjectTree } from './meshUtils';
@@ -127,6 +128,7 @@ interface EffectsManager {
     carrier?: CarrierState,
     eject?: EjectionState,
     firefighting?: FirefightingState,
+    failures?: FailureState,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -766,6 +768,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let wildfireSmokeAcc = 0;
   let scoopSprayAcc = 0;
   let waterDropAcc = 0;
+  let engineFireAcc = 0;
+  let bellySparkAcc = 0;
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
@@ -1002,7 +1006,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting): void {
+    update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting, failures): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -1468,6 +1472,66 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
+      // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
+      if (failures?.engineFire && !state.crashed && stepDt > 0) {
+        engineFireAcc += stepDt;
+        const fireInt = simple ? 0.065 : 0.024;
+        if (engineFireAcc >= fireInt) {
+          engineFireAcc = 0;
+          const isJet = isJetClass(state.aircraftId);
+          const localZ = isJet ? 4.9 : -1.2;
+          _tmpVec.set(0, -0.05, localZ).applyQuaternion(state.quaternion).add(state.position);
+          const hot = Math.random() < 0.45;
+          spawnPuff({
+            x: _tmpVec.x + (Math.random() - 0.5) * 0.45,
+            y: _tmpVec.y + (Math.random() - 0.5) * 0.45,
+            z: _tmpVec.z + (Math.random() - 0.5) * 0.45,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: 1.5 + Math.random() * 2.4,
+            vz: (Math.random() - 0.5) * 2.2,
+            life: hot ? 0.42 : 3.4,
+            startScale: hot ? 0.95 : 1.05,
+            endScale: hot ? 2.6 : 5.4,
+            startAlpha: hot ? 0.92 : 0.78,
+            c0: hot ? [5.2, 2.0, 0.35] : [0.16, 0.15, 0.16],
+            c1: [0.09, 0.09, 0.1],
+            drag: 1.1,
+            buoyancy: hot ? 2.5 : 1.6,
+          });
+        }
+      }
+
+      if (failures?.gearJam && state.onGround && !state.crashed && state.airspeedKnots > 8 && stepDt > 0) {
+        bellySparkAcc += stepDt;
+        const sparkInt = simple ? 0.04 : 0.016;
+        if (bellySparkAcc >= sparkInt) {
+          bellySparkAcc = 0;
+          const acDefGear = getAircraftDef(state.aircraftId).gearHeight;
+          for (let i = 0; i < (simple ? 2 : 4); i++) {
+            _tmpVec
+              .set((Math.random() - 0.5) * 0.9, -acDefGear + 0.18, (Math.random() - 0.5) * 2.4)
+              .applyQuaternion(state.quaternion)
+              .add(state.position);
+            spawnPuff({
+              x: _tmpVec.x,
+              y: _tmpVec.y,
+              z: _tmpVec.z,
+              vx: -state.velocity.x * 0.25 + (Math.random() - 0.5) * 9,
+              vy: 2.5 + Math.random() * 5.5,
+              vz: -state.velocity.z * 0.25 + (Math.random() - 0.5) * 9,
+              life: 0.28 + Math.random() * 0.18,
+              startScale: 0.35,
+              endScale: 0.95,
+              startAlpha: 0.95,
+              c0: [6.0, 3.2, 0.7],
+              c1: [3.2, 0.85, 0.15],
+              drag: 1.5,
+              buoyancy: -9.5,
+            });
+          }
+        }
+      }
+
       if (env?.showThermals && ambient && stepDt > 0) {
         thermalWispAcc += stepDt;
         const wispInterval = simple ? 0.48 : 0.22;
@@ -1634,6 +1698,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       wildfireSmokeAcc = 0;
       scoopSprayAcc = 0;
       waterDropAcc = 0;
+      engineFireAcc = 0;
+      bellySparkAcc = 0;
       for (const r of fireRings) r.visible = false;
       for (const h of fireHalos) h.visible = false;
       missileLight.intensity = 0;

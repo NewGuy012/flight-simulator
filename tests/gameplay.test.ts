@@ -13,6 +13,15 @@ import {
   stepEjection,
   type EjectionEvent,
 } from '../src/ejection';
+import {
+  createFailureState,
+  dischargeFireBottle,
+  getActiveFailureLabels,
+  resetFailures,
+  stepFailures,
+  triggerFailure,
+  type FailureEvent,
+} from '../src/failures';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -615,5 +624,102 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(wpn.maxAmmo).toBeGreaterThan(0);
     expect(wpn.maxFlares).toBeGreaterThan(0);
     expect(getAircraftDef('vtol').turretMount).not.toBeNull();
+  });
+
+  test('emergency drills handle fire bottle checklists, seizure escalation, bird strikes, and emergency missions', () => {
+    const fs = createFailureState();
+    const events: FailureEvent[] = [];
+
+    // Trigger engine fire + verify fire bottle blocks when throttle > 15% and succeeds once cut
+    expect(triggerFailure(fs, 'engineFire', 0, events)).toBe(true);
+    expect(getActiveFailureLabels(fs)).toContain('ENG FIRE');
+    expect(dischargeFireBottle(fs, 0.72, events)).toBe('throttle-high');
+    expect(fs.engineFire).toBe(true);
+    expect(fs.fireBottlesRemaining).toBe(1);
+
+    expect(dischargeFireBottle(fs, 0.05, events)).toBe('extinguished');
+    expect(fs.engineFire).toBe(false);
+    expect(fs.fireBottlesRemaining).toBe(0);
+    expect(events.some((e) => e.type === 'fire-extinguished')).toBe(true);
+
+    // Sustained fire without throttle cut escalates into engine seizure + hydraulics degraded after 14s
+    resetFailures(fs, { initialFailures: { engineFire: true } });
+    const f16 = createInitialState(VLY, 'jet');
+    f16.onGround = false;
+    f16.throttle = 0.85;
+    for (let i = 0; i < 15; i++) {
+      stepFailures(fs, f16, 1.0, undefined, events);
+    }
+    expect(fs.engineFire).toBe(false);
+    expect(fs.engineOut).toBe(true);
+    expect(fs.hydraulicsDegraded).toBe(true);
+    expect(events.some((e) => e.type === 'fire-seized')).toBe(true);
+
+    // Organic bird-strike proximity trigger scatters flock & injures engine based on aircraft class
+    const ambient = createAmbientState();
+    resetFailures(fs, { randomEnabled: true });
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.airspeedKnots = 90;
+    const bird = ambient.flocks[0].birds[0];
+    prop.position.copy(bird.position).add(new Vector3(5, 0, 0));
+    stepFailures(fs, prop, 0.1, ambient, events);
+    expect(fs.engineOut).toBe(true);
+    expect(ambient.flocks[0].scatterTimer).toBeGreaterThan(0);
+    expect(events.some((e) => e.type === 'bird-strike')).toBe(true);
+
+    // Jet bird ingestion triggers engine fire instead of instant flameout
+    resetFailures(fs, { randomEnabled: true });
+    f16.airspeedKnots = 260;
+    f16.position.copy(ambient.flocks[1].birds[0].position).add(new Vector3(0, 4, 0));
+    stepFailures(fs, f16, 0.1, ambient, events);
+    expect(fs.engineFire).toBe(true);
+
+    // Curated Emergency Drill missions spawn safely and advance fire recovery checklist cleanly
+    for (const id of ['prop-mayday-glide', 'jet-fire-recovery', 'vtol-hyd-carrier']) {
+      const msn = getMissionById(id)!;
+      expect(msn.badge).toBe('EMERGENCY');
+      const sp = spawnMissionFlightState(msn);
+      expect(sp.state.onGround).toBe(false);
+      expect(sp.state.position.y).toBeGreaterThan(300);
+    }
+
+    const fireMsn = getMissionById('jet-fire-recovery')!;
+    const fireRt = createMissionRuntime(fireMsn);
+    resetFailures(fs, { initialFailures: fireMsn.initialFailures });
+    expect(fs.engineFire).toBe(true);
+    expect(fs.gearJam).toBe(true);
+
+    const jetSpawn = spawnMissionFlightState(fireMsn).state;
+    const step1 = stepMission(
+      fireRt,
+      jetSpawn,
+      jetSpawn.position.x,
+      jetSpawn.position.y,
+      jetSpawn.position.z,
+      0.1,
+      [],
+      ambient,
+      undefined,
+      undefined,
+      fs,
+    );
+    expect(step1.stepAdvanced).toBe(false);
+    expect(dischargeFireBottle(fs, 0)).toBe('extinguished');
+    const step2 = stepMission(
+      fireRt,
+      jetSpawn,
+      jetSpawn.position.x,
+      jetSpawn.position.y,
+      jetSpawn.position.z,
+      0.1,
+      [],
+      ambient,
+      undefined,
+      undefined,
+      fs,
+    );
+    expect(step2.stepAdvanced).toBe(true);
+    expect(formatMissionStepText(fireRt)).toContain('Belly-Land');
   });
 });

@@ -85,6 +85,9 @@
           <button type="button" id="hud-ghost" class="hud-btn compact on" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
           <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)">M-CAM</button>
           <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
+          <button type="button" id="hud-emerg" class="hud-btn compact muted" title="Emergency Drills &amp; Failure Panel (`)">EMERG</button>
+          <button type="button" id="hud-fire-bottle" class="hud-btn compact jet" title="Cut throttle below 15% and pull Halon Fire Bottle" hidden>FIRE BOTTLE</button>
+          <span id="hud-caution" class="pill caution" hidden>CAUTION</span>
           <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
           <div id="hud-weapons" class="weapons-row" hidden>
             <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
@@ -139,6 +142,22 @@
       <div id="hud-fail-bar" class="mission-done-bar panel" hidden>
         <button type="button" id="hud-fail-retry" class="hud-btn muted">RETRY</button>
         <button type="button" id="hud-fail-to-free" class="hud-btn">FREE FLIGHT</button>
+      </div>
+
+      <div id="hud-emerg-panel" class="emerg-panel panel" hidden>
+        <div class="emerg-panel-head">
+          <span>EMERGENCY DRILLS (`)</span>
+          <button type="button" id="hud-emerg-close" class="hud-btn compact">CLOSE</button>
+        </div>
+        <div class="emerg-grid">
+          <button type="button" id="hud-fail-birds" class="hud-btn compact muted">BIRDS: OFF</button>
+          <button type="button" id="hud-fail-engout" class="hud-btn compact muted">ENG OUT</button>
+          <button type="button" id="hud-fail-fire" class="hud-btn compact muted">ENG FIRE</button>
+          <button type="button" id="hud-fail-gear" class="hud-btn compact muted">GEAR JAM</button>
+          <button type="button" id="hud-fail-flaps" class="hud-btn compact muted">FLAP JAM</button>
+          <button type="button" id="hud-fail-hyd" class="hud-btn compact muted">HYD LOW</button>
+          <button type="button" id="hud-fail-clear" class="hud-btn compact">CLEAR ALL</button>
+        </div>
       </div>
 
       <div id="hud-mission-modal" class="mission-modal-backdrop" hidden>
@@ -227,6 +246,7 @@
             <span class="help-item"><kbd>P</kbd> Pause</span>
             <span class="help-item"><kbd>I</kbd> Replay</span>
             <span class="help-item"><kbd>7</kbd> Ghost/Trail</span>
+            <span class="help-item"><kbd>`</kbd> Emerg</span>
             <span class="help-item"><kbd>R</kbd> Reset</span>
             <span class="help-item"><kbd>H</kbd> Hide</span>
           </div>

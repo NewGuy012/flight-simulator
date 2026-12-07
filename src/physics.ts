@@ -10,6 +10,7 @@ import {
   type CarrierState,
 } from './carrier';
 import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import type { FailureState } from './failures';
 import {
   AIRFIELDS,
   findRunwayAt,
@@ -37,6 +38,7 @@ export interface PhysicsEnv {
   carrier?: CarrierState;
   extraMassKg?: number;
   extraDragN?: number;
+  failures?: FailureState;
 }
 
 export interface TouchdownReport {
@@ -59,7 +61,8 @@ export interface TouchdownReport {
     | 'WIRE 4'
     | 'BOLTER'
     | 'VTOL TRAP'
-    | 'VTOL OK';
+    | 'VTOL OK'
+    | 'BELLY SAFE';
 }
 
 export interface FlightState {
@@ -189,7 +192,13 @@ function liftCoefficient(
   return { cl: peak * falloff, stalling: true };
 }
 
-function buildTouchdownReport(x: number, z: number, fpm: number, isVtolLanding = false): TouchdownReport {
+function buildTouchdownReport(
+  x: number,
+  z: number,
+  fpm: number,
+  isVtolLanding = false,
+  isBellySafe = false,
+): TouchdownReport {
   const af = findRunwayAt(x, z);
   if (!af) {
     return {
@@ -214,7 +223,8 @@ function buildTouchdownReport(x: number, z: number, fpm: number, isVtolLanding =
   const score = Math.round(clamp(100 - fpmPenalty - clPenalty - zonePenalty, 0, 100));
 
   let grade: TouchdownReport['grade'] = 'HARD';
-  if (isVtolLanding && score >= 65) grade = 'VTOL OK';
+  if (isBellySafe) grade = 'BELLY SAFE';
+  else if (isVtolLanding && score >= 65) grade = 'VTOL OK';
   else if (fpm < 150 && score >= 85) grade = 'BUTTER';
   else if (score >= 75) grade = 'GREAT';
   else if (fpm < 450) grade = 'GOOD';
@@ -228,11 +238,26 @@ function buildCarrierTouchdownReport(
   fpm: number,
   wire: 1 | 2 | 3 | 4 | null,
   isVtolLanding = false,
+  isBellySafe = false,
 ): TouchdownReport {
   const centerlineErrorM = Math.abs(lateral);
-  const zoneErrorM = isVtolLanding ? 0 : Math.abs(along + 58);
+  const zoneErrorM = isVtolLanding || isBellySafe ? 0 : Math.abs(along + 58);
   const fpmPenalty = Math.max(0, fpm - 500) * 0.03;
   const clPenalty = centerlineErrorM * 1.8;
+
+  if (isBellySafe) {
+    const score = Math.round(clamp(92 - fpmPenalty * 2 - clPenalty * 0.7, 50, 96));
+    return {
+      fpm,
+      airfieldId: CARRIER_ID,
+      onRunway: true,
+      centerlineErrorM,
+      zoneErrorM: 0,
+      score,
+      carrierWire: null,
+      grade: 'BELLY SAFE',
+    };
+  }
 
   if (isVtolLanding) {
     const score = Math.round(clamp(100 - fpmPenalty - clPenalty * 0.5, 65, 100));
@@ -431,6 +456,7 @@ export function stepPhysics(
   }
 
   const aircraft = getAircraftDef(state.aircraftId);
+  const failures = env?.failures;
   const totalMass = aircraft.mass + Math.max(0, env?.extraMassKg ?? 0);
   const weight = totalMass * GRAVITY;
   const pilotOut = Boolean(state.pilotless);
@@ -440,7 +466,11 @@ export function stepPhysics(
   const effBrake = pilotOut ? false : input.brake;
 
   state.throttle = pilotOut ? state.throttle : clamp(input.throttle, 0, 1);
-  state.flaps = pilotOut ? state.flaps : clamp(input.flaps, 0, 1);
+  state.flaps = failures?.flapJam
+    ? clamp(failures.jammedFlapValue, 0, 1)
+    : pilotOut
+      ? state.flaps
+      : clamp(input.flaps, 0, 1);
   state.trim = pilotOut ? -0.45 : clamp(input.trim ?? 0, -1, 1);
 
   if (aircraft.vtolMaxNozzleDeg > 0) {
@@ -505,7 +535,10 @@ export function stepPhysics(
   _force.set(0, -weight, 0);
 
   let baseThrust: number;
-  if (aircraft.afterburnerThrust > 0) {
+  if (failures?.engineOut) {
+    state.afterburner = false;
+    baseThrust = 0;
+  } else if (aircraft.afterburnerThrust > 0) {
     const dryFrac = clamp(state.throttle / aircraft.afterburnerThreshold, 0, 1);
     const abFrac = clamp(
       (state.throttle - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
@@ -586,7 +619,9 @@ export function stepPhysics(
 
   // Rotational torques in local aircraft frame
   const airFactor = clamp(qDyn / aircraft.qDynRef, 0, 1);
-  const ctrlAuth = clamp(0.1 + 1.15 * airFactor, 0.1, 1.35);
+  const hydScale = failures?.hydraulicsDegraded ? 0.52 : 1;
+  const rcsHydScale = failures?.hydraulicsDegraded ? 0.65 : 1;
+  const ctrlAuth = clamp(0.1 + 1.15 * airFactor, 0.1, 1.35) * hydScale;
   const rollRad = getRollRad();
 
   if (state.onGround) {
@@ -625,7 +660,7 @@ export function stepPhysics(
       effPitch * aircraft.pitchAuth * gPitchScale * ctrlAuth -
       aircraft.pitchStab * (alpha - alphaTrim) * airFactor -
       aircraft.pitchDamp * state.angularVel.x * damp +
-      hoverBlend * (effPitch * aircraft.vtolRcsPitchAuth - 3.6 * state.angularVel.x) -
+      hoverBlend * (effPitch * aircraft.vtolRcsPitchAuth * rcsHydScale - 3.6 * state.angularVel.x) -
       (pilotOut ? 0.35 * airFactor : 0);
 
     // Positive dihedral (+sin(rollRad)) gently restores wings toward level
@@ -633,7 +668,8 @@ export function stepPhysics(
       -effRoll * aircraft.rollAuth * ctrlAuth +
       aircraft.dihedral * Math.sin(rollRad) * airFactor -
       aircraft.rollDamp * state.angularVel.z * damp +
-      hoverBlend * (-effRoll * aircraft.vtolRcsRollAuth + 0.55 * Math.sin(rollRad) - 3.8 * state.angularVel.z) +
+      hoverBlend * (-effRoll * aircraft.vtolRcsRollAuth * rcsHydScale + 0.55 * Math.sin(rollRad) - 3.8 * state.angularVel.z) +
+      (failures?.hydraulicsDegraded ? 0.085 * airFactor : 0) +
       (pilotOut ? 0.28 * airFactor : 0);
 
     const yawTorque =
@@ -641,7 +677,7 @@ export function stepPhysics(
       aircraft.yawStab * beta * airFactor -
       aircraft.bankYawCoupling * Math.sin(rollRad) * airFactor -
       aircraft.yawDamp * state.angularVel.y * damp +
-      hoverBlend * (-effYaw * aircraft.vtolRcsYawAuth - 3.4 * state.angularVel.y);
+      hoverBlend * (-effYaw * aircraft.vtolRcsYawAuth * rcsHydScale - 3.4 * state.angularVel.y);
 
     _angAccel.set(pitchTorque, yawTorque, rollTorque);
   }
@@ -665,7 +701,8 @@ export function stepPhysics(
     const relSpeed = Math.hypot(relVx, relVz);
 
     const onRunway = onDeck || findRunwayAt(state.position.x, state.position.z) !== null;
-    const mu = (onRunway ? 0.022 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
+    const bellySlide = Boolean(failures?.gearJam && onRunway);
+    const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
     const normalForce = Math.max(0, -_force.y);
     const wireDecel = onDeck && state.arrestingWire !== null ? 28 : 0;
 
@@ -776,10 +813,14 @@ export function stepPhysics(
     ) {
       const descentMps = Math.max(0, -state.velocity.y);
       const fpm = Math.round(descentMps * MPS_TO_FPM);
-      const crashed =
-        descentMps > aircraft.maxSafeDescentMps + 2.0 || isUnsafeAttitude(state.quaternion);
+      const gearJammed = Boolean(failures?.gearJam);
+      const rollOkForBelly = Math.abs(rollRad) <= 12 * DEG2RAD;
+      const bellySafe = gearJammed && !isUnsafeAttitude(state.quaternion) && rollOkForBelly && descentMps <= 3.8;
+      const crashed = gearJammed
+        ? !bellySafe
+        : descentMps > aircraft.maxSafeDescentMps + 2.0 || isUnsafeAttitude(state.quaternion);
       if (crashed) {
-        crashAircraft(state, deckMinY, 'CRASHED INTO CVN-71');
+        crashAircraft(state, deckMinY, gearJammed ? 'GEAR-UP CRASH ON CVN-71' : 'CRASHED INTO CVN-71');
       } else {
         state.position.y = deckMinY;
         state.onGround = true;
@@ -789,9 +830,9 @@ export function stepPhysics(
         const local = getCarrierLocalCoords(state.position.x, state.position.z, activeCarrier);
         const relDeckSpd = Math.hypot(state.velocity.x - activeCarrier.velocity.x, state.velocity.z - activeCarrier.velocity.z);
         const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && relDeckSpd < 22;
-        const wire = isVtolLanding ? null : detectCarrierWire(local.along);
+        const wire = isVtolLanding || bellySafe ? null : detectCarrierWire(local.along);
         state.arrestingWire = wire;
-        state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding);
+        state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding, bellySafe);
       }
     } else {
       const shipHit = activeCarrier
@@ -838,11 +879,17 @@ export function stepPhysics(
           if (state.position.y <= nextMinY) {
             const descentMps = Math.max(0, -state.velocity.y);
             const fpm = Math.round(descentMps * MPS_TO_FPM);
-            const crashed =
-              nextTerrainY < 0 || descentMps > aircraft.maxSafeDescentMps || isUnsafeAttitude(state.quaternion);
+            const gearJammed = Boolean(failures?.gearJam);
+            const onPavedRunway = nextTerrainY >= 0 && findRunwayAt(state.position.x, state.position.z) !== null;
+            const rollOkForBelly = Math.abs(rollRad) <= 12 * DEG2RAD;
+            const bellySafe =
+              gearJammed && onPavedRunway && !isUnsafeAttitude(state.quaternion) && rollOkForBelly && descentMps <= 3.8;
+            const crashed = gearJammed
+              ? !bellySafe
+              : nextTerrainY < 0 || descentMps > aircraft.maxSafeDescentMps || isUnsafeAttitude(state.quaternion);
 
             if (crashed) {
-              crashAircraft(state, nextMinY);
+              crashAircraft(state, nextMinY, gearJammed && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null);
             } else {
               state.position.y = nextMinY;
               state.onGround = true;
@@ -851,7 +898,13 @@ export function stepPhysics(
               state.velocity.y = 0;
               const groundSpd = Math.hypot(state.velocity.x, state.velocity.z);
               const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && groundSpd < 22;
-              state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm, isVtolLanding);
+              state.lastTouchdown = buildTouchdownReport(
+                state.position.x,
+                state.position.z,
+                fpm,
+                isVtolLanding,
+                bellySafe,
+              );
             }
           }
         }

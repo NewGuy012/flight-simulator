@@ -131,6 +131,9 @@ describe('audio controller', () => {
     audio.playStuntChime();
     audio.playSonicBoom();
     audio.playRadioSquelch();
+    audio.playCautionChime();
+    audio.playFireBottle();
+    audio.playBellyScrape();
 
     expect(audio.toggleMute()).toBe(true);
     expect(mock.masterGainTargets.at(-1)).toBe(0);
@@ -168,6 +171,7 @@ describe('HTML, security & bundle contract', () => {
     expect(mainSrc).not.toContain('innerHTML');
 
     expect(html).toContain('SOUND: OFF');
+    expect(html).toContain('id="hud-emerg-panel"');
     for (const cat of ['FLIGHT', 'AIRCRAFT', 'WEAPONS', 'CAMERA', 'WORLD', 'SIM']) {
       expect(html).toContain(`<span class="help-cat">${cat}</span>`);
     }
