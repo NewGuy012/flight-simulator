@@ -225,6 +225,16 @@ export interface WeaponSystemState {
   ciwsWarning: boolean;
   carrierHostile: boolean;
   friendlyFirePenalty: string | null;
+  trackedMissileId: number | null;
+  missileCamImpactPos: Vector3;
+  missileCamLingerSec: number;
+}
+
+export interface MissileCamView {
+  readonly active: boolean;
+  readonly lingering: boolean;
+  readonly camPos: Vector3;
+  readonly lookAt: Vector3;
 }
 
 interface TargetHudSelection {
@@ -910,6 +920,9 @@ export function createWeaponState(
     ciwsWarning: false,
     carrierHostile: false,
     friendlyFirePenalty: null,
+    trackedMissileId: null,
+    missileCamImpactPos: new Vector3(),
+    missileCamLingerSec: 0,
   };
 }
 
@@ -955,6 +968,61 @@ export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.ciwsWarning = false;
   weapons.carrierHostile = false;
   weapons.friendlyFirePenalty = null;
+  weapons.trackedMissileId = null;
+  weapons.missileCamImpactPos.set(0, 0, 0);
+  weapons.missileCamLingerSec = 0;
+}
+
+function noteTrackedMissileImpact(weapons: WeaponSystemState, missileId: number, pos: Vector3): void {
+  if (weapons.trackedMissileId !== missileId) return;
+  weapons.missileCamImpactPos.copy(pos);
+  weapons.missileCamLingerSec = 1.25;
+}
+
+const _mcFwd = new Vector3();
+
+export function getActiveMissileCamTarget(
+  weapons: WeaponSystemState,
+  out?: { camPos: Vector3; lookAt: Vector3 },
+): MissileCamView | null {
+  let tracked: MissileState | null = null;
+  for (let i = weapons.missiles.length - 1; i >= 0; i--) {
+    const m = weapons.missiles[i];
+    if (!m.active) continue;
+    if (m.id === weapons.trackedMissileId) {
+      tracked = m;
+      break;
+    }
+    if (!tracked) tracked = m;
+  }
+
+  const camPos = out?.camPos ?? new Vector3();
+  const lookAt = out?.lookAt ?? new Vector3();
+
+  if (tracked) {
+    weapons.trackedMissileId = tracked.id;
+    if (tracked.velocity.lengthSq() > 1) {
+      _mcFwd.copy(tracked.velocity).normalize();
+    } else {
+      _mcFwd.set(0, 0, -1).applyQuaternion(tracked.quaternion).normalize();
+    }
+    camPos.copy(tracked.position).addScaledVector(_mcFwd, -7.5);
+    camPos.y += 1.8;
+    const minY = Math.max(0, getTerrainHeight(camPos.x, camPos.z)) + 1.5;
+    if (camPos.y < minY) camPos.y = minY;
+    lookAt.copy(tracked.position).addScaledVector(_mcFwd, 36);
+    return { active: true, lingering: false, camPos, lookAt };
+  }
+
+  if (weapons.missileCamLingerSec > 0) {
+    camPos.copy(weapons.missileCamImpactPos).add(_mcFwd.set(18, 12, 18));
+    const minY = Math.max(0, getTerrainHeight(camPos.x, camPos.z)) + 1.5;
+    if (camPos.y < minY) camPos.y = minY;
+    lookAt.copy(weapons.missileCamImpactPos);
+    return { active: true, lingering: true, camPos, lookAt };
+  }
+
+  return null;
 }
 
 function findAliveTargetById(targets: readonly TargetEntity[], id: string | null): TargetEntity | null {
@@ -1217,6 +1285,8 @@ export function fireMissile(
     checkedProvoke: false,
   };
   weapons.missiles.push(missile);
+  weapons.trackedMissileId = missile.id;
+  weapons.missileCamLingerSec = 0;
 
   if (events) {
     events.push({
@@ -1822,6 +1892,7 @@ function stepCarrierDefense(
 
       if (carrier.ciwsTrackSec >= CIWS_INTERCEPT_SEC) {
         threatMissile.active = false;
+        noteTrackedMissileImpact(weapons, threatMissile.id, threatMissile.position);
         carrier.ciwsTargetId = null;
         carrier.ciwsTrackSec = CIWS_REACQUIRE_DELAY_SEC;
         events.push({
@@ -2248,6 +2319,7 @@ export function stepWeapons(
 
   weapons.cooldown = Math.max(0, weapons.cooldown - dt);
   weapons.flareCooldown = Math.max(0, weapons.flareCooldown - dt);
+  weapons.missileCamLingerSec = Math.max(0, weapons.missileCamLingerSec - dt);
 
   for (const t of weapons.targets) {
     if (t.kind === 'carrier') continue;
@@ -2355,7 +2427,9 @@ export function stepWeapons(
 
     if (carrierHit && carrier) {
       m.active = false;
-      applyCarrierDamage(weapons, carrier, new Vector3(carrierHit.hitX, carrierHit.hitY, carrierHit.hitZ), events);
+      const hitPt = new Vector3(carrierHit.hitX, carrierHit.hitY, carrierHit.hitZ);
+      noteTrackedMissileImpact(weapons, m.id, hitPt);
+      applyCarrierDamage(weapons, carrier, hitPt, events);
       continue;
     }
 
@@ -2384,6 +2458,7 @@ export function stepWeapons(
 
     if (hitTarget) {
       m.active = false;
+      noteTrackedMissileImpact(weapons, m.id, hitTarget.position);
       destroyPointTarget(weapons, hitTarget, hitTarget.position.clone(), events);
       continue;
     }
@@ -2412,6 +2487,7 @@ export function stepWeapons(
       }
       if (hitTraffic) {
         m.active = false;
+        noteTrackedMissileImpact(weapons, m.id, hitTraffic.position);
         destroyTrafficAircraft(weapons, hitTraffic, events);
         continue;
       }
@@ -2423,6 +2499,7 @@ export function stepWeapons(
     if (m.position.y <= surfaceY && (m.age > 0.06 || m.position.y < surfaceY - 0.5)) {
       m.position.y = surfaceY;
       m.active = false;
+      noteTrackedMissileImpact(weapons, m.id, m.position);
       events.push({
         type: 'impact',
         position: m.position.clone(),

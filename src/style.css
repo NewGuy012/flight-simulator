@@ -609,6 +609,20 @@ body.gfx-advanced .panel {
   color: var(--amber);
 }
 
+.mission-card-split {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--green);
+}
+
+.mission-card-split.behind {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--amber);
+}
+
 .mission-card-step {
   font-size: 11px;
   color: var(--text);

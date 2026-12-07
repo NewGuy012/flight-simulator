@@ -33,6 +33,7 @@
       <div id="hud-mission-card" class="hud-mission-card panel" hidden>
         <div class="mission-card-head">
           <span id="hud-mission-title" class="mission-card-title">ISLAND HOPPER</span>
+          <span id="hud-mission-split" class="mission-card-split" hidden>-0.0s</span>
           <span id="hud-mission-timer" class="mission-card-timer">00:00</span>
         </div>
         <div id="hud-mission-step" class="mission-card-step">Step 1/3: BAY GATE</div>
@@ -78,6 +79,8 @@
           <span id="hud-assist" class="pill active">ASSIST</span>
           <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
           <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
+          <button type="button" id="hud-ghost" class="hud-btn compact on" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
+          <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)">M-CAM</button>
           <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
           <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
           <div id="hud-weapons" class="weapons-row" hidden>
@@ -195,6 +198,7 @@
           <div class="help-group">
             <span class="help-cat">CAMERA</span>
             <span class="help-item"><kbd>C</kbd>/<kbd>1-3</kbd> Cam</span>
+            <span class="help-item"><kbd>6</kbd> Missile Cam</span>
             <span class="help-item"><kbd>Drag</kbd> Look</span>
             <span class="help-item"><kbd>Scroll</kbd> Zoom</span>
           </div>
@@ -213,6 +217,7 @@
             <span class="help-item"><kbd>K</kbd> Quality</span>
             <span class="help-item"><kbd>P</kbd> Pause</span>
             <span class="help-item"><kbd>I</kbd> Replay</span>
+            <span class="help-item"><kbd>7</kbd> Ghost/Trail</span>
             <span class="help-item"><kbd>R</kbd> Reset</span>
             <span class="help-item"><kbd>H</kbd> Hide</span>
           </div>

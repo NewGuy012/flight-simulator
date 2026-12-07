@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3, Quaternion } from 'three';
 import { AIRCRAFT } from './aircraft';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
@@ -23,6 +23,20 @@ import {
   stepEjection,
   type EjectionEvent,
 } from './ejection';
+import {
+  computeGhostSplitSec,
+  createGhostRecorder,
+  createTrailRecorder,
+  finalizeGhostTrack,
+  loadMissionGhosts,
+  recordGhostFrame,
+  recordTrailPoint,
+  resetGhostRecorder,
+  resetTrail,
+  sampleGhostTrack,
+  saveMissionGhosts,
+  type GhostTrack,
+} from './ghost';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
 import { computeBearingDeg, NM_TO_METERS } from './math';
 import {
@@ -42,12 +56,16 @@ import {
 import { createInitialState, stepPhysics } from './physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
 import {
+  advanceReplay,
   clearReplay,
   createReplayRecorder,
   recordReplayFrame,
   sampleReplayState,
+  scrubReplay,
   startReplay,
+  stepReplaySpeed,
   stopReplay,
+  toggleReplayPause,
 } from './replay';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
@@ -57,6 +75,7 @@ import {
   cycleTarget,
   deployFlares,
   fireMissile,
+  getActiveMissileCamTarget,
   rearmWeapons,
   resetWeapons,
   selectHudTargetCue,
@@ -152,14 +171,22 @@ function main(): void {
   const stunts = createStuntTracker();
   const radio = createRadioState();
   const eject = createEjectionState();
+  const ghostRec = createGhostRecorder();
+  const trail = createTrailRecorder();
   const replay = createReplayRecorder();
   const replayState = createInitialState(AIRFIELDS[0], AIRCRAFT[0]);
   const replayCarrier = createCarrierState();
   let preReplayCamIdx = 0;
   const localWind = new Vector3();
+  const ghostPos = new Vector3();
+  const ghostQuat = new Quaternion();
+  const missileCamBuf = { camPos: new Vector3(), lookAt: new Vector3() };
   let simElapsedSec = 0;
   let lastThermalStrength = 0;
   let smokeEnabled = false;
+  let ghostEnabled = true;
+  let missileCamEnabled = false;
+  let wasMissileCamActive = false;
   let lastBirdAudioMs = 0;
   let prevFrameOnGround = true;
   let prevFrameOnCarrier = false;
@@ -175,6 +202,7 @@ function main(): void {
   let pausedBeforeModal = false;
   let activeMission: MissionRuntime | null = null;
   const missionRecords = loadMissionRecords();
+  const missionGhosts = loadMissionGhosts();
   let snapNextCamera = true;
   let prevPadFlaps = false;
   let prevPadAircraft = false;
@@ -228,7 +256,10 @@ function main(): void {
     resetStuntTracker(stunts);
     resetRadio(radio);
     resetEjection(eject);
+    resetGhostRecorder(ghostRec);
+    resetTrail(trail);
     clearReplay(replay);
+    wasMissileCamActive = false;
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
@@ -416,6 +447,12 @@ function main(): void {
   bindHudButton('hud-smoke', () => {
     smokeEnabled = !smokeEnabled;
   });
+  bindHudButton('hud-ghost', () => {
+    ghostEnabled = !ghostEnabled;
+  });
+  bindHudButton('hud-mcam', () => {
+    missileCamEnabled = !missileCamEnabled;
+  });
   bindHudButton('hud-eject', () => {
     audio.unlock();
     triggerEject();
@@ -467,8 +504,34 @@ function main(): void {
       }
       keys.add(e.code);
 
+      if (replay.active) {
+        if (e.code === 'ArrowLeft') {
+          scrubReplay(replay, -0.75);
+          return;
+        }
+        if (e.code === 'ArrowRight') {
+          scrubReplay(replay, 0.75);
+          return;
+        }
+      }
+
       if (e.repeat) return;
       if (e.ctrlKey && !IS_MAC_PLATFORM && !NON_MAC_CTRL_SAFE_CODES.has(e.code)) return;
+
+      if (replay.active) {
+        if (e.code === 'Space') {
+          toggleReplayPause(replay);
+          return;
+        }
+        if (e.code === 'Comma') {
+          stepReplaySpeed(replay, -1);
+          return;
+        }
+        if (e.code === 'Period') {
+          stepReplaySpeed(replay, 1);
+          return;
+        }
+      }
 
       let handled = true;
       switch (e.code) {
@@ -484,6 +547,12 @@ function main(): void {
           break;
         case 'Digit0':
           triggerEject();
+          break;
+        case 'Digit6':
+          missileCamEnabled = !missileCamEnabled;
+          break;
+        case 'Digit7':
+          ghostEnabled = !ghostEnabled;
           break;
         case 'Digit5':
         case 'Period':
@@ -697,6 +766,10 @@ function main(): void {
         stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
+        recordTrailPoint(trail, state, FIXED_DT);
+        if (activeMission && !activeMission.completed && !activeMission.failed) {
+          recordGhostFrame(ghostRec, state, FIXED_DT);
+        }
         const stepEvents = stepWeapons(
           weapons,
           state,
@@ -734,6 +807,11 @@ function main(): void {
             if (prevBest === undefined || activeMission.completionTimeSec < prevBest) {
               missionRecords[mId] = activeMission.completionTimeSec;
               saveMissionRecords(missionRecords);
+              missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
+              saveMissionGhosts(missionGhosts);
+            } else if (!missionGhosts[mId]) {
+              missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
+              saveMissionGhosts(missionGhosts);
             }
           }
         }
@@ -922,17 +1000,57 @@ function main(): void {
     let renderCarrier = carrier;
     let renderSmoke = smokeEnabled;
     let overrideCamPos: Vector3 | null = null;
-    let replayInfo: { elapsedSec: number; durationSec: number } | null = null;
+    let overrideCamLookAt: Vector3 | null = null;
+    let missileCamActive = false;
+    let replayInfo: { elapsedSec: number; durationSec: number; speed: number; paused: boolean } | null = null;
 
     if (replay.active) {
-      replay.playbackSec = (replay.playbackSec + frameDt) % replay.durationSec;
+      advanceReplay(replay, frameDt);
       const sample = sampleReplayState(replay, replay.playbackSec, replayState);
       setCarrierPhase(replayCarrier, sample.carrierPhase);
       renderState = replayState;
       renderCarrier = replayCarrier;
       renderSmoke = sample.smokeEnabled;
       overrideCamPos = cameraMode === 'tower' ? replay.flybyCamPos : null;
-      replayInfo = { elapsedSec: replay.playbackSec, durationSec: replay.durationSec };
+      replayInfo = {
+        elapsedSec: replay.playbackSec,
+        durationSec: replay.durationSec,
+        speed: replay.playbackSpeed,
+        paused: replay.playbackPaused,
+      };
+    } else if (missileCamEnabled && eject.phase === 'none') {
+      const mCam = getActiveMissileCamTarget(weapons, missileCamBuf);
+      if (mCam) {
+        overrideCamPos = mCam.camPos;
+        overrideCamLookAt = mCam.lookAt;
+        missileCamActive = true;
+      }
+    }
+    if (wasMissileCamActive && !missileCamActive) {
+      snapNextCamera = true;
+    }
+    wasMissileCamActive = missileCamActive;
+
+    const activeGhostTrack: GhostTrack | null =
+      !replay.active && activeMission ? (missionGhosts[activeMission.mission.id] ?? null) : null;
+    let ghostSample: {
+      active: boolean;
+      aircraftId: typeof state.aircraftId;
+      position: Vector3;
+      quaternion: Quaternion;
+    } | null = null;
+    let ghostSplitSec: number | null = null;
+    if (activeGhostTrack && activeMission) {
+      const gRes = sampleGhostTrack(activeGhostTrack, activeMission.elapsedSec, ghostPos, ghostQuat);
+      if (gRes.active) {
+        ghostSample = {
+          active: true,
+          aircraftId: activeGhostTrack.aircraftId,
+          position: ghostPos,
+          quaternion: ghostQuat,
+        };
+      }
+      ghostSplitSec = computeGhostSplitSec(activeGhostTrack, state.position, activeMission.elapsedSec);
     }
 
     const activeDt = paused ? 0 : frameDt;
@@ -950,6 +1068,11 @@ function main(): void {
       cloudDropM: weatherPreset.cloudDropM,
       showThermals: weatherPreset.thermalPeakMps > 0,
       overrideCamPos,
+      overrideCamLookAt,
+      ghostSample,
+      ghostTrack: activeGhostTrack,
+      trail: replay.active ? null : trail,
+      showGhost: ghostEnabled && !replay.active,
       windVector: localWind,
       quality,
       targetAirfield,
@@ -1002,6 +1125,18 @@ function main(): void {
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
       smokeEnabled: renderSmoke,
+      ghostEnabled,
+      missileCamEnabled,
+      missileCamActive,
+      ghostSplitSec,
+      ghostMinimap: activeGhostTrack
+        ? {
+            active: Boolean(ghostSample?.active),
+            x: ghostPos.x,
+            z: ghostPos.z,
+            track: activeGhostTrack,
+          }
+        : null,
       radioText: replay.active ? null : getActiveRadioLine(radio, now),
       replayInfo,
       targetCue: cueToPass,

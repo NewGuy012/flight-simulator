@@ -11,6 +11,13 @@ import { type CarrierState } from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
 import {
+  copyOrderedTrailPoints,
+  GHOST_MAX_SAMPLES,
+  TRAIL_MAX_POINTS,
+  type GhostTrack,
+  type TrailRecorder,
+} from './ghost';
+import {
   createJetCockpit,
   createPropCockpit,
   type CockpitInterior,
@@ -98,6 +105,16 @@ interface WorldUpdateOptions {
   cloudDropM?: number;
   showThermals?: boolean;
   overrideCamPos?: THREE.Vector3 | null;
+  overrideCamLookAt?: THREE.Vector3 | null;
+  ghostSample?: {
+    active: boolean;
+    aircraftId: AircraftId;
+    position: THREE.Vector3;
+    quaternion: THREE.Quaternion;
+  } | null;
+  ghostTrack?: GhostTrack | null;
+  trail?: TrailRecorder | null;
+  showGhost?: boolean;
   windVector?: THREE.Vector3;
   quality?: GraphicsQuality;
   targetAirfield?: AirfieldDef;
@@ -1862,6 +1879,66 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const carrierVisuals = createCarrierVisuals(scene);
   const ejectionVisuals = createEjectionVisuals(scene);
 
+  // Ghost Racer wireframe silhouette & 3D speed-colored flight path ribbon
+  const ghostMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  });
+  const ghostProp = new THREE.Group();
+  addBox(ghostProp, 1.0, 0.9, 5.2, ghostMat, 0, 0.05, 0.4);
+  addBox(ghostProp, 10.4, 0.14, 1.35, ghostMat, 0, 0.68, -0.25);
+  addBox(ghostProp, 3.2, 0.1, 0.6, ghostMat, 0, 0.16, 2.8);
+  addBox(ghostProp, 0.1, 1.2, 0.8, ghostMat, 0, 0.68, 2.8);
+  ghostProp.visible = false;
+
+  const ghostJet = new THREE.Group();
+  addBox(ghostJet, 1.3, 0.95, 11.4, ghostMat, 0, -0.02, -0.4);
+  addBox(ghostJet, 9.8, 0.12, 2.8, ghostMat, 0, -0.02, 1.2);
+  addBox(ghostJet, 5.6, 0.1, 1.4, ghostMat, 0, 0.02, 4.6);
+  addBox(ghostJet, 0.12, 2.4, 1.6, ghostMat, 0, 1.35, 4.4);
+  ghostJet.visible = false;
+  scene.add(ghostProp, ghostJet);
+
+  const ghostRoutePositions = new Float32Array((GHOST_MAX_SAMPLES + 2) * 3);
+  const ghostRouteGeo = new THREE.BufferGeometry();
+  const ghostRouteAttr = new THREE.BufferAttribute(ghostRoutePositions, 3);
+  ghostRouteGeo.setAttribute('position', ghostRouteAttr);
+  ghostRouteGeo.setDrawRange(0, 0);
+  const ghostRouteMat = new THREE.LineBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+  });
+  const ghostRouteLine = new THREE.Line(ghostRouteGeo, ghostRouteMat);
+  ghostRouteLine.frustumCulled = false;
+  ghostRouteLine.visible = false;
+  scene.add(ghostRouteLine);
+
+  const trailPositions = new Float32Array(TRAIL_MAX_POINTS * 3);
+  const trailColors = new Float32Array(TRAIL_MAX_POINTS * 3);
+  const trailGeo = new THREE.BufferGeometry();
+  const trailPosAttr = new THREE.BufferAttribute(trailPositions, 3);
+  const trailColAttr = new THREE.BufferAttribute(trailColors, 3);
+  trailGeo.setAttribute('position', trailPosAttr);
+  trailGeo.setAttribute('color', trailColAttr);
+  trailGeo.setDrawRange(0, 0);
+  const trailMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const trailLine = new THREE.Line(trailGeo, trailMat);
+  trailLine.frustumCulled = false;
+  trailLine.visible = false;
+  scene.add(trailLine);
+  let loadedGhostTrackRef: GhostTrack | null = null;
+  let loadedGhostCount = 0;
+
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
@@ -2177,7 +2254,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       const eject = updateOpts?.eject;
       const pilotOut = Boolean(eject && eject.phase !== 'none');
-      const focusPos = pilotOut && eject ? eject.pilotPos : state.position;
+      const focusPos =
+        updateOpts?.overrideCamLookAt ??
+        (pilotOut && eject ? eject.pilotPos : state.position);
 
       terrain.recenterIfNeeded(focusPos.x, focusPos.z);
       ocean.position.set(focusPos.x, 0, focusPos.z);
@@ -2270,6 +2349,54 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         );
       }
       ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);
+
+      const showGhost = Boolean(updateOpts?.showGhost);
+      const gSample = updateOpts?.ghostSample;
+      if (showGhost && gSample && gSample.active) {
+        const useProp = gSample.aircraftId === 'prop';
+        ghostProp.visible = useProp;
+        ghostJet.visible = !useProp;
+        const gObj = useProp ? ghostProp : ghostJet;
+        gObj.position.copy(gSample.position);
+        gObj.quaternion.copy(gSample.quaternion);
+      } else {
+        ghostProp.visible = false;
+        ghostJet.visible = false;
+      }
+
+      const gTrack = updateOpts?.ghostTrack ?? null;
+      if (gTrack !== loadedGhostTrackRef) {
+        loadedGhostTrackRef = gTrack;
+        loadedGhostCount = 0;
+        if (gTrack && gTrack.samples.length > 1) {
+          const n = Math.min(GHOST_MAX_SAMPLES + 2, gTrack.samples.length);
+          for (let i = 0; i < n; i++) {
+            const s = gTrack.samples[i];
+            const o = i * 3;
+            ghostRoutePositions[o] = s.x;
+            ghostRoutePositions[o + 1] = s.y;
+            ghostRoutePositions[o + 2] = s.z;
+          }
+          loadedGhostCount = n;
+          ghostRouteGeo.setDrawRange(0, n);
+          ghostRouteAttr.needsUpdate = true;
+        }
+      }
+      ghostRouteLine.visible = showGhost && loadedGhostCount > 1 && !inAircraftCockpit;
+
+      if (showGhost && updateOpts?.trail && !inAircraftCockpit) {
+        const nTrail = copyOrderedTrailPoints(updateOpts.trail, trailPositions, trailColors);
+        if (nTrail > 1) {
+          trailLine.visible = true;
+          trailGeo.setDrawRange(0, nTrail);
+          trailPosAttr.needsUpdate = true;
+          trailColAttr.needsUpdate = true;
+        } else {
+          trailLine.visible = false;
+        }
+      } else {
+        trailLine.visible = false;
+      }
       if (updateOpts?.ambient) {
         ambientVisuals.update(updateOpts.ambient);
       }
@@ -2322,12 +2449,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       let desiredFov = baseFov + speedFovBoost;
 
       if (updateOpts?.overrideCamPos) {
+        const lookPt = updateOpts.overrideCamLookAt ?? focusPos;
         camera.position.copy(updateOpts.overrideCamPos);
-        const dist = camera.position.distanceTo(focusPos);
-        desiredFov = clamp(68 - dist * 0.04, 28, baseFov);
+        const dist = camera.position.distanceTo(lookPt);
+        desiredFov = updateOpts.overrideCamLookAt
+          ? 64
+          : clamp(68 - dist * 0.04, 28, baseFov);
         camera.up.set(0, 1, 0);
-        camera.lookAt(focusPos);
-        currentLookAt.copy(focusPos);
+        camera.lookAt(lookPt);
+        currentLookAt.copy(lookPt);
       } else if (pilotOut && eject) {
         if (inCockpit) {
           const totalYaw = eject.pilotYawRad + cameraLook.yaw;

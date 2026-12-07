@@ -48,6 +48,7 @@ declare module 'three' {
     z: number;
     w: number;
     constructor(x?: number, y?: number, z?: number, w?: number);
+    set(x: number, y: number, z: number, w: number): this;
     copy(q: Quaternion): this;
     invert(): this;
     multiply(q: Quaternion): this;
@@ -201,6 +202,7 @@ declare module 'three' {
       fog?: boolean;
       toneMapped?: boolean;
       vertexColors?: boolean;
+      wireframe?: boolean;
     });
   }
   export class MeshLambertMaterial extends Material {

@@ -7,6 +7,7 @@ import { getTerrainHeight } from './terrain';
 const REPLAY_SAMPLE_HZ = 30;
 const REPLAY_MAX_SECONDS = 15;
 export const REPLAY_MAX_FRAMES = REPLAY_SAMPLE_HZ * REPLAY_MAX_SECONDS;
+export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2] as const;
 
 interface ReplayFrame {
   t: number;
@@ -39,6 +40,8 @@ interface ReplayRecorder {
   sampleAcc: number;
   active: boolean;
   playbackSec: number;
+  playbackSpeed: number;
+  playbackPaused: boolean;
   durationSec: number;
   readonly flybyCamPos: Vector3;
 }
@@ -77,6 +80,8 @@ export function createReplayRecorder(): ReplayRecorder {
     sampleAcc: 0,
     active: false,
     playbackSec: 0,
+    playbackSpeed: 1,
+    playbackPaused: false,
     durationSec: 0,
     flybyCamPos: new Vector3(),
   };
@@ -89,6 +94,8 @@ export function clearReplay(rec: ReplayRecorder): void {
   rec.sampleAcc = 0;
   rec.active = false;
   rec.playbackSec = 0;
+  rec.playbackSpeed = 1;
+  rec.playbackPaused = false;
   rec.durationSec = 0;
 }
 
@@ -144,6 +151,8 @@ export function startReplay(rec: ReplayRecorder): boolean {
 
   rec.active = true;
   rec.playbackSec = 0;
+  rec.playbackSpeed = 1;
+  rec.playbackPaused = false;
   rec.durationSec = Math.max(0.05, last.t - first.t);
 
   // Place cinematic flyby camera near 65% along recorded path, offset laterally & above terrain
@@ -170,6 +179,38 @@ export function startReplay(rec: ReplayRecorder): boolean {
 export function stopReplay(rec: ReplayRecorder): void {
   rec.active = false;
   rec.playbackSec = 0;
+  rec.playbackSpeed = 1;
+  rec.playbackPaused = false;
+}
+
+export function toggleReplayPause(rec: ReplayRecorder): boolean {
+  if (!rec.active) return false;
+  rec.playbackPaused = !rec.playbackPaused;
+  return rec.playbackPaused;
+}
+
+export function stepReplaySpeed(rec: ReplayRecorder, dir: -1 | 1): number {
+  if (!rec.active) return rec.playbackSpeed;
+  const idx = REPLAY_SPEEDS.indexOf(rec.playbackSpeed as (typeof REPLAY_SPEEDS)[number]);
+  const curIdx = idx >= 0 ? idx : 2;
+  const nextIdx = clamp(curIdx + dir, 0, REPLAY_SPEEDS.length - 1);
+  rec.playbackSpeed = REPLAY_SPEEDS[nextIdx];
+  return rec.playbackSpeed;
+}
+
+export function scrubReplay(rec: ReplayRecorder, deltaSec: number): number {
+  if (!rec.active || rec.durationSec <= 0) return 0;
+  const dur = rec.durationSec;
+  rec.playbackSec = (((rec.playbackSec + deltaSec) % dur) + dur) % dur;
+  return rec.playbackSec;
+}
+
+export function advanceReplay(rec: ReplayRecorder, dt: number): number {
+  if (!rec.active || rec.playbackPaused || !Number.isFinite(dt) || dt <= 0 || rec.durationSec <= 0) {
+    return rec.playbackSec;
+  }
+  rec.playbackSec = (rec.playbackSec + dt * rec.playbackSpeed) % rec.durationSec;
+  return rec.playbackSec;
 }
 
 export function sampleReplayState(

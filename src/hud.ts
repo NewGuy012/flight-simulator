@@ -4,6 +4,7 @@ import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
+import type { GhostTrack } from './ghost';
 import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
 import {
   createMinimap,
@@ -70,8 +71,13 @@ interface HudViewState {
   carrier?: CarrierState;
   eject?: EjectionState;
   smokeEnabled?: boolean;
+  ghostEnabled?: boolean;
+  missileCamEnabled?: boolean;
+  missileCamActive?: boolean;
+  ghostSplitSec?: number | null;
+  ghostMinimap?: { active: boolean; x: number; z: number; track?: GhostTrack | null } | null;
   radioText?: string | null;
-  replayInfo?: { elapsedSec: number; durationSec: number } | null;
+  replayInfo?: { elapsedSec: number; durationSec: number; speed: number; paused: boolean } | null;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
@@ -164,6 +170,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const assistEl = getEl('hud-assist');
   const trafficBtnEl = getEl('hud-traffic');
   const smokeBtnEl = getEl('hud-smoke');
+  const ghostBtnEl = getEl('hud-ghost');
+  const mcamBtnEl = getEl('hud-mcam');
   const ejectBtnEl = getEl('hud-eject');
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
@@ -188,6 +196,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const waypointDistEl = getEl('hud-waypoint-dist');
   const missionCardEl = getEl('hud-mission-card');
   const missionTitleEl = getEl('hud-mission-title');
+  const missionSplitEl = getEl('hud-mission-split');
   const missionTimerEl = getEl('hud-mission-timer');
   const missionStepEl = getEl('hud-mission-step');
   const missionDoneBarEl = getEl('hud-mission-done-bar');
@@ -286,6 +295,11 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         carrier,
         eject,
         smokeEnabled = false,
+        ghostEnabled = true,
+        missileCamEnabled = false,
+        missileCamActive = false,
+        ghostSplitSec = null,
+        ghostMinimap = null,
         radioText = null,
         replayInfo = null,
         targetCue,
@@ -324,6 +338,16 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       smokeBtnEl.classList.toggle('on', smokeEnabled);
       smokeBtnEl.classList.toggle('muted', !smokeEnabled);
+
+      const hasGhostTrack = Boolean(ghostMinimap?.track);
+      ghostBtnEl.textContent = hasGhostTrack ? 'GHOST' : 'TRAIL';
+      ghostBtnEl.classList.toggle('on', ghostEnabled);
+      ghostBtnEl.classList.toggle('muted', !ghostEnabled);
+
+      mcamBtnEl.hidden = !isJet;
+      mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
+      mcamBtnEl.classList.toggle('jet', missileCamActive);
+      mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
 
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       if (pilotOut && eject) {
@@ -463,12 +487,21 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         missionCardEl.hidden = false;
         missionTitleEl.textContent = mission.mission.title.toUpperCase();
         missionTimerEl.textContent = formatDuration(mission.completionTimeSec ?? mission.elapsedSec);
+        if (ghostEnabled && ghostSplitSec !== null && !mission.completed && !mission.failed) {
+          const sign = ghostSplitSec <= 0 ? '-' : '+';
+          missionSplitEl.hidden = false;
+          missionSplitEl.textContent = `${sign}${Math.abs(ghostSplitSec).toFixed(1)}s`;
+          missionSplitEl.classList.toggle('behind', ghostSplitSec > 0);
+        } else {
+          missionSplitEl.hidden = true;
+        }
         const distPart = missionObjective ? ` (${missionObjective.distNm.toFixed(1)} NM)` : '';
         missionStepEl.textContent = `${formatMissionStepText(mission)}${distPart}`;
       } else {
         missionBtnEl.textContent = 'MISSIONS';
         missionBtnEl.classList.remove('on');
         missionCardEl.hidden = true;
+        missionSplitEl.hidden = true;
       }
 
       const showMinimap = view.minimapVisible ?? true;
@@ -489,7 +522,16 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           lastMinimapRange = rangeNm;
           lastMinimapOrient = orient;
           lastMissionRenderId = mission?.mission.id ?? null;
-          minimap.update(state, { rangeNm, orient, targetAirfield, weapons, ambient, carrier, missionObjective });
+          minimap.update(state, {
+            rangeNm,
+            orient,
+            targetAirfield,
+            weapons,
+            ambient,
+            carrier,
+            missionObjective,
+            ghost: ghostEnabled ? ghostMinimap : null,
+          });
         }
       }
 
@@ -575,7 +617,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       const failBannerActive = missionFailed || Boolean(friendlyFire);
       if (replayInfo) {
         bannerClass = 'hud-banner pause';
-        bannerText = `REPLAY · ${replayInfo.elapsedSec.toFixed(1)}s / ${replayInfo.durationSec.toFixed(1)}s · C Cam · I/Esc Exit`;
+        const pauseTag = replayInfo.paused ? ' [PAUSED]' : '';
+        bannerText = `REPLAY${pauseTag} · ${replayInfo.speed}× · ${replayInfo.elapsedSec.toFixed(1)}s/${replayInfo.durationSec.toFixed(1)}s · Space Pause · ←/→ Scrub · ,/. Speed · I/Esc Exit`;
       } else if (pilotOut && eject) {
         if (eject.phase === 'canopy' || eject.phase === 'rocket') {
           bannerClass = 'hud-banner pause';
@@ -623,6 +666,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         const clInfo = td.onRunway ? ` · ±${td.centerlineErrorM.toFixed(1)}m CL` : '';
         bannerClass = 'hud-banner touchdown';
         bannerText = `${td.grade} · ${td.score}/100 · ${td.fpm} FPM${clInfo}`;
+      } else if (missileCamActive) {
+        bannerClass = 'hud-banner pause';
+        bannerText = 'MISSILE CAM · Tracking AIM-9 (6 to exit)';
       }
       bannerEl.hidden = !bannerText;
       if (bannerText) {

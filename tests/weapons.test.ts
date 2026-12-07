@@ -17,6 +17,7 @@ import {
   deployFlares,
   fireMissile,
   FLARE_COOLDOWN_SEC,
+  getActiveMissileCamTarget,
   getLockedTarget,
   hasTargetLineOfSight,
   MAX_ACTIVE_MISSILES,
@@ -601,5 +602,30 @@ describe('F-16 weapons & missile system', () => {
     resetWeapons(weapons, 'jet');
     expect(airliner.alive).toBe(true);
     expect(weapons.friendlyFirePenalty).toBeNull();
+  });
+
+  test('missile cam tracks launched AIM-9 and lingers briefly on impact before releasing', () => {
+    const weapons = createWeaponState('jet');
+    const jet = airborneJet(0, 500, 0, -220);
+    expect(getActiveMissileCamTarget(weapons)).toBeNull();
+
+    const m = fireMissile(weapons, jet)!;
+    expect(m).not.toBeNull();
+    const inFlight = getActiveMissileCamTarget(weapons);
+    expect(inFlight).not.toBeNull();
+    expect(inFlight?.lingering).toBe(false);
+    expect(inFlight!.camPos.distanceTo(m.position)).toBeGreaterThan(5);
+
+    // Impact ocean/terrain and verify 1.25s post-impact linger then expiry
+    m.position.set(0, -1, -2000);
+    stepWeapons(weapons, jet, DT);
+    const linger = getActiveMissileCamTarget(weapons);
+    expect(linger).not.toBeNull();
+    expect(linger?.lingering).toBe(true);
+
+    for (let i = 0; i < Math.round(1.5 / DT); i++) {
+      stepWeapons(weapons, jet, DT);
+    }
+    expect(getActiveMissileCamTarget(weapons)).toBeNull();
   });
 });

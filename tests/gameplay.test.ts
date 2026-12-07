@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState, stepCarrier } from '../src/carrier';
 import {
@@ -23,16 +23,34 @@ import {
   spawnMissionFlightState,
   stepMission,
 } from '../src/missions';
+import {
+  computeGhostSplitSec,
+  copyOrderedTrailPoints,
+  createGhostRecorder,
+  createTrailRecorder,
+  finalizeGhostTrack,
+  parseMissionGhostsJson,
+  recordGhostFrame,
+  recordTrailPoint,
+  resetGhostRecorder,
+  resetTrail,
+  sampleGhostTrack,
+  TRAIL_MAX_POINTS,
+} from '../src/ghost';
 import { createInitialState, stepPhysics } from '../src/physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from '../src/radio';
 import {
+  advanceReplay,
   clearReplay,
   createReplayRecorder,
   recordReplayFrame,
   REPLAY_MAX_FRAMES,
   sampleReplayState,
+  scrubReplay,
   startReplay,
+  stepReplaySpeed,
   stopReplay,
+  toggleReplayPause,
 } from '../src/replay';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
@@ -401,5 +419,78 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const mRes = stepMission(msn, deckJet, deckJet.position.x, deckJet.position.y, deckJet.position.z, 0.05, []);
     expect(mRes.justFailed).toBe(true);
     expect(msn.failReason).toContain('EJECTION');
+  });
+
+  test('ghost recorder, storage validation, 3D trail ring, and replay speed/scrubbing work reliably', () => {
+    const gRec = createGhostRecorder();
+    const ship = createInitialState(VLY, 'prop');
+    ship.onGround = false;
+    for (let i = 0; i < 25; i++) {
+      ship.position.set(i * 12, 150 + i * 2, -i * 25);
+      ship.airspeedKnots = 90 + i * 3;
+      recordGhostFrame(gRec, ship, 0.2);
+    }
+    const track = finalizeGhostTrack(gRec, 'prop-island-hop', ship, 5.0);
+    expect(track.samples.length).toBeGreaterThanOrEqual(20);
+
+    const outPos = new Vector3();
+    const outQuat = new Quaternion();
+    const midSample = sampleGhostTrack(track, 2.5, outPos, outQuat);
+    expect(midSample.active).toBe(true);
+    expect(outPos.z).toBeLessThan(-200);
+
+    const endSample = sampleGhostTrack(track, 6.0, outPos, outQuat);
+    expect(endSample.active).toBe(false);
+    expect(endSample.finished).toBe(true);
+
+    // Ahead vs behind split delta
+    const samplePos = new Vector3(track.samples[10].x, track.samples[10].y, track.samples[10].z);
+    const aheadDelta = computeGhostSplitSec(track, samplePos, track.samples[10].t - 0.8);
+    expect(aheadDelta).toBeCloseTo(-0.8, 1);
+
+    // Storage validation rejects corrupted or forged entries
+    const badJson = JSON.stringify({
+      __proto__: { evil: true },
+      'non-existent-mission': track,
+      'prop-island-hop': track,
+    });
+    const parsed = parseMissionGhostsJson(badJson);
+    expect(Object.keys(parsed)).toEqual(['prop-island-hop']);
+    expect(Object.keys(parseMissionGhostsJson('{bad'))).toEqual([]);
+    resetGhostRecorder(gRec);
+    expect(gRec.samples.length).toBe(0);
+
+    // 3D speed-colored flight trail ring buffer
+    const trail = createTrailRecorder();
+    for (let i = 0; i < TRAIL_MAX_POINTS + 20; i++) {
+      ship.position.set(i, 200, -i * 5);
+      ship.airspeedKnots = i * 2;
+      recordTrailPoint(trail, ship, 0.2);
+    }
+    expect(trail.count).toBe(TRAIL_MAX_POINTS);
+    const posBuf = new Float32Array(TRAIL_MAX_POINTS * 3);
+    const colBuf = new Float32Array(TRAIL_MAX_POINTS * 3);
+    expect(copyOrderedTrailPoints(trail, posBuf, colBuf)).toBe(TRAIL_MAX_POINTS);
+    resetTrail(trail);
+    expect(trail.count).toBe(0);
+
+    // Replay pause, slow-mo/fast-forward speed, and scrubbing
+    const rec = createReplayRecorder();
+    for (let i = 0; i < 60; i++) {
+      ship.position.set(0, 100, -i * 10);
+      recordReplayFrame(rec, ship, false, 0.4, 0.1);
+    }
+    expect(startReplay(rec)).toBe(true);
+    expect(toggleReplayPause(rec)).toBe(true);
+    const frozenT = advanceReplay(rec, 1.0);
+    expect(frozenT).toBe(0);
+    expect(toggleReplayPause(rec)).toBe(false);
+    expect(stepReplaySpeed(rec, -1)).toBe(0.5);
+    expect(stepReplaySpeed(rec, 1)).toBe(1);
+    expect(stepReplaySpeed(rec, 1)).toBe(2);
+    advanceReplay(rec, 1.0);
+    expect(rec.playbackSec).toBeCloseTo(2.0, 2);
+    scrubReplay(rec, -3.0);
+    expect(rec.playbackSec).toBeGreaterThan(rec.durationSec - 1.5);
   });
 });

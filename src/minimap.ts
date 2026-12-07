@@ -1,6 +1,7 @@
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
 import { ensureCanvasSize } from './gauges';
+import type { GhostTrack } from './ghost';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -48,6 +49,12 @@ interface MinimapViewState {
   ambient?: AmbientState;
   carrier?: CarrierState;
   missionObjective?: MissionObjectiveView | null;
+  ghost?: {
+    active: boolean;
+    x: number;
+    z: number;
+    track?: GhostTrack | null;
+  } | null;
 }
 
 interface MinimapController {
@@ -539,6 +546,43 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
         ctx.textAlign = 'center';
+      }
+
+      const ghost = view.ghost;
+      if (ghost?.track && ghost.track.samples.length > 1) {
+        const samples = ghost.track.samples;
+        const step = Math.max(1, Math.floor(samples.length / 90));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        for (let i = 0; i < samples.length; i += step) {
+          const s = samples[i];
+          const pt = project(s.x, s.z, 0);
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        const last = samples[samples.length - 1];
+        const endPt = project(last.x, last.z, 0);
+        ctx.lineTo(endPt.x, endPt.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      if (ghost?.active) {
+        const gpt = project(ghost.x, ghost.z, 3);
+        if (gpt.inRange) {
+          ctx.beginPath();
+          ctx.arc(gpt.x, gpt.y, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = '#ecfeff';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        } else {
+          drawRimChevron(ctx, gpt.clampedX, gpt.clampedY, gpt.bearingRad, '#22d3ee', 5.0);
+        }
       }
 
       const mObj = view.missionObjective;
