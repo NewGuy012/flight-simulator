@@ -1,5 +1,5 @@
 import { Vector3, Quaternion } from 'three';
-import { AIRCRAFT, isArmedAircraft } from './aircraft';
+import { AIRCRAFT, getAircraftDef, isArmedAircraft } from './aircraft';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
 import {
@@ -115,14 +115,6 @@ import {
   type TargetKind,
   type WeaponEvent,
 } from './weapons';
-
-const TARGET_KILL_CALLOUTS: Record<Exclude<TargetKind, 'carrier'>, string> = {
-  drone: 'Fox-2 splash, target drone down!',
-  bandit: 'Splash one! Aggressor bandit destroyed!',
-  barge: 'Direct hit on naval barge!',
-  frigate: 'Splash warship! Patrol frigate sunk!',
-  radar: 'Shack! Coastal radar site destroyed!',
-};
 import { sampleLocalWind, WEATHER_PRESETS } from './weather';
 import {
   createWorld,
@@ -132,6 +124,14 @@ import {
   type ProjectedScreenPoint,
   type TimeOfDay,
 } from './world';
+
+const TARGET_KILL_CALLOUTS: Record<Exclude<TargetKind, 'carrier'>, string> = {
+  drone: 'Fox-2 splash, target drone down!',
+  bandit: 'Splash one! Aggressor bandit destroyed!',
+  barge: 'Direct hit on naval barge!',
+  frigate: 'Splash warship! Patrol frigate sunk!',
+  radar: 'Shack! Coastal radar site destroyed!',
+};
 
 const FIXED_DT = 1 / 120;
 const MAX_FRAME_DT = 0.05;
@@ -161,11 +161,11 @@ function loadMissionRecords(): Record<string, number> {
   const out = Object.create(null) as Record<string, number>;
   try {
     const raw = localStorage.getItem(MISSION_RECORDS_KEY);
-    if (!raw) return out;
+    if (!raw || raw.length > 16_384) return out;
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
     for (const [k, v] of Object.entries(parsed)) {
-      if (getMissionById(k) !== null && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      if (getMissionById(k) !== null && typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 86_400) {
         out[k] = v;
       }
     }
@@ -212,7 +212,6 @@ function main(): void {
   const replayCarrier = createCarrierState();
   let preReplayCamIdx = 0;
   const localWind = new Vector3();
-  const _unusedStormWind = new Vector3();
   const ghostPos = new Vector3();
   const ghostQuat = new Quaternion();
   const missileCamBuf = { camPos: new Vector3(), lookAt: new Vector3() };
@@ -240,11 +239,7 @@ function main(): void {
   const missionRecords = loadMissionRecords();
   const missionGhosts = loadMissionGhosts();
   let snapNextCamera = true;
-  let prevPadFlaps = false;
-  let prevPadAircraft = false;
-  let prevPadCam = false;
-  let prevPadFlare = false;
-  let prevPadFire = false;
+  let prevPadMask = 0;
   let rafId = 0;
   let disposed = false;
 
@@ -493,138 +488,77 @@ function main(): void {
     );
   }
 
-  bindHudButton('hud-aircraft', () => {
-    audio.unlock();
-    cycleAircraft();
-  });
-  bindHudButton('hud-mission', () => {
-    setMissionModal(!hud.isMissionModalOpen());
-  });
-  bindHudButton('hud-mission-close', () => {
-    setMissionModal(false);
-  });
-  bindHudButton('hud-mission-free', () => {
-    exitToFreeFlight();
-  });
-  bindHudButton('hud-mission-retry', () => {
-    resetFlight();
-  });
-  bindHudButton('hud-mission-exit', () => {
-    exitToFreeFlight();
-  });
-  bindHudButton('hud-mission-replay', () => {
-    resetFlight();
-  });
-  bindHudButton('hud-mission-to-free', () => {
-    exitToFreeFlight();
-  });
-  bindHudButton('hud-mission-next', () => {
-    startNextMission();
-  });
-  bindHudButton('hud-fail-retry', () => {
-    resetFlight();
-  });
-  bindHudButton('hud-fail-to-free', () => {
-    exitToFreeFlight();
-  });
-  bindHudButton('hud-cam', () => {
-    cycleCamera();
-  });
-  bindHudButton('hud-tod', () => {
-    timeIdx = (timeIdx + 1) % TIME_MODES.length;
-  });
-  bindHudButton('hud-sfx', () => {
-    audio.toggleMute();
-  });
-  bindHudButton('hud-gfx', () => {
-    quality = quality === 'simple' ? 'advanced' : 'simple';
-  });
-  bindHudButton('hud-traffic', () => {
-    ambient.enabled = !ambient.enabled;
-  });
-  bindHudButton('hud-smoke', () => {
-    smokeEnabled = !smokeEnabled;
-  });
-  bindHudButton('hud-water', () => {
-    audio.unlock();
-    toggleOrTriggerWaterOps();
-  });
-  bindHudButton('hud-nozzle', () => {
-    if (paused || replay.active || state.crashed || state.pilotless) return;
-    controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
-  });
-  bindHudButton('hud-ghost', () => {
-    ghostEnabled = !ghostEnabled;
-  });
-  bindHudButton('hud-mcam', () => {
-    missileCamEnabled = !missileCamEnabled;
-  });
-  bindHudButton('hud-eject', () => {
-    audio.unlock();
-    triggerEject();
-  });
   function toggleDrillFailure(kind: FailureKind): void {
     audio.unlock();
     const active = triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
     if (active) audio.playCautionChime();
   }
-  bindHudButton('hud-emerg', () => {
-    audio.unlock();
-    emergPanelOpen = !emergPanelOpen;
-  });
-  bindHudButton('hud-emerg-close', () => {
-    emergPanelOpen = false;
-  });
-  bindHudButton('hud-fire-bottle', () => {
-    audio.unlock();
-    const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
-    if (res === 'extinguished') {
-      audio.playFireBottle();
-    } else if (res === 'throttle-high') {
-      audio.playCautionChime();
-    }
-  });
-  bindHudButton('hud-fail-birds', () => {
-    audio.unlock();
-    failures.randomEnabled = !failures.randomEnabled;
-    if (failures.randomEnabled) {
-      ambient.enabled = true;
-    }
-  });
-  bindHudButton('hud-fail-engout', () => toggleDrillFailure('engineOut'));
-  bindHudButton('hud-fail-fire', () => toggleDrillFailure('engineFire'));
-  bindHudButton('hud-fail-gear', () => toggleDrillFailure('gearJam'));
-  bindHudButton('hud-fail-flaps', () => toggleDrillFailure('flapJam'));
-  bindHudButton('hud-fail-hyd', () => toggleDrillFailure('hydraulicsDegraded'));
-  bindHudButton('hud-fail-clear', () => {
-    resetFailures(failures, { randomEnabled: false });
-    pendingFailureEvents.push({ type: 'cleared', message: 'All emergency failures cleared.' });
-  });
-  bindHudButton('hud-help-btn', () => {
-    hud.toggleHelp();
-  });
-  bindHudButton('hud-flares', () => {
-    audio.unlock();
-    triggerDeployFlares();
-  });
-  bindHudButton('hud-target-mode', (e) => {
-    if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
-    if (e.shiftKey) {
-      clearTargetDesignation(weapons);
-    } else {
-      cycleTarget(weapons, state);
-    }
-  });
-  bindHudButton('hud-turret-mode', () => {
-    if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
-    toggleTurretMode(weapons);
-  });
-  bindHudButton('hud-minimap-orient', () => {
-    minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading';
-  });
-  bindHudButton('hud-minimap-zoom', () => {
-    minimapRangeIdx = (minimapRangeIdx + 1) % MINIMAP_RANGES_NM.length;
-  });
+
+  for (const [id, onClick] of [
+    ['hud-aircraft', () => { audio.unlock(); cycleAircraft(); }],
+    ['hud-mission', () => setMissionModal(!hud.isMissionModalOpen())],
+    ['hud-mission-close', () => setMissionModal(false)],
+    ['hud-mission-free', exitToFreeFlight],
+    ['hud-mission-retry', resetFlight],
+    ['hud-mission-exit', exitToFreeFlight],
+    ['hud-mission-replay', resetFlight],
+    ['hud-mission-to-free', exitToFreeFlight],
+    ['hud-mission-next', startNextMission],
+    ['hud-fail-retry', resetFlight],
+    ['hud-fail-to-free', exitToFreeFlight],
+    ['hud-cam', cycleCamera],
+    ['hud-tod', () => { timeIdx = (timeIdx + 1) % TIME_MODES.length; }],
+    ['hud-sfx', () => audio.toggleMute()],
+    ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
+    ['hud-traffic', () => { ambient.enabled = !ambient.enabled; }],
+    ['hud-smoke', () => { smokeEnabled = !smokeEnabled; }],
+    ['hud-water', () => { audio.unlock(); toggleOrTriggerWaterOps(); }],
+    ['hud-nozzle', () => {
+      if (!paused && !replay.active && !state.crashed && !state.pilotless) {
+        controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
+      }
+    }],
+    ['hud-ghost', () => { ghostEnabled = !ghostEnabled; }],
+    ['hud-mcam', () => { missileCamEnabled = !missileCamEnabled; }],
+    ['hud-eject', () => { audio.unlock(); triggerEject(); }],
+    ['hud-emerg', () => { audio.unlock(); emergPanelOpen = !emergPanelOpen; }],
+    ['hud-emerg-close', () => { emergPanelOpen = false; }],
+    ['hud-fire-bottle', () => {
+      audio.unlock();
+      const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
+      if (res === 'extinguished') audio.playFireBottle();
+      else if (res === 'throttle-high') audio.playCautionChime();
+    }],
+    ['hud-fail-birds', () => {
+      audio.unlock();
+      failures.randomEnabled = !failures.randomEnabled;
+      if (failures.randomEnabled) ambient.enabled = true;
+    }],
+    ['hud-fail-engout', () => toggleDrillFailure('engineOut')],
+    ['hud-fail-fire', () => toggleDrillFailure('engineFire')],
+    ['hud-fail-gear', () => toggleDrillFailure('gearJam')],
+    ['hud-fail-flaps', () => toggleDrillFailure('flapJam')],
+    ['hud-fail-hyd', () => toggleDrillFailure('hydraulicsDegraded')],
+    ['hud-fail-clear', () => {
+      resetFailures(failures, { randomEnabled: false });
+      pendingFailureEvents.push({ type: 'cleared', message: 'All emergency failures cleared.' });
+    }],
+    ['hud-help-btn', () => hud.toggleHelp()],
+    ['hud-flares', () => { audio.unlock(); triggerDeployFlares(); }],
+    ['hud-target-mode', (e: MouseEvent) => {
+      if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+      if (e.shiftKey) clearTargetDesignation(weapons);
+      else cycleTarget(weapons, state);
+    }],
+    ['hud-turret-mode', () => {
+      if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+      toggleTurretMode(weapons);
+    }],
+    ['hud-minimap-orient', () => { minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading'; }],
+    ['hud-minimap-zoom', () => { minimapRangeIdx = (minimapRangeIdx + 1) % MINIMAP_RANGES_NM.length; }],
+  ] as readonly [string, (e: MouseEvent) => void][]) {
+    bindHudButton(id, onClick);
+  }
 
   function cleanup(): void {
     if (disposed) return;
@@ -674,6 +608,14 @@ function main(): void {
           stepReplaySpeed(replay, 1);
           return;
         }
+      }
+
+      if (hud.isMissionModalOpen()) {
+        if (e.code === 'Escape' || e.code === 'KeyO') {
+          setMissionModal(false);
+          if (e.ctrlKey) e.preventDefault();
+        }
+        return;
       }
 
       let handled = true;
@@ -754,9 +696,12 @@ function main(): void {
         case 'KeyT':
           timeIdx = (timeIdx + 1) % TIME_MODES.length;
           break;
-        case 'KeyV':
+        case 'KeyV': {
           windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
+          if (WEATHER_PRESETS[windIdx]?.hasStormCell) storm.active = true;
+          else resetStormCell(storm, false);
           break;
+        }
         case 'KeyU':
           ambient.enabled = !ambient.enabled;
           break;
@@ -779,10 +724,9 @@ function main(): void {
           controller.resetTrim();
           break;
         case 'KeyP':
-          if (!hud.isMissionModalOpen() && !replay.active) paused = !paused;
+          if (!replay.active) paused = !paused;
           break;
         case 'KeyI':
-          if (hud.isMissionModalOpen()) break;
           if (replay.active) {
             exitReplay(true);
           } else if (startReplay(replay)) {
@@ -796,13 +740,11 @@ function main(): void {
           break;
         case 'KeyO':
           if (replay.active) exitReplay(false);
-          setMissionModal(!hud.isMissionModalOpen());
+          setMissionModal(true);
           break;
         case 'Escape':
           if (replay.active) {
             exitReplay(true);
-          } else if (hud.isMissionModalOpen()) {
-            setMissionModal(false);
           } else if (emergPanelOpen) {
             emergPanelOpen = false;
           } else {
@@ -852,33 +794,22 @@ function main(): void {
       }
     }
     if (!pad) {
-      prevPadFlaps = false;
-      prevPadAircraft = false;
-      prevPadCam = false;
-      prevPadFlare = false;
-      prevPadFire = false;
+      prevPadMask = 0;
       return undefined;
     }
 
-    const padFlaps = Boolean(pad.buttons[1]?.pressed);
-    if (padFlaps && !prevPadFlaps) controller.toggleFlaps();
-    prevPadFlaps = padFlaps;
-
-    const padAircraft = Boolean(pad.buttons[2]?.pressed);
-    if (padAircraft && !prevPadAircraft) cycleAircraft();
-    prevPadAircraft = padAircraft;
-
-    const padCam = Boolean(pad.buttons[3]?.pressed);
-    if (padCam && !prevPadCam) cycleCamera();
-    prevPadCam = padCam;
-
-    const padFlare = Boolean(pad.buttons[4]?.pressed);
-    if (padFlare && !prevPadFlare) triggerDeployFlares();
-    prevPadFlare = padFlare;
-
-    const padFire = Boolean(pad.buttons[5]?.pressed);
-    if (padFire && !prevPadFire) triggerFireMissile();
-    prevPadFire = padFire;
+    for (const [btnIdx, onPress] of [
+      [1, () => controller.toggleFlaps()],
+      [2, cycleAircraft],
+      [3, cycleCamera],
+      [4, triggerDeployFlares],
+      [5, triggerFireMissile],
+    ] as const) {
+      const bit = 1 << btnIdx;
+      const down = Boolean(pad.buttons[btnIdx]?.pressed);
+      if (down && (prevPadMask & bit) === 0) onPress();
+      prevPadMask = down ? prevPadMask | bit : prevPadMask & ~bit;
+    }
 
     return {
       roll: deadzone(pad.axes[0] ?? 0),
@@ -1110,7 +1041,7 @@ function main(): void {
           sayRadio(
             'low-fuel',
             'WARN',
-            isArmedAircraft(state.aircraftId)
+            getAircraftDef(state.aircraftId).canAerialRefuel
               ? 'Bingo fuel! Land at VLY/RDG/CVN or rendezvous with TEXACO-1 at 4,800 ft!'
               : 'Low fuel warning! Land at Valley Intl or Ridge Strip to refuel!',
             10000,
@@ -1299,7 +1230,7 @@ function main(): void {
     }
 
     const activeDt = paused ? 0 : frameDt;
-    const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec, _unusedStormWind);
+    const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec);
     world.update(renderState, cameraMode, activeDt, {
       input: replay.active ? undefined : controller.input,
       timeOfDay,

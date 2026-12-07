@@ -7,16 +7,23 @@ import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { getFuelColor, type RefuelState } from './refuel';
 import { AIRFIELDS, type AirfieldDef } from './terrain';
-import type { TargetKind, WeaponSystemState } from './weapons';
+import { TARGET_COLORS, type WeaponSystemState } from './weapons';
 
-const RADAR_TARGET_COLOR: Record<TargetKind, string> = {
-  drone: '#fb923c',
-  bandit: '#f43f5e',
-  barge: '#38bdf8',
-  frigate: '#60a5fa',
-  radar: '#eab308',
-  carrier: '#f87171',
-};
+function drawFuelBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  frac: number,
+  color: string,
+  bg: string,
+): void {
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y + 1, Math.round((w - 2) * frac), h - 2);
+}
 
 export interface CockpitWaypointInfo {
   label: string;
@@ -165,7 +172,7 @@ function drawAnalogAttitudeGyro(
   ctx.clip();
 
   ctx.translate(cx, cy);
-  ctx.rotate((-rollDeg * Math.PI) / 180);
+  ctx.rotate(-rollDeg * DEG2RAD);
   const pitchOffset = clamp(pitchDeg * 0.9, -r * 0.55, r * 0.55);
   ctx.translate(0, pitchOffset);
 
@@ -291,7 +298,7 @@ function drawMiniRadar(
       if (!t.alive || t.kind === 'carrier') continue;
       const [tx, ty] = projectPt(t.position.x, t.position.z);
       const locked = t.id === weapons.lockedTargetId;
-      ctx.fillStyle = locked ? '#ef4444' : RADAR_TARGET_COLOR[t.kind];
+      ctx.fillStyle = locked ? '#ef4444' : TARGET_COLORS[t.kind];
       ctx.beginPath();
       ctx.arc(tx, ty, locked ? 4 : 2.6, 0, Math.PI * 2);
       ctx.fill();
@@ -521,7 +528,7 @@ export function createPropCockpit(): CockpitInterior {
       drawDialBezel(ctx, cols[1], rows[1], r);
       ctx.save();
       ctx.translate(cols[1], rows[1]);
-      ctx.rotate((-state.headingDeg * Math.PI) / 180);
+      ctx.rotate(-state.headingDeg * DEG2RAD);
       drawDialTicks(ctx, 0, 0, r - 3, 12, -Math.PI / 2, Math.PI * 2);
       ctx.fillStyle = '#f8fafc';
       ctx.font = '700 8px ui-monospace, monospace';
@@ -563,10 +570,7 @@ export function createPropCockpit(): CockpitInterior {
       ctx.font = '700 8.5px ui-monospace, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`FUEL ${Math.round(propFuelFrac * 100)}%`, 248, 93);
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(248, 99, 58, 7);
-      ctx.fillStyle = propFuelColor;
-      ctx.fillRect(249, 100, Math.round(56 * propFuelFrac), 5);
+      drawFuelBar(ctx, 248, 99, 58, 7, propFuelFrac, propFuelColor, '#09090b');
       ctx.fillStyle = '#ef4444';
       ctx.fillText('COM 118.4', 248, 120);
       ctx.fillStyle = '#f59e0b';
@@ -771,7 +775,7 @@ export function createJetCockpit(): CockpitInterior {
 
         hCtx.save();
         hCtx.translate(128, 128);
-        hCtx.rotate((-state.rollDeg * Math.PI) / 180);
+        hCtx.rotate(-state.rollDeg * DEG2RAD);
         hCtx.translate(0, clamp(state.pitchDeg * 2.2, -90, 90));
         hCtx.strokeStyle = 'rgba(74, 222, 128, 0.92)';
         hCtx.lineWidth = 2;
@@ -1055,8 +1059,10 @@ export function createVtolCockpit(): CockpitInterior {
   return {
     group,
     update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
+      if (!group.visible) return;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
-      if (simpleGraphics && nowMs - lastDrawMs < 55) return;
+      const intervalMs = simpleGraphics ? 42 : 16;
+      if (nowMs - lastDrawMs < intervalMs) return;
       lastDrawMs = nowMs;
 
       const nozDeg = Math.round(state.nozzleDeg ?? 0);
@@ -1187,10 +1193,7 @@ export function createVtolCockpit(): CockpitInterior {
         pCtx.fillText(`FLARES: ${weapons?.flaresRemaining ?? 12}`, 184, 100);
         pCtx.fillStyle = vtolFuelCol;
         pCtx.fillText(`FUEL: ${Math.round(vtolFuelFrac * 100)}%`, 184, 126);
-        pCtx.fillStyle = '#0f172a';
-        pCtx.fillRect(184, 134, 122, 8);
-        pCtx.fillStyle = vtolFuelCol;
-        pCtx.fillRect(185, 135, Math.round(120 * vtolFuelFrac), 6);
+        drawFuelBar(pCtx, 184, 134, 122, 8, vtolFuelFrac, vtolFuelCol, '#0f172a');
         pCtx.fillStyle = weapons?.lockedTargetId ? '#f87171' : '#4ade80';
         pCtx.fillText(weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN', 184, 164);
         pCtx.fillStyle = '#cbd5e1';

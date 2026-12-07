@@ -14,18 +14,9 @@ import {
   getLockedTarget,
   SEEKER_CONE_DEG,
   SEEKER_MAX_RANGE_M,
-  type TargetKind,
+  TARGET_COLORS,
   type WeaponSystemState,
 } from './weapons';
-
-const TARGET_MINIMAP_COLOR: Record<TargetKind, string> = {
-  drone: '#fb923c',
-  bandit: '#f43f5e',
-  barge: '#38bdf8',
-  frigate: '#60a5fa',
-  radar: '#eab308',
-  carrier: '#f87171',
-};
 
 export type MinimapOrient = 'heading' | 'north';
 
@@ -418,7 +409,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             ? '#f87171'
             : isLocked
               ? '#fbbf24'
-              : TARGET_MINIMAP_COLOR[t.kind];
+              : TARGET_COLORS[t.kind];
 
           if (!pt.inRange) {
             if (isDesignated || isLocked) {
@@ -471,36 +462,23 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
 
-        for (const m of weapons.missiles) {
-          if (!m.active) continue;
-          const pt = project(m.position.x, m.position.z, 2);
-          if (!pt.inRange) continue;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = '#fde047';
-          ctx.fill();
+        for (const [items, radius, color] of [
+          [weapons.missiles, 2.2, '#fde047'],
+          [weapons.playerBullets, 1.5, '#67e8f9'],
+          [weapons.flares, 1.5, '#fef08a'],
+        ] as const) {
+          ctx.fillStyle = color;
+          for (const item of items) {
+            if (!item.active) continue;
+            const pt = project(item.position.x, item.position.z, 2);
+            if (!pt.inRange) continue;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
-        for (const b of weapons.playerBullets) {
-          if (!b.active) continue;
-          const pt = project(b.position.x, b.position.z, 2);
-          if (!pt.inRange) continue;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
-          ctx.fillStyle = '#67e8f9';
-          ctx.fill();
-        }
-
-        for (const f of weapons.flares) {
-          if (!f.active) continue;
-          const pt = project(f.position.x, f.position.z, 2);
-          if (!pt.inRange) continue;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
-          ctx.fillStyle = '#fef08a';
-          ctx.fill();
-        }
-
+        ctx.fillStyle = '#ef4444';
         for (const em of weapons.enemyMissiles) {
           if (!em.active) continue;
           const pt = project(em.position.x, em.position.z, 2);
@@ -510,7 +488,6 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 3.0, 0, Math.PI * 2);
-          ctx.fillStyle = '#ef4444';
           ctx.fill();
         }
       }

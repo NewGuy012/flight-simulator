@@ -7,7 +7,7 @@ import { getActiveFailureLabels, hasActiveFailure, type FailureState } from './f
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
-import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
+import { clamp, computeBearingDeg, createRng, formatHeadingDeg, NM_TO_METERS, RAD2DEG, wrapDeltaDeg } from './math';
 import {
   createMinimap,
   DEFAULT_MINIMAP_RANGE_IDX,
@@ -264,9 +264,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const helpEl = getEl('hud-help');
   const rainCanvasEl = getEl<HTMLCanvasElement>('hud-rain-canvas');
 
+  const hudRand = createRng(909);
   const rainDrops = Array.from({ length: 44 }, (_, i) => ({
-    x: ((Math.sin(i * 17.13) * 43758.54) % 1 + 1) % 1,
-    y: ((Math.sin(i * 61.91) * 43758.54) % 1 + 1) % 1,
+    x: hudRand(),
+    y: hudRand(),
     speed: 0.75 + (i % 5) * 0.22,
     len: 14 + (i % 4) * 7,
   }));
@@ -383,7 +384,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
       const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
-      const rel = ((rwyBrg - state.headingDeg + 540) % 360) - 180;
+      const rel = wrapDeltaDeg(state.headingDeg, rwyBrg);
       const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
       const ils = computeIlsGuidance(state, targetAirfield);
       rwyEl.textContent = `${targetAirfield.id} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${rwyDistNm.toFixed(1)} NM`;
@@ -480,13 +481,17 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       emergPanelEl.hidden = !emergPanelOpen;
       if (emergPanelOpen && failures) {
-        failBirdsBtnEl.textContent = failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF';
-        failBirdsBtnEl.className = failures.randomEnabled ? 'hud-btn compact on' : 'hud-btn compact muted';
-        failEngOutBtnEl.className = failures.engineOut ? 'hud-btn compact empty' : 'hud-btn compact muted';
-        failFireBtnEl.className = failures.engineFire ? 'hud-btn compact jet' : 'hud-btn compact muted';
-        failGearBtnEl.className = failures.gearJam ? 'hud-btn compact empty' : 'hud-btn compact muted';
-        failFlapsBtnEl.className = failures.flapJam ? 'hud-btn compact empty' : 'hud-btn compact muted';
-        failHydBtnEl.className = failures.hydraulicsDegraded ? 'hud-btn compact empty' : 'hud-btn compact muted';
+        for (const [el, label, active, activeClass] of [
+          [failBirdsBtnEl, failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF', failures.randomEnabled, 'on'],
+          [failEngOutBtnEl, undefined, failures.engineOut, 'empty'],
+          [failFireBtnEl, undefined, failures.engineFire, 'jet'],
+          [failGearBtnEl, undefined, failures.gearJam, 'empty'],
+          [failFlapsBtnEl, undefined, failures.flapJam, 'empty'],
+          [failHydBtnEl, undefined, failures.hydraulicsDegraded, 'empty'],
+        ] as const) {
+          if (label) el.textContent = label;
+          el.className = `hud-btn compact ${active ? activeClass : 'muted'}`;
+        }
       }
 
       const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;

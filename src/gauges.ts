@@ -1,5 +1,5 @@
 import { getAircraftDef, isJetClass } from './aircraft';
-import { clamp, formatHeadingDeg, normalizeDeg } from './math';
+import { clamp, DEG2RAD, formatHeadingDeg, normalizeDeg } from './math';
 import type { FlightState } from './physics';
 import { getFuelColor, type RefuelMode } from './refuel';
 import type { IlsGuidance } from './hud';
@@ -207,7 +207,7 @@ export function createMsfsGauges(
 
     // Rotating compass ticks & cardinal labels
     for (let deg = 0; deg < 360; deg += 5) {
-      const a = ((deg - hdgDeg) * Math.PI) / 180;
+      const a = (deg - hdgDeg) * DEG2RAD;
       const sinA = Math.sin(a);
       const cosA = Math.cos(a);
       const isMajor = deg % 30 === 0;
@@ -239,7 +239,7 @@ export function createMsfsGauges(
     }
 
     // Magenta waypoint / course bug on outer compass rim
-    const wpAngle = ((waypoint.bearingDeg - hdgDeg) * Math.PI) / 180;
+    const wpAngle = (waypoint.bearingDeg - hdgDeg) * DEG2RAD;
     const bx = cx + Math.sin(wpAngle) * (r + 1);
     const by = cy - Math.cos(wpAngle) * (r + 1);
     ctx.save();
@@ -561,39 +561,24 @@ export function createMsfsGauges(
     const flpX = 18;
     const barTop = 24;
     const barH = 82;
-    if (acDef.vtolMaxNozzleDeg > 0) {
-      const nozDeg = Math.round(state.nozzleDeg ?? 0);
-      drawVerticalBarFrame(
-        ctx,
-        flpX,
-        barTop,
-        10,
-        barH,
-        h,
-        'NOZ',
-        `${nozDeg}°`,
-        nozDeg > 15 ? '#67e8f9' : '#94a3b8',
-      );
-      const nozFrac = clamp(nozDeg / acDef.vtolMaxNozzleDeg, 0, 1);
-      const nozPosY = barTop + 5 + nozFrac * (barH - 10);
-      ctx.fillStyle = nozDeg > 15 ? '#67e8f9' : '#4ade80';
-      ctx.fillRect(flpX - 2, nozPosY - 2, 14, 4);
-    } else {
-      drawVerticalBarFrame(
-        ctx,
-        flpX,
-        barTop,
-        10,
-        barH,
-        h,
-        'FLAPS',
-        `${Math.round(state.flaps * 30)}°`,
-        state.flaps > 0.5 ? '#fbbf24' : '#94a3b8',
-      );
-      const flapPosY = barTop + 5 + clamp(state.flaps, 0, 1) * (barH - 10);
-      ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#4ade80';
-      ctx.fillRect(flpX - 2, flapPosY - 2, 14, 4);
-    }
+    const hasNoz = acDef.vtolMaxNozzleDeg > 0;
+    const nozDeg = Math.round(state.nozzleDeg ?? 0);
+    const barActive = hasNoz ? nozDeg > 15 : state.flaps > 0.5;
+    const barColor = hasNoz ? (barActive ? '#67e8f9' : '#4ade80') : barActive ? '#fbbf24' : '#4ade80';
+    drawVerticalBarFrame(
+      ctx,
+      flpX,
+      barTop,
+      10,
+      barH,
+      h,
+      hasNoz ? 'NOZ' : 'FLAPS',
+      hasNoz ? `${nozDeg}°` : `${Math.round(state.flaps * 30)}°`,
+      barActive ? (hasNoz ? '#67e8f9' : '#fbbf24') : '#94a3b8',
+    );
+    const barFrac = clamp(hasNoz ? nozDeg / acDef.vtolMaxNozzleDeg : state.flaps, 0, 1);
+    ctx.fillStyle = barColor;
+    ctx.fillRect(flpX - 2, barTop + 5 + barFrac * (barH - 10) - 2, 14, 4);
 
     // 2. TRIM slim vertical center-zero bar
     const trmX = 58;

@@ -132,7 +132,8 @@ body.gfx-advanced .panel {
   background: rgba(251, 191, 36, 0.14);
 }
 
-.hud-btn.empty {
+.hud-btn.empty,
+.pill.empty {
   color: var(--red);
   border-color: rgba(248, 113, 113, 0.55);
   background: rgba(248, 113, 113, 0.14);
@@ -332,17 +333,12 @@ body.gfx-advanced .panel {
   border-color: var(--cyan);
 }
 
-.pill.armed {
+.pill.armed,
+.pill.formation {
   color: #0b121c;
   font-weight: 700;
   background: var(--green);
   border-color: var(--green);
-}
-
-.pill.empty {
-  color: var(--red);
-  border-color: rgba(248, 113, 113, 0.55);
-  background: rgba(248, 113, 113, 0.14);
 }
 
 .pill.advisory {
@@ -352,11 +348,14 @@ body.gfx-advanced .panel {
   font-weight: 700;
 }
 
-.pill.formation {
-  color: #0b121c;
-  font-weight: 700;
-  background: var(--green);
-  border-color: var(--green);
+@keyframes rwr-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 .pill.caution {
@@ -904,9 +903,6 @@ body.gfx-advanced .panel {
 }
 
 @media (max-width: 720px) {
-  .mission-cols {
-    grid-template-columns: 1fr;
-  }
   .hud-compass {
     top: 84px;
     left: 10px;
