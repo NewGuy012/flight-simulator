@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { getAircraftDef, type AircraftId } from './aircraft';
+import { getAircraftDef, isArmedAircraft, type AircraftId } from './aircraft';
 import type { AmbientState, TrafficAircraft } from './ambient';
 import {
   CARRIER_DECK_Y,
@@ -14,7 +14,7 @@ import {
   provokeCarrier,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, distPointToSegmentSq, GRAVITY, wrapAngleRad } from './math';
+import { clamp, compactActive, DEG2RAD, distPointToSegmentSq, GRAVITY, wrapAngleRad } from './math';
 import { crashAircraft, type FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
@@ -76,7 +76,7 @@ const TURRET_MIN_PITCH_GND = -1 * DEG2RAD;
 const TURRET_MAX_PITCH = 78 * DEG2RAD;
 const TURRET_CARRIER_HITS_PER_HP = 10;
 
-export type TurretMode = 'manual' | 'auto';
+type TurretMode = 'manual' | 'auto';
 
 export const SEEKER_MAX_RANGE_M = 6500;
 export const SEEKER_CONE_DEG = 12;
@@ -90,6 +90,15 @@ const PROVOKE_CONE_COS = Math.cos(22 * DEG2RAD);
 const PROVOKE_MAX_RANGE_M = 4800;
 
 export type TargetKind = 'drone' | 'bandit' | 'barge' | 'frigate' | 'radar' | 'carrier';
+
+export const TARGET_COLORS: Record<TargetKind, string> = {
+  drone: '#fb923c',
+  bandit: '#f43f5e',
+  barge: '#38bdf8',
+  frigate: '#60a5fa',
+  radar: '#eab308',
+  carrier: '#f87171',
+};
 
 const TARGET_RESPAWN_SEC: Record<TargetKind, number> = {
   drone: 10,
@@ -152,7 +161,7 @@ export interface TracerRound {
   active: boolean;
 }
 
-export interface FlareEntity {
+interface FlareEntity {
   readonly id: number;
   readonly position: Vector3;
   readonly velocity: Vector3;
@@ -232,7 +241,7 @@ export interface WeaponSystemState {
   missileCamLingerSec: number;
 }
 
-export interface MissileCamView {
+interface MissileCamView {
   readonly active: boolean;
   readonly lingering: boolean;
   readonly camPos: Vector3;
@@ -262,508 +271,110 @@ interface TargetSpec {
   hitRadius: number;
 }
 
+const drone = (
+  id: string,
+  centerX: number,
+  centerZ: number,
+  baseY: number,
+  radiusX: number,
+  radiusZ: number,
+  angularSpeed: number,
+  phase: number,
+): TargetSpec => ({ id, kind: 'drone', centerX, centerZ, baseY, radiusX, radiusZ, angularSpeed, phase, hitRadius: 15 });
+
+const bandit = (
+  id: string,
+  trackType: 'ellipse' | 'figure8',
+  centerX: number,
+  centerZ: number,
+  baseY: number,
+  radiusX: number,
+  radiusZ: number,
+  angularSpeed: number,
+  phase: number,
+): TargetSpec => ({
+  id,
+  kind: 'bandit',
+  trackType,
+  centerX,
+  centerZ,
+  baseY,
+  altAmp: 65,
+  radiusX,
+  radiusZ,
+  angularSpeed,
+  phase,
+  hitRadius: 16,
+});
+
+const ship =
+  (kind: 'barge' | 'frigate', hitRadius: number) =>
+  (
+    id: string,
+    centerX: number,
+    centerZ: number,
+    radiusX: number,
+    radiusZ: number,
+    angularSpeed: number,
+    phase: number,
+  ): TargetSpec => ({ id, kind, centerX, centerZ, baseY: 0, radiusX, radiusZ, angularSpeed, phase, hitRadius });
+
+const barge = ship('barge', 19);
+const frigate = ship('frigate', 24);
+
+const radar = (
+  id: string,
+  centerX: number,
+  centerZ: number,
+  angularSpeed: number,
+  phase: number,
+): TargetSpec => ({ id, kind: 'radar', centerX, centerZ, baseY: 0, radiusX: 0, radiusZ: 0, angularSpeed, phase, hitRadius: 18 });
+
 const TARGET_SPECS: readonly TargetSpec[] = [
-  // Twelve aerial target drones patrolling Valley Bay, Strait, Ridge, and outer corridors
-  {
-    id: 'drone-1',
-    kind: 'drone',
-    centerX: 0,
-    centerZ: -2250,
-    baseY: 460,
-    radiusX: 720,
-    radiusZ: 480,
-    angularSpeed: 0.075,
-    phase: 0.4,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-2',
-    kind: 'drone',
-    centerX: 1200,
-    centerZ: -1150,
-    baseY: 610,
-    radiusX: 620,
-    radiusZ: 520,
-    angularSpeed: -0.082,
-    phase: 2.1,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-3',
-    kind: 'drone',
-    centerX: 2150,
-    centerZ: -2450,
-    baseY: 730,
-    radiusX: 680,
-    radiusZ: 520,
-    angularSpeed: 0.078,
-    phase: 4.0,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-4',
-    kind: 'drone',
-    centerX: -1850,
-    centerZ: -700,
-    baseY: 540,
-    radiusX: 580,
-    radiusZ: 650,
-    angularSpeed: 0.085,
-    phase: 1.1,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-5',
-    kind: 'drone',
-    centerX: -350,
-    centerZ: 2050,
-    baseY: 500,
-    radiusX: 760,
-    radiusZ: 480,
-    angularSpeed: -0.076,
-    phase: 2.7,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-6',
-    kind: 'drone',
-    centerX: 3350,
-    centerZ: -1350,
-    baseY: 840,
-    radiusX: 620,
-    radiusZ: 560,
-    angularSpeed: 0.088,
-    phase: 0.9,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-7',
-    kind: 'drone',
-    centerX: 750,
-    centerZ: 950,
-    baseY: 1050,
-    radiusX: 880,
-    radiusZ: 620,
-    angularSpeed: 0.095,
-    phase: 4.9,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-8',
-    kind: 'drone',
-    centerX: -1350,
-    centerZ: -3350,
-    baseY: 680,
-    radiusX: 750,
-    radiusZ: 520,
-    angularSpeed: -0.08,
-    phase: 3.3,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-9',
-    kind: 'drone',
-    centerX: 900,
-    centerZ: 1750,
-    baseY: 520,
-    radiusX: 620,
-    radiusZ: 460,
-    angularSpeed: 0.082,
-    phase: 1.4,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-10',
-    kind: 'drone',
-    centerX: -2600,
-    centerZ: -2200,
-    baseY: 640,
-    radiusX: 680,
-    radiusZ: 540,
-    angularSpeed: -0.079,
-    phase: 2.5,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-11',
-    kind: 'drone',
-    centerX: 3200,
-    centerZ: -3200,
-    baseY: 760,
-    radiusX: 640,
-    radiusZ: 520,
-    angularSpeed: 0.084,
-    phase: 0.7,
-    hitRadius: 15,
-  },
-  {
-    id: 'drone-12',
-    kind: 'drone',
-    centerX: -1800,
-    centerZ: 2500,
-    baseY: 580,
-    radiusX: 700,
-    radiusZ: 500,
-    angularSpeed: -0.077,
-    phase: 3.9,
-    hitRadius: 15,
-  },
+  drone('drone-1', 0, -2250, 460, 720, 480, 0.075, 0.4),
+  drone('drone-2', 1200, -1150, 610, 620, 520, -0.082, 2.1),
+  drone('drone-3', 2150, -2450, 730, 680, 520, 0.078, 4.0),
+  drone('drone-4', -1850, -700, 540, 580, 650, 0.085, 1.1),
+  drone('drone-5', -350, 2050, 500, 760, 480, -0.076, 2.7),
+  drone('drone-6', 3350, -1350, 840, 620, 560, 0.088, 0.9),
+  drone('drone-7', 750, 950, 1050, 880, 620, 0.095, 4.9),
+  drone('drone-8', -1350, -3350, 680, 750, 520, -0.08, 3.3),
+  drone('drone-9', 900, 1750, 520, 620, 460, 0.082, 1.4),
+  drone('drone-10', -2600, -2200, 640, 680, 540, -0.079, 2.5),
+  drone('drone-11', 3200, -3200, 760, 640, 520, 0.084, 0.7),
+  drone('drone-12', -1800, 2500, 580, 700, 500, -0.077, 3.9),
 
-  // Six high-speed aggressor bandit fighter targets
-  {
-    id: 'bandit-1',
-    kind: 'bandit',
-    trackType: 'figure8',
-    centerX: 100,
-    centerZ: -2100,
-    baseY: 980,
-    altAmp: 65,
-    radiusX: 1350,
-    radiusZ: 820,
-    angularSpeed: 0.11,
-    phase: 0.5,
-    hitRadius: 16,
-  },
-  {
-    id: 'bandit-2',
-    kind: 'bandit',
-    trackType: 'ellipse',
-    centerX: 1450,
-    centerZ: -950,
-    baseY: 880,
-    altAmp: 65,
-    radiusX: 1150,
-    radiusZ: 900,
-    angularSpeed: -0.115,
-    phase: 1.9,
-    hitRadius: 16,
-  },
-  {
-    id: 'bandit-3',
-    kind: 'bandit',
-    trackType: 'figure8',
-    centerX: 2500,
-    centerZ: -2250,
-    baseY: 1120,
-    altAmp: 65,
-    radiusX: 1200,
-    radiusZ: 850,
-    angularSpeed: 0.105,
-    phase: 3.2,
-    hitRadius: 16,
-  },
-  {
-    id: 'bandit-4',
-    kind: 'bandit',
-    trackType: 'ellipse',
-    centerX: -2300,
-    centerZ: 150,
-    baseY: 920,
-    altAmp: 65,
-    radiusX: 1100,
-    radiusZ: 1050,
-    angularSpeed: 0.112,
-    phase: 4.5,
-    hitRadius: 16,
-  },
-  {
-    id: 'bandit-5',
-    kind: 'bandit',
-    trackType: 'figure8',
-    centerX: -200,
-    centerZ: 2250,
-    baseY: 860,
-    altAmp: 65,
-    radiusX: 1400,
-    radiusZ: 800,
-    angularSpeed: -0.108,
-    phase: 2.8,
-    hitRadius: 16,
-  },
-  {
-    id: 'bandit-6',
-    kind: 'bandit',
-    trackType: 'ellipse',
-    centerX: 450,
-    centerZ: -350,
-    baseY: 1320,
-    altAmp: 65,
-    radiusX: 1550,
-    radiusZ: 1150,
-    angularSpeed: 0.098,
-    phase: 5.4,
-    hitRadius: 16,
-  },
+  bandit('bandit-1', 'figure8', 100, -2100, 980, 1350, 820, 0.11, 0.5),
+  bandit('bandit-2', 'ellipse', 1450, -950, 880, 1150, 900, -0.115, 1.9),
+  bandit('bandit-3', 'figure8', 2500, -2250, 1120, 1200, 850, 0.105, 3.2),
+  bandit('bandit-4', 'ellipse', -2300, 150, 920, 1100, 1050, 0.112, 4.5),
+  bandit('bandit-5', 'figure8', -200, 2250, 860, 1400, 800, -0.108, 2.8),
+  bandit('bandit-6', 'ellipse', 450, -350, 1320, 1550, 1150, 0.098, 5.4),
 
-  // Ten naval target barges anchored/cruising in deep open ocean bays
-  {
-    id: 'barge-1',
-    kind: 'barge',
-    centerX: -1280,
-    centerZ: -2150,
-    baseY: 0,
-    radiusX: 80,
-    radiusZ: 60,
-    angularSpeed: 0.045,
-    phase: 0.2,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-2',
-    kind: 'barge',
-    centerX: 1280,
-    centerZ: -2750,
-    baseY: 0,
-    radiusX: 90,
-    radiusZ: 70,
-    angularSpeed: -0.04,
-    phase: 1.8,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-3',
-    kind: 'barge',
-    centerX: 2050,
-    centerZ: -320,
-    baseY: 0,
-    radiusX: 85,
-    radiusZ: 75,
-    angularSpeed: 0.042,
-    phase: 3.4,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-4',
-    kind: 'barge',
-    centerX: -2200,
-    centerZ: 1200,
-    baseY: 0,
-    radiusX: 100,
-    radiusZ: 80,
-    angularSpeed: -0.044,
-    phase: 1.0,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-5',
-    kind: 'barge',
-    centerX: 1900,
-    centerZ: 1400,
-    baseY: 0,
-    radiusX: 110,
-    radiusZ: 85,
-    angularSpeed: 0.039,
-    phase: 2.6,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-6',
-    kind: 'barge',
-    centerX: -2600,
-    centerZ: -800,
-    baseY: 0,
-    radiusX: 95,
-    radiusZ: 75,
-    angularSpeed: 0.046,
-    phase: 4.3,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-7',
-    kind: 'barge',
-    centerX: 1450,
-    centerZ: -3100,
-    baseY: 0,
-    radiusX: 95,
-    radiusZ: 80,
-    angularSpeed: 0.043,
-    phase: 0.9,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-8',
-    kind: 'barge',
-    centerX: 3550,
-    centerZ: -450,
-    baseY: 0,
-    radiusX: 100,
-    radiusZ: 85,
-    angularSpeed: -0.041,
-    phase: 2.3,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-9',
-    kind: 'barge',
-    centerX: 250,
-    centerZ: 2450,
-    baseY: 0,
-    radiusX: 110,
-    radiusZ: 80,
-    angularSpeed: 0.044,
-    phase: 3.7,
-    hitRadius: 19,
-  },
-  {
-    id: 'barge-10',
-    kind: 'barge',
-    centerX: -1450,
-    centerZ: 2350,
-    baseY: 0,
-    radiusX: 95,
-    radiusZ: 75,
-    angularSpeed: -0.042,
-    phase: 5.1,
-    hitRadius: 19,
-  },
+  barge('barge-1', -1280, -2150, 80, 60, 0.045, 0.2),
+  barge('barge-2', 1280, -2750, 90, 70, -0.04, 1.8),
+  barge('barge-3', 2050, -320, 85, 75, 0.042, 3.4),
+  barge('barge-4', -2200, 1200, 100, 80, -0.044, 1.0),
+  barge('barge-5', 1900, 1400, 110, 85, 0.039, 2.6),
+  barge('barge-6', -2600, -800, 95, 75, 0.046, 4.3),
+  barge('barge-7', 1450, -3100, 95, 80, 0.043, 0.9),
+  barge('barge-8', 3550, -450, 100, 85, -0.041, 2.3),
+  barge('barge-9', 250, 2450, 110, 80, 0.044, 3.7),
+  barge('barge-10', -1450, 2350, 95, 75, -0.042, 5.1),
 
-  // Six fast patrol frigates cruising deep sea lanes
-  {
-    id: 'frigate-1',
-    kind: 'frigate',
-    centerX: 0,
-    centerZ: -3600,
-    baseY: 0,
-    radiusX: 380,
-    radiusZ: 190,
-    angularSpeed: 0.072,
-    phase: 0.3,
-    hitRadius: 24,
-  },
-  {
-    id: 'frigate-2',
-    kind: 'frigate',
-    centerX: -2650,
-    centerZ: -1800,
-    baseY: 0,
-    radiusX: 260,
-    radiusZ: 240,
-    angularSpeed: -0.068,
-    phase: 1.7,
-    hitRadius: 24,
-  },
-  {
-    id: 'frigate-3',
-    kind: 'frigate',
-    centerX: 2250,
-    centerZ: 500,
-    baseY: 0,
-    radiusX: 240,
-    radiusZ: 240,
-    angularSpeed: 0.074,
-    phase: 2.9,
-    hitRadius: 24,
-  },
-  {
-    id: 'frigate-4',
-    kind: 'frigate',
-    centerX: 650,
-    centerZ: 2850,
-    baseY: 0,
-    radiusX: 360,
-    radiusZ: 200,
-    angularSpeed: -0.066,
-    phase: 4.1,
-    hitRadius: 24,
-  },
-  {
-    id: 'frigate-5',
-    kind: 'frigate',
-    centerX: -2350,
-    centerZ: 2150,
-    baseY: 0,
-    radiusX: 280,
-    radiusZ: 240,
-    angularSpeed: 0.07,
-    phase: 5.2,
-    hitRadius: 24,
-  },
-  {
-    id: 'frigate-6',
-    kind: 'frigate',
-    centerX: 3650,
-    centerZ: -550,
-    baseY: 0,
-    radiusX: 240,
-    radiusZ: 220,
-    angularSpeed: -0.065,
-    phase: 1.1,
-    hitRadius: 24,
-  },
+  frigate('frigate-1', 0, -3600, 380, 190, 0.072, 0.3),
+  frigate('frigate-2', -2650, -1800, 260, 240, -0.068, 1.7),
+  frigate('frigate-3', 2250, 500, 240, 240, 0.074, 2.9),
+  frigate('frigate-4', 650, 2850, 360, 200, -0.066, 4.1),
+  frigate('frigate-5', -2350, 2150, 280, 240, 0.07, 5.2),
+  frigate('frigate-6', 3650, -550, 240, 220, -0.065, 1.1),
 
-  // Six hilltop coastal radar emplacements across Valley, Ridge, and outer islands
-  {
-    id: 'radar-1',
-    kind: 'radar',
-    centerX: -1175,
-    centerZ: -50,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: 0.9,
-    phase: 0.2,
-    hitRadius: 18,
-  },
-  {
-    id: 'radar-2',
-    kind: 'radar',
-    centerX: 1050,
-    centerZ: -575,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: -0.9,
-    phase: 1.4,
-    hitRadius: 18,
-  },
-  {
-    id: 'radar-3',
-    kind: 'radar',
-    centerX: 1025,
-    centerZ: 925,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: 0.85,
-    phase: 2.6,
-    hitRadius: 18,
-  },
-  {
-    id: 'radar-4',
-    kind: 'radar',
-    centerX: 1950,
-    centerZ: -2475,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: -0.95,
-    phase: 3.8,
-    hitRadius: 18,
-  },
-  {
-    id: 'radar-5',
-    kind: 'radar',
-    centerX: 2675,
-    centerZ: -1550,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: 0.9,
-    phase: 4.7,
-    hitRadius: 18,
-  },
-  {
-    id: 'radar-6',
-    kind: 'radar',
-    centerX: 4100,
-    centerZ: -3875,
-    baseY: 0,
-    radiusX: 0,
-    radiusZ: 0,
-    angularSpeed: -0.88,
-    phase: 5.5,
-    hitRadius: 18,
-  },
+  radar('radar-1', -1175, -50, 0.9, 0.2),
+  radar('radar-2', 1050, -575, -0.9, 1.4),
+  radar('radar-3', 1025, 925, 0.85, 2.6),
+  radar('radar-4', 1950, -2475, -0.95, 3.8),
+  radar('radar-5', 2675, -1550, 0.9, 4.7),
+  radar('radar-6', 4100, -3875, -0.88, 5.5),
 ];
 
 // Single-threaded scratch vectors/quaternions
@@ -1061,13 +672,8 @@ export function clearTargetDesignation(weapons: WeaponSystemState): void {
   weapons.designatedTargetId = null;
 }
 
-function isAircraftArmed(aircraftId: AircraftId): boolean {
-  const ac = getAircraftDef(aircraftId);
-  return ac.missileHardpoints.length > 0 || ac.turretMount !== null;
-}
-
 export function cycleTarget(weapons: WeaponSystemState, state: FlightState): TargetEntity | null {
-  if (state.crashed || !isAircraftArmed(state.aircraftId)) return null;
+  if (state.crashed || !isArmedAircraft(state.aircraftId)) return null;
 
   const alive = weapons.targets
     .filter((t) => t.alive)
@@ -1116,7 +722,7 @@ export function selectHudTargetCue(
   state: FlightState,
   suppressCarrierAutoLock = false,
 ): TargetHudSelection | null {
-  if (state.crashed || state.onGround || !isAircraftArmed(state.aircraftId)) {
+  if (state.crashed || state.onGround || !isArmedAircraft(state.aircraftId)) {
     return null;
   }
 
@@ -1393,7 +999,6 @@ function stepFlares(weapons: WeaponSystemState, dt: number, wind: Vector3 | unde
       f.active = false;
     }
   }
-  compactActive(weapons.flares);
 }
 
 function findActiveFlareById(flares: readonly FlareEntity[], id: number): FlareEntity | null {
@@ -1529,12 +1134,51 @@ function syncMissileOrientationAndAdvance(m: MissileState, dt: number): void {
   m.position.addScaledVector(m.velocity, dt);
 }
 
-function compactActive<T extends { active: boolean }>(list: T[]): void {
-  let write = 0;
-  for (let i = 0; i < list.length; i++) {
-    if (list[i].active) list[write++] = list[i];
+function withinSegmentRadius(pt: Vector3, prev: Vector3, curr: Vector3, radius: number): boolean {
+  return distPointToSegmentSq(pt.x, pt.y, pt.z, prev.x, prev.y, prev.z, curr.x, curr.y, curr.z) <= radius * radius;
+}
+
+function findSegmentHit<T extends { alive: boolean; kind?: string; position: Vector3; hitRadius: number }>(
+  items: readonly T[],
+  prev: Vector3,
+  curr: Vector3,
+  bulletHit = false,
+): T | null {
+  for (const t of items) {
+    if (!t.alive || t.kind === 'carrier') continue;
+    const r = bulletHit ? Math.max(8, t.hitRadius * 0.85) : t.hitRadius;
+    if (withinSegmentRadius(t.position, prev, curr, r)) return t;
   }
-  list.length = write;
+  return null;
+}
+
+function clearTargetRefs(weapons: WeaponSystemState, targetId: string): void {
+  if (weapons.lockedTargetId === targetId) {
+    weapons.lockedTargetId = null;
+    weapons.lockStrength = 0;
+  }
+  if (weapons.designatedTargetId === targetId) weapons.designatedTargetId = null;
+  if (weapons.turretTargetId === targetId) weapons.turretTargetId = null;
+}
+
+function maybeProvokeCarrierInCone(
+  carrier: CarrierState,
+  origin: Vector3,
+  dirNormalized: Vector3,
+  minDist: number,
+  maxDist: number,
+): void {
+  _carrierAimPos.set(carrier.position.x, CARRIER_DECK_Y + 3, carrier.position.z);
+  _toTarget.copy(_carrierAimPos).sub(origin);
+  const dist = _toTarget.length();
+  if (
+    dist > minDist &&
+    dist <= maxDist &&
+    _toTarget.dot(dirNormalized) / dist >= PROVOKE_CONE_COS &&
+    hasTargetLineOfSight(origin, _carrierAimPos)
+  ) {
+    provokeCarrier(carrier);
+  }
 }
 
 function pickCiwsMount(targetWorld: Vector3, carrier: CarrierState, out: Vector3): void {
@@ -1619,16 +1263,7 @@ function applyCarrierDamage(
   syncCarrierTarget(weapons, carrier);
   if (dmg.sunkNow) {
     weapons.carrierBulletHits = 0;
-    if (weapons.lockedTargetId === CARRIER_TARGET_ID) {
-      weapons.lockedTargetId = null;
-      weapons.lockStrength = 0;
-    }
-    if (weapons.designatedTargetId === CARRIER_TARGET_ID) {
-      weapons.designatedTargetId = null;
-    }
-    if (weapons.turretTargetId === CARRIER_TARGET_ID) {
-      weapons.turretTargetId = null;
-    }
+    clearTargetRefs(weapons, CARRIER_TARGET_ID);
     weapons.kills++;
   }
   events.push({
@@ -1652,16 +1287,7 @@ function destroyPointTarget(
   hitTarget.bulletHits = 0;
   hitTarget.alive = false;
   hitTarget.respawnTimer = TARGET_RESPAWN_SEC[hitTarget.kind];
-  if (weapons.lockedTargetId === hitTarget.id) {
-    weapons.lockedTargetId = null;
-    weapons.lockStrength = 0;
-  }
-  if (weapons.designatedTargetId === hitTarget.id) {
-    weapons.designatedTargetId = null;
-  }
-  if (weapons.turretTargetId === hitTarget.id) {
-    weapons.turretTargetId = null;
-  }
+  clearTargetRefs(weapons, hitTarget.id);
   weapons.kills++;
   events.push({
     type: 'impact',
@@ -1736,21 +1362,7 @@ function stepCarrierDefense(
 
     syncMissileOrientationAndAdvance(m, dt);
 
-    if (
-      decoyFlare &&
-      distPointToSegmentSq(
-        decoyFlare.position.x,
-        decoyFlare.position.y,
-        decoyFlare.position.z,
-        _prevPos.x,
-        _prevPos.y,
-        _prevPos.z,
-        m.position.x,
-        m.position.y,
-        m.position.z,
-      ) <=
-        SAM_PROX_RADIUS_M * SAM_PROX_RADIUS_M
-    ) {
+    if (decoyFlare && withinSegmentRadius(decoyFlare.position, _prevPos, m.position, SAM_PROX_RADIUS_M)) {
       m.active = false;
       decoyFlare.active = false;
       events.push({
@@ -1761,22 +1373,7 @@ function stepCarrierDefense(
       continue;
     }
 
-    if (
-      !state.crashed &&
-      !(state.onGround && state.onCarrier) &&
-      distPointToSegmentSq(
-        state.position.x,
-        state.position.y,
-        state.position.z,
-        _prevPos.x,
-        _prevPos.y,
-        _prevPos.z,
-        m.position.x,
-        m.position.y,
-        m.position.z,
-      ) <=
-        SAM_PROX_RADIUS_M * SAM_PROX_RADIUS_M
-    ) {
+    if (!state.crashed && !(state.onGround && state.onCarrier) && withinSegmentRadius(state.position, _prevPos, m.position, SAM_PROX_RADIUS_M)) {
       m.active = false;
       crashAircraft(state, state.position.y, 'SHOT DOWN BY CVN-71', !state.onGround);
       events.push({
@@ -1812,22 +1409,7 @@ function stepCarrierDefense(
     _tracerPrev.copy(tr.position);
     tr.position.addScaledVector(tr.velocity, dt);
 
-    if (
-      !state.crashed &&
-      !state.onGround &&
-      distPointToSegmentSq(
-        state.position.x,
-        state.position.y,
-        state.position.z,
-        _tracerPrev.x,
-        _tracerPrev.y,
-        _tracerPrev.z,
-        tr.position.x,
-        tr.position.y,
-        tr.position.z,
-      ) <=
-        CIWS_PLAYER_HIT_RADIUS_M * CIWS_PLAYER_HIT_RADIUS_M
-    ) {
+    if (!state.crashed && !state.onGround && withinSegmentRadius(state.position, _tracerPrev, tr.position, CIWS_PLAYER_HIT_RADIUS_M)) {
       tr.active = false;
       weapons.playerFlakHits++;
       weapons.playerFlakDecay = 0;
@@ -2164,17 +1746,7 @@ function updateTurretAndBullets(
         });
 
         if (carrier && !carrier.sunk && !state.onGround && (!solution || solution.target.kind === 'carrier')) {
-          _carrierAimPos.set(carrier.position.x, CARRIER_DECK_Y + 3, carrier.position.z);
-          _toTarget.copy(_carrierAimPos).sub(_mountPos);
-          const dist = _toTarget.length();
-          if (
-            dist > 25 &&
-            dist <= 2600 &&
-            _toTarget.dot(_aimDirWorld) / dist >= PROVOKE_CONE_COS &&
-            hasTargetLineOfSight(_mountPos, _carrierAimPos)
-          ) {
-            provokeCarrier(carrier);
-          }
+          maybeProvokeCarrierInCone(carrier, _mountPos, _aimDirWorld, 25, 2600);
         }
       }
     }
@@ -2228,28 +1800,7 @@ function updateTurretAndBullets(
       continue;
     }
 
-    let hitTarget: TargetEntity | null = null;
-    for (const t of weapons.targets) {
-      if (!t.alive || t.kind === 'carrier') continue;
-      const r = Math.max(8, t.hitRadius * 0.85);
-      if (
-        distPointToSegmentSq(
-          t.position.x,
-          t.position.y,
-          t.position.z,
-          _tracerPrev.x,
-          _tracerPrev.y,
-          _tracerPrev.z,
-          b.position.x,
-          b.position.y,
-          b.position.z,
-        ) <=
-        r * r
-      ) {
-        hitTarget = t;
-        break;
-      }
-    }
+    const hitTarget = findSegmentHit(weapons.targets, _tracerPrev, b.position, true);
 
     if (hitTarget) {
       b.active = false;
@@ -2269,28 +1820,7 @@ function updateTurretAndBullets(
     }
 
     if (ambient?.enabled) {
-      let hitTraffic: TrafficAircraft | null = null;
-      for (const t of ambient.traffic) {
-        if (!t.alive) continue;
-        const r = Math.max(8, t.hitRadius * 0.85);
-        if (
-          distPointToSegmentSq(
-            t.position.x,
-            t.position.y,
-            t.position.z,
-            _tracerPrev.x,
-            _tracerPrev.y,
-            _tracerPrev.z,
-            b.position.x,
-            b.position.y,
-            b.position.z,
-          ) <=
-          r * r
-        ) {
-          hitTraffic = t;
-          break;
-        }
-      }
+      const hitTraffic = findSegmentHit(ambient.traffic, _tracerPrev, b.position, true);
       if (hitTraffic) {
         b.active = false;
         hitTraffic.bulletHits++;
@@ -2377,17 +1907,10 @@ export function stepWeapons(
         if (m.targetId === CARRIER_TARGET_ID) {
           provokeCarrier(carrier);
         } else if (m.targetId === null && !state.onGround) {
-          _toTarget.copy(_carrierAimPos).sub(m.position);
-          const dist = _toTarget.length();
           const speed = m.velocity.length();
-          if (
-            dist > 30 &&
-            dist <= PROVOKE_MAX_RANGE_M &&
-            speed > 1 &&
-            _toTarget.dot(m.velocity) / (dist * speed) >= PROVOKE_CONE_COS &&
-            hasTargetLineOfSight(m.position, _carrierAimPos)
-          ) {
-            provokeCarrier(carrier);
+          if (speed > 1) {
+            _velDir.copy(m.velocity).divideScalar(speed);
+            maybeProvokeCarrierInCone(carrier, m.position, _velDir, 30, PROVOKE_MAX_RANGE_M);
           }
         }
       }
@@ -2455,28 +1978,7 @@ export function stepWeapons(
       continue;
     }
 
-    // 2. Swept proximity-fuse point target check (non-carrier targets)
-    let hitTarget: TargetEntity | null = null;
-    for (const t of weapons.targets) {
-      if (!t.alive || t.kind === 'carrier') continue;
-      if (
-        distPointToSegmentSq(
-          t.position.x,
-          t.position.y,
-          t.position.z,
-          _prevPos.x,
-          _prevPos.y,
-          _prevPos.z,
-          m.position.x,
-          m.position.y,
-          m.position.z,
-        ) <=
-        t.hitRadius * t.hitRadius
-      ) {
-        hitTarget = t;
-        break;
-      }
-    }
+    const hitTarget = findSegmentHit(weapons.targets, _prevPos, m.position);
 
     if (hitTarget) {
       m.active = false;
@@ -2486,27 +1988,7 @@ export function stepWeapons(
     }
 
     if (ambient?.enabled) {
-      let hitTraffic: TrafficAircraft | null = null;
-      for (const t of ambient.traffic) {
-        if (!t.alive) continue;
-        if (
-          distPointToSegmentSq(
-            t.position.x,
-            t.position.y,
-            t.position.z,
-            _prevPos.x,
-            _prevPos.y,
-            _prevPos.z,
-            m.position.x,
-            m.position.y,
-            m.position.z,
-          ) <=
-          t.hitRadius * t.hitRadius
-        ) {
-          hitTraffic = t;
-          break;
-        }
-      }
+      const hitTraffic = findSegmentHit(ambient.traffic, _prevPos, m.position);
       if (hitTraffic) {
         m.active = false;
         noteTrackedMissileImpact(weapons, m.id, hitTraffic.position);
@@ -2535,13 +2017,13 @@ export function stepWeapons(
 
   if (carrier) {
     stepCarrierDefense(weapons, state, carrier, dt, wind, events);
-    compactActive(weapons.flares);
   } else {
     weapons.missileWarning = false;
     weapons.ciwsWarning = false;
     weapons.carrierHostile = false;
   }
 
+  compactActive(weapons.flares);
   compactActive(weapons.missiles);
   return events;
 }
