@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createExtrudedShape, disposeObjectTree } from './meshUtils';
+import { createExtrudedShape, disposeObjectTree, setCraftOrientation } from './meshUtils';
 import { TANKER_DROGUE_LOCAL, type RefuelState } from './refuel';
 import type { ProceduralTextures } from './textures';
 
@@ -9,11 +9,6 @@ interface RefuelVisuals {
 }
 
 const _upAxis = new THREE.Vector3(0, 1, 0);
-const _rightAxis = new THREE.Vector3(1, 0, 0);
-const _fwdZAxis = new THREE.Vector3(0, 0, 1);
-const _qYaw = new THREE.Quaternion();
-const _qPitch = new THREE.Quaternion();
-const _qRoll = new THREE.Quaternion();
 
 export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralTextures): RefuelVisuals {
   const root = new THREE.Group();
@@ -158,10 +153,7 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
     update(refuel: RefuelState): void {
       const t = refuel.tanker;
       root.position.copy(t.position);
-      _qYaw.setFromAxisAngle(_upAxis, -t.headingRad);
-      _qPitch.setFromAxisAngle(_rightAxis, t.pitchRad);
-      _qRoll.setFromAxisAngle(_fwdZAxis, -t.bankRad);
-      root.quaternion.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
+      setCraftOrientation(root.quaternion, t.headingRad, t.pitchRad, t.bankRad);
 
       strobeMesh.visible = t.strobeOn;
       strobeHalo.visible = t.strobeOn;
@@ -194,25 +186,6 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
     dispose(): void {
       scene.remove(root);
       disposeObjectTree(root);
-      fuselageMat.dispose();
-      trimMat.dispose();
-      darkMetalMat.dispose();
-      glassMat.dispose();
-      redNavMat.dispose();
-      greenNavMat.dispose();
-      strobeMat.dispose();
-      beaconMat.dispose();
-      drogueMat.dispose();
-      pdlMat.dispose();
-      drogueHaloMat.dispose();
-      strobeHaloMat.dispose();
-      wingGeo.dispose();
-      podGeo.dispose();
-      pylonGeo.dispose();
-      navGeo.dispose();
-      boomGeo.dispose();
-      basketGeo.dispose();
-      ringGeo.dispose();
     },
   };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AmbientState, BirdEntity, TrafficAircraft } from './ambient';
-import { createExtrudedShape, disposeObjectTree } from './meshUtils';
+import { createExtrudedShape, disposeObjectTree, setCraftOrientation } from './meshUtils';
 import type { ProceduralTextures } from './textures';
 
 interface AmbientVisuals {
@@ -16,27 +16,9 @@ interface TrafficVisualSlot {
   readonly beaconMat: THREE.MeshBasicMaterial;
 }
 
-const _upAxis = new THREE.Vector3(0, 1, 0);
-const _rightAxis = new THREE.Vector3(1, 0, 0);
 const _fwdZAxis = new THREE.Vector3(0, 0, 1);
-
-const _qYaw = new THREE.Quaternion();
-const _qPitch = new THREE.Quaternion();
-const _qRoll = new THREE.Quaternion();
 const _qBase = new THREE.Quaternion();
 const _qFlap = new THREE.Quaternion();
-
-function setCraftOrientation(
-  out: THREE.Quaternion,
-  headingRad: number,
-  pitchRad: number,
-  bankRad: number,
-): void {
-  _qYaw.setFromAxisAngle(_upAxis, -headingRad);
-  _qPitch.setFromAxisAngle(_rightAxis, pitchRad);
-  _qRoll.setFromAxisAngle(_fwdZAxis, -bankRad);
-  out.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
-}
 
 export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTextures): AmbientVisuals {
   const root = new THREE.Group();
@@ -360,21 +342,12 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     dispose(): void {
       scene.remove(root);
       disposeObjectTree(root);
-      birdBodyGeo.dispose();
-      rightWingGeo.dispose();
-      leftWingGeo.dispose();
-      birdMat.dispose();
-      darkMetalMat.dispose();
-      glassMat.dispose();
-      redNavMat.dispose();
-      greenNavMat.dispose();
-      strobeMat.dispose();
-      exhaustMat.dispose();
-      navBulbGeo.dispose();
-      strobeBulbGeo.dispose();
-      strobeHaloMat.dispose();
-      airlinerWingGeo.dispose();
-      patrolWingGeo.dispose();
+      for (const r of [
+        darkMetalMat, glassMat, redNavMat, greenNavMat, strobeMat, exhaustMat,
+        navBulbGeo, strobeBulbGeo, strobeHaloMat, airlinerWingGeo, patrolWingGeo,
+      ]) {
+        r.dispose();
+      }
     },
   };
 }

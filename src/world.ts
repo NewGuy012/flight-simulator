@@ -261,7 +261,7 @@ export function applyFreeLookDrag(
   dx: number,
   dy: number,
 ): void {
-  if (mode === 'tower') return;
+  if (mode === 'tower' || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   look.recentering = false;
   look.yaw += dx * LOOK_SENSITIVITY;
   look.pitch -= dy * LOOK_SENSITIVITY;
@@ -276,6 +276,7 @@ export function applyFreeLookDrag(
 }
 
 function applyZoomMultiplier(zoom: number, deltaY: number, minZoom: number, maxZoom: number): number {
+  if (!Number.isFinite(deltaY)) return zoom;
   return clamp(zoom * Math.exp(deltaY * 0.0012), minZoom, maxZoom);
 }
 
@@ -303,7 +304,7 @@ export function recenterFreeLook(look: CameraLookState, immediate = false): void
 }
 
 export function stepCameraLook(look: CameraLookState, dt: number): void {
-  if (!look.recentering || dt <= 0) return;
+  if (!look.recentering || !Number.isFinite(dt) || dt <= 0) return;
   const alpha = 1 - Math.exp(-10 * dt);
   look.yaw *= 1 - alpha;
   look.pitch *= 1 - alpha;
@@ -512,7 +513,6 @@ function setElevationColor(y: number, x: number, z: number, color: THREE.Color):
 function createSimpleSkyDome(): {
   mesh: THREE.Mesh;
   setColors(zenithHex: number, horizonHex: number, nadirHex: number): void;
-  dispose(): void;
 } {
   const geo = new THREE.SphereGeometry(4600, 16, 12);
   const pos = geo.attributes.position;
@@ -557,10 +557,6 @@ function createSimpleSkyDome(): {
   return {
     mesh,
     setColors,
-    dispose(): void {
-      geo.dispose();
-      mat.dispose();
-    },
   };
 }
 
@@ -776,8 +772,7 @@ function createAirfieldGroup(
     roughness: 0.88,
     metalness: 0.04,
   });
-  const runwayBase = addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, 0.01, 0, false, true);
-  void runwayBase;
+  addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, 0.01, 0, false, true);
 
   const deckGeo = new THREE.PlaneGeometry(af.width, af.length);
   deckGeo.rotateX(-Math.PI / 2);
@@ -948,7 +943,6 @@ function createAirfieldGroup(
 function createClouds(cloudPuff: THREE.CanvasTexture): {
   group: THREE.Group;
   clusters: THREE.Group[];
-  detailPuffs: THREE.Sprite[];
   topMat: THREE.SpriteMaterial;
   midMat: THREE.SpriteMaterial;
   baseMat: THREE.SpriteMaterial;
@@ -1009,7 +1003,6 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
   return {
     group,
     clusters,
-    detailPuffs,
     topMat,
     midMat,
     baseMat,
@@ -1027,7 +1020,6 @@ interface AircraftVisual {
   canopyMesh?: THREE.Object3D;
   cockpit: CockpitInterior;
   landingLight: THREE.SpotLight;
-  missileSlots: THREE.Group[];
   updateVisuals(
     state: FlightState,
     input: ControlInput | undefined,
@@ -1037,6 +1029,192 @@ interface AircraftVisual {
     inCockpit?: boolean,
     failures?: FailureState,
   ): void;
+}
+
+function createLandingLight(
+  root: THREE.Object3D,
+  y: number,
+  z: number,
+  distance: number,
+  targetY: number,
+  targetZ: number,
+): THREE.SpotLight {
+  const light = new THREE.SpotLight(0xfffbeb, 0, distance, Math.PI / 7, 0.45, 1.1);
+  light.position.set(0, y, z);
+  const target = new THREE.Object3D();
+  target.position.set(0, targetY, targetZ);
+  root.add(target, light);
+  light.target = target;
+  return light;
+}
+
+function mountSidewinders(
+  root: THREE.Object3D,
+  hardpoints: readonly { offset: readonly [number, number, number] }[],
+  bodyMat: THREE.Material,
+  darkMat: THREE.Material,
+  accentMat: THREE.Material,
+): THREE.Group[] {
+  const geos = createSidewinderGeometries();
+  return hardpoints.map((hp) => {
+    const slot = createSidewinderVisual(bodyMat, darkMat, accentMat, geos);
+    slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
+    root.add(slot);
+    return slot;
+  });
+}
+
+function createRetractableGear(
+  root: THREE.Object3D,
+  gearHeight: number,
+  mat: THREE.Material,
+  cfg: {
+    noseRadius: number;
+    noseStrutH: number;
+    noseY: number;
+    noseZ: number;
+    noseWheelR: number;
+    noseWheelW: number;
+    mainRadius: number;
+    mainStrutH: number;
+    mainY: number;
+    mainZ: number;
+    mainStrutX: number;
+    mainWheelX: number;
+    mainTilt: number;
+    mainWheelR: number;
+    mainWheelW: number;
+  },
+): THREE.Group {
+  const group = new THREE.Group();
+  const noseStrut = new THREE.CylinderGeometry(cfg.noseRadius, cfg.noseRadius, cfg.noseStrutH, 8);
+  const noseWheel = new THREE.CylinderGeometry(cfg.noseWheelR, cfg.noseWheelR, cfg.noseWheelW, 12);
+  noseWheel.rotateZ(Math.PI / 2);
+  addMesh(group, noseStrut, mat, 0, cfg.noseY, cfg.noseZ, true, false);
+  addMesh(group, noseWheel, mat, 0, -gearHeight + cfg.noseWheelR, cfg.noseZ, true, false);
+
+  const mainStrut = new THREE.CylinderGeometry(cfg.mainRadius, cfg.mainRadius, cfg.mainStrutH, 8);
+  const mainWheel = new THREE.CylinderGeometry(cfg.mainWheelR, cfg.mainWheelR, cfg.mainWheelW, 12);
+  mainWheel.rotateZ(Math.PI / 2);
+  for (const side of [-1, 1] as const) {
+    const strut = addMesh(group, mainStrut, mat, side * cfg.mainStrutX, cfg.mainY, cfg.mainZ, true, false);
+    strut.rotation.z = side * cfg.mainTilt;
+    addMesh(group, mainWheel, mat, side * cfg.mainWheelX, -gearHeight + cfg.mainWheelR, cfg.mainZ, true, false);
+  }
+  root.add(group);
+  return group;
+}
+
+function createAfterburnerAssembly(
+  parent: THREE.Object3D,
+  cfg: {
+    glowRadius: number;
+    glowPos: readonly [number, number, number];
+    abPos: readonly [number, number, number];
+    outerR: number;
+    flameLen: number;
+    innerLen: number;
+    lightPos: readonly [number, number, number];
+    withDiamonds?: boolean;
+  },
+): {
+  update(showFlame: boolean, engineDead: boolean, throttle: number, powerFrac: number, lenFactor: number, baseLight: number, lightRange: number, elapsed: number): void;
+} {
+  const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  addMesh(parent, new THREE.CircleGeometry(cfg.glowRadius, 14), nozzleGlowMat, cfg.glowPos[0], cfg.glowPos[1], cfg.glowPos[2]);
+
+  const abOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b1a,
+    transparent: true,
+    opacity: 0.84,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  abOuterMat.color.setRGB(7.2, 2.8, 0.52);
+
+  const abInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.94,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  abInnerMat.color.setRGB(5.2, 7.0, 8.8);
+
+  const group = new THREE.Group();
+  group.position.set(cfg.abPos[0], cfg.abPos[1], cfg.abPos[2]);
+  group.visible = false;
+
+  const outerGeo = new THREE.ConeGeometry(cfg.outerR, cfg.flameLen, 12);
+  outerGeo.rotateX(Math.PI / 2);
+  outerGeo.translate(0, 0, cfg.flameLen * 0.5);
+  addMesh(group, outerGeo, abOuterMat, 0, 0, 0);
+
+  const innerGeo = new THREE.ConeGeometry(0.24, cfg.innerLen, 10);
+  innerGeo.rotateX(Math.PI / 2);
+  innerGeo.translate(0, 0, cfg.innerLen * 0.5);
+  addMesh(group, innerGeo, abInnerMat, 0, 0, 0);
+
+  if (cfg.withDiamonds) {
+    const diamondGeo = new THREE.IcosahedronGeometry(0.16, 0);
+    for (const [zPos, s] of [
+      [0.85, 1.0],
+      [1.75, 0.84],
+      [2.65, 0.65],
+    ] as const) {
+      const diamond = addMesh(group, diamondGeo, abInnerMat, 0, 0, zPos);
+      diamond.scale.set(s, s, s * 1.9);
+    }
+  }
+  parent.add(group);
+
+  const light = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
+  light.position.set(cfg.lightPos[0], cfg.lightPos[1], cfg.lightPos[2]);
+  parent.add(light);
+
+  return {
+    update(showFlame, engineDead, throttle, powerFrac, lenFactor, baseLight, lightRange, elapsed): void {
+      if (showFlame && !engineDead) {
+        const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
+        group.visible = true;
+        group.scale.set(0.86 + 0.17 * powerFrac, 0.86 + 0.17 * powerFrac, (0.65 + 0.65 * powerFrac) * flicker * lenFactor);
+        nozzleGlowMat.color.setRGB(2.6, 3.3, 4.1);
+        light.intensity = (baseLight + lightRange * powerFrac) * flicker;
+        return;
+      }
+      group.visible = false;
+      light.intensity = 0;
+      if (engineDead || throttle < 0.05) {
+        nozzleGlowMat.color.setHex(0x1e293b);
+      } else if (throttle < 0.45) {
+        nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
+      } else {
+        nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
+      }
+    },
+  };
+}
+
+function applyControlSurfaces(
+  leftFlap: THREE.Object3D,
+  rightFlap: THREE.Object3D,
+  leftAileron: THREE.Object3D,
+  rightAileron: THREE.Object3D,
+  elevator: THREE.Object3D,
+  flaps: number,
+  rollDefl: number,
+  pitchDefl: number,
+  flapScale: number,
+  aileronScale: number,
+  elevScale: number,
+): void {
+  leftFlap.rotation.x = flaps * flapScale;
+  rightFlap.rotation.x = flaps * flapScale;
+  leftAileron.rotation.x = rollDefl * aileronScale;
+  rightAileron.rotation.x = -rollDefl * aileronScale;
+  elevator.rotation.x = -pitchDefl * elevScale;
 }
 
 function createHingedBox(
@@ -1224,13 +1402,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   addBox(propeller, 1.9, 0.11, 0.04, dark, 0, 0, 0.02, true, false);
   root.add(propeller);
 
-  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 240, Math.PI / 7, 0.45, 1.1);
-  landingLight.position.set(0, -0.1, -2.3);
-  const target = new THREE.Object3D();
-  target.position.set(0, -2.8, -36);
-  root.add(target);
-  landingLight.target = target;
-  root.add(landingLight);
+  const landingLight = createLandingLight(root, -0.1, -2.3, 240, -2.8, -36);
 
   const cockpit = createPropCockpit();
   root.add(cockpit.group);
@@ -1241,7 +1413,6 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
     canopyMesh: windshield,
     cockpit,
     landingLight,
-    missileSlots: [],
     updateVisuals(state, input, dt, elapsed, _weapons, _inCockpit, failures): void {
       const propRps = state.crashed
         ? 0
@@ -1251,15 +1422,8 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
       tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
 
-      const pitchDefl = input?.pitch ?? 0;
-      const rollDefl = input?.roll ?? 0;
-      const yawDefl = input?.yaw ?? 0;
-      leftFlap.rotation.x = state.flaps * 0.55;
-      rightFlap.rotation.x = state.flaps * 0.55;
-      leftAileron.rotation.x = rollDefl * 0.42;
-      rightAileron.rotation.x = -rollDefl * 0.42;
-      elevator.rotation.x = -pitchDefl * 0.42;
-      rudder.rotation.y = yawDefl * 0.4;
+      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.55, 0.42, 0.42);
+      rudder.rotation.y = (input?.yaw ?? 0) * 0.4;
     },
   };
 }
@@ -1388,14 +1552,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   }
   const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 3.28, 4.18);
 
-  const sidewinderGeos = createSidewinderGeometries();
-  const missileSlots: THREE.Group[] = [];
-  for (const hp of jetDef.missileHardpoints) {
-    const slot = createSidewinderVisual(missileMat, darkMetal, accentMat, sidewinderGeos);
-    slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
-    root.add(slot);
-    missileSlots.push(slot);
-  }
+  const missileSlots = mountSidewinders(root, jetDef.missileHardpoints, missileMat, darkMetal, accentMat);
 
   const elevator = new THREE.Group();
   elevator.position.set(0, -0.04, 3.85);
@@ -1479,57 +1636,16 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   const nozzle = addMesh(root, new THREE.CylinderGeometry(0.56, 0.45, 0.95, 14), darkMetal, 0, -0.02, 5.12, true, false);
   nozzle.rotation.x = -Math.PI / 2;
 
-  const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  addMesh(root, new THREE.CircleGeometry(0.4, 14), nozzleGlowMat, 0, -0.02, 5.61);
-
-  const abOuterMat = new THREE.MeshBasicMaterial({
-    color: 0xff6b1a,
-    transparent: true,
-    opacity: 0.82,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+  const afterburner = createAfterburnerAssembly(root, {
+    glowRadius: 0.4,
+    glowPos: [0, -0.02, 5.61],
+    abPos: [0, -0.02, 5.56],
+    outerR: 0.41,
+    flameLen: 4.9,
+    innerLen: 3.1,
+    lightPos: [0, 0.1, 7.2],
+    withDiamonds: true,
   });
-  abOuterMat.color.setRGB(7.2, 2.8, 0.52);
-
-  const abInnerMat = new THREE.MeshBasicMaterial({
-    color: 0xbae6fd,
-    transparent: true,
-    opacity: 0.94,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  abInnerMat.color.setRGB(5.2, 7.0, 8.8);
-
-  const afterburnerGroup = new THREE.Group();
-  afterburnerGroup.position.set(0, -0.02, 5.56);
-  afterburnerGroup.visible = false;
-
-  const outerFlameGeo = new THREE.ConeGeometry(0.41, 4.9, 12);
-  outerFlameGeo.rotateX(Math.PI / 2);
-  outerFlameGeo.translate(0, 0, 2.45);
-  addMesh(afterburnerGroup, outerFlameGeo, abOuterMat, 0, 0, 0);
-
-  const innerFlameGeo = new THREE.ConeGeometry(0.24, 3.1, 10);
-  innerFlameGeo.rotateX(Math.PI / 2);
-  innerFlameGeo.translate(0, 0, 1.55);
-  addMesh(afterburnerGroup, innerFlameGeo, abInnerMat, 0, 0, 0);
-
-  const diamondGeo = new THREE.IcosahedronGeometry(0.16, 0);
-  for (const [zPos, s] of [
-    [0.85, 1.0],
-    [1.75, 0.84],
-    [2.65, 0.65],
-  ] as const) {
-    const diamond = addMesh(afterburnerGroup, diamondGeo, abInnerMat, 0, 0, zPos);
-    diamond.scale.set(s, s, s * 1.9);
-  }
-  root.add(afterburnerGroup);
-
-  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
-  afterburnerLight.position.set(0, 0.1, 7.2);
-  root.add(afterburnerLight);
 
   // Transonic Mach vapor cone
   const machCone = createMachCone();
@@ -1551,31 +1667,25 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   leftVapor.visible = false;
   rightVapor.visible = false;
 
-  // Retractable tricycle landing gear
-  const landingGear = new THREE.Group();
-  const noseStrut = new THREE.CylinderGeometry(0.045, 0.045, 0.96, 8);
-  const noseWheel = new THREE.CylinderGeometry(0.23, 0.23, 0.14, 12);
-  noseWheel.rotateZ(Math.PI / 2);
-  addMesh(landingGear, noseStrut, darkMetal, 0, -0.84, -3.25, true, false);
-  addMesh(landingGear, noseWheel, darkMetal, 0, -jetGearHeight + 0.23, -3.25, true, false);
+  const landingGear = createRetractableGear(root, jetGearHeight, darkMetal, {
+    noseRadius: 0.045,
+    noseStrutH: 0.96,
+    noseY: -0.84,
+    noseZ: -3.25,
+    noseWheelR: 0.23,
+    noseWheelW: 0.14,
+    mainRadius: 0.055,
+    mainStrutH: 1.15,
+    mainY: -0.82,
+    mainZ: 0.85,
+    mainStrutX: 1.12,
+    mainWheelX: 1.32,
+    mainTilt: 0.34,
+    mainWheelR: 0.28,
+    mainWheelW: 0.18,
+  });
 
-  const mainStrut = new THREE.CylinderGeometry(0.055, 0.055, 1.15, 8);
-  const mainWheel = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 12);
-  mainWheel.rotateZ(Math.PI / 2);
-  for (const side of [-1, 1] as const) {
-    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.12, -0.82, 0.85, true, false);
-    strut.rotation.z = side * 0.34;
-    addMesh(landingGear, mainWheel, darkMetal, side * 1.32, -jetGearHeight + 0.28, 0.85, true, false);
-  }
-  root.add(landingGear);
-
-  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 320, Math.PI / 7, 0.45, 1.1);
-  landingLight.position.set(0, -0.72, -3.55);
-  const target = new THREE.Object3D();
-  target.position.set(0, -3.4, -46);
-  root.add(target);
-  landingLight.target = target;
-  root.add(landingLight);
+  const landingLight = createLandingLight(root, -0.72, -3.55, 320, -3.4, -46);
 
   let gearDeploy = 1;
   let airbrakeDeploy = 0;
@@ -1591,18 +1701,9 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
     canopyMesh: canopy,
     cockpit,
     landingLight,
-    missileSlots,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
-      const pitchDefl = input?.pitch ?? 0;
-      const rollDefl = input?.roll ?? 0;
-      const yawDefl = input?.yaw ?? 0;
-
-      leftFlap.rotation.x = state.flaps * 0.5;
-      rightFlap.rotation.x = state.flaps * 0.5;
-      leftAileron.rotation.x = rollDefl * 0.4;
-      rightAileron.rotation.x = -rollDefl * 0.4;
-      elevator.rotation.x = -pitchDefl * 0.34;
-      rudder.rotation.y = yawDefl * 0.38;
+      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
+      rudder.rotation.y = (input?.yaw ?? 0) * 0.38;
       dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
       if (turret) updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
 
@@ -1625,28 +1726,8 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
 
       const jetEngineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
-      if (state.afterburner && !jetEngineDead) {
-        const abFrac = clamp((state.throttle - 0.8) / 0.2, 0.15, 1);
-        const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
-        afterburnerGroup.visible = true;
-        afterburnerGroup.scale.set(
-          0.88 + 0.16 * abFrac,
-          0.88 + 0.16 * abFrac,
-          (0.65 + 0.65 * abFrac) * flicker,
-        );
-        nozzleGlowMat.color.setRGB(2.6, 3.4, 4.2);
-        afterburnerLight.intensity = (4.5 + 6.5 * abFrac) * flicker;
-      } else {
-        afterburnerGroup.visible = false;
-        afterburnerLight.intensity = 0;
-        if (jetEngineDead || state.throttle < 0.05) {
-          nozzleGlowMat.color.setHex(0x1e293b);
-        } else if (state.throttle < 0.45) {
-          nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
-        } else {
-          nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
-        }
-      }
+      const abFrac = state.afterburner ? clamp((state.throttle - 0.8) / 0.2, 0.15, 1) : 0;
+      afterburner.update(state.afterburner, jetEngineDead, state.throttle, abFrac, 1, 4.5, 6.5, elapsed);
 
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
 
@@ -1772,14 +1853,7 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
   strobeMat.color.setRGB(3.5, 3.5, 3.5);
   const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 0.56, 2.4);
 
-  const sidewinderGeos = createSidewinderGeometries();
-  const missileSlots: THREE.Group[] = [];
-  for (const hp of vtolDef.missileHardpoints) {
-    const slot = createSidewinderVisual(missileMat, darkMetal, accentMat, sidewinderGeos);
-    slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
-    root.add(slot);
-    missileSlots.push(slot);
-  }
+  const missileSlots = mountSidewinders(root, vtolDef.missileHardpoints, missileMat, darkMetal, accentMat);
 
   // Twin canted outward stealth V-tails + stabilators
   const elevator = new THREE.Group();
@@ -1835,74 +1909,38 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
   const swivelNozzle = addMesh(nozzlePivot, new THREE.CylinderGeometry(0.56, 0.46, 1.05, 14), darkMetal, 0, 0, 0.48, true, false);
   swivelNozzle.rotation.x = -Math.PI / 2;
 
-  const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  addMesh(nozzlePivot, new THREE.CircleGeometry(0.42, 14), nozzleGlowMat, 0, 0, 1.02);
-
-  const abOuterMat = new THREE.MeshBasicMaterial({
-    color: 0xff6b1a,
-    transparent: true,
-    opacity: 0.84,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+  const afterburner = createAfterburnerAssembly(nozzlePivot, {
+    glowRadius: 0.42,
+    glowPos: [0, 0, 1.02],
+    abPos: [0, 0, 0.98],
+    outerR: 0.42,
+    flameLen: 4.6,
+    innerLen: 3.0,
+    lightPos: [0, 0, 2.4],
   });
-  abOuterMat.color.setRGB(7.2, 2.8, 0.52);
-
-  const abInnerMat = new THREE.MeshBasicMaterial({
-    color: 0xbae6fd,
-    transparent: true,
-    opacity: 0.94,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  abInnerMat.color.setRGB(5.2, 7.0, 8.8);
-
-  const afterburnerGroup = new THREE.Group();
-  afterburnerGroup.position.set(0, 0, 0.98);
-  afterburnerGroup.visible = false;
-  const outerFlameGeo = new THREE.ConeGeometry(0.42, 4.6, 12);
-  outerFlameGeo.rotateX(Math.PI / 2);
-  outerFlameGeo.translate(0, 0, 2.3);
-  const innerFlameGeo = new THREE.ConeGeometry(0.24, 3.0, 10);
-  innerFlameGeo.rotateX(Math.PI / 2);
-  innerFlameGeo.translate(0, 0, 1.5);
-  addMesh(afterburnerGroup, outerFlameGeo, abOuterMat, 0, 0, 0);
-  addMesh(afterburnerGroup, innerFlameGeo, abInnerMat, 0, 0, 0);
-  nozzlePivot.add(afterburnerGroup);
-
-  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
-  afterburnerLight.position.set(0, 0, 2.4);
-  nozzlePivot.add(afterburnerLight);
 
   const machCone = createMachCone();
   root.add(machCone.mesh);
 
-  // Retractable tricycle landing gear
-  const landingGear = new THREE.Group();
-  const noseStrut = new THREE.CylinderGeometry(0.05, 0.05, 1.02, 8);
-  const noseWheel = new THREE.CylinderGeometry(0.24, 0.24, 0.15, 12);
-  noseWheel.rotateZ(Math.PI / 2);
-  addMesh(landingGear, noseStrut, darkMetal, 0, -0.88, -3.15, true, false);
-  addMesh(landingGear, noseWheel, darkMetal, 0, -vtolGearH + 0.24, -3.15, true, false);
+  const landingGear = createRetractableGear(root, vtolGearH, darkMetal, {
+    noseRadius: 0.05,
+    noseStrutH: 1.02,
+    noseY: -0.88,
+    noseZ: -3.15,
+    noseWheelR: 0.24,
+    noseWheelW: 0.15,
+    mainRadius: 0.06,
+    mainStrutH: 1.2,
+    mainY: -0.86,
+    mainZ: 0.9,
+    mainStrutX: 1.22,
+    mainWheelX: 1.4,
+    mainTilt: 0.3,
+    mainWheelR: 0.3,
+    mainWheelW: 0.19,
+  });
 
-  const mainStrut = new THREE.CylinderGeometry(0.06, 0.06, 1.2, 8);
-  const mainWheel = new THREE.CylinderGeometry(0.3, 0.3, 0.19, 12);
-  mainWheel.rotateZ(Math.PI / 2);
-  for (const side of [-1, 1] as const) {
-    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.22, -0.86, 0.9, true, false);
-    strut.rotation.z = side * 0.3;
-    addMesh(landingGear, mainWheel, darkMetal, side * 1.4, -vtolGearH + 0.3, 0.9, true, false);
-  }
-  root.add(landingGear);
-
-  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 320, Math.PI / 7, 0.45, 1.1);
-  landingLight.position.set(0, -0.65, -3.45);
-  const lightTarget = new THREE.Object3D();
-  lightTarget.position.set(0, -3.4, -46);
-  root.add(lightTarget);
-  landingLight.target = lightTarget;
-  root.add(landingLight);
+  const landingLight = createLandingLight(root, -0.65, -3.45, 320, -3.4, -46);
 
   let gearDeploy = 1;
   const turret = vtolDef.turretMount ? createAircraftTurretVisual(root, vtolDef.turretMount, stealthTrim, darkMetal) : null;
@@ -1915,17 +1953,9 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
     canopyMesh: canopy,
     cockpit,
     landingLight,
-    missileSlots,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
-      const pitchDefl = input?.pitch ?? 0;
-      const rollDefl = input?.roll ?? 0;
+      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
       const yawDefl = input?.yaw ?? 0;
-
-      leftFlap.rotation.x = state.flaps * 0.5;
-      rightFlap.rotation.x = state.flaps * 0.5;
-      leftAileron.rotation.x = rollDefl * 0.4;
-      rightAileron.rotation.x = -rollDefl * 0.4;
-      elevator.rotation.x = -pitchDefl * 0.34;
       for (const r of rudders) r.rotation.y = yawDefl * 0.36;
       dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
       if (turret) updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
@@ -1963,31 +1993,11 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
       }
 
       const showJetFlame = !engineDead && (state.afterburner || (nozDeg >= 30 && state.throttle > 0.35));
-      if (showJetFlame) {
-        const powerFrac = state.afterburner
-          ? clamp((state.throttle - 0.8) / 0.2, 0.25, 1)
-          : clamp(state.throttle * 0.72, 0.2, 0.75);
-        const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
-        const lenFactor = nozDeg >= 45 ? 0.42 : 1.0;
-        afterburnerGroup.visible = true;
-        afterburnerGroup.scale.set(
-          0.85 + 0.18 * powerFrac,
-          0.85 + 0.18 * powerFrac,
-          (0.65 + 0.65 * powerFrac) * flicker * lenFactor,
-        );
-        nozzleGlowMat.color.setRGB(2.6, 3.2, 4.0);
-        afterburnerLight.intensity = (3.8 + 5.5 * powerFrac) * flicker;
-      } else {
-        afterburnerGroup.visible = false;
-        afterburnerLight.intensity = 0;
-        if (state.crashed || state.throttle < 0.05) {
-          nozzleGlowMat.color.setHex(0x1e293b);
-        } else if (state.throttle < 0.45) {
-          nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
-        } else {
-          nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
-        }
-      }
+      const powerFrac = state.afterburner
+        ? clamp((state.throttle - 0.8) / 0.2, 0.25, 1)
+        : clamp(state.throttle * 0.72, 0.2, 0.75);
+      const lenFactor = nozDeg >= 45 ? 0.42 : 1.0;
+      afterburner.update(showJetFlame, engineDead, state.throttle, powerFrac, lenFactor, 3.8, 5.5, elapsed);
 
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
     },
@@ -2257,31 +2267,19 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
+  const makeHaloMat = (color: number) =>
+    new THREE.SpriteMaterial({
+      map: textures.glowHalo,
+      color,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
   const haloMaterials = {
-    white: new THREE.SpriteMaterial({
-      map: textures.glowHalo,
-      color: 0xffe4b5,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-    green: new THREE.SpriteMaterial({
-      map: textures.glowHalo,
-      color: 0x22c55e,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-    red: new THREE.SpriteMaterial({
-      map: textures.glowHalo,
-      color: 0xef4444,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
+    white: makeHaloMat(0xffe4b5),
+    green: makeHaloMat(0x22c55e),
+    red: makeHaloMat(0xef4444),
   };
 
   const airfieldVisuals: AirfieldVisual[] = [];
@@ -2450,10 +2448,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   rainLines.frustumCulled = false;
   rainLines.visible = false;
   scene.add(rainLines);
-  const rainSeeds = Array.from({ length: MAX_RAIN_STREAKS }, (_, i) => ({
-    rx: ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1,
-    ry: ((Math.sin(i * 78.233) * 43758.5453) % 1 + 1) % 1,
-    rz: ((Math.sin(i * 39.425) * 43758.5453) % 1 + 1) % 1,
+  const rainRand = createRng(5150);
+  const rainSeeds = Array.from({ length: MAX_RAIN_STREAKS }, () => ({
+    rx: rainRand(),
+    ry: rainRand(),
+    rz: rainRand(),
   }));
 
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
@@ -2483,6 +2482,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const skySunVec = new THREE.Vector3();
   const shakeVec = new THREE.Vector3();
   const projVec = new THREE.Vector3();
+  const lightningFogColor = new THREE.Color(0xcbd5e1);
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
@@ -2709,6 +2709,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     () => {
       contextLost = false;
       hasRenderedOnce = false;
+      if (adv) {
+        for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
+          adv.envCache[key]?.dispose();
+          delete adv.envCache[key];
+        }
+        scene.environment = null;
+      }
+      applyTimeOfDay(activeTod ?? 'day', true);
     },
     opts,
   );
@@ -2743,6 +2751,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   return {
     update(state: FlightState, cameraMode: CameraMode, dt: number, updateOpts?: WorldUpdateOptions): void {
+      if (!Number.isFinite(dt) || dt < 0) dt = 0;
       const snapCamera = updateOpts?.snapCamera ?? false;
       const input = updateOpts?.input;
       const acDef = getAircraftDef(state.aircraftId);
@@ -2815,7 +2824,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const baseHemi = todPreset.hemiIntensity + simpleHemiBoost;
       hemi.intensity = baseHemi + flash * 1.1;
       if (flash > 0.02) {
-        fog.color.setHex(todPreset.fog).lerp(new THREE.Color(0xcbd5e1), flash * 0.45);
+        fog.color.setHex(todPreset.fog).lerp(lightningFogColor, flash * 0.45);
       } else {
         fog.color.setHex(todPreset.fog);
       }
@@ -3048,6 +3057,21 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           : 0;
       let desiredFov = baseFov + speedFovBoost;
 
+      const applySmoothedCamera = (): void => {
+        if (snapCamera || !initializedCam || isDragging) {
+          camera.position.copy(desiredCamPos);
+          currentLookAt.copy(desiredLookAt);
+          initializedCam = true;
+        } else {
+          const camDt = cameraLook.recentering ? lookDt : dt;
+          const alpha = 1 - Math.exp(-8 * camDt);
+          camera.position.lerp(desiredCamPos, alpha);
+          currentLookAt.lerp(desiredLookAt, alpha);
+        }
+        camera.up.set(0, 1, 0);
+        camera.lookAt(currentLookAt);
+      };
+
       const applyTowerCamera = (lookTarget: THREE.Vector3): void => {
         camera.position.copy(towerPosVec);
         const dist = camera.position.distanceTo(lookTarget);
@@ -3097,19 +3121,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           const camTerrainY = Math.max(0, getTerrainHeight(desiredCamPos.x, desiredCamPos.z)) + 1.0;
           if (desiredCamPos.y < camTerrainY) desiredCamPos.y = camTerrainY;
           desiredLookAt.set(eject.pilotPos.x, eject.pilotPos.y + 1.6, eject.pilotPos.z);
-
-          if (snapCamera || !initializedCam || isDragging) {
-            camera.position.copy(desiredCamPos);
-            currentLookAt.copy(desiredLookAt);
-            initializedCam = true;
-          } else {
-            const camDt = cameraLook.recentering ? lookDt : dt;
-            const alpha = 1 - Math.exp(-8 * camDt);
-            camera.position.lerp(desiredCamPos, alpha);
-            currentLookAt.lerp(desiredLookAt, alpha);
-          }
-          camera.up.set(0, 1, 0);
-          camera.lookAt(currentLookAt);
+          applySmoothedCamera();
         }
       } else if (inCockpit) {
         const pitch = acDef.cockpitBasePitch + cameraLook.pitch;
@@ -3149,19 +3161,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           .set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight))
           .applyQuaternion(state.quaternion);
         desiredLookAt.copy(state.position).add(lookOffset);
-
-        if (snapCamera || !initializedCam || isDragging) {
-          camera.position.copy(desiredCamPos);
-          currentLookAt.copy(desiredLookAt);
-          initializedCam = true;
-        } else {
-          const camDt = cameraLook.recentering ? lookDt : dt;
-          const alpha = 1 - Math.exp(-8 * camDt);
-          camera.position.lerp(desiredCamPos, alpha);
-          currentLookAt.lerp(desiredLookAt, alpha);
-        }
-        camera.up.set(0, 1, 0);
-        camera.lookAt(currentLookAt);
+        applySmoothedCamera();
       }
 
       effects.getCameraShakeOffset(dt, shakeVec);
@@ -3278,7 +3278,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       disposeObjectTree(scene);
       oceanCtrl.material.dispose();
       simpleOceanMat.dispose();
-      simpleSky.dispose();
       terrain.dispose();
       trees.dispose();
       nightSky.dispose();

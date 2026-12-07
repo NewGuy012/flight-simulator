@@ -410,6 +410,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   root.add(puffsMesh);
 
   const puffs: PuffSlot[] = [];
+  const puffPool: PuffSlot[] = [];
   let puffOverwriteIdx = 0;
 
   function spawnPuff(opts: {
@@ -428,36 +429,58 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     drag?: number;
     buoyancy?: number;
   }): void {
-    const slot: PuffSlot = {
-      x: opts.x,
-      y: opts.y,
-      z: opts.z,
-      vx: opts.vx,
-      vy: opts.vy,
-      vz: opts.vz,
-      age: 0,
-      life: opts.life,
-      startScale: opts.startScale,
-      endScale: opts.endScale,
-      startAlpha: opts.startAlpha ?? 0.65,
-      angle: Math.random() * Math.PI * 2,
-      spin: (Math.random() - 0.5) * 0.9,
-      r0: opts.c0[0],
-      g0: opts.c0[1],
-      b0: opts.c0[2],
-      r1: opts.c1[0],
-      g1: opts.c1[1],
-      b1: opts.c1[2],
-      drag: opts.drag ?? 1.6,
-      buoyancy: opts.buoyancy ?? 1.8,
-    };
+    let slot: PuffSlot;
     if (puffs.length < MAX_PUFFS) {
+      slot = puffPool.pop() ?? {
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        age: 0,
+        life: 1,
+        startScale: 1,
+        endScale: 1,
+        startAlpha: 0.65,
+        angle: 0,
+        spin: 0,
+        r0: 1,
+        g0: 1,
+        b0: 1,
+        r1: 1,
+        g1: 1,
+        b1: 1,
+        drag: 1.6,
+        buoyancy: 1.8,
+      };
       puffs.push(slot);
       puffOverwriteIdx = 0;
     } else {
-      puffs[puffOverwriteIdx] = slot;
+      slot = puffs[puffOverwriteIdx];
       puffOverwriteIdx = (puffOverwriteIdx + 1) % MAX_PUFFS;
     }
+    slot.x = opts.x;
+    slot.y = opts.y;
+    slot.z = opts.z;
+    slot.vx = opts.vx;
+    slot.vy = opts.vy;
+    slot.vz = opts.vz;
+    slot.age = 0;
+    slot.life = opts.life;
+    slot.startScale = opts.startScale;
+    slot.endScale = opts.endScale;
+    slot.startAlpha = opts.startAlpha ?? 0.65;
+    slot.angle = Math.random() * Math.PI * 2;
+    slot.spin = (Math.random() - 0.5) * 0.9;
+    slot.r0 = opts.c0[0];
+    slot.g0 = opts.c0[1];
+    slot.b0 = opts.c0[2];
+    slot.r1 = opts.c1[0];
+    slot.g1 = opts.c1[1];
+    slot.b1 = opts.c1[2];
+    slot.drag = opts.drag ?? 1.6;
+    slot.buoyancy = opts.buoyancy ?? 1.8;
   }
 
   // Explosion flash & shockwave pool
@@ -756,20 +779,27 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let shakeTime = 0;
   let wasOnGround = true;
   let wasCrashed = false;
-  let contrailAcc = 0;
-  let airshowSmokeAcc = 0;
-  let thermalWispAcc = 0;
-  let missileSmokeAcc = 0;
-  let flareSmokeAcc = 0;
-  let carrierDamageAcc = 0;
-  let crashSmokeAcc = 0;
-  let ejectRocketAcc = 0;
   let wasPilotLanded = false;
-  let wildfireSmokeAcc = 0;
-  let scoopSprayAcc = 0;
-  let waterDropAcc = 0;
-  let engineFireAcc = 0;
-  let bellySparkAcc = 0;
+  const ACC_CONTRAIL = 0;
+  const ACC_AIRSHOW = 1;
+  const ACC_THERMAL = 2;
+  const ACC_MISSILE = 3;
+  const ACC_FLARE = 4;
+  const ACC_CARRIER_DMG = 5;
+  const ACC_CRASH = 6;
+  const ACC_EJECT = 7;
+  const ACC_WILDFIRE = 8;
+  const ACC_SCOOP = 9;
+  const ACC_WATER_DROP = 10;
+  const ACC_ENGINE_FIRE = 11;
+  const ACC_BELLY_SPARK = 12;
+  const acc = new Float32Array(13);
+  const consumeCadence = (id: number, dt: number, interval: number): boolean => {
+    acc[id] += dt;
+    if (acc[id] < interval) return false;
+    acc[id] = 0;
+    return true;
+  };
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
@@ -1017,19 +1047,13 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       // Sync active player & carrier SAM missile meshes + rocket smoke trails
       const emitSmoke = stepDt > 0;
-      missileSmokeAcc += stepDt;
-      const smokeInterval = simple ? 1 / 32 : 1 / 90;
-      const spawnSmokeThisFrame = emitSmoke && missileSmokeAcc >= smokeInterval;
-      if (spawnSmokeThisFrame) missileSmokeAcc = 0;
+      const spawnSmokeThisFrame = emitSmoke && consumeCadence(ACC_MISSILE, stepDt, simple ? 1 / 32 : 1 / 90);
 
       const primaryPlayerBurning = syncMissileSlots(missileSlots, weapons.missiles, elapsed, spawnSmokeThisFrame);
       const primaryEnemyBurning = syncMissileSlots(enemyMissileSlots, weapons.enemyMissiles, elapsed, spawnSmokeThisFrame);
 
       // Sync active countermeasure flares (incandescent cores, glow halos & twin smoke ribbons)
-      flareSmokeAcc += stepDt;
-      const flareSmokeInterval = simple ? 0.065 : 0.028;
-      const spawnFlareSmoke = emitSmoke && flareSmokeAcc >= flareSmokeInterval;
-      if (spawnFlareSmoke) flareSmokeAcc = 0;
+      const spawnFlareSmoke = emitSmoke && consumeCadence(ACC_FLARE, stepDt, simple ? 0.065 : 0.028);
 
       const flareCount = Math.min(MAX_ACTIVE_FLARES, weapons.flares.length);
       flareCoreMesh.count = flareCount;
@@ -1145,30 +1169,30 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
 
       // Damaged / sinking CVN-71 deck fire & smoke plumes
-      if (carrier && (carrier.hp < carrier.maxHp || (carrier.sunk && carrier.sinkProgress < 0.85)) && stepDt > 0) {
-        carrierDamageAcc += stepDt;
-        const dmgInterval = simple ? 0.22 : 0.09;
-        if (carrierDamageAcc >= dmgInterval) {
-          carrierDamageAcc = 0;
-          const damageLevel = carrier.maxHp - carrier.hp;
-          const yBase = CARRIER_DECK_Y + 1 - 26 * (carrier.sunk ? carrier.sinkProgress : 0);
-          spawnPuff({
-            x: carrier.position.x + (Math.random() - 0.5) * 28,
-            y: Math.max(1.5, yBase),
-            z: carrier.position.z + (Math.random() - 0.5) * 85,
-            vx: (Math.random() - 0.5) * 3,
-            vy: 6 + Math.random() * 5,
-            vz: (Math.random() - 0.5) * 3,
-            life: 4.5,
-            startScale: 2.5 + damageLevel * 0.8,
-            endScale: 12.0 + damageLevel * 3.0,
-            startAlpha: 0.78,
-            c0: damageLevel >= 2 ? [1.8, 0.65, 0.15] : [0.24, 0.22, 0.21],
-            c1: [0.09, 0.09, 0.1],
-            drag: 1.4,
-            buoyancy: 4.2,
-          });
-        }
+      if (
+        carrier &&
+        (carrier.hp < carrier.maxHp || (carrier.sunk && carrier.sinkProgress < 0.85)) &&
+        stepDt > 0 &&
+        consumeCadence(ACC_CARRIER_DMG, stepDt, simple ? 0.22 : 0.09)
+      ) {
+        const damageLevel = carrier.maxHp - carrier.hp;
+        const yBase = CARRIER_DECK_Y + 1 - 26 * (carrier.sunk ? carrier.sinkProgress : 0);
+        spawnPuff({
+          x: carrier.position.x + (Math.random() - 0.5) * 28,
+          y: Math.max(1.5, yBase),
+          z: carrier.position.z + (Math.random() - 0.5) * 85,
+          vx: (Math.random() - 0.5) * 3,
+          vy: 6 + Math.random() * 5,
+          vz: (Math.random() - 0.5) * 3,
+          life: 4.5,
+          startScale: 2.5 + damageLevel * 0.8,
+          endScale: 12.0 + damageLevel * 3.0,
+          startAlpha: 0.78,
+          c0: damageLevel >= 2 ? [1.8, 0.65, 0.15] : [0.24, 0.22, 0.21],
+          c1: [0.09, 0.09, 0.1],
+          drag: 1.4,
+          buoyancy: 4.2,
+        });
       }
 
       // Crash fireball on transition & continuous wreck fire/smoke
@@ -1177,27 +1201,23 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         triggerExplosion(state.position, isWater, 0, 1.35);
       }
       wasCrashed = state.crashed;
-      if (state.crashed && stepDt > 0) {
-        crashSmokeAcc += stepDt;
-        if (crashSmokeAcc >= (simple ? 0.18 : 0.08)) {
-          crashSmokeAcc = 0;
-          spawnPuff({
-            x: state.position.x + (Math.random() - 0.5) * 1.5,
-            y: state.position.y + 0.5,
-            z: state.position.z + (Math.random() - 0.5) * 1.5,
-            vx: (Math.random() - 0.5) * 2,
-            vy: 4 + Math.random() * 4,
-            vz: (Math.random() - 0.5) * 2,
-            life: 2.8,
-            startScale: 1.2,
-            endScale: 6.2,
-            startAlpha: 0.75,
-            c0: [1.4, 0.55, 0.15],
-            c1: [0.1, 0.1, 0.11],
-            drag: 1.8,
-            buoyancy: 3.5,
-          });
-        }
+      if (state.crashed && stepDt > 0 && consumeCadence(ACC_CRASH, stepDt, simple ? 0.18 : 0.08)) {
+        spawnPuff({
+          x: state.position.x + (Math.random() - 0.5) * 1.5,
+          y: state.position.y + 0.5,
+          z: state.position.z + (Math.random() - 0.5) * 1.5,
+          vx: (Math.random() - 0.5) * 2,
+          vy: 4 + Math.random() * 4,
+          vz: (Math.random() - 0.5) * 2,
+          life: 2.8,
+          startScale: 1.2,
+          endScale: 6.2,
+          startAlpha: 0.75,
+          c0: [1.4, 0.55, 0.15],
+          c1: [0.1, 0.1, 0.11],
+          drag: 1.8,
+          buoyancy: 3.5,
+        });
       }
 
       // Touchdown tire smoke & high-altitude F-16 contrails
@@ -1226,50 +1246,49 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
       wasOnGround = state.onGround;
 
-      if (isJetClass(state.aircraftId) && !state.crashed && !state.onGround && state.altitudeFeet > 3800 && stepDt > 0) {
-        contrailAcc += stepDt;
-        if (contrailAcc >= (simple ? 0.14 : 0.045)) {
-          contrailAcc = 0;
-          _tmpVec.set(0, -0.02, 6.2).applyQuaternion(state.quaternion).add(state.position);
-          spawnPuff({
-            x: _tmpVec.x,
-            y: _tmpVec.y,
-            z: _tmpVec.z,
-            vx: 0,
-            vy: 0,
-            vz: 0,
-            life: 4.5,
-            startScale: 0.5,
-            endScale: 3.8,
-            c0: [0.96, 0.98, 1.0],
-            c1: [0.85, 0.9, 0.96],
-            drag: 1.2,
-            buoyancy: 0.15,
-          });
-        }
+      if (
+        isJetClass(state.aircraftId) &&
+        !state.crashed &&
+        !state.onGround &&
+        state.altitudeFeet > 3800 &&
+        stepDt > 0 &&
+        consumeCadence(ACC_CONTRAIL, stepDt, simple ? 0.14 : 0.045)
+      ) {
+        _tmpVec.set(0, -0.02, 6.2).applyQuaternion(state.quaternion).add(state.position);
+        spawnPuff({
+          x: _tmpVec.x,
+          y: _tmpVec.y,
+          z: _tmpVec.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          life: 4.5,
+          startScale: 0.5,
+          endScale: 3.8,
+          c0: [0.96, 0.98, 1.0],
+          c1: [0.85, 0.9, 0.96],
+          drag: 1.2,
+          buoyancy: 0.15,
+        });
       }
 
-      if (eject && eject.phase === 'rocket' && stepDt > 0) {
-        ejectRocketAcc += stepDt;
-        if (ejectRocketAcc >= (simple ? 0.045 : 0.02)) {
-          ejectRocketAcc = 0;
-          spawnPuff({
-            x: eject.pilotPos.x + (Math.random() - 0.5) * 0.2,
-            y: eject.pilotPos.y - 0.85,
-            z: eject.pilotPos.z + (Math.random() - 0.5) * 0.2,
-            vx: (Math.random() - 0.5) * 2.5,
-            vy: -14 - Math.random() * 6,
-            vz: (Math.random() - 0.5) * 2.5,
-            life: 1.5,
-            startScale: 0.55,
-            endScale: 3.1,
-            startAlpha: 0.86,
-            c0: [2.4, 1.35, 0.4],
-            c1: [0.85, 0.88, 0.92],
-            drag: 2.0,
-            buoyancy: 0.9,
-          });
-        }
+      if (eject && eject.phase === 'rocket' && stepDt > 0 && consumeCadence(ACC_EJECT, stepDt, simple ? 0.045 : 0.02)) {
+        spawnPuff({
+          x: eject.pilotPos.x + (Math.random() - 0.5) * 0.2,
+          y: eject.pilotPos.y - 0.85,
+          z: eject.pilotPos.z + (Math.random() - 0.5) * 0.2,
+          vx: (Math.random() - 0.5) * 2.5,
+          vy: -14 - Math.random() * 6,
+          vz: (Math.random() - 0.5) * 2.5,
+          life: 1.5,
+          startScale: 0.55,
+          endScale: 3.1,
+          startAlpha: 0.86,
+          c0: [2.4, 1.35, 0.4],
+          c1: [0.85, 0.88, 0.92],
+          drag: 2.0,
+          buoyancy: 0.9,
+        });
       }
       const pilotLandedNow = Boolean(eject && eject.phase === 'landed');
       if (pilotLandedNow && !wasPilotLanded && eject?.landedSurface === 'water') {
@@ -1317,9 +1336,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
 
         if (stepDt > 0) {
-          wildfireSmokeAcc += stepDt;
-          if (wildfireSmokeAcc >= (simple ? 0.2 : 0.08)) {
-            wildfireSmokeAcc = 0;
+          if (consumeCadence(ACC_WILDFIRE, stepDt, simple ? 0.2 : 0.08)) {
             for (const fire of firefighting.fires) {
               if (fire.extinguished || fire.intensity <= 0.02) continue;
               const ang = Math.random() * Math.PI * 2;
@@ -1344,55 +1361,47 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             }
           }
 
-          if (firefighting.scooping) {
-            scoopSprayAcc += stepDt;
-            if (scoopSprayAcc >= (simple ? 0.06 : 0.025)) {
-              scoopSprayAcc = 0;
-              for (const side of [-1, 1] as const) {
-                _tmpVec.set(side * 1.1, -1.2, 0.4).applyQuaternion(state.quaternion).add(state.position);
-                spawnPuff({
-                  x: _tmpVec.x,
-                  y: Math.max(0.3, _tmpVec.y),
-                  z: _tmpVec.z,
-                  vx: state.velocity.x * 0.25 + side * (4 + Math.random() * 3),
-                  vy: 4 + Math.random() * 5,
-                  vz: state.velocity.z * 0.25 + (Math.random() - 0.5) * 3,
-                  life: 0.9,
-                  startScale: 0.65,
-                  endScale: 3.0,
-                  c0: [0.95, 0.99, 1.0],
-                  c1: [0.76, 0.89, 0.97],
-                  drag: 2.2,
-                  buoyancy: -6,
-                });
-              }
+          if (firefighting.scooping && consumeCadence(ACC_SCOOP, stepDt, simple ? 0.06 : 0.025)) {
+            for (const side of [-1, 1] as const) {
+              _tmpVec.set(side * 1.1, -1.2, 0.4).applyQuaternion(state.quaternion).add(state.position);
+              spawnPuff({
+                x: _tmpVec.x,
+                y: Math.max(0.3, _tmpVec.y),
+                z: _tmpVec.z,
+                vx: state.velocity.x * 0.25 + side * (4 + Math.random() * 3),
+                vy: 4 + Math.random() * 5,
+                vz: state.velocity.z * 0.25 + (Math.random() - 0.5) * 3,
+                life: 0.9,
+                startScale: 0.65,
+                endScale: 3.0,
+                c0: [0.95, 0.99, 1.0],
+                c1: [0.76, 0.89, 0.97],
+                drag: 2.2,
+                buoyancy: -6,
+              });
             }
           }
 
-          if (firefighting.drops.length > 0) {
-            waterDropAcc += stepDt;
-            if (waterDropAcc >= (simple ? 0.065 : 0.03)) {
-              waterDropAcc = 0;
-              for (let i = 0; i < firefighting.drops.length; i += 2) {
-                const d = firefighting.drops[i];
-                if (!d.active) continue;
-                spawnPuff({
-                  x: d.position.x + (Math.random() - 0.5) * 1.6,
-                  y: d.position.y,
-                  z: d.position.z + (Math.random() - 0.5) * 1.6,
-                  vx: d.velocity.x * 0.35 + (Math.random() - 0.5) * 2.5,
-                  vy: d.velocity.y * 0.35,
-                  vz: d.velocity.z * 0.35 + (Math.random() - 0.5) * 2.5,
-                  life: 0.85,
-                  startScale: 1.4,
-                  endScale: 4.8,
-                  startAlpha: 0.72,
-                  c0: [0.85, 0.96, 1.0],
-                  c1: [0.68, 0.88, 0.98],
-                  drag: 1.4,
-                  buoyancy: -6,
-                });
-              }
+          if (firefighting.drops.length > 0 && consumeCadence(ACC_WATER_DROP, stepDt, simple ? 0.065 : 0.03)) {
+            for (let i = 0; i < firefighting.drops.length; i += 2) {
+              const d = firefighting.drops[i];
+              if (!d.active) continue;
+              spawnPuff({
+                x: d.position.x + (Math.random() - 0.5) * 1.6,
+                y: d.position.y,
+                z: d.position.z + (Math.random() - 0.5) * 1.6,
+                vx: d.velocity.x * 0.35 + (Math.random() - 0.5) * 2.5,
+                vy: d.velocity.y * 0.35,
+                vz: d.velocity.z * 0.35 + (Math.random() - 0.5) * 2.5,
+                life: 0.85,
+                startScale: 1.4,
+                endScale: 4.8,
+                startAlpha: 0.72,
+                c0: [0.85, 0.96, 1.0],
+                c1: [0.68, 0.88, 0.98],
+                drag: 1.4,
+                buoyancy: -6,
+              });
             }
           }
         }
@@ -1438,126 +1447,113 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
-      if (env?.smokeEnabled && !state.crashed && stepDt > 0) {
-        airshowSmokeAcc += stepDt;
-        const smkInterval = simple ? 0.08 : 0.032;
-        if (airshowSmokeAcc >= smkInterval) {
-          airshowSmokeAcc = 0;
-          const isJet = isJetClass(state.aircraftId);
-          const nozzles: readonly (readonly [number, number, number])[] = isJet
-            ? [
-                [-4.95, 0.02, 1.85],
-                [4.95, 0.02, 1.85],
-              ]
-            : [[0, 0.05, 3.3]];
-          for (const [nx, ny, nz] of nozzles) {
-            _tmpVec.set(nx, ny, nz).applyQuaternion(state.quaternion).add(state.position);
-            spawnPuff({
-              x: _tmpVec.x,
-              y: _tmpVec.y,
-              z: _tmpVec.z,
-              vx: (Math.random() - 0.5) * 0.9,
-              vy: 0.25,
-              vz: (Math.random() - 0.5) * 0.9,
-              life: isJet ? 4.2 : 3.8,
-              startScale: isJet ? 0.55 : 0.45,
-              endScale: isJet ? 4.4 : 3.2,
-              startAlpha: 0.62,
-              c0: isJet ? [1.0, 0.52, 0.14] : [0.98, 0.99, 1.0],
-              c1: isJet ? [0.92, 0.72, 0.45] : [0.85, 0.89, 0.94],
-              drag: 1.5,
-              buoyancy: 0.22,
-            });
-          }
-        }
-      }
-
-      // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
-      if (failures?.engineFire && !state.crashed && stepDt > 0) {
-        engineFireAcc += stepDt;
-        const fireInt = simple ? 0.065 : 0.024;
-        if (engineFireAcc >= fireInt) {
-          engineFireAcc = 0;
-          const isJet = isJetClass(state.aircraftId);
-          const localZ = isJet ? 4.9 : -1.2;
-          _tmpVec.set(0, -0.05, localZ).applyQuaternion(state.quaternion).add(state.position);
-          const hot = Math.random() < 0.45;
+      if (env?.smokeEnabled && !state.crashed && stepDt > 0 && consumeCadence(ACC_AIRSHOW, stepDt, simple ? 0.08 : 0.032)) {
+        const isJet = isJetClass(state.aircraftId);
+        const nozzles: readonly (readonly [number, number, number])[] = isJet
+          ? [
+              [-4.95, 0.02, 1.85],
+              [4.95, 0.02, 1.85],
+            ]
+          : [[0, 0.05, 3.3]];
+        for (const [nx, ny, nz] of nozzles) {
+          _tmpVec.set(nx, ny, nz).applyQuaternion(state.quaternion).add(state.position);
           spawnPuff({
-            x: _tmpVec.x + (Math.random() - 0.5) * 0.45,
-            y: _tmpVec.y + (Math.random() - 0.5) * 0.45,
-            z: _tmpVec.z + (Math.random() - 0.5) * 0.45,
-            vx: (Math.random() - 0.5) * 2.2,
-            vy: 1.5 + Math.random() * 2.4,
-            vz: (Math.random() - 0.5) * 2.2,
-            life: hot ? 0.42 : 3.4,
-            startScale: hot ? 0.95 : 1.05,
-            endScale: hot ? 2.6 : 5.4,
-            startAlpha: hot ? 0.92 : 0.78,
-            c0: hot ? [5.2, 2.0, 0.35] : [0.16, 0.15, 0.16],
-            c1: [0.09, 0.09, 0.1],
-            drag: 1.1,
-            buoyancy: hot ? 2.5 : 1.6,
+            x: _tmpVec.x,
+            y: _tmpVec.y,
+            z: _tmpVec.z,
+            vx: (Math.random() - 0.5) * 0.9,
+            vy: 0.25,
+            vz: (Math.random() - 0.5) * 0.9,
+            life: isJet ? 4.2 : 3.8,
+            startScale: isJet ? 0.55 : 0.45,
+            endScale: isJet ? 4.4 : 3.2,
+            startAlpha: 0.62,
+            c0: isJet ? [1.0, 0.52, 0.14] : [0.98, 0.99, 1.0],
+            c1: isJet ? [0.92, 0.72, 0.45] : [0.85, 0.89, 0.94],
+            drag: 1.5,
+            buoyancy: 0.22,
           });
         }
       }
 
-      if (failures?.gearJam && state.onGround && !state.crashed && state.airspeedKnots > 8 && stepDt > 0) {
-        bellySparkAcc += stepDt;
-        const sparkInt = simple ? 0.04 : 0.016;
-        if (bellySparkAcc >= sparkInt) {
-          bellySparkAcc = 0;
-          const acDefGear = getAircraftDef(state.aircraftId).gearHeight;
-          for (let i = 0; i < (simple ? 2 : 4); i++) {
-            _tmpVec
-              .set((Math.random() - 0.5) * 0.9, -acDefGear + 0.18, (Math.random() - 0.5) * 2.4)
-              .applyQuaternion(state.quaternion)
-              .add(state.position);
-            spawnPuff({
-              x: _tmpVec.x,
-              y: _tmpVec.y,
-              z: _tmpVec.z,
-              vx: -state.velocity.x * 0.25 + (Math.random() - 0.5) * 9,
-              vy: 2.5 + Math.random() * 5.5,
-              vz: -state.velocity.z * 0.25 + (Math.random() - 0.5) * 9,
-              life: 0.28 + Math.random() * 0.18,
-              startScale: 0.35,
-              endScale: 0.95,
-              startAlpha: 0.95,
-              c0: [6.0, 3.2, 0.7],
-              c1: [3.2, 0.85, 0.15],
-              drag: 1.5,
-              buoyancy: -9.5,
-            });
-          }
+      // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
+      if (failures?.engineFire && !state.crashed && stepDt > 0 && consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)) {
+        const isJet = isJetClass(state.aircraftId);
+        const localZ = isJet ? 4.9 : -1.2;
+        _tmpVec.set(0, -0.05, localZ).applyQuaternion(state.quaternion).add(state.position);
+        const hot = Math.random() < 0.45;
+        spawnPuff({
+          x: _tmpVec.x + (Math.random() - 0.5) * 0.45,
+          y: _tmpVec.y + (Math.random() - 0.5) * 0.45,
+          z: _tmpVec.z + (Math.random() - 0.5) * 0.45,
+          vx: (Math.random() - 0.5) * 2.2,
+          vy: 1.5 + Math.random() * 2.4,
+          vz: (Math.random() - 0.5) * 2.2,
+          life: hot ? 0.42 : 3.4,
+          startScale: hot ? 0.95 : 1.05,
+          endScale: hot ? 2.6 : 5.4,
+          startAlpha: hot ? 0.92 : 0.78,
+          c0: hot ? [5.2, 2.0, 0.35] : [0.16, 0.15, 0.16],
+          c1: [0.09, 0.09, 0.1],
+          drag: 1.1,
+          buoyancy: hot ? 2.5 : 1.6,
+        });
+      }
+
+      if (
+        failures?.gearJam &&
+        state.onGround &&
+        !state.crashed &&
+        state.airspeedKnots > 8 &&
+        stepDt > 0 &&
+        consumeCadence(ACC_BELLY_SPARK, stepDt, simple ? 0.04 : 0.016)
+      ) {
+        const acDefGear = getAircraftDef(state.aircraftId).gearHeight;
+        for (let i = 0; i < (simple ? 2 : 4); i++) {
+          _tmpVec
+            .set((Math.random() - 0.5) * 0.9, -acDefGear + 0.18, (Math.random() - 0.5) * 2.4)
+            .applyQuaternion(state.quaternion)
+            .add(state.position);
+          spawnPuff({
+            x: _tmpVec.x,
+            y: _tmpVec.y,
+            z: _tmpVec.z,
+            vx: -state.velocity.x * 0.25 + (Math.random() - 0.5) * 9,
+            vy: 2.5 + Math.random() * 5.5,
+            vz: -state.velocity.z * 0.25 + (Math.random() - 0.5) * 9,
+            life: 0.28 + Math.random() * 0.18,
+            startScale: 0.35,
+            endScale: 0.95,
+            startAlpha: 0.95,
+            c0: [6.0, 3.2, 0.7],
+            c1: [3.2, 0.85, 0.15],
+            drag: 1.5,
+            buoyancy: -9.5,
+          });
         }
       }
 
-      if (env?.showThermals && ambient && stepDt > 0) {
-        thermalWispAcc += stepDt;
-        const wispInterval = simple ? 0.48 : 0.22;
-        if (thermalWispAcc >= wispInterval) {
-          thermalWispAcc = 0;
-          for (const flock of ambient.flocks) {
-            if (flock.kind !== 'hawk') continue;
-            const ang = Math.random() * Math.PI * 2;
-            const rad = 25 + Math.random() * 140;
-            spawnPuff({
-              x: flock.center.x + Math.cos(ang) * rad,
-              y: flock.center.y - 45 + Math.random() * 110,
-              z: flock.center.z + Math.sin(ang) * rad,
-              vx: -Math.sin(ang) * 4,
-              vy: 14 + Math.random() * 8,
-              vz: Math.cos(ang) * 4,
-              life: 2.6,
-              startScale: 1.4,
-              endScale: 3.8,
-              startAlpha: 0.16,
-              c0: [0.95, 0.98, 0.92],
-              c1: [0.85, 0.94, 0.98],
-              drag: 0.6,
-              buoyancy: 3.2,
-            });
-          }
+      if (env?.showThermals && ambient && stepDt > 0 && consumeCadence(ACC_THERMAL, stepDt, simple ? 0.48 : 0.22)) {
+        for (const flock of ambient.flocks) {
+          if (flock.kind !== 'hawk') continue;
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 25 + Math.random() * 140;
+          spawnPuff({
+            x: flock.center.x + Math.cos(ang) * rad,
+            y: flock.center.y - 45 + Math.random() * 110,
+            z: flock.center.z + Math.sin(ang) * rad,
+            vx: -Math.sin(ang) * 4,
+            vy: 14 + Math.random() * 8,
+            vz: Math.cos(ang) * 4,
+            life: 2.6,
+            startScale: 1.4,
+            endScale: 3.8,
+            startAlpha: 0.16,
+            c0: [0.95, 0.98, 0.92],
+            c1: [0.85, 0.94, 0.98],
+            drag: 0.6,
+            buoyancy: 3.2,
+          });
         }
       }
 
@@ -1595,7 +1591,10 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         for (let i = 0; i < puffs.length; i++) {
           const p = puffs[i];
           p.age += stepDt;
-          if (p.age >= p.life) continue;
+          if (p.age >= p.life) {
+            puffPool.push(p);
+            continue;
+          }
           const damp = Math.exp(-p.drag * stepDt);
           p.vx *= damp;
           p.vz *= damp;
@@ -1676,6 +1675,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     },
 
     reset(): void {
+      for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;
       puffOverwriteIdx = 0;
       puffsMesh.count = 0;
@@ -1686,20 +1686,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       shakeIntensity = 0;
       wasOnGround = true;
       wasCrashed = false;
-      contrailAcc = 0;
-      airshowSmokeAcc = 0;
-      thermalWispAcc = 0;
-      missileSmokeAcc = 0;
-      flareSmokeAcc = 0;
-      carrierDamageAcc = 0;
-      crashSmokeAcc = 0;
-      ejectRocketAcc = 0;
       wasPilotLanded = false;
-      wildfireSmokeAcc = 0;
-      scoopSprayAcc = 0;
-      waterDropAcc = 0;
-      engineFireAcc = 0;
-      bellySparkAcc = 0;
+      acc.fill(0);
       for (const r of fireRings) r.visible = false;
       for (const h of fireHalos) h.visible = false;
       missileLight.intensity = 0;
@@ -1716,89 +1704,20 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     dispose(): void {
       scene.remove(root);
       disposeObjectTree(root);
-      for (const g of Object.values(sidewinderGeos) as THREE.BufferGeometry[]) g.dispose();
-      for (const g of [
-        droneFuseGeo,
-        droneNoseGeo,
-        droneWingGeo,
-        droneTipGeo,
-        droneVTailGeo,
-        droneHTailGeo,
-        droneBeaconGeo,
-        dronePropGeo,
-        banditFuseGeo,
-        banditNoseGeo,
-        banditWingGeo,
-        banditTailGeo,
-        banditCanopyGeo,
-        banditBurnerGeo,
-        bargeHullGeo,
-        bargeDeckGeo,
-        bargeTowerGeo,
-        bargeBeaconGeo,
-        frigateHullGeo,
-        frigateBowGeo,
-        frigateDeckGeo,
-        frigateBridgeGeo,
-        frigateMastGeo,
-        frigateRadarBarGeo,
-        frigateTurretGeo,
-        frigateBarrelGeo,
-        frigateWakeGeo,
-        radarPadGeo,
-        radarShelterGeo,
-        radarTowerGeo,
-        radarDishGeo,
-        radarBeaconGeo,
-        tracerGeo,
-        playerBulletGeo,
-        flareCoreGeo,
-        plumeOuterGeo,
-        plumeInnerGeo,
-        puffGeo,
-        coreGeo,
-        ringGeo,
-        fireRingGeo,
+      // Dispose shared target template resources in case slots were never lazily instantiated
+      for (const r of [
+        droneFuseGeo, droneNoseGeo, droneWingGeo, droneTipGeo, droneVTailGeo, droneHTailGeo, droneBeaconGeo, dronePropGeo,
+        banditFuseGeo, banditNoseGeo, banditWingGeo, banditTailGeo, banditCanopyGeo, banditBurnerGeo,
+        bargeHullGeo, bargeDeckGeo, bargeTowerGeo, bargeBeaconGeo,
+        frigateHullGeo, frigateBowGeo, frigateDeckGeo, frigateBridgeGeo, frigateMastGeo, frigateRadarBarGeo, frigateTurretGeo, frigateBarrelGeo, frigateWakeGeo,
+        radarPadGeo, radarShelterGeo, radarTowerGeo, radarDishGeo, radarBeaconGeo,
+        droneBodyMat, droneStripeMat, droneDarkMat, droneBeaconMat,
+        banditBodyMat, banditAccentMat, banditGlowMat,
+        bargeHullMat, bargeDeckMat, bargeBeaconMat,
+        frigateHullMat, frigateSuperMat, frigateDeckMat, frigateWakeMat,
+        radarPadMat, radarDishMat, radarBeaconMat,
       ]) {
-        g.dispose();
-      }
-      for (const m of [
-        missileBodyMat,
-        missileDarkMat,
-        missileBandMat,
-        samBandMat,
-        tracerMat,
-        playerBulletMat,
-        flareCoreMat,
-        flareHaloMat,
-        plumeOuterMat,
-        plumeInnerMat,
-        haloMat,
-        puffMat,
-        droneBodyMat,
-        droneStripeMat,
-        droneDarkMat,
-        droneBeaconMat,
-        banditBodyMat,
-        banditAccentMat,
-        banditGlowMat,
-        bargeHullMat,
-        bargeDeckMat,
-        bargeBeaconMat,
-        frigateHullMat,
-        frigateSuperMat,
-        frigateDeckMat,
-        frigateWakeMat,
-        radarPadMat,
-        radarDishMat,
-        radarBeaconMat,
-        fireRingMat,
-      ]) {
-        m.dispose();
-      }
-      for (const e of explosions) {
-        e.coreMat.dispose();
-        e.ringMat.dispose();
+        r.dispose();
       }
     },
   };
