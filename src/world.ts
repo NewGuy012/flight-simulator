@@ -9,6 +9,7 @@ import type { AmbientState } from './ambient';
 import { createAmbientVisuals } from './ambientVisuals';
 import { type CarrierState } from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
+import type { EjectionState } from './ejection';
 import {
   createJetCockpit,
   createPropCockpit,
@@ -91,6 +92,7 @@ interface WorldUpdateOptions {
   weaponEvents?: readonly WeaponEvent[];
   ambient?: AmbientState;
   carrier?: CarrierState;
+  eject?: EjectionState;
   smokeEnabled?: boolean;
   fogScale?: number;
   cloudDropM?: number;
@@ -911,6 +913,7 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
 interface AircraftVisual {
   root: THREE.Group;
   cabinHideable: THREE.Object3D[];
+  canopyMesh?: THREE.Object3D;
   cockpit: CockpitInterior;
   landingLight: THREE.SpotLight;
   missileSlots: THREE.Group[];
@@ -1123,6 +1126,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   return {
     root,
     cabinHideable,
+    canopyMesh: windshield,
     cockpit,
     landingLight,
     missileSlots: [],
@@ -1468,6 +1472,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   return {
     root,
     cabinHideable,
+    canopyMesh: canopy,
     cockpit,
     landingLight,
     missileSlots,
@@ -1540,6 +1545,138 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
         const lenScale = 0.6 + vaporIntensity * 1.4;
         leftVapor.scale.set(1, 1, lenScale);
         rightVapor.scale.set(1, 1, lenScale);
+      }
+    },
+  };
+}
+
+function createEjectionVisuals(scene: THREE.Scene): {
+  update(eject: EjectionState | undefined, elapsed: number, pilotInHelmetCam: boolean): void;
+} {
+  const group = new THREE.Group();
+  scene.add(group);
+
+  const canopyMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3b6380,
+    roughness: 0.08,
+    metalness: 0.1,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.68,
+  });
+  const canopy = addMesh(group, new THREE.SphereGeometry(0.55, 14, 10), canopyMat, 0, 0, 0, true, false);
+  canopy.scale.set(0.9, 0.72, 2.4);
+  canopy.visible = false;
+
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.7 });
+  const pullMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.2 });
+  const suitMat = new THREE.MeshStandardMaterial({ color: 0x4d5d47, roughness: 0.75, metalness: 0.08 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.2 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.8 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.92, depthWrite: false });
+  flameMat.color.setRGB(5.5, 2.4, 0.5);
+
+  function buildSeat(parent: THREE.Object3D, withFlame: boolean): THREE.Mesh | null {
+    addBox(parent, 0.46, 0.08, 0.48, darkMetal, 0, -0.32, 0.04, true, false);
+    addBox(parent, 0.46, 0.85, 0.1, darkMetal, 0, 0.08, 0.25, true, false);
+    addBox(parent, 0.34, 0.28, 0.16, pullMat, 0, 0.58, 0.22, true, false);
+    addBox(parent, 0.16, 0.05, 0.06, pullMat, 0, -0.27, -0.2);
+    if (!withFlame) return null;
+    const cone = addMesh(parent, new THREE.ConeGeometry(0.16, 0.95, 8), flameMat, 0, -0.82, 0.12);
+    cone.rotation.x = Math.PI;
+    return cone;
+  }
+
+  const detachedSeat = new THREE.Group();
+  detachedSeat.visible = false;
+  buildSeat(detachedSeat, false);
+  group.add(detachedSeat);
+
+  const pilotGroup = new THREE.Group();
+  pilotGroup.visible = false;
+  group.add(pilotGroup);
+
+  const pilotSeat = new THREE.Group();
+  const rocketFlame = buildSeat(pilotSeat, true);
+  pilotGroup.add(pilotSeat);
+
+  const pilotBody = new THREE.Group();
+  addBox(pilotBody, 0.34, 0.48, 0.22, suitMat, 0, 0.06, 0.04, true, false);
+  addBox(pilotBody, 0.14, 0.42, 0.14, suitMat, -0.1, -0.34, -0.14, true, false);
+  addBox(pilotBody, 0.14, 0.42, 0.14, suitMat, 0.1, -0.34, -0.14, true, false);
+  addBox(pilotBody, 0.11, 0.38, 0.11, suitMat, -0.22, 0.24, -0.02, true, false);
+  addBox(pilotBody, 0.11, 0.38, 0.11, suitMat, 0.22, 0.24, -0.02, true, false);
+  addMesh(pilotBody, new THREE.SphereGeometry(0.14, 10, 8), helmetMat, 0, 0.44, 0.0, true, false);
+  addBox(pilotBody, 0.18, 0.08, 0.12, visorMat, 0, 0.44, -0.1);
+  pilotGroup.add(pilotBody);
+
+  // Ram-air parafoil canopy + 8 suspension cords
+  const chuteGroup = new THREE.Group();
+  chuteGroup.position.set(0, 0.35, 0);
+  chuteGroup.visible = false;
+  pilotGroup.add(chuteGroup);
+
+  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65, side: THREE.DoubleSide });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6, side: THREE.DoubleSide });
+  const cordMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.72 });
+
+  const cellGeo = new THREE.BoxGeometry(0.92, 0.14, 2.25);
+  const cells = 7;
+  const cordPoints: number[] = [];
+  for (let i = 0; i < cells; i++) {
+    const offset = i - (cells - 1) * 0.5;
+    const x = offset * 0.88;
+    const arcY = 4.6 - offset * offset * 0.095;
+    const cell = addMesh(chuteGroup, cellGeo, i % 2 === 0 ? orangeMat : whiteMat, x, arcY, 0, true, false);
+    cell.rotation.z = -offset * 0.11;
+    if (i === 0 || i === 2 || i === 4 || i === 6) {
+      const shoulderX = offset < 0 ? -0.18 : 0.18;
+      cordPoints.push(shoulderX, 0.05, 0, x, arcY - 0.06, -0.82);
+      cordPoints.push(shoulderX, 0.05, 0, x, arcY - 0.06, 0.82);
+    }
+  }
+  const cordGeo = new THREE.BufferGeometry();
+  cordGeo.setAttribute('position', new THREE.Float32BufferAttribute(cordPoints, 3));
+  chuteGroup.add(new THREE.LineSegments(cordGeo, cordMat));
+
+  return {
+    update(eject, elapsed, pilotInHelmetCam): void {
+      if (!eject || eject.phase === 'none') {
+        canopy.visible = false;
+        detachedSeat.visible = false;
+        pilotGroup.visible = false;
+        return;
+      }
+
+      canopy.visible = eject.canopyActive;
+      if (eject.canopyActive) {
+        canopy.position.copy(eject.canopyPos);
+        canopy.quaternion.copy(eject.canopyQuat);
+      }
+
+      detachedSeat.visible = eject.seatActive;
+      if (eject.seatActive) {
+        detachedSeat.position.copy(eject.seatPos);
+        detachedSeat.quaternion.copy(eject.seatQuat);
+      }
+
+      pilotGroup.visible = true;
+      pilotGroup.position.copy(eject.pilotPos);
+      pilotGroup.rotation.set(eject.pilotPitchRad, -eject.pilotYawRad, -eject.pilotRollRad, 'YXZ');
+
+      pilotBody.visible = !pilotInHelmetCam;
+      pilotSeat.visible = eject.phase === 'canopy' || eject.phase === 'rocket';
+      if (rocketFlame) {
+        rocketFlame.visible = eject.phase === 'rocket';
+        const flicker = 0.85 + 0.25 * Math.sin(elapsed * 90);
+        rocketFlame.scale.set(1, flicker, 1);
+      }
+
+      const showChute = eject.phase === 'chute';
+      chuteGroup.visible = showChute;
+      if (showChute) {
+        const s = 0.35 + 0.65 * eject.chuteDeployFrac;
+        chuteGroup.scale.set(s, s, 0.25 + 0.75 * eject.chuteDeployFrac);
       }
     },
   };
@@ -1723,6 +1860,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const effects = createEffectsManager(scene, textures);
   const ambientVisuals = createAmbientVisuals(scene, textures);
   const carrierVisuals = createCarrierVisuals(scene);
+  const ejectionVisuals = createEjectionVisuals(scene);
 
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
@@ -2037,8 +2175,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         (adv.sky.material.uniforms.time.value as number) = elapsedVisualTime;
       }
 
-      terrain.recenterIfNeeded(state.position.x, state.position.z);
-      ocean.position.set(state.position.x, 0, state.position.z);
+      const eject = updateOpts?.eject;
+      const pilotOut = Boolean(eject && eject.phase !== 'none');
+      const focusPos = pilotOut && eject ? eject.pilotPos : state.position;
+
+      terrain.recenterIfNeeded(focusPos.x, focusPos.z);
+      ocean.position.set(focusPos.x, 0, focusPos.z);
       const todPreset = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
@@ -2049,16 +2191,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       for (const c of clouds.clusters) {
-        c.position.x = wrapCoord(c.position.x, state.position.x, 3800);
-        c.position.z = wrapCoord(c.position.z, state.position.z, 3800);
+        c.position.x = wrapCoord(c.position.x, focusPos.x, 3800);
+        c.position.z = wrapCoord(c.position.z, focusPos.z, 3800);
       }
 
-      // Snap directional shadow camera box to world texel grid around aircraft
+      // Snap directional shadow camera box to world texel grid around camera focus
       if (!isSimple) {
         sun.target.position.set(
-          Math.round(state.position.x / SHADOW_TEXEL) * SHADOW_TEXEL,
-          Math.round(state.position.y / SHADOW_TEXEL) * SHADOW_TEXEL,
-          Math.round(state.position.z / SHADOW_TEXEL) * SHADOW_TEXEL,
+          Math.round(focusPos.x / SHADOW_TEXEL) * SHADOW_TEXEL,
+          Math.round(focusPos.y / SHADOW_TEXEL) * SHADOW_TEXEL,
+          Math.round(focusPos.z / SHADOW_TEXEL) * SHADOW_TEXEL,
         );
         sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
       }
@@ -2100,12 +2242,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       const inCockpit = cameraMode === 'cockpit';
+      const inAircraftCockpit = inCockpit && !pilotOut;
       activeVisual.root.position.copy(state.position);
       activeVisual.root.quaternion.copy(state.quaternion);
-      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inCockpit);
+      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit);
 
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
-        effects.handleEvents(updateOpts.weaponEvents, state.position);
+        effects.handleEvents(updateOpts.weaponEvents, focusPos);
       }
       if (updateOpts?.weapons) {
         effects.update(
@@ -2123,8 +2266,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           },
           updateOpts.ambient,
           updateOpts.carrier,
+          eject,
         );
       }
+      ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);
       if (updateOpts?.ambient) {
         ambientVisuals.update(updateOpts.ambient);
       }
@@ -2132,14 +2277,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         carrierVisuals.update(updateOpts.carrier, state);
       }
 
-      const groundY = getSurfaceHeight(state.position.x, state.position.z, state.position.y, state.onCarrier, updateOpts?.carrier);
-      const aglMeters = Math.max(0, state.position.y - acDef.gearHeight - groundY);
+      const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
+      const groundY = getSurfaceHeight(focusPos.x, focusPos.z, focusPos.y, shadowCarrier, updateOpts?.carrier);
+      const aglMeters = Math.max(0, focusPos.y - (pilotOut ? 0.9 : acDef.gearHeight) - groundY);
       const showShadowBlob = isSimple || aglMeters > 35;
       shadowDisc.visible = showShadowBlob;
       if (showShadowBlob) {
-        shadowDisc.position.set(state.position.x, groundY + 0.08, state.position.z);
+        shadowDisc.position.set(focusPos.x, groundY + 0.08, focusPos.z);
         const shadowScale = Math.max(0.4, 1 - aglMeters / 130);
-        shadowDisc.scale.setScalar(acDef.shadowRadius * shadowScale);
+        shadowDisc.scale.setScalar((pilotOut ? 1.4 : acDef.shadowRadius) * shadowScale);
         shadowMat.opacity = Math.max(0.05, 0.34 * shadowScale);
       }
 
@@ -2147,11 +2293,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       stepCameraLook(cameraLook, lookDt);
 
       for (const obj of activeVisual.cabinHideable) {
-        obj.visible = !inCockpit;
+        obj.visible = !inAircraftCockpit;
       }
-      aircraftModels.prop.cockpit.group.visible = inCockpit && activeAircraftId === 'prop';
-      aircraftModels.jet.cockpit.group.visible = inCockpit && activeAircraftId === 'jet';
-      if (inCockpit) {
+      if (activeVisual.canopyMesh && state.pilotless) {
+        activeVisual.canopyMesh.visible = false;
+      }
+      aircraftModels.prop.cockpit.group.visible = inAircraftCockpit && activeAircraftId === 'prop';
+      aircraftModels.jet.cockpit.group.visible = inAircraftCockpit && activeAircraftId === 'jet';
+      if (inAircraftCockpit) {
         const cockpitAf = updateOpts?.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
         activeVisual.cockpit.update(
           state,
@@ -2167,18 +2316,68 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       const speedFovBoost =
-        acDef.afterburnerThrust > 0
+        !pilotOut && acDef.afterburnerThrust > 0
           ? clamp((state.airspeedKnots - 220) / 500, 0, 1) * 9 + (state.afterburner ? 3 : 0)
           : 0;
       let desiredFov = baseFov + speedFovBoost;
 
       if (updateOpts?.overrideCamPos) {
         camera.position.copy(updateOpts.overrideCamPos);
-        const dist = camera.position.distanceTo(state.position);
+        const dist = camera.position.distanceTo(focusPos);
         desiredFov = clamp(68 - dist * 0.04, 28, baseFov);
         camera.up.set(0, 1, 0);
-        camera.lookAt(state.position);
-        currentLookAt.copy(state.position);
+        camera.lookAt(focusPos);
+        currentLookAt.copy(focusPos);
+      } else if (pilotOut && eject) {
+        if (inCockpit) {
+          const totalYaw = eject.pilotYawRad + cameraLook.yaw;
+          const lookPitch = clamp(cameraLook.pitch - 0.08, -60 * DEG2RAD, 75 * DEG2RAD);
+          const cosP = Math.cos(lookPitch);
+          desiredCamPos.set(eject.pilotPos.x, eject.pilotPos.y + 0.45, eject.pilotPos.z);
+          desiredLookAt.set(
+            desiredCamPos.x + cosP * Math.sin(totalYaw) * 20,
+            desiredCamPos.y + Math.sin(lookPitch) * 20,
+            desiredCamPos.z - cosP * Math.cos(totalYaw) * 20,
+          );
+          camera.position.copy(desiredCamPos);
+          camera.up.set(0, 1, 0);
+          camera.lookAt(desiredLookAt);
+          currentLookAt.copy(desiredLookAt);
+        } else if (cameraMode === 'tower') {
+          const nearest = getNearestAirfield(eject.pilotPos.x, eject.pilotPos.z);
+          camera.position.set(...getTowerPosition(nearest));
+          const dist = camera.position.distanceTo(eject.pilotPos);
+          desiredFov = clamp(68 - dist * 0.035, 32, baseFov);
+          camera.up.set(0, 1, 0);
+          camera.lookAt(eject.pilotPos);
+          currentLookAt.copy(eject.pilotPos);
+        } else {
+          const r = 13.5 * cameraLook.chaseZoom;
+          const elev = clamp(0.28 - cameraLook.pitch, -0.25, 1.15);
+          const az = -eject.pilotYawRad - cameraLook.yaw;
+          const cosE = Math.cos(elev);
+          desiredCamPos.set(
+            eject.pilotPos.x + r * cosE * Math.sin(az),
+            eject.pilotPos.y + 1.6 + r * Math.sin(elev),
+            eject.pilotPos.z + r * cosE * Math.cos(az),
+          );
+          const camTerrainY = Math.max(0, getTerrainHeight(desiredCamPos.x, desiredCamPos.z)) + 1.0;
+          if (desiredCamPos.y < camTerrainY) desiredCamPos.y = camTerrainY;
+          desiredLookAt.set(eject.pilotPos.x, eject.pilotPos.y + 1.6, eject.pilotPos.z);
+
+          if (snapCamera || !initializedCam || isDragging) {
+            camera.position.copy(desiredCamPos);
+            currentLookAt.copy(desiredLookAt);
+            initializedCam = true;
+          } else {
+            const camDt = cameraLook.recentering ? lookDt : dt;
+            const alpha = 1 - Math.exp(-8 * camDt);
+            camera.position.lerp(desiredCamPos, alpha);
+            currentLookAt.lerp(desiredLookAt, alpha);
+          }
+          camera.up.set(0, 1, 0);
+          camera.lookAt(currentLookAt);
+        }
       } else if (inCockpit) {
         const pitch = acDef.cockpitBasePitch + cameraLook.pitch;
         const cosP = Math.cos(pitch);

@@ -89,7 +89,13 @@ declare module 'three' {
   export class Object3D {
     position: Vector3;
     quaternion: Quaternion;
-    rotation: { x: number; y: number; z: number };
+    rotation: {
+      x: number;
+      y: number;
+      z: number;
+      order?: string;
+      set(x: number, y: number, z: number, order?: string): unknown;
+    };
     scale: Vector3;
     visible: boolean;
     matrix: Matrix4;
@@ -114,6 +120,11 @@ declare module 'three' {
     getY(index: number): number;
     getZ(index: number): number;
     setY(index: number, y: number): this;
+    setXYZ(index: number, x: number, y: number, z: number): this;
+  }
+
+  export class Float32BufferAttribute extends BufferAttribute {
+    constructor(array: Iterable<number> | ArrayLike<number>, itemSize: number);
   }
 
   export class InstancedBufferAttribute extends BufferAttribute {
@@ -127,6 +138,7 @@ declare module 'three' {
     rotateZ(angle: number): this;
     translate(x: number, y: number, z: number): this;
     setAttribute(name: string, attribute: BufferAttribute): this;
+    setDrawRange(start: number, count: number): void;
     computeVertexNormals(): void;
     dispose(): void;
   }
@@ -317,6 +329,28 @@ declare module 'three' {
     material: SpriteMaterial;
     constructor(material?: SpriteMaterial);
   }
+
+  export class LineBasicMaterial extends Material {
+    color: Color;
+    constructor(params?: {
+      color?: number;
+      transparent?: boolean;
+      opacity?: number;
+      blending?: number;
+      depthWrite?: boolean;
+      vertexColors?: boolean;
+      fog?: boolean;
+      toneMapped?: boolean;
+    });
+  }
+
+  export class Line extends Object3D {
+    geometry: BufferGeometry;
+    material: Material;
+    constructor(geometry?: BufferGeometry, material?: Material);
+  }
+
+  export class LineSegments extends Line {}
 
   export class Mesh extends Object3D {
     material: Material;

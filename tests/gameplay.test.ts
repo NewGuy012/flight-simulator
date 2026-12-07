@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
-import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState } from '../src/carrier';
+import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState, stepCarrier } from '../src/carrier';
+import {
+  armOrTriggerEject,
+  createEjectionState,
+  deployChuteEarly,
+  getEjectionTelemetry,
+  isEjectionArmed,
+  resetEjection,
+  stepEjection,
+  type EjectionEvent,
+} from '../src/ejection';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -24,7 +34,7 @@ import {
   startReplay,
   stopReplay,
 } from '../src/replay';
-import { createStuntTracker, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
+import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
 import { createWeaponState, type WeaponEvent } from '../src/weapons';
 
@@ -318,5 +328,78 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(getActiveRadioLine(radio, 6000)).toBeNull();
     resetRadio(radio);
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Cleared', 4000)).toBe(true);
+  });
+
+  test('ejection double-tap arms, executes zero-zero rocket & steerable chute, lands on carrier, and fails active mission', () => {
+    const eject = createEjectionState();
+    const events: EjectionEvent[] = [];
+    const carrier = createCarrierState();
+    const jet = createInitialState(VLY, 'jet');
+
+    // Double-tap arming window
+    expect(armOrTriggerEject(eject, jet, 1000, false, events)).toBe('armed');
+    expect(isEjectionArmed(eject, 1500)).toBe(true);
+    expect(isEjectionArmed(eject, 3000)).toBe(false);
+    expect(armOrTriggerEject(eject, jet, 3000, false, events)).toBe('armed');
+    expect(armOrTriggerEject(eject, jet, 3400, false, events)).toBe('ejected');
+    expect(jet.pilotless).toBe(true);
+    expect(eject.phase).toBe('canopy');
+    expect(eject.canopyActive).toBe(true);
+
+    // Zero-zero climb safely clears runway before chute inflation
+    const keys = new Set<string>();
+    for (let i = 0; i < 60; i++) stepEjection(eject, jet, keys, 0.02, { carrier }, events);
+    expect(eject.phase).toBe('chute');
+    expect(getEjectionTelemetry(eject, carrier).aglFeet).toBeGreaterThan(80);
+
+    // Steering, flaring vs diving, and wind advection
+    const yawBefore = eject.pilotYawRad;
+    keys.add('KeyD');
+    keys.add('KeyS');
+    for (let i = 0; i < 30; i++) stepEjection(eject, jet, keys, 0.02, { wind: new Vector3(4, 0, 0) }, events);
+    expect(eject.pilotYawRad).not.toBe(yawBefore);
+    const flareSinkY = eject.pilotVel.y;
+
+    keys.delete('KeyD');
+    keys.delete('KeyS');
+    keys.add('KeyW');
+    for (let i = 0; i < 30; i++) stepEjection(eject, jet, keys, 0.02, {}, events);
+    expect(eject.pilotVel.y).toBeLessThan(flareSinkY);
+
+    // Early deploy during rocket stage & carrier deck touchdown advection
+    resetEjection(eject);
+    const deckJet = createInitialState(VLY, 'jet');
+    deckJet.position.set(carrier.position.x, CARRIER_DECK_Y + 18, carrier.position.z);
+    deckJet.onGround = false;
+    expect(armOrTriggerEject(eject, deckJet, 500, true, events)).toBe('ejected');
+    for (let i = 0; i < 25; i++) stepEjection(eject, deckJet, new Set(), 0.02, { carrier }, events);
+    expect(eject.phase).toBe('rocket');
+    expect(deployChuteEarly(eject, events)).toBe(true);
+    expect(eject.phase).toBe('chute');
+
+    eject.pilotPos.set(carrier.position.x, CARRIER_DECK_Y + 1.2, carrier.position.z);
+    eject.pilotVel.set(0, -4, 0);
+    for (let i = 0; i < 10; i++) stepEjection(eject, deckJet, new Set(), 0.02, { carrier }, events);
+    expect(eject.phase).toBe('landed');
+    expect(eject.landedSurface).toBe('carrier');
+    expect(eject.onCarrier).toBe(true);
+
+    const pBefore = eject.pilotPos.clone();
+    stepCarrier(carrier, 0.5);
+    stepEjection(eject, deckJet, new Set(), 0.5, { carrier }, events);
+    expect(eject.pilotPos.distanceTo(pBefore)).toBeGreaterThan(0.5);
+
+    const tracker = createStuntTracker();
+    const stuntEvents: StuntEvent[] = [];
+    recordChuteLandingStunt(tracker, 'carrier', stuntEvents);
+    expect(stuntEvents[0]?.kind).toBe('chute-bullseye');
+    expect(tracker.score).toBe(300);
+
+    // Active mission fails cleanly upon ejection
+    const msn = createMissionRuntime(getMissionById('jet-bay-intercept')!);
+    deckJet.pilotless = true;
+    const mRes = stepMission(msn, deckJet, deckJet.position.x, deckJet.position.y, deckJet.position.z, 0.05, []);
+    expect(mRes.justFailed).toBe(true);
+    expect(msn.failReason).toContain('EJECTION');
   });
 });

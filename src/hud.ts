@@ -2,6 +2,7 @@ import { getAircraftDef } from './aircraft';
 import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
+import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
 import { createMsfsGauges, type CompassWaypoint } from './gauges';
 import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
 import {
@@ -67,6 +68,7 @@ interface HudViewState {
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
   carrier?: CarrierState;
+  eject?: EjectionState;
   smokeEnabled?: boolean;
   radioText?: string | null;
   replayInfo?: { elapsedSec: number; durationSec: number } | null;
@@ -162,6 +164,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const assistEl = getEl('hud-assist');
   const trafficBtnEl = getEl('hud-traffic');
   const smokeBtnEl = getEl('hud-smoke');
+  const ejectBtnEl = getEl('hud-eject');
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
@@ -281,6 +284,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         weapons,
         ambient,
         carrier,
+        eject,
         smokeEnabled = false,
         radioText = null,
         replayInfo = null,
@@ -321,6 +325,18 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       smokeBtnEl.classList.toggle('on', smokeEnabled);
       smokeBtnEl.classList.toggle('muted', !smokeEnabled);
 
+      const pilotOut = Boolean(eject && eject.phase !== 'none');
+      if (pilotOut && eject) {
+        ejectBtnEl.textContent = eject.phase === 'landed' ? 'CHUTE OK' : 'CHUTE';
+        ejectBtnEl.className = 'hud-btn compact on';
+      } else if (eject && isEjectionArmed(eject, nowMs)) {
+        ejectBtnEl.textContent = 'CONFIRM!';
+        ejectBtnEl.className = 'hud-btn compact jet';
+      } else {
+        ejectBtnEl.textContent = 'EJECT';
+        ejectBtnEl.className = 'hud-btn compact empty';
+      }
+
       const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;
       if (prox && prox.isFormation) {
         advisoryEl.hidden = false;
@@ -336,8 +352,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         advisoryEl.hidden = true;
       }
 
-      weaponsEl.hidden = !weapons || !isJet;
-      pipperEl.setAttribute('visibility', isJet && cameraMode === 'chase' ? 'visible' : 'hidden');
+      weaponsEl.hidden = !weapons || !isJet || pilotOut;
+      pipperEl.setAttribute('visibility', isJet && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
       if (weapons && isJet) {
         const weaponsSafed = weapons.friendlyFirePenalty !== null;
         const empty = weaponsSafed || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0);
@@ -371,7 +387,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         turretModeEl.classList.toggle('on', !weaponsSafed && weapons.turretMode === 'auto');
       }
 
-      if (targetCue && !state.crashed && cameraMode !== 'tower') {
+      if (targetCue && !state.crashed && !pilotOut && cameraMode !== 'tower') {
         targetBoxEl.hidden = false;
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -425,8 +441,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       if (
         waypointCue &&
-        !state.onGround &&
-        !state.crashed &&
+        ((!state.onGround && !state.crashed) || (pilotOut && eject?.phase === 'chute')) &&
         cameraMode !== 'tower' &&
         waypointCue.screen.inFront &&
         waypointCue.distNm >= 0.1
@@ -478,7 +493,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         }
       }
 
-      camEl.textContent = `CAM: ${cameraMode.toUpperCase()}`;
+      camEl.textContent = `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`;
       camEl.classList.toggle('on', cameraMode === 'cockpit');
       todEl.textContent = timeOfDay.toUpperCase();
       gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
@@ -498,8 +513,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         }
       }
 
-      const showMissileRwr = !state.crashed && Boolean(weapons?.missileWarning);
-      const showCiwsRwr = !state.crashed && !showMissileRwr && Boolean(weapons?.ciwsWarning);
+      const showMissileRwr = !state.crashed && !pilotOut && Boolean(weapons?.missileWarning);
+      const showCiwsRwr = !state.crashed && !pilotOut && !showMissileRwr && Boolean(weapons?.ciwsWarning);
       rwrEl.hidden = !showMissileRwr && !showCiwsRwr;
       if (showMissileRwr) {
         rwrEl.className = 'hud-rwr';
@@ -512,8 +527,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         rwrEl.textContent = 'CIWS FIRE · EVADE!';
       }
 
-      stallEl.hidden = !state.stalling;
-      const showStuntNow = !state.crashed && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
+      stallEl.hidden = !state.stalling || pilotOut;
+      const showStuntNow = (!state.crashed || pilotOut) && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
       stuntEl.hidden = !showStuntNow;
       if (showStuntNow) {
         stuntEl.textContent = stuntBannerText;
@@ -561,6 +576,26 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       if (replayInfo) {
         bannerClass = 'hud-banner pause';
         bannerText = `REPLAY · ${replayInfo.elapsedSec.toFixed(1)}s / ${replayInfo.durationSec.toFixed(1)}s · C Cam · I/Esc Exit`;
+      } else if (pilotOut && eject) {
+        if (eject.phase === 'canopy' || eject.phase === 'rocket') {
+          bannerClass = 'hud-banner pause';
+          bannerText = 'EJECTION SEQUENCE — SEPARATING';
+        } else if (eject.phase === 'chute') {
+          const tel = getEjectionTelemetry(eject, carrier);
+          bannerClass = 'hud-banner pause';
+          bannerText = `PARACHUTE · ${Math.round(tel.aglFeet)} FT AGL · ${tel.fpm} FPM · A/D Steer · S Flare · W Dive`;
+        } else {
+          const surf =
+            eject.landedSurface === 'carrier'
+              ? 'CVN-71 DECK'
+              : eject.landedSurface === 'runway'
+                ? 'RUNWAY'
+                : eject.landedSurface === 'water'
+                  ? 'AT SEA'
+                  : 'ISLAND';
+          bannerClass = 'hud-banner touchdown';
+          bannerText = `SAFE EJECTION · TOUCHDOWN (${surf}) — Press R to Reset`;
+        }
       } else if (state.crashed) {
         bannerClass = 'hud-banner crash';
         const crashHead = state.crashReason ?? 'CRASHED';
@@ -594,8 +629,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerEl.className = bannerClass;
         bannerEl.textContent = bannerText;
       }
-      missionDoneBarEl.hidden = !missionCompleted || state.crashed || failBannerActive;
-      const showFailBar = Boolean(!replayInfo && ((mission && state.crashed) || failBannerActive));
+      const chuteDescending = pilotOut && eject?.phase !== 'landed';
+      missionDoneBarEl.hidden = !missionCompleted || state.crashed || failBannerActive || pilotOut;
+      const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
       failBarEl.hidden = !showFailBar;
       failToFreeEl.hidden = !mission;
     },

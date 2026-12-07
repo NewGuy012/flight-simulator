@@ -504,4 +504,13 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(rdgBuilding.crashed).toBe(true);
     expect(rdgBuilding.crashReason).toBe('CRASHED INTO AIRFIELD BUILDING');
   });
+
+  test('pilotless ejected aircraft ignores stick input and crashes autonomously', () => {
+    const jet = airborne(180, -160, -1500, -1500, 'jet');
+    jet.pilotless = true;
+    jet.throttle = 0.7;
+    stepSeconds(jet, 25, () => neutralInput({ pitch: 1, roll: -1, throttle: 0 }));
+    expect(jet.throttle).toBeCloseTo(0.7, 5);
+    expect(jet.crashed).toBe(true);
+  });
 });

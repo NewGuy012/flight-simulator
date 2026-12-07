@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getAircraftDef } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
+import type { EjectionState } from './ejection';
 import { clamp } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
@@ -122,6 +123,7 @@ interface EffectsManager {
     env?: EffectsEnvParams,
     ambient?: AmbientState,
     carrier?: CarrierState,
+    eject?: EjectionState,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -729,6 +731,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   let flareSmokeAcc = 0;
   let carrierDamageAcc = 0;
   let crashSmokeAcc = 0;
+  let ejectRocketAcc = 0;
+  let wasPilotLanded = false;
 
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
@@ -937,7 +941,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, dt, elapsed, env, ambient, carrier): void {
+    update(weapons, state, dt, elapsed, env, ambient, carrier, eject): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -1180,6 +1184,51 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
+      if (eject && eject.phase === 'rocket' && stepDt > 0) {
+        ejectRocketAcc += stepDt;
+        if (ejectRocketAcc >= (simple ? 0.045 : 0.02)) {
+          ejectRocketAcc = 0;
+          spawnPuff({
+            x: eject.pilotPos.x + (Math.random() - 0.5) * 0.2,
+            y: eject.pilotPos.y - 0.85,
+            z: eject.pilotPos.z + (Math.random() - 0.5) * 0.2,
+            vx: (Math.random() - 0.5) * 2.5,
+            vy: -14 - Math.random() * 6,
+            vz: (Math.random() - 0.5) * 2.5,
+            life: 1.5,
+            startScale: 0.55,
+            endScale: 3.1,
+            startAlpha: 0.86,
+            c0: [2.4, 1.35, 0.4],
+            c1: [0.85, 0.88, 0.92],
+            drag: 2.0,
+            buoyancy: 0.9,
+          });
+        }
+      }
+      const pilotLandedNow = Boolean(eject && eject.phase === 'landed');
+      if (pilotLandedNow && !wasPilotLanded && eject?.landedSurface === 'water') {
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          spawnPuff({
+            x: eject.pilotPos.x + Math.cos(ang) * 0.7,
+            y: 0.3,
+            z: eject.pilotPos.z + Math.sin(ang) * 0.7,
+            vx: Math.cos(ang) * (3 + Math.random() * 3),
+            vy: 4 + Math.random() * 5,
+            vz: Math.sin(ang) * (3 + Math.random() * 3),
+            life: 0.8,
+            startScale: 0.65,
+            endScale: 2.2,
+            c0: [0.95, 0.98, 1.0],
+            c1: [0.75, 0.86, 0.94],
+            drag: 2.2,
+            buoyancy: -10,
+          });
+        }
+      }
+      wasPilotLanded = pilotLandedNow;
+
       if (env?.smokeEnabled && !state.crashed && stepDt > 0) {
         airshowSmokeAcc += stepDt;
         const smkInterval = simple ? 0.08 : 0.032;
@@ -1375,6 +1424,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       flareSmokeAcc = 0;
       carrierDamageAcc = 0;
       crashSmokeAcc = 0;
+      ejectRocketAcc = 0;
+      wasPilotLanded = false;
       missileLight.intensity = 0;
       for (const s of missileSlots) s.root.visible = false;
       for (const s of enemyMissileSlots) s.root.visible = false;

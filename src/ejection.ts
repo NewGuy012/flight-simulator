@@ -1,0 +1,397 @@
+import { Quaternion, Vector3 } from 'three';
+import { getAircraftDef } from './aircraft';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_LENGTH,
+  CARRIER_WIDTH,
+  getCarrierLocalCoords,
+  type CarrierState,
+} from './carrier';
+import { clamp, DEG2RAD, M_TO_FEET, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import type { FlightState } from './physics';
+import { findRunwayAt, getTerrainHeight } from './terrain';
+
+export type EjectionPhase = 'none' | 'canopy' | 'rocket' | 'chute' | 'landed';
+export type ChuteLandingSurface = 'runway' | 'carrier' | 'land' | 'water';
+
+export const EJECT_ARM_WINDOW_MS = 1500;
+const CANOPY_STAGE_SEC = 0.18;
+const ROCKET_STAGE_SEC = 1.05;
+const EJECT_EARLY_DEPLOY_SEC = 0.35;
+const CHUTE_INFLATE_SEC = 0.45;
+const CHUTE_TURN_RATE_RAD = 1.55;
+
+const _up = new Vector3(0, 1, 0);
+const _localVec = new Vector3();
+const _worldUpBlend = new Vector3();
+const _spinAxis = new Vector3();
+const _dq = new Quaternion();
+
+export interface EjectionEvent {
+  readonly type:
+    | 'armed'
+    | 'canopy-jettison'
+    | 'rocket-ignite'
+    | 'chute-deploy'
+    | 'pilot-landed'
+    | 'aircraft-impact';
+  readonly position: Vector3;
+  readonly surface?: ChuteLandingSurface;
+  readonly isWater?: boolean;
+}
+
+export interface EjectionState {
+  phase: EjectionPhase;
+  armUntilMs: number;
+  timerSec: number;
+  pilotPos: Vector3;
+  pilotVel: Vector3;
+  pilotYawRad: number;
+  pilotPitchRad: number;
+  pilotRollRad: number;
+  chuteDeployFrac: number;
+  canopyActive: boolean;
+  canopyPos: Vector3;
+  canopyVel: Vector3;
+  canopyQuat: Quaternion;
+  canopySpin: Vector3;
+  seatActive: boolean;
+  seatPos: Vector3;
+  seatVel: Vector3;
+  seatQuat: Quaternion;
+  onCarrier: boolean;
+  landedSurface: ChuteLandingSurface | null;
+  aircraftImpacted: boolean;
+}
+
+export interface EjectionTelemetry {
+  readonly aglFeet: number;
+  readonly fpm: number;
+  readonly groundspeedKt: number;
+  readonly headingDeg: number;
+}
+
+export function createEjectionState(): EjectionState {
+  return {
+    phase: 'none',
+    armUntilMs: 0,
+    timerSec: 0,
+    pilotPos: new Vector3(),
+    pilotVel: new Vector3(),
+    pilotYawRad: 0,
+    pilotPitchRad: 0,
+    pilotRollRad: 0,
+    chuteDeployFrac: 0,
+    canopyActive: false,
+    canopyPos: new Vector3(),
+    canopyVel: new Vector3(),
+    canopyQuat: new Quaternion(),
+    canopySpin: new Vector3(),
+    seatActive: false,
+    seatPos: new Vector3(),
+    seatVel: new Vector3(),
+    seatQuat: new Quaternion(),
+    onCarrier: false,
+    landedSurface: null,
+    aircraftImpacted: false,
+  };
+}
+
+export function resetEjection(eject: EjectionState): void {
+  eject.phase = 'none';
+  eject.armUntilMs = 0;
+  eject.timerSec = 0;
+  eject.pilotPos.set(0, 0, 0);
+  eject.pilotVel.set(0, 0, 0);
+  eject.pilotYawRad = 0;
+  eject.pilotPitchRad = 0;
+  eject.pilotRollRad = 0;
+  eject.chuteDeployFrac = 0;
+  eject.canopyActive = false;
+  eject.seatActive = false;
+  eject.onCarrier = false;
+  eject.landedSurface = null;
+  eject.aircraftImpacted = false;
+}
+
+export function isEjectionArmed(eject: EjectionState, nowMs: number): boolean {
+  return eject.phase === 'none' && eject.armUntilMs > 0 && nowMs < eject.armUntilMs;
+}
+
+export function armOrTriggerEject(
+  eject: EjectionState,
+  state: FlightState,
+  nowMs: number,
+  forceImmediate = false,
+  outEvents?: EjectionEvent[],
+): 'none' | 'armed' | 'ejected' {
+  if (eject.phase !== 'none' || state.crashed || state.pilotless) return 'none';
+
+  if (!forceImmediate && !isEjectionArmed(eject, nowMs)) {
+    eject.armUntilMs = nowMs + EJECT_ARM_WINDOW_MS;
+    outEvents?.push({ type: 'armed', position: state.position.clone() });
+    return 'armed';
+  }
+
+  const acDef = getAircraftDef(state.aircraftId);
+  const [ex, ey, ez] = acDef.cockpitEye;
+
+  eject.phase = 'canopy';
+  eject.armUntilMs = 0;
+  eject.timerSec = 0;
+  eject.chuteDeployFrac = 0;
+  eject.onCarrier = false;
+  eject.landedSurface = null;
+  eject.aircraftImpacted = false;
+
+  eject.pilotPos.set(ex, ey, ez).applyQuaternion(state.quaternion).add(state.position);
+  eject.pilotVel.copy(state.velocity);
+  eject.pilotYawRad = state.headingDeg * DEG2RAD;
+  eject.pilotPitchRad = 0;
+  eject.pilotRollRad = 0;
+
+  // Jettison canopy upward and aft away from the cockpit
+  eject.canopyActive = true;
+  eject.canopyPos.copy(eject.pilotPos);
+  _localVec.set(0, 0.35, 0).applyQuaternion(state.quaternion);
+  eject.canopyPos.add(_localVec);
+
+  _localVec.set(0, 10.5, 8.0).applyQuaternion(state.quaternion);
+  eject.canopyVel.copy(state.velocity).add(_localVec);
+  eject.canopyQuat.copy(state.quaternion);
+  eject.canopySpin.set(-5.2, 1.4, 2.6);
+
+  eject.seatActive = false;
+  state.pilotless = true;
+
+  outEvents?.push({ type: 'canopy-jettison', position: eject.canopyPos.clone() });
+  return 'ejected';
+}
+
+export function deployChuteEarly(eject: EjectionState, outEvents?: EjectionEvent[]): boolean {
+  if (eject.phase !== 'rocket' || eject.timerSec < EJECT_EARLY_DEPLOY_SEC) return false;
+  transitionToChute(eject, outEvents);
+  return true;
+}
+
+function transitionToChute(eject: EjectionState, outEvents?: EjectionEvent[]): void {
+  eject.phase = 'chute';
+  eject.chuteDeployFrac = 0;
+  eject.seatActive = true;
+  eject.seatPos.copy(eject.pilotPos);
+  eject.seatVel.copy(eject.pilotVel);
+  eject.seatVel.y -= 3.5;
+  eject.seatQuat.setFromAxisAngle(_up, -eject.pilotYawRad);
+  outEvents?.push({ type: 'chute-deploy', position: eject.pilotPos.clone() });
+}
+
+function stepDebrisBody(
+  pos: Vector3,
+  vel: Vector3,
+  quat: Quaternion,
+  spin: Vector3,
+  dragRate: number,
+  dt: number,
+  carrier?: CarrierState,
+): boolean {
+  vel.y -= 9.81 * dt;
+  vel.multiplyScalar(Math.exp(-dragRate * dt));
+  pos.addScaledVector(vel, dt);
+
+  const spinMag = spin.length();
+  if (spinMag > 1e-4) {
+    _spinAxis.copy(spin).divideScalar(spinMag);
+    _dq.setFromAxisAngle(_spinAxis, spinMag * dt);
+    quat.multiply(_dq).normalize();
+  }
+
+  const deckY =
+    carrier && !carrier.sunk && isOverCarrierDeck(pos.x, pos.z, carrier) ? CARRIER_DECK_Y : -Infinity;
+  const surfaceY = Math.max(0, getTerrainHeight(pos.x, pos.z), deckY);
+  return pos.y > surfaceY + 0.15;
+}
+
+function isOverCarrierDeck(x: number, z: number, carrier: CarrierState): boolean {
+  if (carrier.sunk) return false;
+  const { lateral, along } = getCarrierLocalCoords(x, z, carrier);
+  return Math.abs(along) <= CARRIER_LENGTH * 0.5 && Math.abs(lateral) <= CARRIER_WIDTH * 0.5;
+}
+
+export function stepEjection(
+  eject: EjectionState,
+  state: FlightState,
+  keys: ReadonlySet<string>,
+  dt: number,
+  env?: { wind?: Vector3; carrier?: CarrierState },
+  outEvents?: EjectionEvent[],
+): void {
+  if (eject.phase === 'none' || !Number.isFinite(dt) || dt <= 0) return;
+
+  const carrier = env?.carrier;
+  const wind = env?.wind;
+
+  if (state.crashed && !eject.aircraftImpacted) {
+    eject.aircraftImpacted = true;
+    const isWater =
+      state.onGround && getTerrainHeight(state.position.x, state.position.z) <= 0 && !state.onCarrier;
+    outEvents?.push({
+      type: 'aircraft-impact',
+      position: state.position.clone(),
+      isWater,
+    });
+  }
+
+  if (eject.canopyActive) {
+    eject.canopyActive = stepDebrisBody(
+      eject.canopyPos,
+      eject.canopyVel,
+      eject.canopyQuat,
+      eject.canopySpin,
+      0.55,
+      dt,
+      carrier,
+    );
+  }
+  if (eject.seatActive) {
+    _localVec.set(2.4, 0.8, -1.5);
+    eject.seatActive = stepDebrisBody(
+      eject.seatPos,
+      eject.seatVel,
+      eject.seatQuat,
+      _localVec,
+      0.32,
+      dt,
+      carrier,
+    );
+  }
+
+  eject.timerSec += dt;
+
+  if (eject.phase === 'canopy') {
+    const acDef = getAircraftDef(state.aircraftId);
+    const [ex, ey, ez] = acDef.cockpitEye;
+    eject.pilotPos.set(ex, ey, ez).applyQuaternion(state.quaternion).add(state.position);
+    eject.pilotVel.copy(state.velocity);
+    eject.pilotYawRad = state.headingDeg * DEG2RAD;
+    if (eject.timerSec >= CANOPY_STAGE_SEC) {
+      eject.phase = 'rocket';
+      _localVec.set(0, 14, 0).applyQuaternion(state.quaternion);
+      eject.pilotVel.add(_localVec);
+      outEvents?.push({ type: 'rocket-ignite', position: eject.pilotPos.clone() });
+    }
+    return;
+  }
+
+  if (eject.phase === 'rocket') {
+    // Blend aircraft +Y and world +Y so inverted or nose-low ejections still clear terrain safely
+    _localVec.set(0, 1, 0).applyQuaternion(state.quaternion);
+    _worldUpBlend.set(_localVec.x * 0.55, Math.max(0.45, _localVec.y * 0.55 + 0.45), _localVec.z * 0.55);
+    if (_worldUpBlend.lengthSq() > 1e-4) _worldUpBlend.normalize();
+    else _worldUpBlend.set(0, 1, 0);
+
+    eject.pilotVel.addScaledVector(_worldUpBlend, 112 * dt);
+    eject.pilotVel.y -= 9.81 * dt;
+    eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
+    eject.pilotPos.addScaledVector(eject.pilotVel, dt);
+    eject.pilotPitchRad = clamp(eject.pilotVel.y * 0.015, -0.35, 0.45);
+
+    if (eject.timerSec >= ROCKET_STAGE_SEC) {
+      transitionToChute(eject, outEvents);
+    }
+    return;
+  }
+
+  if (eject.phase === 'chute') {
+    eject.chuteDeployFrac = clamp(eject.chuteDeployFrac + dt / CHUTE_INFLATE_SEC, 0, 1);
+
+    const turnCmd =
+      (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+      (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const flareHeld = keys.has('KeyS') || keys.has('ArrowDown');
+    const diveHeld = keys.has('KeyW') || keys.has('ArrowUp');
+
+    eject.pilotYawRad = (eject.pilotYawRad + turnCmd * CHUTE_TURN_RATE_RAD * dt + Math.PI * 2) % (Math.PI * 2);
+
+    const targetRoll = turnCmd * (22 * DEG2RAD);
+    const targetPitch = diveHeld ? -14 * DEG2RAD : flareHeld ? 12 * DEG2RAD : 0;
+    const attAlpha = 1 - Math.exp(-6 * dt);
+    eject.pilotRollRad += (targetRoll - eject.pilotRollRad) * attAlpha;
+    eject.pilotPitchRad += (targetPitch - eject.pilotPitchRad) * attAlpha;
+
+    const glideSpeed = diveHeld ? 13.5 : flareHeld ? 4.2 : 9.0;
+    const sinkRate = diveHeld ? 6.4 : flareHeld ? 2.0 : 4.2;
+
+    const fwdX = Math.sin(eject.pilotYawRad);
+    const fwdZ = -Math.cos(eject.pilotYawRad);
+    const wx = wind?.x ?? 0;
+    const wy = wind?.y ?? 0;
+    const wz = wind?.z ?? 0;
+
+    const velAlpha = 1 - Math.exp(-(1.2 + 2.8 * eject.chuteDeployFrac) * dt);
+    eject.pilotVel.x += (fwdX * glideSpeed + wx - eject.pilotVel.x) * velAlpha;
+    eject.pilotVel.z += (fwdZ * glideSpeed + wz - eject.pilotVel.z) * velAlpha;
+    eject.pilotVel.y += (-sinkRate + wy - eject.pilotVel.y) * velAlpha;
+    eject.pilotPos.addScaledVector(eject.pilotVel, dt);
+
+    const overCarrier = carrier !== undefined && isOverCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier);
+    const terrainY = getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z);
+    const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY);
+
+    if (eject.pilotPos.y <= groundY + 0.9) {
+      eject.pilotPos.y = groundY + 0.9;
+      eject.phase = 'landed';
+      eject.pilotPitchRad = 0;
+      eject.pilotRollRad = 0;
+
+      let surface: ChuteLandingSurface;
+      if (overCarrier && carrier) {
+        surface = 'carrier';
+        eject.onCarrier = true;
+        eject.pilotVel.copy(carrier.velocity);
+      } else if (terrainY <= 0) {
+        surface = 'water';
+        eject.onCarrier = false;
+        eject.pilotVel.set(0, 0, 0);
+      } else if (findRunwayAt(eject.pilotPos.x, eject.pilotPos.z) !== null) {
+        surface = 'runway';
+        eject.onCarrier = false;
+        eject.pilotVel.set(0, 0, 0);
+      } else {
+        surface = 'land';
+        eject.onCarrier = false;
+        eject.pilotVel.set(0, 0, 0);
+      }
+
+      eject.landedSurface = surface;
+      outEvents?.push({
+        type: 'pilot-landed',
+        position: eject.pilotPos.clone(),
+        surface,
+        isWater: surface === 'water',
+      });
+    }
+    return;
+  }
+
+  // Landed state: stay deck-locked if riding CVN-71
+  if (eject.phase === 'landed' && eject.onCarrier && carrier && !carrier.sunk) {
+    eject.pilotPos.addScaledVector(carrier.velocity, dt);
+  }
+}
+
+export function getEjectionTelemetry(
+  eject: EjectionState,
+  carrier?: CarrierState,
+): EjectionTelemetry {
+  const onDeck = eject.onCarrier || (carrier !== undefined && !carrier.sunk && isOverCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier));
+  const surfaceY = onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z));
+  const aglMeters = Math.max(0, eject.pilotPos.y - 0.9 - surfaceY);
+  const fpm = Math.round(eject.pilotVel.y * 196.8504);
+  const groundspeedKt = Math.hypot(eject.pilotVel.x, eject.pilotVel.z) * MPS_TO_KNOTS;
+  return {
+    aglFeet: aglMeters * M_TO_FEET,
+    fpm,
+    groundspeedKt,
+    headingDeg: normalizeDeg(eject.pilotYawRad * RAD2DEG),
+  };
+}

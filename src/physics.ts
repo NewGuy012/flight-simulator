@@ -74,6 +74,7 @@ export interface FlightState {
   stalling: boolean;
   crashed: boolean;
   crashReason: string | null;
+  pilotless?: boolean;
   afterburner: boolean;
   airbrake: boolean;
   lastTouchdown: TouchdownReport | null;
@@ -322,6 +323,7 @@ export function createInitialState(
     stalling: false,
     crashed: false,
     crashReason: null,
+    pilotless: false,
     afterburner: false,
     airbrake: false,
     lastTouchdown: null,
@@ -407,10 +409,15 @@ export function stepPhysics(
 
   const aircraft = getAircraftDef(state.aircraftId);
   const weight = aircraft.mass * GRAVITY;
+  const pilotOut = Boolean(state.pilotless);
+  const effPitch = pilotOut ? 0 : input.pitch;
+  const effRoll = pilotOut ? 0 : input.roll;
+  const effYaw = pilotOut ? 0 : input.yaw;
+  const effBrake = pilotOut ? false : input.brake;
 
-  state.throttle = clamp(input.throttle, 0, 1);
-  state.flaps = clamp(input.flaps, 0, 1);
-  state.trim = clamp(input.trim ?? 0, -1, 1);
+  state.throttle = pilotOut ? state.throttle : clamp(input.throttle, 0, 1);
+  state.flaps = pilotOut ? state.flaps : clamp(input.flaps, 0, 1);
+  state.trim = pilotOut ? -0.45 : clamp(input.trim ?? 0, -1, 1);
 
   setBodyAxes(state.quaternion);
   _qInv.copy(state.quaternion).invert();
@@ -445,7 +452,7 @@ export function stepPhysics(
     aircraft.waveDragCoeff > 0 && mach > aircraft.waveDragMachStart
       ? aircraft.waveDragCoeff * Math.min(1.8, (mach - aircraft.waveDragMachStart) / 0.35)
       : 0;
-  const airbrakeActive = !state.onGround && input.brake && aircraft.cdAirbrake > 0;
+  const airbrakeActive = !state.onGround && effBrake && aircraft.cdAirbrake > 0;
   state.airbrake = airbrakeActive;
 
   const cd =
@@ -488,9 +495,9 @@ export function stepPhysics(
     const relVx = state.velocity.x - carrier.velocity.x;
     const relVz = state.velocity.z - carrier.velocity.z;
     const relSpd = Math.hypot(relVx, relVz);
-    if (state.arrestingWire === null && input.brake && state.throttle >= 0.85 && relSpd < 4) {
+    if (state.arrestingWire === null && effBrake && state.throttle >= 0.85 && relSpd < 4) {
       state.catapultArmed = true;
-    } else if (state.catapultArmed && !input.brake) {
+    } else if (state.catapultArmed && !effBrake) {
       state.catapultArmed = false;
       state.catapultTimer = 2.4;
     } else if (state.throttle < 0.5) {
@@ -536,7 +543,7 @@ export function stepPhysics(
     const pitchRad = getPitchRad();
     const elevAuthority = clamp((vFwd - aircraft.groundElevSpeedStart) / aircraft.groundElevSpeedSpan, 0, 1);
     let pitchTorque =
-      input.pitch * aircraft.groundPitchTorque * elevAuthority -
+      effPitch * aircraft.groundPitchTorque * elevAuthority -
       6.0 * (pitchRad - 0.01) -
       6.5 * state.angularVel.x;
     if (pitchRad > aircraft.groundMaxPitchRad && pitchTorque > 0) {
@@ -545,7 +552,7 @@ export function stepPhysics(
     if (pitchRad < -0.04 && pitchTorque < 0) pitchTorque = -8.0 * (pitchRad + 0.04);
 
     const rollTorque = 18.0 * rollRad - 8.5 * state.angularVel.z;
-    const steerInput = clamp(input.yaw + input.roll * 0.65, -1, 1);
+    const steerInput = clamp(effYaw + effRoll * 0.65, -1, 1);
     const steerAuthority = clamp(groundSpeed / 8, 0, 1.2);
     const yawTorque = -steerInput * 1.25 * steerAuthority - 6.0 * state.angularVel.y;
 
@@ -563,18 +570,20 @@ export function stepPhysics(
         : 1;
 
     const pitchTorque =
-      input.pitch * aircraft.pitchAuth * gPitchScale * ctrlAuth -
+      effPitch * aircraft.pitchAuth * gPitchScale * ctrlAuth -
       aircraft.pitchStab * (alpha - alphaTrim) * airFactor -
-      aircraft.pitchDamp * state.angularVel.x * damp;
+      aircraft.pitchDamp * state.angularVel.x * damp -
+      (pilotOut ? 0.35 * airFactor : 0);
 
     // Positive dihedral (+sin(rollRad)) gently restores wings toward level
     const rollTorque =
-      -input.roll * aircraft.rollAuth * ctrlAuth +
+      -effRoll * aircraft.rollAuth * ctrlAuth +
       aircraft.dihedral * Math.sin(rollRad) * airFactor -
-      aircraft.rollDamp * state.angularVel.z * damp;
+      aircraft.rollDamp * state.angularVel.z * damp +
+      (pilotOut ? 0.28 * airFactor : 0);
 
     const yawTorque =
-      -input.yaw * aircraft.yawAuth * ctrlAuth -
+      -effYaw * aircraft.yawAuth * ctrlAuth -
       aircraft.yawStab * beta * airFactor -
       aircraft.bankYawCoupling * Math.sin(rollRad) * airFactor -
       aircraft.yawDamp * state.angularVel.y * damp;
@@ -601,7 +610,7 @@ export function stepPhysics(
     const relSpeed = Math.hypot(relVx, relVz);
 
     const onRunway = onDeck || findRunwayAt(state.position.x, state.position.z) !== null;
-    const mu = (onRunway ? 0.022 : 0.09) + (input.brake ? aircraft.brakeMu : 0);
+    const mu = (onRunway ? 0.022 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
     const normalForce = Math.max(0, -_force.y);
     const wireDecel = onDeck && state.arrestingWire !== null ? 28 : 0;
 

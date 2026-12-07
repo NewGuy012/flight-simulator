@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
+import type { ChuteLandingSurface } from './ejection';
 import { DEG2RAD } from './math';
 import type { FlightState } from './physics';
 import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
@@ -11,7 +12,8 @@ type StuntKind =
   | 'inverted-pass'
   | 'wave-skimmer'
   | 'mach-boom'
-  | 'wingman-ace';
+  | 'wingman-ace'
+  | 'chute-bullseye';
 
 export interface StuntEvent {
   readonly kind: StuntKind;
@@ -192,4 +194,23 @@ export function stepStunts(
   } else {
     tracker.formationStreakSec = 0;
   }
+}
+
+export function recordChuteLandingStunt(
+  tracker: StuntTracker,
+  surface: ChuteLandingSurface,
+  outEvents?: StuntEvent[],
+): void {
+  if (surface !== 'carrier' && surface !== 'runway') return;
+  if (tracker.cooldowns.has('chute-bullseye')) return;
+  const isCarrier = surface === 'carrier';
+  emitStunt(
+    tracker,
+    'chute-bullseye',
+    'CHUTE BULLSEYE',
+    isCarrier ? 'CVN-71 DECK' : 'RUNWAY',
+    isCarrier ? 300 : 200,
+    8,
+    outEvents,
+  );
 }

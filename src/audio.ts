@@ -1,14 +1,24 @@
 import { getAircraftDef } from './aircraft';
+import type { EjectionState } from './ejection';
 import { clamp } from './math';
 import type { FlightState } from './physics';
 import type { WeaponSystemState } from './weapons';
 
 interface AudioController {
   unlock(): void;
-  update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void;
+  update(
+    state: FlightState,
+    paused: boolean,
+    dt: number,
+    weapons?: WeaponSystemState,
+    eject?: EjectionState,
+  ): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
   playFlarePop(): void;
+  playCanopyBlow(): void;
+  playEjectRocket(): void;
+  playChuteOpen(): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
   playStuntChime(): void;
@@ -303,7 +313,34 @@ export function createAudio(): AudioController {
       }
     },
 
-    update(state: FlightState, paused: boolean, dt: number, weapons?: WeaponSystemState): void {
+    playCanopyBlow(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sawtooth', f0: 210, f1: 54, g0: 0.34, dur: 0.14, stopPad: 0.02 });
+      playNoise(g, { filterType: 'highpass', f0: 950, f1: 280, q: 0.8, g0: 0.28, dur: 0.26, stopPad: 0.03 });
+    },
+
+    playEjectRocket(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'triangle', f0: 140, f1: 48, g0: 0.32, dur: 0.35, stopPad: 0.02 });
+      playNoise(g, { filterType: 'bandpass', f0: 1200, f1: 380, q: 0.7, g0: 0.34, dur: 0.88, stopPad: 0.04 });
+    },
+
+    playChuteOpen(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sine', f0: 135, f1: 42, g0: 0.24, dur: 0.16, stopPad: 0.02 });
+      playNoise(g, { filterType: 'bandpass', f0: 680, f1: 240, q: 0.9, g0: 0.26, dur: 0.3, stopPad: 0.03 });
+    },
+
+    update(
+      state: FlightState,
+      paused: boolean,
+      dt: number,
+      weapons?: WeaponSystemState,
+      eject?: EjectionState,
+    ): void {
       if (!graph) {
         wasOnGround = state.onGround;
         wasCrashed = state.crashed;
@@ -349,7 +386,8 @@ export function createAudio(): AudioController {
       } = graph;
       const now = ctx.currentTime;
       const safeDt = safePos(dt);
-      const active = !paused && !state.crashed && ctx.state === 'running' && !muted;
+      const pilotOut = Boolean(eject && eject.phase !== 'none');
+      const active = !paused && (!state.crashed || pilotOut) && ctx.state === 'running' && !muted;
 
       master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
 
@@ -363,6 +401,12 @@ export function createAudio(): AudioController {
       const acDef = getAircraftDef(state.aircraftId);
       const throttle = Number.isFinite(state.throttle) ? clamp(state.throttle, 0, 1) : 0;
       const airspeedKt = safePos(state.airspeedKnots);
+      const engineAtten =
+        state.crashed
+          ? 0
+          : pilotOut && eject
+            ? clamp(1 / (1 + eject.pilotPos.distanceTo(state.position) * 0.008), 0, 1)
+            : 1;
 
       if (state.aircraftId === 'jet') {
         engineGain.gain.setTargetAtTime(0, now, 0.04);
@@ -376,16 +420,16 @@ export function createAudio(): AudioController {
         jetWhineOsc1.frequency.setTargetAtTime(whineFreq, now, 0.18);
         jetWhineOsc2.frequency.setTargetAtTime(whineFreq * 1.505, now, 0.18);
         jetWhineFilter.frequency.setTargetAtTime(whineFreq * 1.2, now, 0.18);
-        jetWhineGain.gain.setTargetAtTime(0.045 + dryNorm * 0.065, now, 0.12);
+        jetWhineGain.gain.setTargetAtTime((0.045 + dryNorm * 0.065) * engineAtten, now, 0.12);
 
         jetRoarFilter.frequency.setTargetAtTime(240 + dryNorm * 420 + abNorm * 480, now, 0.12);
-        jetRoarGain.gain.setTargetAtTime(0.05 + dryNorm * 0.18 + abNorm * 0.22, now, 0.1);
+        jetRoarGain.gain.setTargetAtTime((0.05 + dryNorm * 0.18 + abNorm * 0.22) * engineAtten, now, 0.1);
 
         jetAbOsc.frequency.setTargetAtTime(62 + abNorm * 24, now, 0.08);
-        jetAbGain.gain.setTargetAtTime(abNorm > 0 ? 0.14 + abNorm * 0.16 : 0, now, 0.07);
+        jetAbGain.gain.setTargetAtTime((abNorm > 0 ? 0.14 + abNorm * 0.16 : 0) * engineAtten, now, 0.07);
 
         const lockStr = weapons && Number.isFinite(weapons.lockStrength) ? clamp(weapons.lockStrength, 0, 1) : 0;
-        if (weapons && weapons.ammoRemaining > 0 && weapons.lockedTargetId !== null) {
+        if (!pilotOut && weapons && weapons.ammoRemaining > 0 && weapons.lockedTargetId !== null) {
           seekerTimer += safeDt;
           if (lockStr >= 0.98) {
             seekerOsc.frequency.setTargetAtTime(1120, now, 0.02);
@@ -409,7 +453,16 @@ export function createAudio(): AudioController {
         engineOsc1.frequency.setTargetAtTime(rpmFreq, now, 0.06);
         engineOsc2.frequency.setTargetAtTime(rpmFreq * 2.01, now, 0.06);
         engineFilter.frequency.setTargetAtTime(140 + throttle * 340, now, 0.06);
-        engineGain.gain.setTargetAtTime(0.11 + throttle * 0.2, now, 0.06);
+        engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
+      }
+
+      if (pilotOut && eject) {
+        const chuteSpeed = eject.pilotVel.length();
+        const chuteNorm = clamp(chuteSpeed / 45, 0, 1.1);
+        windFilter.frequency.setTargetAtTime(480 + chuteNorm * 420, now, 0.08);
+        windGain.gain.setTargetAtTime(eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08);
+        stallGain.gain.setTargetAtTime(0, now, 0.02);
+        return;
       }
 
       const speedNorm = Math.min(1.4, airspeedKt / acDef.windAudioRefKt);

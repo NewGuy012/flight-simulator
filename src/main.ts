@@ -15,6 +15,14 @@ import {
   syncCarrierAirfieldDef,
 } from './carrier';
 import { createFlightController, deadzone, type GamepadInput } from './controls';
+import {
+  armOrTriggerEject,
+  createEjectionState,
+  deployChuteEarly,
+  resetEjection,
+  stepEjection,
+  type EjectionEvent,
+} from './ejection';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
 import { computeBearingDeg, NM_TO_METERS } from './math';
 import {
@@ -41,7 +49,7 @@ import {
   startReplay,
   stopReplay,
 } from './replay';
-import { createStuntTracker, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
+import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
   clearTargetDesignation,
@@ -143,6 +151,7 @@ function main(): void {
   const carrierAirfield = carrierToAirfieldDef(carrier);
   const stunts = createStuntTracker();
   const radio = createRadioState();
+  const eject = createEjectionState();
   const replay = createReplayRecorder();
   const replayState = createInitialState(AIRFIELDS[0], AIRCRAFT[0]);
   const replayCarrier = createCarrierState();
@@ -180,6 +189,7 @@ function main(): void {
   const pendingWeaponEvents: WeaponEvent[] = [];
   const pendingAmbientEvents: AmbientEvent[] = [];
   const pendingStuntEvents: StuntEvent[] = [];
+  const pendingEjectionEvents: EjectionEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -217,12 +227,14 @@ function main(): void {
     resetAmbient(ambient);
     resetStuntTracker(stunts);
     resetRadio(radio);
+    resetEjection(eject);
     clearReplay(replay);
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
     pendingStuntEvents.length = 0;
+    pendingEjectionEvents.length = 0;
     controller.reset({ throttle, flaps });
     audio.reset();
     world.resetEffects();
@@ -321,13 +333,22 @@ function main(): void {
   }
 
   function triggerFireMissile(): void {
-    if (paused || replay.active || state.crashed) return;
+    if (paused || replay.active || state.crashed || state.pilotless) return;
     fireMissile(weapons, state, pendingWeaponEvents);
   }
 
   function triggerDeployFlares(): void {
-    if (paused || replay.active || state.crashed) return;
+    if (paused || replay.active || state.crashed || state.pilotless) return;
     deployFlares(weapons, state, pendingWeaponEvents);
+  }
+
+  function triggerEject(): void {
+    if (paused || replay.active || state.crashed || state.pilotless || hud.isMissionModalOpen()) return;
+    const res = armOrTriggerEject(eject, state, performance.now(), false, pendingEjectionEvents);
+    if (res === 'ejected') {
+      world.resetCameraLook(true);
+      snapNextCamera = true;
+    }
   }
 
   function bindHudButton(id: string, onClick: (e: MouseEvent) => void): void {
@@ -395,6 +416,10 @@ function main(): void {
   bindHudButton('hud-smoke', () => {
     smokeEnabled = !smokeEnabled;
   });
+  bindHudButton('hud-eject', () => {
+    audio.unlock();
+    triggerEject();
+  });
   bindHudButton('hud-help-btn', () => {
     hud.toggleHelp();
   });
@@ -448,15 +473,24 @@ function main(): void {
       let handled = true;
       switch (e.code) {
         case 'Space':
+          if (eject.phase === 'rocket') {
+            deployChuteEarly(eject, pendingEjectionEvents);
+            break;
+          }
+          triggerFireMissile();
+          break;
         case 'Enter':
           triggerFireMissile();
+          break;
+        case 'Digit0':
+          triggerEject();
           break;
         case 'Digit5':
         case 'Period':
           triggerDeployFlares();
           break;
         case 'Tab':
-          if (state.aircraftId === 'jet' && !state.crashed && !replay.active && weapons.friendlyFirePenalty === null) {
+          if (state.aircraftId === 'jet' && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -467,7 +501,7 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (state.aircraftId === 'jet' && !state.crashed && !replay.active && weapons.friendlyFirePenalty === null) {
+          if (state.aircraftId === 'jet' && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
             rearmWeapons(weapons, state.aircraftId);
           }
           break;
@@ -661,6 +695,7 @@ function main(): void {
         lastThermalStrength = sampleLocalWind(weatherPreset, simElapsedSec, state.position, ambient, localWind);
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, { wind: localWind, carrier });
+        stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         const stepEvents = stepWeapons(
           weapons,
@@ -669,7 +704,7 @@ function main(): void {
           localWind,
           carrier,
           suppressCarrierAutoLock,
-          turretFireHeld && !sortieFailed,
+          turretFireHeld && !sortieFailed && !state.pilotless,
           ambient,
         );
         let stepBlastPos: Vector3 | null = null;
@@ -678,7 +713,7 @@ function main(): void {
           if (ev.type === 'impact') stepBlastPos = ev.position;
         }
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
-        if (!sortieFailed) {
+        if (!sortieFailed && !state.pilotless) {
           stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
         }
         if (activeMission && !activeMission.completed && !activeMission.failed) {
@@ -783,6 +818,35 @@ function main(): void {
       sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
     }
+    if (pendingEjectionEvents.length > 0) {
+      for (const ev of pendingEjectionEvents) {
+        if (ev.type === 'armed') {
+          sayRadio('eject-arm', 'WARN', 'Ejection handle armed — press 0 or EJECT again!', 1400);
+        } else if (ev.type === 'canopy-jettison') {
+          audio.playCanopyBlow();
+          sayRadio('eject', 'PILOT', 'Ejecting! Ejecting!', 2000);
+        } else if (ev.type === 'rocket-ignite') {
+          audio.playEjectRocket();
+        } else if (ev.type === 'chute-deploy') {
+          audio.playChuteOpen();
+          sayRadio('chute', 'AIR BOSS', 'Good chute! Steer with A/D, flare with S!', 3000);
+        } else if (ev.type === 'pilot-landed' && ev.surface) {
+          if (ev.surface === 'carrier' || ev.surface === 'runway') {
+            recordChuteLandingStunt(stunts, ev.surface, pendingStuntEvents);
+          }
+          const sarLine =
+            ev.surface === 'carrier'
+              ? 'Pilot safe on CVN-71 deck!'
+              : ev.surface === 'water'
+                ? 'Splashdown in strait — SAR helo inbound!'
+                : 'Pilot safe on ground — rescue team en route!';
+          sayRadio('sar', 'SAR', sarLine, 3000);
+        } else if (ev.type === 'aircraft-impact') {
+          audio.playExplosion(ev.position.distanceTo(eject.pilotPos), Boolean(ev.isWater));
+        }
+      }
+      pendingEjectionEvents.length = 0;
+    }
     if (pendingStuntEvents.length > 0) {
       for (const ev of pendingStuntEvents) {
         hud.showStunt(ev, now);
@@ -798,7 +862,7 @@ function main(): void {
       pendingStuntEvents.length = 0;
     }
 
-    if (!paused && !replay.active && !state.crashed) {
+    if (!paused && !replay.active && !state.crashed && !state.pilotless) {
       if (prevFrameOnGround && !state.onGround) {
         if (prevFrameOnCarrier) {
           sayRadio('takeoff', 'AIR BOSS', 'Good cat shot — clear the bow!', 6000);
@@ -880,6 +944,7 @@ function main(): void {
       weaponEvents: pendingWeaponEvents,
       ambient,
       carrier: renderCarrier,
+      eject: replay.active ? undefined : eject,
       smokeEnabled: renderSmoke,
       fogScale: weatherPreset.fogScale,
       cloudDropM: weatherPreset.cloudDropM,
@@ -921,7 +986,7 @@ function main(): void {
     waypointCue.distNm = wpDistNm;
     waypointCue.bearingDeg = wpBrg;
 
-    audio.update(renderState, paused || replay.active, activeDt, weapons);
+    audio.update(renderState, paused || replay.active, activeDt, weapons, replay.active ? undefined : eject);
     hud.update(renderState, {
       cameraMode,
       timeOfDay,
@@ -935,6 +1000,7 @@ function main(): void {
       weapons,
       ambient,
       carrier: renderCarrier,
+      eject: replay.active ? undefined : eject,
       smokeEnabled: renderSmoke,
       radioText: replay.active ? null : getActiveRadioLine(radio, now),
       replayInfo,

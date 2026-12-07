@@ -560,6 +560,12 @@ export function stepMission(
     return { stepAdvanced: false, justCompleted: false, justFailed: false };
   }
 
+  if (state.pilotless) {
+    rt.failed = true;
+    rt.failReason = 'AIRCRAFT ABANDONED (SAFE EJECTION)';
+    return { stepAdvanced: false, justCompleted: false, justFailed: true };
+  }
+
   for (const ev of events) {
     if (ev.type === 'impact' && ev.kind === 'traffic' && ev.destroyed) {
       rt.failed = true;
