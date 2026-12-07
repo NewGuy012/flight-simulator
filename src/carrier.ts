@@ -11,6 +11,7 @@ export const CARRIER_WIRES_ALONG = [-86, -72, -58, -44] as const;
 export const CARRIER_MAX_HP = 3;
 export const CARRIER_RESPAWN_SEC = 20;
 export const CARRIER_ALERT_SEC = 45;
+const CARRIER_INITIAL_PHASE = 1.35;
 
 export type CarrierHitPart = 'island' | 'deck' | 'hull';
 
@@ -85,7 +86,7 @@ export function createCarrierState(): CarrierState {
     velocity: new Vector3(),
     headingRad: 0,
     headingDeg: 0,
-    phase: 0.4,
+    phase: CARRIER_INITIAL_PHASE,
     radarAngle: 0,
     hp: CARRIER_MAX_HP,
     maxHp: CARRIER_MAX_HP,
@@ -101,17 +102,17 @@ export function createCarrierState(): CarrierState {
     ciwsAimPitch: 0,
     ciwsFiring: false,
     centerX: 0,
-    centerZ: -2500,
-    radiusX: 240,
-    radiusZ: 170,
-    angularSpeed: 0.032,
+    centerZ: -2700,
+    radiusX: 900,
+    radiusZ: 450,
+    angularSpeed: 0.018,
   };
   syncCarrierKinematics(c);
   return c;
 }
 
 export function resetCarrier(carrier: CarrierState): void {
-  carrier.phase = 0.4;
+  carrier.phase = CARRIER_INITIAL_PHASE;
   carrier.radarAngle = 0;
   carrier.hp = carrier.maxHp;
   carrier.sunk = false;

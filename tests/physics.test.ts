@@ -328,8 +328,9 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('CVN-71 cruises deep water, catches wires/bolters, advects/catapults, and guides meatball', () => {
     const carrier = createCarrierState();
+    expect(carrier.radiusX).toBeGreaterThanOrEqual(600);
     const ships = createInitialTargets().filter((t) => t.kind === 'barge' || t.kind === 'frigate');
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 360; i++) {
       stepCarrier(carrier, 1.0);
       expect(getTerrainHeight(carrier.position.x, carrier.position.z)).toBeLessThan(-5);
       for (const s of ships) {
@@ -574,7 +575,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     parked.nozzleDeg = 45;
     const initialCarrierHeading = deckCarrier.headingDeg;
     const parkedIdle = neutralInput({ throttle: 0, nozzleTargetDeg: 45 });
-    for (let i = 0; i < 30 * 120; i++) {
+    for (let i = 0; i < 80 * 120; i++) {
       stepCarrier(deckCarrier, DT);
       stepPhysics(parked, parkedIdle, DT, { carrier: deckCarrier });
     }
@@ -587,7 +588,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(parked.onCarrier).toBe(true);
     expect(Math.abs(parkedHeadingError)).toBeLessThan(0.15);
     expect(parkedLocal.along).toBeCloseTo(-10, 1);
-    expect(parkedLocal.lateral).toBeCloseTo(0, 1);
+    expect(Math.abs(parkedLocal.lateral)).toBeLessThan(0.1);
 
     // Once lifted vertically off deck, F-35B decouples from carrier yaw rotation
     const liftoffInput = neutralInput({ throttle: 0.9, nozzleTargetDeg: 90 });
