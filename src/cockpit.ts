@@ -5,6 +5,7 @@ import { CARRIER_ID, type CarrierState } from './carrier';
 import { clamp, DEG2RAD, formatHeadingDeg } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
+import { getFuelColor, type RefuelState } from './refuel';
 import { AIRFIELDS, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponSystemState } from './weapons';
 
@@ -37,6 +38,7 @@ export interface CockpitInterior {
     nowMs: number,
     ambient?: AmbientState,
     carrier?: CarrierState,
+    refuel?: RefuelState,
   ): void;
   dispose(): void;
 }
@@ -213,6 +215,7 @@ function drawMiniRadar(
   ambient?: AmbientState,
   carrier?: CarrierState,
   vintageStyle = false,
+  refuel?: RefuelState,
 ): void {
   ctx.save();
   ctx.beginPath();
@@ -319,6 +322,22 @@ function drawMiniRadar(
     }
   }
 
+  if (refuel) {
+    const [tx, ty] = projectPt(refuel.tanker.position.x, refuel.tanker.position.z);
+    ctx.strokeStyle = refuel.mode === 'aerial' ? '#4ade80' : '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(tx - 4, ty);
+    ctx.lineTo(tx + 4, ty);
+    ctx.moveTo(tx, ty - 4);
+    ctx.lineTo(tx, ty + 4);
+    ctx.stroke();
+    ctx.fillStyle = refuel.mode === 'aerial' ? '#4ade80' : '#38bdf8';
+    ctx.font = '700 7px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('TKR', tx, ty + 10);
+  }
+
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 5);
@@ -413,7 +432,7 @@ export function createPropCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier): void {
+    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -527,33 +546,40 @@ export function createPropCockpit(): CockpitInterior {
       const vsiNorm = clamp(state.vsiFpm / 2000, -1, 1);
       drawDialNeedle(ctx, cols[2], rows[1], Math.PI + vsiNorm * Math.PI * 0.72, r - 7);
 
-      // Center RPM Tachometer & Mechanical Engine/Flaps Column
+      // Center RPM Tachometer & Fuel / Radio Stack Column
       drawDialBezel(ctx, 276, 46, 26, 'RPM');
       drawDialTicks(ctx, 276, 46, 23, 8, Math.PI * 0.75, Math.PI * 1.45);
-      drawDialNeedle(ctx, 276, 46, Math.PI * 0.75 + (0.2 + state.throttle * 0.8) * Math.PI * 1.4, 19, '#fbbf24');
+      const rpmFrac = state.fuel <= 0 ? 0 : 0.2 + state.throttle * 0.8;
+      drawDialNeedle(ctx, 276, 46, Math.PI * 0.75 + rpmFrac * Math.PI * 1.4, 19, '#fbbf24');
 
+      const propFuelFrac = clamp(state.fuel, 0, 1);
+      const propFuelColor = getFuelColor(propFuelFrac, refuel !== undefined && refuel.mode !== 'none');
       ctx.fillStyle = '#18181b';
-      ctx.fillRect(244, 84, 66, 76);
+      ctx.fillRect(244, 80, 66, 80);
       ctx.strokeStyle = '#52525b';
       ctx.lineWidth = 1.4;
-      ctx.strokeRect(244, 84, 66, 76);
-      ctx.fillStyle = '#ef4444';
-      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.strokeRect(244, 80, 66, 80);
+      ctx.fillStyle = propFuelColor;
+      ctx.font = '700 8.5px ui-monospace, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('COM 118.4', 249, 98);
+      ctx.fillText(`FUEL ${Math.round(propFuelFrac * 100)}%`, 248, 93);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(248, 99, 58, 7);
+      ctx.fillStyle = propFuelColor;
+      ctx.fillRect(249, 100, Math.round(56 * propFuelFrac), 5);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('COM 118.4', 248, 120);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillText('NAV 113.8', 249, 113);
+      ctx.fillText('NAV 113.8', 248, 135);
       ctx.fillStyle = '#d6d3d1';
-      ctx.fillText(`FLP ${Math.round(state.flaps * 30)}°`, 249, 131);
-      ctx.fillStyle = '#4ade80';
-      ctx.fillText('XPDR 1200', 249, 148);
+      ctx.fillText(`FLP ${Math.round(state.flaps * 30)}°`, 248, 150);
 
       // Right Moving Map GPS Unit (beveled plastic bezel)
       ctx.fillStyle = '#27272a';
       ctx.fillRect(320, 10, 182, 148);
       ctx.strokeStyle = '#52525b';
       ctx.strokeRect(320, 10, 182, 148);
-      drawMiniRadar(ctx, 388, 84, 62, state, targetAirfield, weapons, waypoint, ambient, carrier, true);
+      drawMiniRadar(ctx, 388, 84, 62, state, targetAirfield, weapons, waypoint, ambient, carrier, true, refuel);
       ctx.fillStyle = '#e7e5e4';
       ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'left';
@@ -715,7 +741,7 @@ export function createJetCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier): void {
+    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -802,6 +828,13 @@ export function createJetCockpit(): CockpitInterior {
           hCtx.fillStyle = '#fbbf24';
           hCtx.fillText('AB', 33, 150);
         }
+        if (state.fuel <= 0) {
+          hCtx.fillStyle = '#f87171';
+          hCtx.fillText('NO FUEL', 128, 206);
+        } else if (state.fuel <= 0.2) {
+          hCtx.fillStyle = '#fbbf24';
+          hCtx.fillText(`BINGO ${Math.round(state.fuel * 100)}%`, 128, 206);
+        }
         if (weapons?.lockedTargetId) {
           hCtx.fillStyle = weapons.lockStrength >= 0.98 ? '#f87171' : '#fbbf24';
           hCtx.fillText(weapons.lockStrength >= 0.98 ? 'SHOOT' : 'TRK', 223, 150);
@@ -828,19 +861,29 @@ export function createJetCockpit(): CockpitInterior {
           : 'NAV';
         iCtx.fillText(`A-A  ${ammoStr}`, 16, 34);
         iCtx.fillStyle = threatActive ? '#fbbf24' : weapons?.turretMode === 'auto' ? '#67e8f9' : '#4ade80';
-        const gunTag = weapons?.turretMode === 'auto' ? 'AUTO' : 'MAN';
-        iCtx.fillText(`GUN ${gunTag}  FLR ${weapons?.flaresRemaining ?? 0}`, 16, 66);
+        const gunStr = weapons
+          ? weapons.unlimitedAmmo
+            ? 'UNL'
+            : String(weapons.gunAmmoRemaining)
+          : '0';
+        iCtx.fillText(`GUN ${gunStr}  FLR ${weapons?.flaresRemaining ?? 0}`, 16, 66);
 
-        iCtx.fillStyle = threatActive ? '#f87171' : '#4ade80';
+        iCtx.fillStyle = state.fuel <= 0.2 ? '#fbbf24' : threatActive ? '#f87171' : '#4ade80';
         iCtx.fillText(
-          threatActive ? '!! RWR THREAT !!' : waypoint ? `STPT ${waypoint.label}` : `TAC ${targetAirfield.id}`,
+          threatActive
+            ? '!! RWR THREAT !!'
+            : state.fuel <= 0
+              ? '!! FUEL EMPTY !!'
+              : waypoint
+                ? `STPT ${waypoint.label}`
+                : `TAC ${targetAirfield.id}`,
           16,
           102,
         );
         icpCanvas.texture.needsUpdate = true;
       }
 
-      // 3. Left MFD: Stores Management (SMS) & Engine Nozzle Bars (No duplicate sky-horizon box!)
+      // 3. Left MFD: Stores Management (SMS) & Engine/Fuel Bars
       const lCtx = leftMfdCanvas.ctx;
       if (lCtx) {
         lCtx.fillStyle = '#040a10';
@@ -855,21 +898,21 @@ export function createJetCockpit(): CockpitInterior {
         lCtx.strokeStyle = '#334155';
         lCtx.lineWidth = 2;
         lCtx.beginPath();
-        lCtx.moveTo(92, 38);
-        lCtx.lineTo(92, 128);
-        lCtx.moveTo(32, 108);
-        lCtx.lineTo(92, 66);
-        lCtx.lineTo(152, 108);
+        lCtx.moveTo(82, 38);
+        lCtx.lineTo(82, 128);
+        lCtx.moveTo(22, 108);
+        lCtx.lineTo(82, 66);
+        lCtx.lineTo(142, 108);
         lCtx.closePath();
         lCtx.stroke();
 
         const stationCoords: readonly [number, number][] = [
-          [30, 108],
-          [154, 108],
-          [52, 108],
-          [132, 108],
-          [70, 104],
-          [114, 104],
+          [20, 108],
+          [144, 108],
+          [42, 108],
+          [122, 108],
+          [60, 104],
+          [104, 104],
         ];
         for (let i = 0; i < stationCoords.length; i++) {
           const [sx, sy] = stationCoords[i];
@@ -880,40 +923,52 @@ export function createJetCockpit(): CockpitInterior {
         // Dorsal turret diamond on fuselage spine
         lCtx.fillStyle = weapons?.turretFiring ? '#facc15' : weapons?.turretMode === 'auto' ? '#67e8f9' : '#94a3b8';
         lCtx.beginPath();
-        lCtx.arc(92, 82, 5.5, 0, Math.PI * 2);
+        lCtx.arc(82, 82, 5.5, 0, Math.PI * 2);
         lCtx.fill();
 
-        // Engine RPM / Nozzle vertical bars on right half
-        const thrFrac = clamp(state.throttle, 0, 1);
+        // Engine RPM, G-LD, and FUEL vertical bars on right half
+        const thrFrac = state.fuel <= 0 ? 0 : clamp(state.throttle, 0, 1);
+        const jetFuelFrac = clamp(state.fuel, 0, 1);
+        const jetFuelCol = getFuelColor(jetFuelFrac, refuel !== undefined && refuel.mode !== 'none');
         lCtx.fillStyle = '#0f172a';
-        lCtx.fillRect(178, 44, 24, 96);
-        lCtx.fillRect(212, 44, 24, 96);
+        lCtx.fillRect(160, 44, 20, 96);
+        lCtx.fillRect(190, 44, 20, 96);
+        lCtx.fillRect(220, 44, 20, 96);
         lCtx.fillStyle = state.afterburner ? '#f59e0b' : '#4ade80';
-        lCtx.fillRect(180, 138 - thrFrac * 90, 20, thrFrac * 90);
+        lCtx.fillRect(162, 138 - thrFrac * 90, 16, thrFrac * 90);
         lCtx.fillStyle = '#38bdf8';
         const gFrac = clamp(Math.abs(state.gForce) / 9, 0, 1);
-        lCtx.fillRect(214, 138 - gFrac * 90, 20, gFrac * 90);
+        lCtx.fillRect(192, 138 - gFrac * 90, 16, gFrac * 90);
+        lCtx.fillStyle = jetFuelCol;
+        lCtx.fillRect(222, 138 - jetFuelFrac * 90, 16, jetFuelFrac * 90);
 
         lCtx.fillStyle = '#94a3b8';
-        lCtx.font = '700 10px ui-monospace, monospace';
-        lCtx.fillText('RPM', 190, 152);
-        lCtx.fillText('G-LD', 224, 152);
+        lCtx.font = '700 9.5px ui-monospace, monospace';
+        lCtx.fillText('RPM', 170, 152);
+        lCtx.fillText('G-LD', 200, 152);
+        lCtx.fillStyle = jetFuelCol;
+        lCtx.fillText('FUEL', 230, 152);
 
         lCtx.fillStyle = '#0b1522';
         lCtx.fillRect(14, 168, 228, 74);
         lCtx.textAlign = 'left';
-        lCtx.font = '700 13px ui-monospace, monospace';
-        lCtx.fillStyle = state.afterburner ? '#fbbf24' : '#4ade80';
-        lCtx.fillText(`THR ${Math.round(state.throttle * 100)}% ${state.afterburner ? 'AB' : 'MIL'}`, 24, 190);
+        lCtx.font = '700 12.5px ui-monospace, monospace';
+        lCtx.fillStyle = state.fuel <= 0 ? '#ef4444' : state.afterburner ? '#fbbf24' : '#4ade80';
+        lCtx.fillText(
+          `THR ${Math.round(thrFrac * 100)}% ${state.fuel <= 0 ? 'OUT' : state.afterburner ? 'AB' : 'MIL'}  FUEL ${Math.round(jetFuelFrac * 100)}%`,
+          22,
+          190,
+        );
         lCtx.fillStyle = '#67e8f9';
-        lCtx.fillText(`AOA ${state.aoaDeg.toFixed(1)}°  FLR ${weapons?.flaresRemaining ?? 0}`, 24, 212);
+        const mfdGun = weapons ? (weapons.unlimitedAmmo ? 'UNL' : String(weapons.gunAmmoRemaining)) : '0';
+        lCtx.fillText(`GUN ${mfdGun}  FLR ${weapons?.flaresRemaining ?? 0}`, 22, 212);
         if (weapons) {
           lCtx.fillStyle = weapons.lockedTargetId ? '#ef4444' : '#4ade80';
           lCtx.fillText(
             weapons.lockedTargetId
               ? `LOCK ${weapons.lockedTargetId.toUpperCase()} · K${weapons.kills}`
-              : `GUN ${weapons.turretMode.toUpperCase()} · SPLASH ${weapons.kills}`,
-            24,
+              : `TURRET ${weapons.turretMode.toUpperCase()} · SPLASH ${weapons.kills}`,
+            22,
             232,
           );
         }
@@ -925,7 +980,7 @@ export function createJetCockpit(): CockpitInterior {
       if (rCtx) {
         rCtx.fillStyle = '#040a10';
         rCtx.fillRect(0, 0, 256, 256);
-        drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint, ambient, carrier);
+        drawMiniRadar(rCtx, 128, 122, 100, state, targetAirfield, weapons, waypoint, ambient, carrier, false, refuel);
         rCtx.fillStyle = '#4ade80';
         rCtx.font = '700 11px ui-monospace, monospace';
         rCtx.textAlign = 'center';
@@ -999,7 +1054,7 @@ export function createVtolCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier): void {
+    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
       if (simpleGraphics && nowMs - lastDrawMs < 55) return;
       lastDrawMs = nowMs;
@@ -1037,6 +1092,14 @@ export function createVtolCockpit(): CockpitInterior {
         hCtx.textAlign = 'left';
         hCtx.fillStyle = inHoverMode ? '#fbbf24' : '#4ade80';
         hCtx.fillText(`NOZ ${nozDeg}°`, 14, 174);
+        hCtx.textAlign = 'center';
+        if (state.fuel <= 0) {
+          hCtx.fillStyle = '#f87171';
+          hCtx.fillText('NO FUEL', 128, 152);
+        } else if (state.fuel <= 0.2) {
+          hCtx.fillStyle = '#fbbf24';
+          hCtx.fillText(`BINGO ${Math.round(state.fuel * 100)}%`, 128, 152);
+        }
         hCtx.textAlign = 'right';
         hCtx.fillStyle = '#67e8f9';
         hCtx.fillText(`M${state.mach.toFixed(2)}  ${state.gForce.toFixed(1)}G`, 242, 174);
@@ -1104,30 +1167,41 @@ export function createVtolCockpit(): CockpitInterior {
         pCtx.fillStyle = nozDeg > 15 ? '#4ade80' : '#64748b';
         pCtx.fillText(nozDeg > 15 ? 'LIFT FAN: OPEN' : 'LIFT FAN: STOWED', 85, 198);
 
-        // Center pane: Weapons & Systems
+        // Center pane: Weapons, Fuel & Systems
+        const vtolFuelFrac = clamp(state.fuel, 0, 1);
+        const vtolFuelCol = getFuelColor(vtolFuelFrac, refuel !== undefined && refuel.mode !== 'none');
         pCtx.fillStyle = '#67e8f9';
         pCtx.font = '700 12px ui-monospace, monospace';
         pCtx.fillText('SMS / TACTICAL', 245, 24);
-        pCtx.font = '700 14px ui-monospace, monospace';
+        pCtx.font = '700 13px ui-monospace, monospace';
         pCtx.textAlign = 'left';
         pCtx.fillStyle = '#4ade80';
-        pCtx.fillText(`AIM-9X: ${weapons ? (weapons.unlimitedAmmo ? 'UNL' : weapons.ammoRemaining) : 4}`, 184, 58);
-        pCtx.fillText(`FLARES: ${weapons?.flaresRemaining ?? 12}`, 184, 84);
+        pCtx.fillText(`AIM-9X: ${weapons ? (weapons.unlimitedAmmo ? 'UNL' : weapons.ammoRemaining) : 4}`, 184, 52);
         pCtx.fillStyle = weapons?.turretMode === 'auto' ? '#67e8f9' : '#94a3b8';
-        pCtx.fillText(`GUN: ${weapons?.turretMode === 'auto' ? 'AUTO' : 'MANUAL'}`, 184, 110);
+        pCtx.fillText(
+          `GUN: ${weapons ? (weapons.unlimitedAmmo ? 'UNL' : weapons.gunAmmoRemaining) : 150} (${weapons?.turretMode === 'auto' ? 'A' : 'M'})`,
+          184,
+          76,
+        );
+        pCtx.fillStyle = '#4ade80';
+        pCtx.fillText(`FLARES: ${weapons?.flaresRemaining ?? 12}`, 184, 100);
+        pCtx.fillStyle = vtolFuelCol;
+        pCtx.fillText(`FUEL: ${Math.round(vtolFuelFrac * 100)}%`, 184, 126);
+        pCtx.fillStyle = '#0f172a';
+        pCtx.fillRect(184, 134, 122, 8);
+        pCtx.fillStyle = vtolFuelCol;
+        pCtx.fillRect(185, 135, Math.round(120 * vtolFuelFrac), 6);
         pCtx.fillStyle = weapons?.lockedTargetId ? '#f87171' : '#4ade80';
-        pCtx.fillText(weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN', 184, 138);
-        pCtx.fillStyle = '#fbbf24';
-        pCtx.fillText(`AGL: ${Math.round(state.aglFeet)} FT`, 184, 170);
+        pCtx.fillText(weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN', 184, 164);
         pCtx.fillStyle = '#cbd5e1';
         pCtx.fillText(
           waypoint ? `WPT: ${waypoint.label}` : `TAC: ${targetAirfield.id}`,
           184,
-          198,
+          196,
         );
 
         // Right pane: HSD Radar
-        drawMiniRadar(pCtx, 416, 112, 86, state, targetAirfield, weapons, waypoint, ambient, carrier);
+        drawMiniRadar(pCtx, 416, 112, 86, state, targetAirfield, weapons, waypoint, ambient, carrier, false, refuel);
         if (input && input.brake) {
           pCtx.fillStyle = '#fbbf24';
           pCtx.font = '700 10px ui-monospace, monospace';

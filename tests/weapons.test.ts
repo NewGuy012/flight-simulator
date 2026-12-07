@@ -53,7 +53,7 @@ describe('F-16 weapons & missile system', () => {
     const jet = airborneJet(0, 4000, 0, -180);
     jet.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 0.7);
     jet.velocity.set(0, 180, -180);
-    const unlimited = createWeaponState('jet');
+    const unlimited = createWeaponState('jet', true);
     for (const t of unlimited.targets) t.alive = false;
     const events: WeaponEvent[] = [];
     const first = fireMissile(unlimited, jet, events);
@@ -627,5 +627,54 @@ describe('F-16 weapons & missile system', () => {
       stepWeapons(weapons, jet, DT);
     }
     expect(getActiveMissileCamTarget(weapons)).toBeNull();
+  });
+
+  test('defaults to finite missiles and gun ammo, stops turret when dry, and restores full loadout on rearm', () => {
+    const jetWeapons = createWeaponState('jet');
+    expect(jetWeapons.unlimitedAmmo).toBe(false);
+    expect(jetWeapons.maxAmmo).toBe(6);
+    expect(jetWeapons.ammoRemaining).toBe(6);
+    expect(jetWeapons.maxGunAmmo).toBe(180);
+    expect(jetWeapons.gunAmmoRemaining).toBe(180);
+
+    const vtolWeapons = createWeaponState('vtol');
+    expect(vtolWeapons.maxAmmo).toBe(4);
+    expect(vtolWeapons.maxGunAmmo).toBe(150);
+
+    const jet = airborneJet(0, 500, 0, -180);
+    for (const t of jetWeapons.targets) {
+      t.alive = false;
+      t.respawnTimer = 999;
+    }
+
+    // Manual turret burst consumes finite gun ammo and stops once 0 rounds remain
+    jetWeapons.gunAmmoRemaining = 3;
+    let shots = 0;
+    for (let i = 0; i < 60; i++) {
+      const evs = stepWeapons(jetWeapons, jet, 0.05, undefined, undefined, false, true);
+      shots += evs.filter((e) => e.type === 'turret-fire').length;
+    }
+    expect(shots).toBe(3);
+    expect(jetWeapons.gunAmmoRemaining).toBe(0);
+    expect(jetWeapons.turretFiring).toBe(false);
+
+    // Auto turret also respects 0 ammo even with an active drone in range
+    const drone = jetWeapons.targets.find((t) => t.kind === 'drone')!;
+    drone.alive = true;
+    jet.position.set(drone.position.x, drone.position.y - 60, drone.position.z + 550);
+    toggleTurretMode(jetWeapons);
+    for (let i = 0; i < 20; i++) {
+      const evs = stepWeapons(jetWeapons, jet, 0.05);
+      expect(evs.some((e) => e.type === 'turret-fire')).toBe(false);
+    }
+    expect(jetWeapons.turretTargetId).toBeNull();
+
+    // Rearming restores missiles, gun ammo, and flares
+    fireMissile(jetWeapons, jet);
+    expect(jetWeapons.ammoRemaining).toBe(5);
+    rearmWeapons(jetWeapons, 'jet');
+    expect(jetWeapons.ammoRemaining).toBe(6);
+    expect(jetWeapons.gunAmmoRemaining).toBe(180);
+    expect(jetWeapons.flaresRemaining).toBe(12);
   });
 });

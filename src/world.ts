@@ -35,6 +35,8 @@ import { createEffectsManager, createSidewinderGeometries, createSidewinderVisua
 import { clamp, createRng, DEG2RAD, RAD2DEG, wrapAngleRad, wrapCoord } from './math';
 import { createExtrudedShape, disposeObjectTree } from './meshUtils';
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
+import type { RefuelState } from './refuel';
+import { createRefuelVisuals } from './refuelVisuals';
 import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
@@ -111,6 +113,7 @@ interface WorldUpdateOptions {
   eject?: EjectionState;
   firefighting?: FirefightingState;
   fireEvents?: readonly FirefightingEvent[];
+  refuel?: RefuelState;
   storm?: StormCellState;
   failures?: FailureState;
   smokeEnabled?: boolean;
@@ -1242,7 +1245,7 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
     updateVisuals(state, input, dt, elapsed, _weapons, _inCockpit, failures): void {
       const propRps = state.crashed
         ? 0
-        : failures?.engineOut
+        : failures?.engineOut || state.fuel <= 0
           ? Math.max(0.2, state.airspeedKnots * 0.03)
           : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
@@ -1621,7 +1624,8 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       landingGear.visible = gearDeploy > 0.03;
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
 
-      if (state.afterburner && !state.crashed && !failures?.engineOut) {
+      const jetEngineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
+      if (state.afterburner && !jetEngineDead) {
         const abFrac = clamp((state.throttle - 0.8) / 0.2, 0.15, 1);
         const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
         afterburnerGroup.visible = true;
@@ -1635,7 +1639,7 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
       } else {
         afterburnerGroup.visible = false;
         afterburnerLight.intensity = 0;
-        if (state.crashed || failures?.engineOut || state.throttle < 0.05) {
+        if (jetEngineDead || state.throttle < 0.05) {
           nozzleGlowMat.color.setHex(0x1e293b);
         } else if (state.throttle < 0.45) {
           nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
@@ -1948,7 +1952,7 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
       liftFanDoorPivot.rotation.x = nozFrac * 1.15;
       nozzlePivot.rotation.x = -nozDeg * DEG2RAD;
 
-      const engineDead = state.crashed || Boolean(failures?.engineOut);
+      const engineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
       if (nozDeg > 15 && !engineDead && state.throttle > 0.1) {
         const liftGlow = clamp(nozFrac * state.throttle * 1.4, 0.2, 1.5);
         liftFanGlowMat.color.setRGB(0.25 * liftGlow, 0.7 * liftGlow, 1.1 * liftGlow);
@@ -2302,6 +2306,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const effects = createEffectsManager(scene, textures);
   const ambientVisuals = createAmbientVisuals(scene, textures);
   const carrierVisuals = createCarrierVisuals(scene);
+  const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
 
   // Ghost Racer wireframe silhouette & 3D speed-colored flight path ribbon
@@ -2993,6 +2998,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.carrier) {
         carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier));
       }
+      if (updateOpts?.refuel) {
+        refuelVisuals.update(updateOpts.refuel);
+      }
 
       const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
       const groundY = getSurfaceHeight(focusPos.x, focusPos.z, focusPos.y, shadowCarrier, updateOpts?.carrier);
@@ -3030,6 +3038,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts?.nowMs ?? elapsedVisualTime * 1000,
           updateOpts?.ambient,
           updateOpts?.carrier,
+          updateOpts?.refuel,
         );
       }
 
@@ -3265,6 +3274,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       effects.dispose();
       ambientVisuals.dispose();
       carrierVisuals.dispose();
+      refuelVisuals.dispose();
       disposeObjectTree(scene);
       oceanCtrl.material.dispose();
       simpleOceanMat.dispose();

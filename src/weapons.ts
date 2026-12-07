@@ -196,6 +196,8 @@ export interface WeaponSystemState {
   ammoMask: boolean[];
   ammoRemaining: number;
   maxAmmo: number;
+  gunAmmoRemaining: number;
+  maxGunAmmo: number;
   unlimitedAmmo: boolean;
   cooldown: number;
   flaresRemaining: number;
@@ -882,7 +884,7 @@ function buildAmmoMask(aircraftId: AircraftId): boolean[] {
 
 export function createWeaponState(
   aircraftId: AircraftId = 'prop',
-  unlimitedAmmo = true,
+  unlimitedAmmo = false,
 ): WeaponSystemState {
   const acDef = getAircraftDef(aircraftId);
   const ammoMask = buildAmmoMask(aircraftId);
@@ -891,6 +893,8 @@ export function createWeaponState(
     ammoMask,
     ammoRemaining: ammoMask.length,
     maxAmmo: ammoMask.length,
+    gunAmmoRemaining: acDef.gunCapacity,
+    maxGunAmmo: acDef.gunCapacity,
     unlimitedAmmo,
     cooldown: 0,
     flaresRemaining: acDef.flareCapacity,
@@ -938,10 +942,22 @@ export function rearmWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.ammoMask = ammoMask;
   weapons.ammoRemaining = ammoMask.length;
   weapons.maxAmmo = ammoMask.length;
+  weapons.gunAmmoRemaining = acDef.gunCapacity;
+  weapons.maxGunAmmo = acDef.gunCapacity;
   weapons.cooldown = 0;
+  weapons.turretCooldown = 0;
   weapons.flaresRemaining = acDef.flareCapacity;
   weapons.maxFlares = acDef.flareCapacity;
   weapons.flareCooldown = 0;
+}
+
+export function needsWeaponsRearm(weapons: WeaponSystemState): boolean {
+  return (
+    (!weapons.unlimitedAmmo &&
+      ((weapons.maxAmmo > 0 && weapons.ammoRemaining < weapons.maxAmmo) ||
+        (weapons.maxGunAmmo > 0 && weapons.gunAmmoRemaining < weapons.maxGunAmmo))) ||
+    (weapons.maxFlares > 0 && weapons.flaresRemaining < weapons.maxFlares)
+  );
 }
 
 export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId): void {
@@ -2066,12 +2082,14 @@ function updateTurretAndBullets(
   weapons.turretFiring = false;
 
   const turretMount = getAircraftDef(state.aircraftId).turretMount;
+  const hasGunAmmo = weapons.unlimitedAmmo || weapons.gunAmmoRemaining > 0;
   if (turretMount) {
     const minPitch = state.onGround ? TURRET_MIN_PITCH_GND : TURRET_MIN_PITCH_AIR;
-    const manualAllowed = turretFireHeld && weapons.friendlyFirePenalty === null;
-    const solution = state.crashed
-      ? null
-      : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
+    const manualAllowed = hasGunAmmo && turretFireHeld && weapons.friendlyFirePenalty === null;
+    const solution =
+      state.crashed || !hasGunAmmo
+        ? null
+        : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
     const manualTraffic =
       !state.crashed && manualAllowed && !solution && ambient?.enabled
         ? findManualTrafficAim(state, ambient, minPitch)
@@ -2109,6 +2127,7 @@ function updateTurretAndBullets(
       weapons.designatedTargetId === CARRIER_TARGET_ID ||
       weapons.carrierHostile;
     const autoFire =
+      hasGunAmmo &&
       weapons.turretMode === 'auto' &&
       weapons.friendlyFirePenalty === null &&
       !state.onGround &&
@@ -2117,10 +2136,13 @@ function updateTurretAndBullets(
       solution.dist <= TURRET_AUTO_RANGE_M &&
       aimErr <= 0.16;
 
-    if (!state.crashed && weapons.friendlyFirePenalty === null && (manualAllowed || autoFire)) {
+    if (!state.crashed && weapons.friendlyFirePenalty === null && hasGunAmmo && (manualAllowed || autoFire)) {
       weapons.turretFiring = true;
       if (weapons.turretCooldown <= 0) {
         weapons.turretCooldown = TURRET_FIRE_INTERVAL_SEC;
+        if (!weapons.unlimitedAmmo) {
+          weapons.gunAmmoRemaining = Math.max(0, weapons.gunAmmoRemaining - 1);
+        }
         _mountPos.set(turretMount[0], turretMount[1], turretMount[2]).applyQuaternion(state.quaternion).add(state.position);
         _mountPos.addScaledVector(_aimDirWorld, 1.15);
 

@@ -1,6 +1,7 @@
 import { getAircraftDef, isJetClass } from './aircraft';
 import { clamp, formatHeadingDeg, normalizeDeg } from './math';
 import type { FlightState } from './physics';
+import { getFuelColor, type RefuelMode } from './refuel';
 import type { IlsGuidance } from './hud';
 
 export interface CompassWaypoint {
@@ -167,7 +168,13 @@ function drawPointerBox(
 }
 
 interface MsfsGaugeController {
-  update(state: FlightState, waypoint: CompassWaypoint, ils: IlsGuidance, bestScore: number | null): void;
+  update(
+    state: FlightState,
+    waypoint: CompassWaypoint,
+    ils: IlsGuidance,
+    bestScore: number | null,
+    refuelMode?: RefuelMode,
+  ): void;
 }
 
 export function createMsfsGauges(
@@ -328,8 +335,8 @@ export function createMsfsGauges(
     ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5);
   }
 
-  function drawLeftCluster(state: FlightState): void {
-    const w = 236;
+  function drawLeftCluster(state: FlightState, refuelMode: RefuelMode): void {
+    const w = 276;
     const h = 136;
     const ctx = ensureCanvasSize(leftCanvas, w, h);
     if (!ctx) return;
@@ -400,14 +407,15 @@ export function createMsfsGauges(
       h - 11,
     );
 
-    // 2. ENGINE circular arc gauge (middle: 102..182)
-    const engCx = 143;
+    // 2. ENGINE circular arc gauge (middle: 102..178)
+    const engCx = 140;
     const engCy = 70;
-    const engR = 28;
+    const engR = 26;
     const startA = Math.PI * 0.72;
     const endA = Math.PI * 2.18;
     const spanA = endA - startA;
-    const thrFrac = clamp(state.throttle, 0, 1);
+    const fuelOut = state.fuel <= 0;
+    const thrFrac = fuelOut ? 0 : clamp(state.throttle, 0, 1);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '700 9px ui-monospace, monospace';
@@ -452,16 +460,16 @@ export function createMsfsGauges(
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = state.afterburner ? '#fbbf24' : '#f8fafc';
+    ctx.fillStyle = fuelOut ? '#ef4444' : state.afterburner ? '#fbbf24' : '#f8fafc';
     ctx.font = '700 12.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(`${Math.round(thrFrac * 100)}%`, engCx, engCy + 19);
-    ctx.fillStyle = state.afterburner ? '#f97316' : '#94a3b8';
+    ctx.fillStyle = fuelOut ? '#ef4444' : state.afterburner ? '#f97316' : '#94a3b8';
     ctx.font = '700 9px ui-monospace, monospace';
-    ctx.fillText(state.afterburner ? 'AFTERBURNER' : isJet ? 'MIL' : 'THR', engCx, h - 11);
+    ctx.fillText(fuelOut ? 'NO FUEL' : state.afterburner ? 'AFTERBURNER' : isJet ? 'MIL' : 'THR', engCx, h - 11);
 
-    // 3. AOA slim vertical bar (right: 194..226)
-    const aoaX = 202;
+    // 3. AOA slim vertical bar (x: 184..216)
+    const aoaX = 192;
     const aoaTop = 24;
     const aoaH = 82;
     const aoaFrac = clamp(state.aoaDeg / 24, 0, 1);
@@ -491,6 +499,52 @@ export function createMsfsGauges(
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1;
     ctx.stroke();
+
+    // 4. FUEL vertical bar gauge (x: 224..268)
+    const fuelX = 234;
+    const fuelW = 16;
+    const fuelFrac = clamp(state.fuel, 0, 1);
+    const fuelColor = getFuelColor(fuelFrac, refuelMode !== 'none');
+
+    drawVerticalBarFrame(
+      ctx,
+      fuelX,
+      aoaTop,
+      fuelW,
+      aoaH,
+      h,
+      'FUEL',
+      `${Math.round(fuelFrac * 100)}%`,
+      fuelColor,
+    );
+
+    // Reserve red zone at bottom 20%
+    const innerH = aoaH - 4;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+    ctx.fillRect(fuelX + 2, aoaTop + 2 + innerH * 0.8, fuelW - 4, innerH * 0.2);
+
+    // Active fuel level fill rising from bottom
+    const fillH = fuelFrac * innerH;
+    if (fillH > 0.5) {
+      ctx.fillStyle = fuelColor;
+      ctx.fillRect(fuelX + 2, aoaTop + 2 + innerH - fillH, fuelW - 4, fillH);
+    }
+
+    // Quarter/half/three-quarter ticks + E/F labels
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.lineWidth = 1;
+    for (const frac of [0.25, 0.5, 0.75] as const) {
+      const ty = aoaTop + 2 + innerH * (1 - frac);
+      ctx.beginPath();
+      ctx.moveTo(fuelX + 2, ty);
+      ctx.lineTo(fuelX + fuelW - 2, ty);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 7.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('F', fuelX + fuelW + 4, aoaTop + 5);
+    ctx.fillText('E', fuelX + fuelW + 4, aoaTop + aoaH - 4);
   }
 
   function drawRightCluster(state: FlightState, ils: IlsGuidance, bestScore: number | null): void {
@@ -668,9 +722,15 @@ export function createMsfsGauges(
   }
 
   return {
-    update(state: FlightState, waypoint: CompassWaypoint, ils: IlsGuidance, bestScore: number | null): void {
+    update(
+      state: FlightState,
+      waypoint: CompassWaypoint,
+      ils: IlsGuidance,
+      bestScore: number | null,
+      refuelMode: RefuelMode = 'none',
+    ): void {
       drawCompass(state, waypoint);
-      drawLeftCluster(state);
+      drawLeftCluster(state, refuelMode);
       drawRightCluster(state, ils, bestScore);
     },
   };

@@ -706,4 +706,28 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(hardBelly.crashed).toBe(true);
     expect(hardBelly.crashReason).toBe('GEAR-UP CRASH LANDING');
   });
+
+  test('fuel burns faster at afterburner than dry cruise, lightens aircraft, and flames out engine at zero fuel', () => {
+    const dryJet = airborne(1500, -220, 0, 0, 'jet');
+    const abJet = airborne(1500, -220, 0, 0, 'jet');
+    stepSeconds(dryJet, 10, () => neutralInput({ throttle: 0.65 }));
+    stepSeconds(abJet, 10, () => neutralInput({ throttle: 1.0 }));
+    expect(dryJet.fuel).toBeLessThan(1);
+    expect(dryJet.fuel).toBeGreaterThan(0.9);
+    expect(abJet.fuel).toBeLessThan(dryJet.fuel - 0.04);
+
+    // At 0 fuel, engine flames out with zero thrust/afterburner on runway or in flight
+    const dryOnRunway = createInitialState(VLY, 'jet');
+    dryOnRunway.fuel = 0;
+    stepSeconds(dryOnRunway, 2.0, () => neutralInput({ throttle: 1.0 }));
+    expect(dryOnRunway.fuel).toBe(0);
+    expect(dryOnRunway.afterburner).toBe(false);
+    expect(dryOnRunway.airspeedKnots).toBeCloseTo(0, 3);
+
+    // Prop also burns fuel and glides without thrust once exhausted
+    const prop = airborne(600, -48, 0, 0, 'prop');
+    prop.fuel = 0.002;
+    stepSeconds(prop, 2.5, () => neutralInput({ throttle: 1.0 }));
+    expect(prop.fuel).toBe(0);
+  });
 });

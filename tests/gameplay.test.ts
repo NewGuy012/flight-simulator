@@ -57,6 +57,15 @@ import {
 import { createInitialState, stepPhysics } from '../src/physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from '../src/radio';
 import {
+  createRefuelState,
+  GROUND_REARM_DELAY_SEC,
+  resetRefuel,
+  stepRefuel,
+  TANKER_ALT_M,
+  triggerManualService,
+  type RefuelEvent,
+} from '../src/refuel';
+import {
   advanceReplay,
   clearReplay,
   createReplayRecorder,
@@ -78,7 +87,7 @@ import {
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
-import { createWeaponState, type WeaponEvent } from '../src/weapons';
+import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 
 const DT = 1 / 120;
 const [VLY] = AIRFIELDS;
@@ -721,5 +730,145 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     );
     expect(step2.stepAdvanced).toBe(true);
     expect(formatMissionStepText(fireRt)).toContain('Belly-Land');
+  });
+
+  test('ground service refuels & reloads only on runway/carrier, and aerial tanker TEXACO-1 refuels jets in flight', () => {
+    const refuel = createRefuelState();
+    const events: RefuelEvent[] = [];
+    const carrier = createCarrierState();
+
+    // Tanker racetrack orbit stays well clear of terrain across full circuit
+    for (let i = 0; i < 160; i++) {
+      stepRefuel(refuel, createInitialState(VLY, 'jet'), createWeaponState('jet'), 1.0);
+      expect(refuel.tanker.position.y).toBe(TANKER_ALT_M);
+      expect(refuel.tanker.position.y).toBeGreaterThan(
+        Math.max(0, getTerrainHeight(refuel.tanker.position.x, refuel.tanker.position.z)) + 900,
+      );
+    }
+
+    // 1. Ground service requires stopping on runway/carrier; midair manual service is refused
+    resetRefuel(refuel);
+    const jet = createInitialState(VLY, 'jet');
+    const jetWeapons = createWeaponState('jet');
+    jet.onGround = false;
+    jet.position.set(0, 650, 0);
+    jet.velocity.set(0, 0, -210);
+    jet.fuel = 0.4;
+    expect(fireMissile(jetWeapons, jet)).not.toBeNull();
+    jetWeapons.gunAmmoRemaining = 45;
+    jetWeapons.flaresRemaining = 4;
+
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('not-landed');
+    expect(jet.fuel).toBeCloseTo(0.4, 5);
+    expect(jetWeapons.ammoRemaining).toBe(5);
+
+    // Off-runway ground contact does NOT refuel or reload
+    jet.onGround = true;
+    jet.position.set(160, Math.max(0, getTerrainHeight(160, 0)) + getAircraftDef('jet').gearHeight, 0);
+    jet.velocity.set(0, 0, 0);
+    stepRefuel(refuel, jet, jetWeapons, 1.5, carrier, events);
+    expect(refuel.mode).toBe('none');
+    expect(jet.fuel).toBeCloseTo(0.4, 5);
+    expect(jetWeapons.ammoRemaining).toBe(5);
+
+    // Stopped cleanly on VLY runway progressively refuels and rearms missiles, gun ammo, and flares
+    jet.position.set(VLY.cx, VLY.elevation + getAircraftDef('jet').gearHeight, VLY.cz);
+    stepRefuel(refuel, jet, jetWeapons, 0.5, carrier, events);
+    expect(refuel.mode).toBe('ground');
+    expect(events.some((e) => e.type === 'ground-service-start' && e.padId === 'VLY')).toBe(true);
+    expect(jet.fuel).toBeGreaterThan(0.5);
+    expect(jetWeapons.ammoRemaining).toBe(5); // Not yet past rearm delay
+
+    for (let i = 0; i < Math.ceil((GROUND_REARM_DELAY_SEC + 2.5) / 0.1); i++) {
+      stepRefuel(refuel, jet, jetWeapons, 0.1, carrier, events);
+    }
+    expect(jet.fuel).toBe(1);
+    expect(jetWeapons.ammoRemaining).toBe(6);
+    expect(jetWeapons.gunAmmoRemaining).toBe(180);
+    expect(jetWeapons.flaresRemaining).toBe(12);
+    expect(refuel.mode).toBe('none');
+    expect(events.some((e) => e.type === 'ground-rearm-complete')).toBe(true);
+    expect(events.some((e) => e.type === 'ground-service-complete')).toBe(true);
+
+    // Hostile CVN-71 refuses ground service, peaceful CVN-71 allows manual/auto service
+    jet.onCarrier = true;
+    jet.position.set(carrier.position.x, CARRIER_DECK_Y + getAircraftDef('jet').gearHeight, carrier.position.z);
+    jet.velocity.copy(carrier.velocity);
+    jet.fuel = 0.5;
+    jetWeapons.carrierHostile = true;
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('not-landed');
+    jetWeapons.carrierHostile = false;
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('serviced');
+    expect(jet.fuel).toBe(1);
+
+    // 2. Aerial refueling behind TEXACO-1: jets connect, refill fuel (not weapons), and disconnect; prop is unsupported
+    resetRefuel(refuel);
+    events.length = 0;
+    const tanker = refuel.tanker;
+
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.fuel = 0.5;
+    prop.headingDeg = tanker.headingDeg;
+    prop.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -tanker.headingRad);
+    prop.velocity.copy(tanker.velocity);
+    prop.position.copy(tanker.droguePos).add(new Vector3(0, 0, 8));
+    stepRefuel(refuel, prop, createWeaponState('prop'), 0.1, carrier, events);
+    expect(refuel.mode).toBe('none');
+    expect(prop.fuel).toBeCloseTo(0.5, 5);
+    expect(events.some((e) => e.type === 'aar-unsupported')).toBe(true);
+
+    // Jet approaches within 300m behind drogue -> approaching cue, then closes into boom envelope -> connects & fills to 100%
+    const aarJet = createInitialState(VLY, 'jet');
+    const aarWeapons = createWeaponState('jet');
+    aarWeapons.ammoRemaining = 2;
+    aarJet.onGround = false;
+    aarJet.fuel = 0.18;
+    aarJet.headingDeg = tanker.headingDeg;
+    aarJet.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -tanker.headingRad);
+    aarJet.velocity.copy(tanker.velocity);
+    const fwd = new Vector3(0, 0, -1).applyQuaternion(aarJet.quaternion);
+    aarJet.position.copy(tanker.droguePos).addScaledVector(fwd, -160);
+
+    stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);
+    expect(refuel.approaching).toBe(true);
+    expect(refuel.mode).toBe('none');
+    expect(events.some((e) => e.type === 'low-fuel')).toBe(true);
+    expect(events.some((e) => e.type === 'aar-approach')).toBe(true);
+
+    // Move jet nose right into boom drogue contact box and hold formation
+    const placeBehindDrogue = () => {
+      aarJet.headingDeg = tanker.headingDeg;
+      aarJet.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -tanker.headingRad);
+      aarJet.velocity.copy(tanker.velocity);
+      const acFwd = new Vector3(0, 0, -1).applyQuaternion(aarJet.quaternion);
+      aarJet.position.copy(tanker.droguePos).addScaledVector(acFwd, -6.5);
+    };
+
+    placeBehindDrogue();
+    stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);
+    expect(refuel.mode).toBe('aerial');
+    expect(events.some((e) => e.type === 'aar-connect')).toBe(true);
+
+    for (let i = 0; i < 70 && refuel.mode === 'aerial'; i++) {
+      placeBehindDrogue();
+      stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);
+    }
+    expect(aarJet.fuel).toBe(1);
+    expect(refuel.mode).toBe('none');
+    expect(events.some((e) => e.type === 'aar-complete')).toBe(true);
+    // Aerial refueling must NOT rearm expended missiles!
+    expect(aarWeapons.ammoRemaining).toBe(2);
+
+    // Replay preserves fuel fraction smoothly
+    const rec = createReplayRecorder();
+    aarJet.fuel = 0.4;
+    recordReplayFrame(rec, aarJet, false, 0.4, 0.1);
+    aarJet.fuel = 0.8;
+    recordReplayFrame(rec, aarJet, false, 0.4, 0.1);
+    startReplay(rec);
+    const sampled = createInitialState(VLY, 'jet');
+    sampleReplayState(rec, rec.durationSec * 0.5, sampled);
+    expect(sampled.fuel).toBeCloseTo(0.6, 2);
   });
 });

@@ -7,6 +7,7 @@ import type { GhostTrack } from './ghost';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
+import type { RefuelState } from './refuel';
 import type { StormCellState } from './storm';
 import { AIRFIELDS, getTerrainHeight, type AirfieldDef } from './terrain';
 import {
@@ -52,6 +53,7 @@ interface MinimapViewState {
   ambient?: AmbientState;
   carrier?: CarrierState;
   firefighting?: FirefightingState;
+  refuel?: RefuelState;
   storm?: StormCellState;
   missionObjective?: MissionObjectiveView | null;
   ghost?: {
@@ -551,6 +553,38 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
         ctx.textAlign = 'center';
+      }
+
+      if (view.refuel) {
+        const tkr = view.refuel.tanker;
+        const tpt = project(tkr.position.x, tkr.position.z);
+        const tkrColor = view.refuel.mode === 'aerial' ? '#4ade80' : state.fuel <= 0.3 ? '#fbbf24' : '#38bdf8';
+        if (tpt.inRange) {
+          ctx.save();
+          ctx.translate(tpt.x, tpt.y);
+          ctx.rotate(tkr.headingRad + mapRotRad);
+          ctx.strokeStyle = tkrColor;
+          ctx.fillStyle = tkrColor;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -6);
+          ctx.lineTo(0, 6);
+          ctx.moveTo(-6, 1.5);
+          ctx.lineTo(0, -2);
+          ctx.lineTo(6, 1.5);
+          ctx.moveTo(-2.5, 5);
+          ctx.lineTo(2.5, 5);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = 'rgba(11, 18, 28, 0.78)';
+          ctx.fillRect(tpt.x - 12, tpt.y + 7, 24, 9);
+          ctx.fillStyle = tkrColor;
+          ctx.font = '700 7.5px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('TKR', tpt.x, tpt.y + 11.5);
+        } else if (isJet) {
+          drawRimChevron(ctx, tpt.clampedX, tpt.clampedY, tpt.bearingRad, tkrColor, 5.2);
+        }
       }
 
       if (view.storm?.active) {

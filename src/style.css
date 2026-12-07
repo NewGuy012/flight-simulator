@@ -183,17 +183,59 @@ body.gfx-advanced .panel {
   gap: 6px;
 }
 
-.status-bar {
+.hud-alerts {
   display: flex;
   align-items: center;
-  gap: 5px;
   flex-wrap: wrap;
-  padding: 4px 7px;
+  gap: 5px;
+  max-width: 276px;
+}
+
+.hud-alerts:not(:has(:not([hidden]))) {
+  display: none;
+}
+
+.hud-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+}
+
+.hud-left-group {
+  width: 276px;
+}
+
+.hud-right-group {
+  width: 252px;
+}
+
+.hud-group-title {
+  width: 100%;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: var(--cyan);
+  text-transform: uppercase;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(103, 232, 249, 0.2);
+}
+
+.dock-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 #hud-gauges-left-canvas {
   display: block;
-  width: 236px;
+  width: 276px;
   height: 136px;
 }
 
@@ -327,7 +369,7 @@ body.gfx-advanced .panel {
 
 .emerg-panel {
   position: absolute;
-  bottom: 160px;
+  bottom: 262px;
   left: 16px;
   padding: 9px 11px;
   display: flex;
@@ -353,12 +395,6 @@ body.gfx-advanced .panel {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-}
-
-.weapons-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 
 .target-box {
@@ -906,8 +942,21 @@ body.gfx-advanced .panel {
     right: 8px;
     bottom: 8px;
   }
+  .hud-left-group,
+  .hud-alerts {
+    width: 215px;
+    max-width: 215px;
+  }
+  .hud-right-group {
+    width: 196px;
+    max-width: 196px;
+  }
+  .emerg-panel {
+    left: 8px;
+    bottom: 228px;
+  }
   #hud-gauges-left-canvas {
-    width: 184px;
+    width: 215px;
     height: 106px;
   }
   #hud-gauges-right-canvas {

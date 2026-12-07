@@ -9,7 +9,6 @@ import {
   computeMeatballOffset,
   createCarrierState,
   getCarrierDeckVelocity,
-  getRelativeDeckSpeedKt,
   resetCarrier,
   setCarrierPhase,
   stepCarrier,
@@ -74,6 +73,13 @@ import {
 import { createInitialState, stepPhysics, syncTelemetry } from './physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
 import {
+  createRefuelState,
+  resetRefuel,
+  stepRefuel,
+  triggerManualService,
+  type RefuelEvent,
+} from './refuel';
+import {
   advanceReplay,
   clearReplay,
   createReplayRecorder,
@@ -93,7 +99,7 @@ import {
   type StormEvent,
 } from './storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
-import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
+import { AIRFIELDS, getActiveRunwayEnd } from './terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -101,7 +107,6 @@ import {
   deployFlares,
   fireMissile,
   getActiveMissileCamTarget,
-  rearmWeapons,
   resetWeapons,
   selectHudTargetCue,
   stepWeapons,
@@ -198,6 +203,7 @@ function main(): void {
   const eject = createEjectionState();
   const failures = createFailureState(false);
   const firefighting = createFirefightingState(false);
+  const refuel = createRefuelState();
   const storm = createStormCellState(false);
   const ghostRec = createGhostRecorder();
   const trail = createTrailRecorder();
@@ -249,6 +255,7 @@ function main(): void {
   const pendingStuntEvents: StuntEvent[] = [];
   const pendingEjectionEvents: EjectionEvent[] = [];
   const pendingFireEvents: FirefightingEvent[] = [];
+  const pendingRefuelEvents: RefuelEvent[] = [];
   const pendingStormEvents: StormEvent[] = [];
   const pendingFailureEvents: FailureEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
@@ -289,6 +296,7 @@ function main(): void {
     resetStuntTracker(stunts);
     resetRadio(radio);
     resetEjection(eject);
+    resetRefuel(refuel);
     resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell));
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
@@ -301,6 +309,7 @@ function main(): void {
     pendingStuntEvents.length = 0;
     pendingEjectionEvents.length = 0;
     pendingFireEvents.length = 0;
+    pendingRefuelEvents.length = 0;
     pendingStormEvents.length = 0;
     pendingFailureEvents.length = 0;
     controller.reset({ throttle, flaps, nozzleTargetDeg });
@@ -712,8 +721,13 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
-            rearmWeapons(weapons, state.aircraftId);
+          if (!state.crashed && !state.pilotless && !replay.active) {
+            const res = triggerManualService(refuel, state, weapons, carrier, pendingRefuelEvents);
+            if (res === 'not-landed') {
+              if (pushRadioCall(radio, 'service-deny', 'CREW CHIEF', 'Land cleanly on runway or CVN-71 to refuel & reload!', performance.now(), 3500)) {
+                audio.playRadioSquelch();
+              }
+            }
           }
           break;
         case 'KeyF':
@@ -930,6 +944,7 @@ function main(): void {
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents);
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
+        stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         recordTrailPoint(trail, state, FIXED_DT);
         if (activeMission && !activeMission.completed && !activeMission.failed) {
@@ -983,21 +998,6 @@ function main(): void {
           }
         }
         accumulator -= FIXED_DT;
-      }
-
-      // Auto-rearm when stopped cleanly on a runway or carrier deck
-      const needsRearm =
-        (weapons.maxAmmo > 0 && weapons.ammoRemaining < weapons.maxAmmo) ||
-        (weapons.maxFlares > 0 && weapons.flaresRemaining < weapons.maxFlares);
-      if (
-        state.onGround &&
-        !state.crashed &&
-        weapons.friendlyFirePenalty === null &&
-        getRelativeDeckSpeedKt(state, carrier) < 2 &&
-        needsRearm &&
-        (state.onCarrier || findRunwayAt(state.position.x, state.position.z) !== null)
-      ) {
-        rearmWeapons(weapons, state.aircraftId);
       }
     }
 
@@ -1102,6 +1102,44 @@ function main(): void {
           sayRadio('fire-out', 'VLY OPS', `${ev.fireLabel ?? 'Wildfire'} extinguished!`, 3000);
         }
       }
+    }
+    if (pendingRefuelEvents.length > 0) {
+      for (const ev of pendingRefuelEvents) {
+        if (ev.type === 'low-fuel') {
+          audio.playCautionChime();
+          sayRadio(
+            'low-fuel',
+            'WARN',
+            isArmedAircraft(state.aircraftId)
+              ? 'Bingo fuel! Land at VLY/RDG/CVN or rendezvous with TEXACO-1 at 4,800 ft!'
+              : 'Low fuel warning! Land at Valley Intl or Ridge Strip to refuel!',
+            10000,
+          );
+        } else if (ev.type === 'fuel-empty') {
+          audio.playCautionChime();
+          sayRadio('fuel-empty', 'WARN', 'FUEL EXHAUSTED — Engine flameout! Pitch for best glide!', 6000);
+        } else if (ev.type === 'aar-approach') {
+          sayRadio('aar', 'TEXACO-1', 'Pre-contact — stabilize behind boom & match 205 kt!', 9000);
+        } else if (ev.type === 'aar-connect') {
+          audio.playRefuelConnect();
+          sayRadio('aar', 'TEXACO-1', 'Contact! Transferring fuel — hold formation!', 3500);
+        } else if (ev.type === 'aar-disconnect') {
+          sayRadio('aar', 'TEXACO-1', 'Breakaway — boom disconnected!', 3000);
+        } else if (ev.type === 'aar-complete') {
+          audio.playRefuelComplete();
+          sayRadio('aar', 'TEXACO-1', 'Transfer complete — 100% fuel, cleared off left wing!', 4000);
+        } else if (ev.type === 'aar-unsupported') {
+          sayRadio('aar', 'TEXACO-1', 'Negative, Skyhawk not AAR-equipped — land at airfield for fuel!', 9000);
+        } else if (ev.type === 'ground-service-start') {
+          sayRadio('service', `${ev.padId} GND`, 'Ground crew connected — refueling & servicing aircraft...', 4000);
+        } else if (ev.type === 'ground-rearm-complete') {
+          sayRadio('rearm', `${ev.padId} GND`, 'Ordnance & countermeasures reloaded!', 2500);
+        } else if (ev.type === 'ground-service-complete') {
+          audio.playRefuelComplete();
+          sayRadio('service-done', `${ev.padId} GND`, '100% fuel & ordnance ready — cleared for departure!', 4000);
+        }
+      }
+      pendingRefuelEvents.length = 0;
     }
     if (pendingEjectionEvents.length > 0) {
       for (const ev of pendingEjectionEvents) {
@@ -1273,6 +1311,7 @@ function main(): void {
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
       fireEvents: replay.active ? undefined : pendingFireEvents,
+      refuel: replay.active ? undefined : refuel,
       storm: replay.active ? undefined : storm,
       failures: replay.active ? undefined : failures,
       smokeEnabled: renderSmoke,
@@ -1352,6 +1391,7 @@ function main(): void {
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
+      refuel: replay.active ? undefined : refuel,
       storm: replay.active ? undefined : storm,
       failures: replay.active ? undefined : failures,
       emergPanelOpen: !replay.active && emergPanelOpen,

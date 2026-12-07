@@ -134,6 +134,8 @@ describe('audio controller', () => {
     audio.playCautionChime();
     audio.playFireBottle();
     audio.playBellyScrape();
+    audio.playRefuelConnect();
+    audio.playRefuelComplete();
 
     expect(audio.toggleMute()).toBe(true);
     expect(mock.masterGainTargets.at(-1)).toBe(0);
@@ -171,6 +173,9 @@ describe('HTML, security & bundle contract', () => {
     expect(mainSrc).not.toContain('innerHTML');
 
     expect(html).toContain('SOUND: OFF');
+    expect(html).toContain('id="hud-fuel-alert"');
+    expect(html).toContain('id="hud-gun-ammo"');
+    expect(html).not.toContain('AIM-9 × ∞');
     expect(html).toContain('id="hud-ghost" class="hud-btn compact muted"');
     expect(mainSrc).toContain('let ghostEnabled = false;');
     expect(html).toContain('id="hud-emerg-panel"');

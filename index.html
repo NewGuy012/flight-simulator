@@ -74,33 +74,55 @@
       </svg>
 
       <div class="gauge-cluster-left">
-        <div class="status-bar panel">
-          <span id="hud-brk" class="pill">BRK</span>
-          <span id="hud-wind" class="pill">CALM</span>
-          <span id="hud-assist" class="pill active">ASSIST</span>
-          <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
-          <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
-          <button type="button" id="hud-nozzle" class="hud-btn compact muted" title="F-35B STOVL Nozzle Preset (9 or ; / ')" hidden>NOZ 0°</button>
-          <button type="button" id="hud-water" class="hud-btn compact muted" title="C172 Water Bomber: Toggle / Drop Water (Space or 8)">FIRE OPS</button>
-          <button type="button" id="hud-ghost" class="hud-btn compact muted" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
-          <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)">M-CAM</button>
-          <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
-          <button type="button" id="hud-emerg" class="hud-btn compact muted" title="Emergency Drills &amp; Failure Panel (`)">EMERG</button>
+        <div class="hud-alerts">
           <button type="button" id="hud-fire-bottle" class="hud-btn compact jet" title="Cut throttle below 15% and pull Halon Fire Bottle" hidden>FIRE BOTTLE</button>
           <span id="hud-caution" class="pill caution" hidden>CAUTION</span>
+          <span id="hud-fuel-alert" class="pill" hidden>LOW FUEL</span>
           <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
-          <div id="hud-weapons" class="weapons-row" hidden>
-            <span id="hud-ammo" class="pill armed">AIM-9 × ∞</span>
-            <button type="button" id="hud-flares" class="hud-btn compact on" title="Deploy Countermeasure Flares (5 / .)">FLR × 12</button>
-            <span id="hud-kills" class="pill">TGT 0</span>
-            <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
-            <button type="button" id="hud-turret-mode" class="hud-btn compact" title="Toggle Auto/Manual Aircraft Turret">TURRET: MAN</button>
+        </div>
+        <div class="hud-group panel hud-left-group">
+          <div class="hud-group-title">FLIGHT STATUS</div>
+          <div class="dock-row">
+            <span id="hud-brk" class="pill">BRK</span>
+            <span id="hud-wind" class="pill">CALM</span>
+            <span id="hud-assist" class="pill active">ASSIST</span>
+          </div>
+        </div>
+        <div class="hud-group panel hud-left-group">
+          <div class="hud-group-title">AIRCRAFT SYSTEMS</div>
+          <div class="dock-row">
+            <button type="button" id="hud-nozzle" class="hud-btn compact muted" title="F-35B STOVL Nozzle Preset (9 or ; / ')" hidden>NOZ 0°</button>
+            <button type="button" id="hud-water" class="hud-btn compact muted" title="C172 Water Bomber: Toggle / Drop Water (Space or 8)">FIRE OPS</button>
+            <button type="button" id="hud-emerg" class="hud-btn compact muted" title="Emergency Drills &amp; Failure Panel (`)">EMERG</button>
+            <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
           </div>
         </div>
         <canvas id="hud-gauges-left-canvas"></canvas>
       </div>
 
       <div class="gauge-cluster-right">
+        <div class="hud-group panel hud-right-group">
+          <div class="hud-group-title">VIEW &amp; FX</div>
+          <div class="dock-row">
+            <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
+            <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
+            <button type="button" id="hud-ghost" class="hud-btn compact muted" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
+            <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)" hidden>M-CAM</button>
+          </div>
+        </div>
+        <div id="hud-weapons" class="hud-group panel hud-right-group" hidden>
+          <div class="hud-group-title">WEAPONS</div>
+          <div class="dock-row">
+            <span id="hud-ammo" class="pill armed">AIM-9 × 6</span>
+            <span id="hud-gun-ammo" class="pill armed">GUN × 180</span>
+            <button type="button" id="hud-flares" class="hud-btn compact on" title="Deploy Countermeasure Flares (5 / .)">FLR × 12</button>
+          </div>
+          <div class="dock-row">
+            <button type="button" id="hud-target-mode" class="hud-btn compact" title="Cycle target (Tab, Shift+Tab for Auto)">SEEK: AUTO</button>
+            <button type="button" id="hud-turret-mode" class="hud-btn compact" title="Toggle Auto/Manual Aircraft Turret">TURRET: MAN</button>
+            <span id="hud-kills" class="pill">TGT 0</span>
+          </div>
+        </div>
         <canvas id="hud-gauges-right-canvas"></canvas>
       </div>
 
@@ -219,7 +241,7 @@
             <span class="help-item"><kbd>/</kbd>/<kbd>4</kbd> Turret</span>
             <span class="help-item"><kbd>5</kbd>/<kbd>.</kbd> Flares</span>
             <span class="help-item"><kbd>Tab</kbd> Target</span>
-            <span class="help-item"><kbd>Backspace</kbd> Rearm</span>
+            <span class="help-item"><kbd>Backspace</kbd> Refuel/Rearm (Landed)</span>
           </div>
         </div>
         <div class="help-row">

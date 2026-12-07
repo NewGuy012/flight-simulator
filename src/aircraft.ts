@@ -1,4 +1,4 @@
-import { DEG2RAD } from './math';
+import { clamp, DEG2RAD } from './math';
 
 export type AircraftId = 'prop' | 'jet' | 'vtol';
 
@@ -77,8 +77,14 @@ export interface AircraftDef {
   readonly windAudioRefKt: number;
   readonly missileHardpoints: readonly WeaponHardpoint[];
   readonly turretMount: readonly [number, number, number] | null; // local dorsal turret pivot offset (null for civilian)
+  readonly gunCapacity: number; // turret rounds (0 if unarmed)
   readonly flareCapacity: number; // countermeasure salvos (0 if unequipped)
   readonly flareDispensers: readonly (readonly [number, number, number])[]; // local aft dispenser offsets
+  readonly fuelCapacityKg: number; // internal fuel mass (kg), included in nominal mass at 100% fuel
+  readonly fuelBurnIdleKgPerSec: number; // kg/s at 0% throttle
+  readonly fuelBurnMaxDryKgPerSec: number; // kg/s at max dry/mil throttle
+  readonly fuelBurnAbKgPerSec: number; // extra kg/s at full afterburner (0 if no AB)
+  readonly canAerialRefuel: boolean;
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -151,8 +157,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     windAudioRefKt: 110,
     missileHardpoints: [],
     turretMount: null,
+    gunCapacity: 0,
     flareCapacity: 0,
     flareDispensers: [],
+    fuelCapacityKg: 160,
+    fuelBurnIdleKgPerSec: 0.025,
+    fuelBurnMaxDryKgPerSec: 0.45,
+    fuelBurnAbKgPerSec: 0,
+    canAerialRefuel: false,
   },
   {
     id: 'jet',
@@ -230,11 +242,17 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [2.25, -0.24, 0.75], railDrop: true },
     ],
     turretMount: [0, 0.72, -0.35],
+    gunCapacity: 180,
     flareCapacity: 12,
     flareDispensers: [
       [-0.52, -0.28, 3.45],
       [0.52, -0.28, 3.45],
     ],
+    fuelCapacityKg: 3100,
+    fuelBurnIdleKgPerSec: 0.25,
+    fuelBurnMaxDryKgPerSec: 11.5,
+    fuelBurnAbKgPerSec: 19.5,
+    canAerialRefuel: true,
   },
   {
     id: 'vtol',
@@ -311,11 +329,17 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [3.2, -0.25, 1.1], railDrop: true },
     ],
     turretMount: [0, 0.74, -0.25],
+    gunCapacity: 150,
     flareCapacity: 12,
     flareDispensers: [
       [-0.56, -0.28, 3.6],
       [0.56, -0.28, 3.6],
     ],
+    fuelCapacityKg: 3800,
+    fuelBurnIdleKgPerSec: 0.3,
+    fuelBurnMaxDryKgPerSec: 13.5,
+    fuelBurnAbKgPerSec: 20.0,
+    canAerialRefuel: true,
   },
 ];
 
@@ -337,4 +361,26 @@ export function isJetClass(id: AircraftId): boolean {
 
 export function isArmedAircraft(id: AircraftId): boolean {
   return AIRCRAFT_BY_ID[id].missileHardpoints.length > 0;
+}
+
+/** Computes instantaneous fuel burn rate (kg/s) for an aircraft at the given throttle [0..1]. */
+export function computeFuelBurnKgPerSec(aircraft: AircraftDef, throttle: number): number {
+  const t = clamp(throttle, 0, 1);
+  if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold < 1) {
+    const dryFrac = clamp(t / aircraft.afterburnerThreshold, 0, 1);
+    const abFrac = clamp(
+      (t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
+      0,
+      1,
+    );
+    return (
+      aircraft.fuelBurnIdleKgPerSec +
+      dryFrac * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec) +
+      abFrac * aircraft.fuelBurnAbKgPerSec
+    );
+  }
+  return (
+    aircraft.fuelBurnIdleKgPerSec +
+    t * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec)
+  );
 }

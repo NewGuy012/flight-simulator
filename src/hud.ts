@@ -22,6 +22,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import type { FlightState } from './physics';
+import { LOW_FUEL_WARN_FRAC, type RefuelState } from './refuel';
 import type { StormCellState } from './storm';
 import type { StuntEvent } from './stunts';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
@@ -74,6 +75,7 @@ interface HudViewState {
   carrier?: CarrierState;
   eject?: EjectionState;
   firefighting?: FirefightingState;
+  refuel?: RefuelState;
   storm?: StormCellState;
   failures?: FailureState;
   emergPanelOpen?: boolean;
@@ -168,6 +170,26 @@ function makeDiv(className: string, text?: string): HTMLDivElement {
   return el;
 }
 
+function updateAmmoPill(
+  el: HTMLElement,
+  label: string,
+  remaining: number,
+  unlimited: boolean,
+  safed: boolean,
+  safedText: string,
+): void {
+  const empty = safed || (!unlimited && remaining <= 0);
+  el.textContent = safed
+    ? safedText
+    : unlimited
+      ? `${label} × ∞`
+      : empty
+        ? `${label} EMPTY`
+        : `${label} × ${remaining}`;
+  el.classList.toggle('armed', !empty);
+  el.classList.toggle('empty', empty);
+}
+
 export function createHud(onSelectMission: (missionId: string) => void): HudController {
   const aircraftEl = getEl('hud-aircraft');
   const missionBtnEl = getEl('hud-mission');
@@ -185,6 +207,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const emergBtnEl = getEl('hud-emerg');
   const fireBottleBtnEl = getEl('hud-fire-bottle');
   const cautionEl = getEl('hud-caution');
+  const fuelAlertEl = getEl('hud-fuel-alert');
   const emergPanelEl = getEl('hud-emerg-panel');
   const failBirdsBtnEl = getEl('hud-fail-birds');
   const failEngOutBtnEl = getEl('hud-fail-engout');
@@ -195,6 +218,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const advisoryEl = getEl('hud-advisory');
   const weaponsEl = getEl('hud-weapons');
   const ammoEl = getEl('hud-ammo');
+  const gunAmmoEl = getEl('hud-gun-ammo');
   const flaresBtnEl = getEl('hud-flares');
   const killsEl = getEl('hud-kills');
   const targetModeEl = getEl('hud-target-mode');
@@ -333,6 +357,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         carrier,
         eject,
         firefighting,
+        refuel,
         storm,
         failures,
         emergPanelOpen = false,
@@ -479,20 +504,38 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         advisoryEl.hidden = true;
       }
 
+      if (state.fuel <= 0 && !pilotOut && !state.crashed) {
+        fuelAlertEl.hidden = false;
+        fuelAlertEl.className = 'pill caution';
+        fuelAlertEl.textContent = 'FUEL EMPTY · FLAMEOUT';
+      } else if (refuel?.mode === 'aerial') {
+        fuelAlertEl.hidden = false;
+        fuelAlertEl.className = 'pill formation';
+        fuelAlertEl.textContent = `AAR REFUEL · ${Math.round(state.fuel * 100)}%`;
+      } else if (refuel?.mode === 'ground') {
+        fuelAlertEl.hidden = false;
+        fuelAlertEl.className = 'pill formation';
+        fuelAlertEl.textContent = `SERVICING · FUEL ${Math.round(state.fuel * 100)}%`;
+      } else if (refuel?.approaching && !state.crashed && !pilotOut) {
+        const vCue = refuel.relVerticalM > 3 ? '↓' : refuel.relVerticalM < -3 ? '↑' : '•';
+        const lCue = refuel.relLateralM > 4 ? '←' : refuel.relLateralM < -4 ? '→' : '•';
+        fuelAlertEl.hidden = false;
+        fuelAlertEl.className = 'pill advisory';
+        fuelAlertEl.textContent = `AAR ${Math.round(refuel.drogueDistM)}m · ${lCue}${vCue}`;
+      } else if (state.fuel <= LOW_FUEL_WARN_FRAC && !state.crashed && !pilotOut) {
+        fuelAlertEl.hidden = false;
+        fuelAlertEl.className = state.fuel <= 0.12 ? 'pill caution' : 'pill active';
+        fuelAlertEl.textContent = `LOW FUEL · ${Math.round(state.fuel * 100)}%`;
+      } else {
+        fuelAlertEl.hidden = true;
+      }
+
       weaponsEl.hidden = !weapons || !isJet || pilotOut;
       pipperEl.setAttribute('visibility', isJet && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
       if (weapons && isJet) {
         const weaponsSafed = weapons.friendlyFirePenalty !== null;
-        const empty = weaponsSafed || (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0);
-        ammoEl.textContent = weaponsSafed
-          ? 'SAFED'
-          : weapons.unlimitedAmmo
-            ? 'AIM-9 × ∞'
-            : empty
-              ? 'AIM-9 EMPTY'
-              : `AIM-9 × ${weapons.ammoRemaining}`;
-        ammoEl.classList.toggle('armed', !empty);
-        ammoEl.classList.toggle('empty', empty);
+        updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weapons.unlimitedAmmo, weaponsSafed, 'SAFED');
+        updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weapons.unlimitedAmmo, weaponsSafed, 'GUN SAFED');
 
         const flaresEmpty = weapons.flaresRemaining <= 0;
         const flaresUrgent = !flaresEmpty && weapons.missileWarning;
@@ -633,6 +676,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
             ambient,
             carrier,
             firefighting,
+            refuel,
             storm,
             missionObjective,
             ghost: ghostEnabled ? ghostMinimap : null,
@@ -740,7 +784,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       const gaugeIntervalMs = quality === 'simple' ? 36 : 0;
       if (nowMs - lastGaugeDrawAt >= gaugeIntervalMs) {
         lastGaugeDrawAt = nowMs;
-        gauges.update(state, compassWp, ils, bestScore);
+        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
       }
 
       let bannerClass = '';

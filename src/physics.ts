@@ -1,5 +1,11 @@
 import { Quaternion, Vector3 } from 'three';
-import { DEFAULT_AIRCRAFT, getAircraftDef, type AircraftDef, type AircraftId } from './aircraft';
+import {
+  computeFuelBurnKgPerSec,
+  DEFAULT_AIRCRAFT,
+  getAircraftDef,
+  type AircraftDef,
+  type AircraftId,
+} from './aircraft';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -74,6 +80,7 @@ export interface FlightState {
   quaternion: Quaternion;
   angularVel: Vector3; // local rad/s (x: pitch, y: yaw, z: roll)
   throttle: number;
+  fuel: number; // 0 (empty) .. 1 (full)
   flaps: number;
   trim: number;
   nozzleDeg?: number;
@@ -364,6 +371,7 @@ export function createInitialState(
     quaternion,
     angularVel: new Vector3(0, 0, 0),
     throttle: 0,
+    fuel: 1,
     flaps: 0,
     trim: 0,
     nozzleDeg: 0,
@@ -461,7 +469,10 @@ export function stepPhysics(
 
   const aircraft = getAircraftDef(state.aircraftId);
   const failures = env?.failures;
-  const totalMass = aircraft.mass + Math.max(0, env?.extraMassKg ?? 0);
+  state.fuel = clamp(state.fuel, 0, 1);
+  const dryMass = Math.max(aircraft.mass * 0.5, aircraft.mass - aircraft.fuelCapacityKg);
+  const fuelMass = state.fuel * aircraft.fuelCapacityKg;
+  const totalMass = dryMass + fuelMass + Math.max(0, env?.extraMassKg ?? 0);
   const weight = totalMass * GRAVITY;
   const pilotOut = Boolean(state.pilotless);
   const effPitch = pilotOut ? 0 : input.pitch;
@@ -539,25 +550,35 @@ export function stepPhysics(
   _force.set(0, -weight, 0);
 
   let baseThrust: number;
-  if (failures?.engineOut) {
+  const engineOut = Boolean(failures?.engineOut) || state.fuel <= 0;
+  if (engineOut) {
     state.afterburner = false;
     baseThrust = 0;
-  } else if (aircraft.afterburnerThrust > 0) {
-    const dryFrac = clamp(state.throttle / aircraft.afterburnerThreshold, 0, 1);
-    const abFrac = clamp(
-      (state.throttle - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
-      0,
-      1,
-    );
-    state.afterburner = abFrac > 0.01;
-    baseThrust = dryFrac * aircraft.maxThrust + abFrac * aircraft.afterburnerThrust;
-    if (vtolBlend > 0) {
-      const hoverThrust = dryFrac * aircraft.vtolHoverThrust + abFrac * 18000;
-      baseThrust = baseThrust * (1 - vtolBlend) + hoverThrust * vtolBlend;
-    }
   } else {
-    state.afterburner = false;
-    baseThrust = state.throttle * aircraft.maxThrust;
+    if (aircraft.afterburnerThrust > 0) {
+      const dryFrac = clamp(state.throttle / aircraft.afterburnerThreshold, 0, 1);
+      const abFrac = clamp(
+        (state.throttle - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
+        0,
+        1,
+      );
+      state.afterburner = abFrac > 0.01;
+      baseThrust = dryFrac * aircraft.maxThrust + abFrac * aircraft.afterburnerThrust;
+      if (vtolBlend > 0) {
+        const hoverThrust = dryFrac * aircraft.vtolHoverThrust + abFrac * 18000;
+        baseThrust = baseThrust * (1 - vtolBlend) + hoverThrust * vtolBlend;
+      }
+    } else {
+      state.afterburner = false;
+      baseThrust = state.throttle * aircraft.maxThrust;
+    }
+    if (aircraft.fuelCapacityKg > 0) {
+      const burnKg = computeFuelBurnKgPerSec(aircraft, state.throttle) * dt;
+      state.fuel = clamp(state.fuel - burnKg / aircraft.fuelCapacityKg, 0, 1);
+      if (state.fuel <= 0) {
+        state.fuel = 0;
+      }
+    }
   }
 
   const rawSpeedFactor = clamp(

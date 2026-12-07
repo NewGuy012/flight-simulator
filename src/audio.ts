@@ -37,6 +37,8 @@ interface AudioController {
   playCautionChime(): void;
   playFireBottle(): void;
   playBellyScrape(): void;
+  playRefuelConnect(): void;
+  playRefuelComplete(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -402,6 +404,20 @@ export function createAudio(): AudioController {
       playTone(g, { type: 'sawtooth', f0: 140, f1: 55, g0: 0.18, dur: 0.45 });
     },
 
+    playRefuelConnect(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'triangle', f0: 210, f1: 110, g0: 0.16, dur: 0.09, stopPad: 0.02 });
+      playTone(g, { type: 'sine', f0: 660, g0: 0.08, dur: 0.1, delay: 0.05 });
+    },
+
+    playRefuelComplete(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sine', f0: 784, g0: 0.09, dur: 0.14 });
+      playTone(g, { type: 'sine', f0: 1046, g0: 0.09, dur: 0.18, delay: 0.09 });
+    },
+
     update(
       state: FlightState,
       paused: boolean,
@@ -477,7 +493,7 @@ export function createAudio(): AudioController {
       const throttle = Number.isFinite(state.throttle) ? clamp(state.throttle, 0, 1) : 0;
       const airspeedKt = safePos(state.airspeedKnots);
       const engineAtten =
-        state.crashed || failures?.engineOut
+        state.crashed || failures?.engineOut || state.fuel <= 0
           ? 0
           : pilotOut && eject
             ? clamp(1 / (1 + eject.pilotPos.distanceTo(state.position) * 0.008), 0, 1)
