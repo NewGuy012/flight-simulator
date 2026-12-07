@@ -31,13 +31,14 @@ bun run dev
 | Keys | Action | Keys | Action |
 | :--- | :--- | :--- | :--- |
 | `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Brakes / Airbrake (CVN catapult: hold + throttle, release) |
-| `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` · `/` / `4` | Fire AIM-9 missile · Dorsal turret (`F-16 Jet`) |
-| `Q` / `E` | Rudder left / right | `5` / `.` · `Backspace` | Deploy flares · Rearm F-16 missiles & flares (or stop on runway/deck) |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle down / up (`>80%` Jet Afterburner) | `L` / `Y` | Toggle Flight Assist / Airshow Smoke |
-| `[` / `]` (`\`) | Pitch trim (reset / level) | `J` / `U` | Switch aircraft (`C172`/`F-16`) / Toggle Traffic & Birds |
-| `Drag` / `Scroll` | Camera free-look / chase zoom | `C` / `1-3` / `T` / `V` / `N` | Cam (`Chase`/`Cockpit`/`Tower`) / Time / Weather / Airfield & `CVN-71` |
-| `Dbl` / `Right` / `Mid-Click` | Recenter camera look | `K` / `M` / `I` (`Esc`) | Graphics (`Simple` default) / Sound / 15s Flyby Replay |
-| `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help | `O` / `Tab` / `G` | Missions (`Prop` & `Jet`) / Cycle target (`Shift+Tab` Auto) / Minimap |
+| `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` · `/` / `4` | Fire AIM-9 missile · Dorsal turret (`F-16`/`F-35B`) |
+| `Q` / `E` | Rudder left / right | `5` / `.` · `Backspace` | Deploy flares · Landed ground refuel/rearm (`TEXACO-1` aerial at 4,800 ft) |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgUp` / `PgDn` | Throttle (`>80%` Afterburner) | `;` / `'` / `9` | Vector VTOL nozzle (`F-35B`) / Cycle `0°`/`45°`/`90°` |
+| `[` / `]` (`\`) | Pitch trim (reset / level) | `8` · `0`×2 | Skyhawk water bomber scoop/drop · Zero-zero eject (`A`/`D`/`S` chute) |
+| `Drag` / `Scroll` · `Dbl`/`Right`/`Mid-Click` | Free-look / Zoom · Recenter | `J` / `U` / `L` / `Y` | Aircraft (`C172`/`F-16`/`F-35B`) / Traffic & Birds / Assist / Smoke |
+| `C` / `1-3` / `6` | Cam (`Chase`/`Cockpit`/`Tower`) / Missile Cam | `T` / `V` / `N` | Time / Weather & Storm cell / Airfield & `CVN-71` |
+| `F` / `R` / `P` / `H` | Flaps / Reset / Pause / Help | `K` / `M` / `7` / `` ` `` | Graphics (`Simple` default) / Sound / Ghost & Trail / Emergency Drills |
+| `O` / `Tab` / `G` | Missions (`Prop`/`Jet`/`VTOL`) / Target (`Shift+Tab` clear) / Minimap | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `LB` flares, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
