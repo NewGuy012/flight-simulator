@@ -436,6 +436,15 @@ function main(): void {
     setCameraModeIndex(cameraIdx + 1);
   }
 
+  function togglePause(): void {
+    if (replay.active) {
+      toggleReplayPause(replay);
+      return;
+    }
+    if (hud.isMissionModalOpen()) return;
+    paused = !paused;
+  }
+
   function triggerFireMissile(): void {
     if (paused || replay.active || state.crashed || state.pilotless) return;
     if (state.aircraftId === 'prop' && firefighting.active) {
@@ -543,6 +552,7 @@ function main(): void {
       resetFailures(failures, { randomEnabled: false });
       pendingFailureEvents.push({ type: 'cleared', message: 'All emergency failures cleared.' });
     }],
+    ['hud-pause', togglePause],
     ['hud-help-btn', () => hud.toggleHelp()],
     ['hud-flares', () => { audio.unlock(); triggerDeployFlares(); }],
     ['hud-target-mode', (e: MouseEvent) => {
@@ -724,7 +734,7 @@ function main(): void {
           controller.resetTrim();
           break;
         case 'KeyP':
-          if (!replay.active) paused = !paused;
+          togglePause();
           break;
         case 'KeyI':
           if (replay.active) {
@@ -747,8 +757,10 @@ function main(): void {
             exitReplay(true);
           } else if (emergPanelOpen) {
             emergPanelOpen = false;
+          } else if (hud.isHelpOpen()) {
+            hud.toggleHelp();
           } else {
-            handled = false;
+            togglePause();
           }
           break;
         case 'KeyH':

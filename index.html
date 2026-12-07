@@ -24,6 +24,7 @@
         <button type="button" id="hud-tod" class="hud-btn" title="Cycle time of day (T)">DAY</button>
         <button type="button" id="hud-gfx" class="hud-btn" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
         <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
+        <button type="button" id="hud-pause" class="hud-btn" title="Pause / Resume (P or Esc)" aria-pressed="false">PAUSE</button>
         <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
       </div>
 
@@ -166,7 +167,7 @@
         <button type="button" id="hud-fail-to-free" class="hud-btn">FREE FLIGHT</button>
       </div>
 
-      <div id="hud-emerg-panel" class="emerg-panel panel" hidden>
+      <div id="hud-emerg-panel" class="emerg-panel" hidden>
         <div class="emerg-panel-head">
           <span>EMERGENCY DRILLS (`)</span>
           <button type="button" id="hud-emerg-close" class="hud-btn compact">CLOSE</button>
@@ -209,10 +210,10 @@
       </div>
 
       <div class="quick-hint panel">
-        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>K</b> Quality · <b>H</b> Keys
+        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>P</b> Pause · <b>K</b> Quality · <b>H</b> Keys
       </div>
 
-      <div id="hud-help" class="hud-help panel" hidden>
+      <div id="hud-help" class="hud-help" hidden>
         <div class="help-row">
           <div class="help-group">
             <span class="help-cat">FLIGHT</span>
@@ -265,7 +266,7 @@
             <span class="help-item"><kbd>G</kbd> Map</span>
             <span class="help-item"><kbd>M</kbd> Sound</span>
             <span class="help-item"><kbd>K</kbd> Quality</span>
-            <span class="help-item"><kbd>P</kbd> Pause</span>
+            <span class="help-item"><kbd>P</kbd>/<kbd>Esc</kbd> Pause</span>
             <span class="help-item"><kbd>I</kbd> Replay</span>
             <span class="help-item"><kbd>7</kbd> Ghost/Trail</span>
             <span class="help-item"><kbd>`</kbd> Emerg</span>

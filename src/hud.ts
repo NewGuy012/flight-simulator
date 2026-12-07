@@ -109,6 +109,7 @@ interface HudController {
   update(state: FlightState, view: HudViewState): void;
   showStunt(ev: StuntEvent, nowMs?: number): void;
   toggleHelp(): void;
+  isHelpOpen(): boolean;
   setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
   isMissionModalOpen(): boolean;
 }
@@ -227,6 +228,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const todEl = getEl('hud-tod');
   const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
+  const pauseEl = getEl('hud-pause');
   const compassCanvasEl = getEl<HTMLCanvasElement>('hud-compass-canvas');
   const gaugesLeftCanvasEl = getEl<HTMLCanvasElement>('hud-gauges-left-canvas');
   const gaugesRightCanvasEl = getEl<HTMLCanvasElement>('hud-gauges-right-canvas');
@@ -728,6 +730,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       sfxEl.classList.toggle('muted', muted);
       sfxEl.classList.toggle('on', !muted);
       sfxEl.setAttribute('aria-pressed', String(!muted));
+      const isPaused = replayInfo ? replayInfo.paused : paused && Boolean(missionModalEl.hidden);
+      pauseEl.textContent = isPaused ? 'RESUME' : 'PAUSE';
+      pauseEl.classList.toggle('jet', isPaused);
+      pauseEl.setAttribute('aria-pressed', String(isPaused));
 
       locGroupEl.setAttribute('visibility', ils.visible ? 'visible' : 'hidden');
       gsGroupEl.setAttribute('visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
@@ -840,7 +846,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerText = `MISSION COMPLETE · ${mission.mission.title} · ${formatDuration(mission.completionTimeSec ?? mission.elapsedSec)}${scorePart}`;
       } else if (paused && missionModalEl.hidden) {
         bannerClass = 'hud-banner pause';
-        bannerText = 'PAUSED — Press P to Resume';
+        bannerText = 'PAUSED — Press P or Esc to Resume';
       } else if (state.catapultArmed) {
         bannerClass = 'hud-banner pause';
         bannerText = 'CATAPULT ARMED — Release B to Launch';
@@ -872,6 +878,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
     toggleHelp(): void {
       helpEl.hidden = !helpEl.hidden;
+    },
+
+    isHelpOpen(): boolean {
+      return !helpEl.hidden;
     },
 
     setMissionModalOpen(
