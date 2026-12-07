@@ -74,6 +74,13 @@ import {
   stopReplay,
   toggleReplayPause,
 } from './replay';
+import {
+  createStormCellState,
+  resetStormCell,
+  sampleStormWindAndFog,
+  stepStormCell,
+  type StormEvent,
+} from './storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, findRunwayAt, getActiveRunwayEnd } from './terrain';
 import {
@@ -179,6 +186,7 @@ function main(): void {
   const radio = createRadioState();
   const eject = createEjectionState();
   const firefighting = createFirefightingState(false);
+  const storm = createStormCellState(false);
   const ghostRec = createGhostRecorder();
   const trail = createTrailRecorder();
   const replay = createReplayRecorder();
@@ -186,6 +194,7 @@ function main(): void {
   const replayCarrier = createCarrierState();
   let preReplayCamIdx = 0;
   const localWind = new Vector3();
+  const _unusedStormWind = new Vector3();
   const ghostPos = new Vector3();
   const ghostQuat = new Quaternion();
   const missileCamBuf = { camPos: new Vector3(), lookAt: new Vector3() };
@@ -227,6 +236,7 @@ function main(): void {
   const pendingStuntEvents: StuntEvent[] = [];
   const pendingEjectionEvents: EjectionEvent[] = [];
   const pendingFireEvents: FirefightingEvent[] = [];
+  const pendingStormEvents: StormEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -265,6 +275,7 @@ function main(): void {
     resetStuntTracker(stunts);
     resetRadio(radio);
     resetEjection(eject);
+    resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell));
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
     clearReplay(replay);
@@ -276,6 +287,7 @@ function main(): void {
     pendingStuntEvents.length = 0;
     pendingEjectionEvents.length = 0;
     pendingFireEvents.length = 0;
+    pendingStormEvents.length = 0;
     controller.reset({ throttle, flaps });
     audio.reset();
     world.resetEffects();
@@ -809,6 +821,8 @@ function main(): void {
         const prevZ = state.position.z;
         const sortieFailed = Boolean(activeMission?.failed || weapons.friendlyFirePenalty);
         stepCarrier(carrier, FIXED_DT);
+        storm.active = Boolean(weatherPreset.hasStormCell);
+        stepStormCell(storm, state.position, FIXED_DT, pendingStormEvents);
         lastThermalStrength = sampleLocalWind(
           weatherPreset,
           simElapsedSec,
@@ -816,6 +830,7 @@ function main(): void {
           ambient,
           localWind,
           firefighting,
+          storm,
         );
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, {
@@ -957,6 +972,16 @@ function main(): void {
       }
       sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
+    }
+    if (pendingStormEvents.length > 0) {
+      for (const ev of pendingStormEvents) {
+        if (ev.type === 'thunder') {
+          audio.playThunder(ev.distanceM, ev.intensity);
+        } else if (ev.type === 'lightning' && ev.distanceM < 1800) {
+          sayRadio('storm', 'VLY APP', 'Severe thunderstorm cell active — wind shear & lightning!', 18000);
+        }
+      }
+      pendingStormEvents.length = 0;
     }
     if (pendingFireEvents.length > 0) {
       for (const ev of pendingFireEvents) {
@@ -1130,6 +1155,7 @@ function main(): void {
     }
 
     const activeDt = paused ? 0 : frameDt;
+    const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec, _unusedStormWind);
     world.update(renderState, cameraMode, activeDt, {
       input: replay.active ? undefined : controller.input,
       timeOfDay,
@@ -1141,8 +1167,9 @@ function main(): void {
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
       fireEvents: replay.active ? undefined : pendingFireEvents,
+      storm: replay.active ? undefined : storm,
       smokeEnabled: renderSmoke,
-      fogScale: weatherPreset.fogScale,
+      fogScale: weatherPreset.fogScale * (replay.active ? 1 : stormEnv.fogBoost),
       cloudDropM: weatherPreset.cloudDropM,
       showThermals: weatherPreset.thermalPeakMps > 0,
       overrideCamPos,
@@ -1195,13 +1222,19 @@ function main(): void {
       weapons,
       replay.active ? undefined : eject,
       replay.active ? undefined : firefighting,
+      replay.active ? undefined : storm,
+      cameraMode === 'cockpit' && eject.phase === 'none',
     );
     hud.update(renderState, {
       cameraMode,
       timeOfDay,
       quality,
       targetAirfield,
-      windLabel: lastThermalStrength > 0.25 ? `${weatherPreset.label} ▲` : weatherPreset.label,
+      windLabel: storm.active && storm.inCore
+        ? `${weatherPreset.label} ⚡`
+        : lastThermalStrength > 0.25
+          ? `${weatherPreset.label} ▲`
+          : weatherPreset.label,
       muted: audio.isMuted(),
       paused,
       brake: controller.input.brake,
@@ -1211,6 +1244,7 @@ function main(): void {
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
+      storm: replay.active ? undefined : storm,
       smokeEnabled: renderSmoke,
       ghostEnabled,
       missileCamEnabled,

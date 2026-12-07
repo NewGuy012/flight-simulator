@@ -43,6 +43,7 @@ import {
 } from './terrain';
 import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
+import type { StormCellState } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
@@ -103,6 +104,7 @@ interface WorldUpdateOptions {
   eject?: EjectionState;
   firefighting?: FirefightingState;
   fireEvents?: readonly FirefightingEvent[];
+  storm?: StormCellState;
   smokeEnabled?: boolean;
   fogScale?: number;
   cloudDropM?: number;
@@ -1942,6 +1944,93 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let loadedGhostTrackRef: GhostTrack | null = null;
   let loadedGhostCount = 0;
 
+  // Localized Thunderstorm Cell visuals: dark anvil cloud, translucent rain shaft, jagged lightning, 3D rain streaks
+  const stormGroup = new THREE.Group();
+  stormGroup.visible = false;
+  scene.add(stormGroup);
+
+  const stormCloudMat = new THREE.SpriteMaterial({
+    map: textures.cloudPuff,
+    color: 0x2a3647,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    fog: true,
+  });
+  const stormAnvilMat = new THREE.SpriteMaterial({
+    map: textures.cloudPuff,
+    color: 0x475569,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+    fog: true,
+  });
+  for (let i = 0; i < 14; i++) {
+    const ang = (i / 14) * Math.PI * 2;
+    const rad = i < 8 ? 240 : 420;
+    const sp = new THREE.Sprite(i >= 8 ? stormAnvilMat : stormCloudMat);
+    sp.position.set(Math.cos(ang) * rad, i >= 8 ? 165 : 40 + (i % 3) * 35, Math.sin(ang) * rad);
+    sp.scale.set(i >= 8 ? 640 : 480, i >= 8 ? 220 : 180, 1);
+    stormGroup.add(sp);
+  }
+  const coreCloud = new THREE.Sprite(stormCloudMat);
+  coreCloud.position.set(0, 70, 0);
+  coreCloud.scale.set(620, 260, 1);
+  stormGroup.add(coreCloud);
+
+  const rainShaftMat = new THREE.MeshBasicMaterial({
+    color: 0x475569,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const rainShaftGeo = new THREE.CylinderGeometry(340, 560, 320, 18, 1, true);
+  const rainShaft = new THREE.Mesh(rainShaftGeo, rainShaftMat);
+  rainShaft.position.set(0, -135, 0);
+  stormGroup.add(rainShaft);
+
+  const BOLT_SEGS = 12;
+  const boltPositions = new Float32Array((BOLT_SEGS + 1) * 3);
+  const boltGeo = new THREE.BufferGeometry();
+  const boltPosAttr = new THREE.BufferAttribute(boltPositions, 3);
+  boltGeo.setAttribute('position', boltPosAttr);
+  const boltMat = new THREE.LineBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  boltMat.color.setRGB(4.5, 5.5, 7.2);
+  const boltLine = new THREE.Line(boltGeo, boltMat);
+  boltLine.frustumCulled = false;
+  boltLine.visible = false;
+  scene.add(boltLine);
+  let lastBoltSeed = -1;
+
+  const MAX_RAIN_STREAKS = 160;
+  const rainPositions = new Float32Array(MAX_RAIN_STREAKS * 6);
+  const rainGeo = new THREE.BufferGeometry();
+  const rainPosAttr = new THREE.BufferAttribute(rainPositions, 3);
+  rainGeo.setAttribute('position', rainPosAttr);
+  rainGeo.setDrawRange(0, 0);
+  const rainMat = new THREE.LineBasicMaterial({
+    color: 0xcbd5e1,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  rainLines.frustumCulled = false;
+  rainLines.visible = false;
+  scene.add(rainLines);
+  const rainSeeds = Array.from({ length: MAX_RAIN_STREAKS }, (_, i) => ({
+    rx: ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1,
+    ry: ((Math.sin(i * 78.233) * 43758.5453) % 1 + 1) % 1,
+    rz: ((Math.sin(i * 39.425) * 43758.5453) % 1 + 1) % 1,
+  }));
+
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
@@ -2267,6 +2356,48 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
       clouds.group.position.y = -(updateOpts?.cloudDropM ?? 0);
+
+      const storm = updateOpts?.storm;
+      const flash = storm?.active ? storm.lightningFlash : 0;
+      const simpleHemiBoost = isSimple ? SIMPLE_SKY_COLORS[activeTod ?? 'day'].hemiBoost : 0;
+      const baseHemi = todPreset.hemiIntensity + simpleHemiBoost;
+      hemi.intensity = baseHemi + flash * 1.1;
+      if (flash > 0.02) {
+        fog.color.setHex(todPreset.fog).lerp(new THREE.Color(0xcbd5e1), flash * 0.45);
+      } else {
+        fog.color.setHex(todPreset.fog);
+      }
+
+      if (storm?.active) {
+        stormGroup.visible = true;
+        stormGroup.position.set(storm.centerX, storm.baseAltM, storm.centerZ);
+        if (storm.boltActive) {
+          boltLine.visible = true;
+          if (storm.boltSeed !== lastBoltSeed) {
+            lastBoltSeed = storm.boltSeed;
+            const topY = storm.baseAltM + 20;
+            const botY = storm.boltPos.y;
+            for (let i = 0; i <= BOLT_SEGS; i++) {
+              const frac = i / BOLT_SEGS;
+              const jx = i === 0 || i === BOLT_SEGS ? 0 : Math.sin(storm.boltSeed * 19 + i * 7.3) * 32;
+              const jz = i === 0 || i === BOLT_SEGS ? 0 : Math.cos(storm.boltSeed * 23 + i * 5.9) * 32;
+              boltPosAttr.setXYZ(
+                i,
+                storm.boltPos.x + jx,
+                topY + (botY - topY) * frac,
+                storm.boltPos.z + jz,
+              );
+            }
+            boltPosAttr.needsUpdate = true;
+          }
+          boltMat.opacity = clamp(storm.boltTimerSec / 0.28, 0.2, 1.0);
+        } else {
+          boltLine.visible = false;
+        }
+      } else {
+        stormGroup.visible = false;
+        boltLine.visible = false;
+      }
       if (!isSimple) {
         (oceanCtrl.material.uniforms.uFogDensity.value as number) = effectiveFogDensity;
         oceanCtrl.update(elapsedVisualTime, lightDirVec);
@@ -2583,6 +2714,34 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       simpleSky.mesh.position.copy(camera.position);
       if (adv) adv.sky.position.copy(camera.position);
       nightSky.group.position.copy(camera.position);
+
+      if (storm?.active && storm.inRain) {
+        const count = isSimple ? 64 : MAX_RAIN_STREAKS;
+        const rainW = 70;
+        const rainH = 44;
+        const windTiltX = (windVec?.x ?? 0) * 0.08;
+        const windTiltZ = (windVec?.z ?? 0) * 0.08;
+        rainLines.visible = true;
+        for (let i = 0; i < count; i++) {
+          const seed = rainSeeds[i];
+          const px = camera.position.x + (seed.rx - 0.5) * rainW;
+          const pz = camera.position.z + (seed.rz - 0.5) * rainW;
+          const yFrac = (((seed.ry - elapsedVisualTime * 0.85) % 1) + 1) % 1;
+          const py = camera.position.y + (yFrac - 0.5) * rainH;
+          const o = i * 6;
+          rainPositions[o] = px;
+          rainPositions[o + 1] = py;
+          rainPositions[o + 2] = pz;
+          rainPositions[o + 3] = px + windTiltX;
+          rainPositions[o + 4] = py - 2.6;
+          rainPositions[o + 5] = pz + windTiltZ;
+        }
+        rainGeo.setDrawRange(0, count * 2);
+        rainPosAttr.needsUpdate = true;
+        rainMat.opacity = clamp(0.18 + storm.intensityAtPlayer * 0.28, 0.15, 0.45);
+      } else {
+        rainLines.visible = false;
+      }
 
       if (snapCamera) {
         if (Math.abs(camera.fov - desiredFov) > 0.05) {

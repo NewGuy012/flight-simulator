@@ -4,7 +4,7 @@ import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
 import type { FirefightingState } from './firefighting';
-import { createMsfsGauges, type CompassWaypoint } from './gauges';
+import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
 import { clamp, computeBearingDeg, formatHeadingDeg, NM_TO_METERS, RAD2DEG } from './math';
 import {
@@ -21,6 +21,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import type { FlightState } from './physics';
+import type { StormCellState } from './storm';
 import type { StuntEvent } from './stunts';
 import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
 import { WEATHER_PRESETS } from './weather';
@@ -72,6 +73,7 @@ interface HudViewState {
   carrier?: CarrierState;
   eject?: EjectionState;
   firefighting?: FirefightingState;
+  storm?: StormCellState;
   smokeEnabled?: boolean;
   ghostEnabled?: boolean;
   missileCamEnabled?: boolean;
@@ -221,6 +223,14 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const radioEl = getEl('hud-radio');
   const bannerEl = getEl('hud-banner');
   const helpEl = getEl('hud-help');
+  const rainCanvasEl = getEl<HTMLCanvasElement>('hud-rain-canvas');
+
+  const rainDrops = Array.from({ length: 44 }, (_, i) => ({
+    x: ((Math.sin(i * 17.13) * 43758.54) % 1 + 1) % 1,
+    y: ((Math.sin(i * 61.91) * 43758.54) % 1 + 1) % 1,
+    speed: 0.75 + (i % 5) * 0.22,
+    len: 14 + (i % 4) * 7,
+  }));
 
   const minimap = createMinimap(minimapCanvasEl);
   const gauges = createMsfsGauges(compassCanvasEl, gaugesLeftCanvasEl, gaugesRightCanvasEl);
@@ -298,6 +308,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         carrier,
         eject,
         firefighting,
+        storm,
         smokeEnabled = false,
         ghostEnabled = true,
         missileCamEnabled = false,
@@ -551,9 +562,39 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
             ambient,
             carrier,
             firefighting,
+            storm,
             missionObjective,
             ghost: ghostEnabled ? ghostMinimap : null,
           });
+        }
+      }
+
+      const showRainOverlay = Boolean(
+        cameraMode === 'cockpit' && !pilotOut && storm?.active && storm.inRain,
+      );
+      rainCanvasEl.hidden = !showRainOverlay;
+      if (showRainOverlay && storm) {
+        const rw = Math.max(320, Math.round(window.innerWidth));
+        const rh = Math.max(240, Math.round(window.innerHeight));
+        const rCtx = ensureCanvasSize(rainCanvasEl, rw, rh);
+        if (rCtx) {
+          rCtx.clearRect(0, 0, rw, rh);
+          const count = Math.max(8, Math.round(rainDrops.length * clamp(storm.intensityAtPlayer, 0.2, 1)));
+          const tSec = nowMs * 0.001;
+          const speedScale = 0.5 + clamp(state.airspeedKnots / 220, 0, 1.5);
+          rCtx.strokeStyle = `rgba(203, 213, 225, ${(0.22 + storm.intensityAtPlayer * 0.28).toFixed(2)})`;
+          rCtx.lineWidth = 1.4;
+          rCtx.beginPath();
+          for (let i = 0; i < count; i++) {
+            const d = rainDrops[i];
+            const px = d.x * rw;
+            const py = (((d.y + tSec * d.speed * speedScale) % 1) * rh);
+            const dx = (d.x - 0.5) * 18 * speedScale;
+            const dy = -d.len * (0.65 + speedScale * 0.55);
+            rCtx.moveTo(px, py);
+            rCtx.lineTo(px + dx, py + dy);
+          }
+          rCtx.stroke();
         }
       }
 

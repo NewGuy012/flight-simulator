@@ -37,6 +37,7 @@ import {
   TOWER_LOCAL_Z,
 } from '../src/terrain';
 import { createInitialTargets } from '../src/weapons';
+import { createStormCellState, sampleStormWindAndFog } from '../src/storm';
 import { sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
 
 const DT = 1 / 120;
@@ -299,7 +300,7 @@ describe('jet fighter physics', () => {
 
 describe('weather thermals & CVN-71 carrier ops', () => {
   test('hawk-marked thermal columns generate upward lift and boost Skyhawk climb', () => {
-    expect(WEATHER_PRESETS.map((p) => p.label)).toEqual(['CALM', '8KT HDW', '15KT XW', 'THERMALS', 'LOW FOG']);
+    expect(WEATHER_PRESETS.map((p) => p.label)).toEqual(['CALM', '8KT HDW', '15KT XW', 'THERMALS', 'LOW FOG', 'STORM CELL']);
 
     const ambient = createAmbientState();
     const hawkFlock = ambient.flocks.find((f) => f.kind === 'hawk')!;
@@ -535,5 +536,24 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const strength = sampleLocalWind(WEATHER_PRESETS[0], 0, new Vector3(fire.x, fire.y + 120, fire.z), undefined, windOut, ff);
     expect(strength).toBeGreaterThan(0.5);
     expect(windOut.y).toBeGreaterThan(2.5);
+  });
+
+  test('localized storm cell generates core microburst shear, rain intensity, and fog boost while keeping presets 0..4 intact', () => {
+    expect(WEATHER_PRESETS[4].id).toBe('fog');
+    expect(WEATHER_PRESETS[5].id).toBe('storm');
+    expect(WEATHER_PRESETS[5].hasStormCell).toBe(true);
+
+    const storm = createStormCellState(true);
+    const coreWind = new Vector3();
+    const coreEnv = sampleStormWindAndFog(storm, new Vector3(storm.centerX, 180, storm.centerZ), 1.0, coreWind);
+    expect(coreEnv.rainIntensity).toBeGreaterThan(0.7);
+    expect(coreEnv.fogBoost).toBeGreaterThan(2.5);
+    expect(coreWind.y).toBeLessThan(-2);
+
+    const farWind = new Vector3();
+    const farEnv = sampleStormWindAndFog(storm, new Vector3(storm.centerX + 4000, 180, storm.centerZ), 1.0, farWind);
+    expect(farEnv.rainIntensity).toBe(0);
+    expect(farEnv.fogBoost).toBe(1);
+    expect(farWind.length()).toBe(0);
   });
 });

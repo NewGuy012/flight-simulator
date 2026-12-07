@@ -550,6 +550,41 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+  {
+    id: 'jet-storm-intercept',
+    title: 'Storm Chaser',
+    aircraftId: 'jet',
+    summary: 'Fly into a drifting thunderstorm cell at sunset, shoot down 2 target drones, and recover at VLY or CVN-71.',
+    timeOfDay: 'sunset',
+    windIndex: 5, // STORM CELL
+    spawn: {
+      airfieldId: 'VLY',
+      airborne: {
+        x: -200,
+        y: 520,
+        z: -400,
+        headingDeg: 18,
+        speedMps: 195,
+        throttle: 0.82,
+        flaps: 0,
+      },
+    },
+    targetAirfieldId: 'VLY',
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'drone',
+        count: 2,
+        label: 'Intercept 2 Target Drones',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['VLY', CARRIER_ID],
+        maxSpeedKt: 25,
+        label: 'Recover at VLY or CVN-71',
+      },
+    ],
+  },
 ];
 
 export function getMissionById(id: string): MissionDef | null {

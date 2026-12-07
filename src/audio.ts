@@ -3,6 +3,7 @@ import type { EjectionState } from './ejection';
 import type { FirefightingState } from './firefighting';
 import { clamp } from './math';
 import type { FlightState } from './physics';
+import type { StormCellState } from './storm';
 import type { WeaponSystemState } from './weapons';
 
 interface AudioController {
@@ -14,6 +15,8 @@ interface AudioController {
     weapons?: WeaponSystemState,
     eject?: EjectionState,
     firefighting?: FirefightingState,
+    storm?: StormCellState,
+    inCockpit?: boolean,
   ): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
@@ -23,6 +26,7 @@ interface AudioController {
   playChuteOpen(): void;
   playWaterDrop(): void;
   playFireExtinguished(): void;
+  playThunder(distanceMeters: number, intensity: number): void;
   playExplosion(distanceMeters: number, isWater: boolean): void;
   playBirdScatter(): void;
   playStuntChime(): void;
@@ -53,6 +57,8 @@ interface AudioGraph {
   windGain: GainNode;
   windFilter: BiquadFilterNode;
   scoopGain: GainNode;
+  rainGain: GainNode;
+  rainFilter: BiquadFilterNode;
   stallGain: GainNode;
   seekerOsc: OscillatorNode;
   seekerGain: GainNode;
@@ -182,9 +188,11 @@ export function createAudio(): AudioController {
       const { filter: windFilter, gain: windGain } = makeChannel('bandpass', 650, 0.7);
       const { filter: jetRoarFilter, gain: jetRoarGain } = makeChannel('lowpass', 340, 0.8);
       const { filter: scoopFilter, gain: scoopGain } = makeChannel('bandpass', 920, 0.9);
+      const { filter: rainFilter, gain: rainGain } = makeChannel('bandpass', 1550, 0.6);
       noise.connect(windFilter);
       noise.connect(jetRoarFilter);
       noise.connect(scoopFilter);
+      noise.connect(rainFilter);
       noise.start();
 
       const { filter: jetWhineFilter, gain: jetWhineGain } = makeChannel('bandpass', 520, 2.0);
@@ -221,6 +229,8 @@ export function createAudio(): AudioController {
         windGain,
         windFilter,
         scoopGain,
+        rainGain,
+        rainFilter,
         stallGain,
         seekerOsc,
         seekerGain,
@@ -357,6 +367,14 @@ export function createAudio(): AudioController {
       playTone(g, { type: 'sine', f0: 1110, g0: 0.09, dur: 0.2, delay: 0.14 });
     },
 
+    playThunder(distanceMeters: number, intensity: number): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      const atten = clamp((1 / (1 + safePos(distanceMeters) * 0.0005)) * clamp(safePos(intensity, 0.5), 0.15, 1), 0.08, 1);
+      playTone(g, { type: 'sawtooth', f0: 78, f1: 24, g0: 0.34 * atten, dur: 0.9, stopPad: 0.05 });
+      playNoise(g, { filterType: 'lowpass', f0: 360, f1: 72, q: 0.7, g0: 0.38 * atten, dur: 1.85, stopPad: 0.08 });
+    },
+
     update(
       state: FlightState,
       paused: boolean,
@@ -364,6 +382,8 @@ export function createAudio(): AudioController {
       weapons?: WeaponSystemState,
       eject?: EjectionState,
       firefighting?: FirefightingState,
+      storm?: StormCellState,
+      inCockpit = false,
     ): void {
       if (!graph) {
         wasOnGround = state.onGround;
@@ -405,6 +425,8 @@ export function createAudio(): AudioController {
         windGain,
         windFilter,
         scoopGain,
+        rainGain,
+        rainFilter,
         stallGain,
         seekerOsc,
         seekerGain,
@@ -417,7 +439,7 @@ export function createAudio(): AudioController {
       master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
 
       if (!active) {
-        for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, stallGain, seekerGain]) {
+        for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, rainGain, stallGain, seekerGain]) {
           g.gain.setTargetAtTime(0, now, 0.04);
         }
         return;
@@ -480,6 +502,10 @@ export function createAudio(): AudioController {
         engineFilter.frequency.setTargetAtTime(140 + throttle * 340, now, 0.06);
         engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
       }
+
+      const rainNorm = storm?.active && storm.inRain ? clamp(storm.intensityAtPlayer, 0, 1) : 0;
+      rainFilter.frequency.setTargetAtTime(inCockpit ? 2100 : 1450, now, 0.08);
+      rainGain.gain.setTargetAtTime(rainNorm * (inCockpit ? 0.14 : 0.09), now, 0.08);
 
       if (pilotOut && eject) {
         const chuteSpeed = eject.pilotVel.length();

@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
 import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
 import { clamp } from './math';
+import { sampleStormWindAndFog, type StormCellState } from './storm';
 
 export interface WeatherPreset {
   readonly id: string;
@@ -11,6 +12,7 @@ export interface WeatherPreset {
   readonly thermalPeakMps: number;
   readonly fogScale: number;
   readonly cloudDropM: number;
+  readonly hasStormCell?: boolean;
 }
 
 export const WEATHER_PRESETS: readonly WeatherPreset[] = [
@@ -59,6 +61,16 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     fogScale: 3.4,
     cloudDropM: 145,
   },
+  {
+    id: 'storm',
+    label: 'STORM CELL',
+    baseWind: new Vector3(-6.2, 0, 3.0),
+    gustAmp: 2.8,
+    thermalPeakMps: 0,
+    fogScale: 1.45,
+    cloudDropM: 75,
+    hasStormCell: true,
+  },
 ];
 
 const THERMAL_RADIUS_M = 340;
@@ -71,6 +83,7 @@ export function sampleLocalWind(
   ambient: AmbientState | undefined,
   outWind: Vector3,
   firefighting?: FirefightingState,
+  storm?: StormCellState,
 ): number {
   outWind.copy(preset.baseWind);
 
@@ -102,6 +115,10 @@ export function sampleLocalWind(
   const fireUpdraft = sampleFireUpdraftMps(firefighting, pos);
   if (fireUpdraft > 0) {
     outWind.y += fireUpdraft * 5.5;
+  }
+
+  if (storm?.active) {
+    sampleStormWindAndFog(storm, pos, elapsedSec, outWind);
   }
 
   return Math.max(thermalStrength, fireUpdraft);

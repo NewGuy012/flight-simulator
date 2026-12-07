@@ -6,6 +6,7 @@ import type { GhostTrack } from './ghost';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
+import type { StormCellState } from './storm';
 import { AIRFIELDS, getTerrainHeight, type AirfieldDef } from './terrain';
 import {
   getLockedTarget,
@@ -50,6 +51,7 @@ interface MinimapViewState {
   ambient?: AmbientState;
   carrier?: CarrierState;
   firefighting?: FirefightingState;
+  storm?: StormCellState;
   missionObjective?: MissionObjectiveView | null;
   ghost?: {
     active: boolean;
@@ -548,6 +550,42 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
         ctx.textAlign = 'center';
+      }
+
+      if (view.storm?.active) {
+        const s = view.storm;
+        const spt = project(s.centerX, s.centerZ, 0);
+        const outerPx = s.outerRadiusM * pxPerMeter;
+        const corePx = s.coreRadiusM * pxPerMeter;
+        if (spt.inRange || Math.hypot(spt.x - cx, spt.y - cy) < radiusPx + outerPx) {
+          ctx.beginPath();
+          ctx.arc(spt.x, spt.y, outerPx, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(spt.x, spt.y, corePx * 1.25, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(spt.x, spt.y, corePx * 0.72, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+          ctx.fill();
+
+          if (s.boltActive) {
+            const bpt = project(s.boltPos.x, s.boltPos.z, 2);
+            if (bpt.inRange) {
+              ctx.beginPath();
+              ctx.arc(bpt.x, bpt.y, 4.2, 0, Math.PI * 2);
+              ctx.fillStyle = '#fef08a';
+              ctx.fill();
+            }
+          }
+        }
+        if (!spt.inRange) {
+          drawRimChevron(ctx, spt.clampedX, spt.clampedY, spt.bearingRad, '#facc15', 5.0);
+        }
       }
 
       if (view.firefighting?.active) {

@@ -124,6 +124,7 @@ describe('audio controller', () => {
     audio.playChuteOpen();
     audio.playWaterDrop();
     audio.playFireExtinguished();
+    audio.playThunder(1200, 0.8);
     audio.playExplosion(Number.NaN, false);
     audio.playExplosion(200, true);
     audio.playBirdScatter();

@@ -59,6 +59,13 @@ import {
   stopReplay,
   toggleReplayPause,
 } from '../src/replay';
+import {
+  createStormCellState,
+  resetStormCell,
+  stepStormCell,
+  triggerLightningStrike,
+  type StormEvent,
+} from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
 import { createWeaponState, type WeaponEvent } from '../src/weapons';
@@ -553,5 +560,39 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const stepRes = stepMission(rt, prop, prop.position.x, prop.position.y, prop.position.z, 0.1, [], undefined, undefined, ff);
     expect(stepRes.stepAdvanced).toBe(true);
     expect(formatMissionStepText(rt)).toContain('Valley Intl');
+  });
+
+  test('storm cell drifts across map, detects core rain, and queues speed-of-sound delayed thunder', () => {
+    const storm = createStormCellState(true);
+    const startX = storm.centerX;
+    const stormEvents: StormEvent[] = [];
+    const playerInCore = new Vector3(storm.centerX, 160, storm.centerZ);
+
+    stepStormCell(storm, playerInCore, 1.0, stormEvents);
+    expect(storm.centerX).not.toBe(startX);
+    expect(storm.inRain).toBe(true);
+    expect(storm.inCore).toBe(true);
+
+    // Distant lightning queues thunder delayed by distance / 343 m/s
+    const farPlayer = new Vector3(storm.centerX + 1715, 200, storm.centerZ);
+    triggerLightningStrike(storm, farPlayer, stormEvents);
+    expect(storm.boltActive).toBe(true);
+    expect(storm.lightningFlash).toBe(1);
+    expect(storm.pendingThunders.length).toBe(1);
+    const expectedDelay = storm.pendingThunders[0].distanceM / 343;
+    expect(expectedDelay).toBeGreaterThan(3.0);
+
+    stormEvents.length = 0;
+    stepStormCell(storm, farPlayer, 1.0, stormEvents);
+    expect(stormEvents.some((e) => e.type === 'thunder')).toBe(false);
+
+    for (let i = 0; i < 60; i++) {
+      stepStormCell(storm, farPlayer, 0.2, stormEvents);
+    }
+    expect(stormEvents.some((e) => e.type === 'thunder')).toBe(true);
+
+    resetStormCell(storm, false);
+    expect(storm.pendingThunders.length).toBe(0);
+    expect(storm.active).toBe(false);
   });
 });
