@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getAircraftDef } from './aircraft';
+import { getAircraftDef, isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
@@ -1222,7 +1222,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
       wasOnGround = state.onGround;
 
-      if (state.aircraftId === 'jet' && !state.crashed && !state.onGround && state.altitudeFeet > 3800 && stepDt > 0) {
+      if (isJetClass(state.aircraftId) && !state.crashed && !state.onGround && state.altitudeFeet > 3800 && stepDt > 0) {
         contrailAcc += stepDt;
         if (contrailAcc >= (simple ? 0.14 : 0.045)) {
           contrailAcc = 0;
@@ -1399,12 +1399,47 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
+      // VTOL lift-fan / vectoring nozzle deck-wash spray & dust ring when hovering low
+      if (
+        state.aircraftId === 'vtol' &&
+        !state.crashed &&
+        (state.nozzleDeg ?? 0) >= 35 &&
+        state.throttle > 0.3 &&
+        state.aglFeet < 70 &&
+        stepDt > 0
+      ) {
+        const overWater = !state.onCarrier && getTerrainHeight(state.position.x, state.position.z) <= 0;
+        if (Math.random() < (simple ? 0.35 : 0.75)) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 8 + Math.random() * 10;
+          const surfaceY = state.onCarrier
+            ? CARRIER_DECK_Y + 0.3
+            : Math.max(0.3, getTerrainHeight(state.position.x, state.position.z) + 0.3);
+          spawnPuff({
+            x: state.position.x + Math.cos(ang) * 2.2,
+            y: surfaceY,
+            z: state.position.z + Math.sin(ang) * 2.2,
+            vx: Math.cos(ang) * spd,
+            vy: 1.2 + Math.random() * 2.2,
+            vz: Math.sin(ang) * spd,
+            life: 0.75,
+            startScale: 0.85,
+            endScale: 3.6,
+            startAlpha: 0.48,
+            c0: overWater ? [0.95, 0.99, 1.0] : [0.85, 0.84, 0.8],
+            c1: overWater ? [0.76, 0.89, 0.97] : [0.68, 0.68, 0.7],
+            drag: 2.1,
+            buoyancy: 0.6,
+          });
+        }
+      }
+
       if (env?.smokeEnabled && !state.crashed && stepDt > 0) {
         airshowSmokeAcc += stepDt;
         const smkInterval = simple ? 0.08 : 0.032;
         if (airshowSmokeAcc >= smkInterval) {
           airshowSmokeAcc = 0;
-          const isJet = state.aircraftId === 'jet';
+          const isJet = isJetClass(state.aircraftId);
           const nozzles: readonly (readonly [number, number, number])[] = isJet
             ? [
                 [-4.95, 0.02, 1.85],

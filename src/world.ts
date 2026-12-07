@@ -21,6 +21,7 @@ import {
 import {
   createJetCockpit,
   createPropCockpit,
+  createVtolCockpit,
   type CockpitInterior,
   type CockpitWaypointInfo,
 } from './cockpit';
@@ -1572,6 +1573,330 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   };
 }
 
+function createVtolModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
+  const root = new THREE.Group();
+  const cabinHideable: THREE.Object3D[] = [];
+  const vtolDef = getAircraftDef('vtol');
+  const vtolGearH = vtolDef.gearHeight;
+
+  const stealthBody = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.48,
+    metalness: 0.36,
+    bumpMap: textures.aircraftPanelBump,
+    bumpScale: 0.02,
+    roughnessMap: textures.aircraftPanelRoughness,
+  });
+  const stealthTrim = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.52,
+    metalness: 0.4,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.8 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4, metalness: 0.25 });
+  const missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.25 });
+  const canopyMat = new THREE.MeshPhysicalMaterial({
+    color: 0x4b5c6b,
+    emissive: 0x141b24,
+    roughness: 0.06,
+    metalness: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    reflectivity: 0.96,
+    transparent: true,
+    opacity: 0.68,
+  });
+
+  // Faceted stealth nose, wide chined fuselage & DSI side air intakes
+  const nose = addMesh(root, new THREE.ConeGeometry(0.65, 2.55, 6), stealthTrim, 0, -0.02, -6.1, true, true);
+  nose.rotation.x = -Math.PI / 2;
+  const fwdBody = addMesh(root, new THREE.CylinderGeometry(0.66, 0.88, 2.4, 8), stealthBody, 0, -0.02, -3.7, true, true);
+  fwdBody.rotation.x = -Math.PI / 2;
+  fwdBody.scale.set(1.22, 1, 0.82);
+  cabinHideable.push(fwdBody);
+
+  const midBody = addMesh(root, new THREE.CylinderGeometry(0.92, 0.92, 5.2, 8), stealthBody, 0, -0.03, 0.05, true, true);
+  midBody.rotation.x = -Math.PI / 2;
+  midBody.scale.set(1.36, 1, 0.78);
+  cabinHideable.push(midBody);
+
+  const aftBody = addMesh(root, new THREE.CylinderGeometry(0.88, 0.62, 1.9, 8), stealthTrim, 0, -0.02, 3.55, true, true);
+  aftBody.rotation.x = -Math.PI / 2;
+  aftBody.scale.set(1.24, 1, 0.8);
+  cabinHideable.push(aftBody);
+
+  // Twin side DSI intakes
+  for (const side of [-1, 1] as const) {
+    addBox(root, 0.44, 0.56, 3.6, stealthTrim, side * 0.86, -0.1, -1.65, true, true);
+    addBox(root, 0.34, 0.46, 0.14, darkMetal, side * 0.86, -0.1, -3.48);
+  }
+
+  // Bubble stealth canopy
+  const canopy = addMesh(root, new THREE.SphereGeometry(0.62, 18, 12), canopyMat, 0, 0.52, -2.55, true, false);
+  canopy.scale.set(0.94, 0.76, 2.75);
+  cabinHideable.push(canopy);
+  cabinHideable.push(addBox(root, 0.34, 0.44, 0.18, darkMetal, 0, 0.56, -2.0));
+
+  // Dorsal lift-fan bay & hinged lift-fan door behind canopy
+  addBox(root, 0.86, 0.12, 1.25, darkMetal, 0, 0.48, -1.05);
+  const liftFanGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const liftFanNozzleMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  addMesh(root, new THREE.CircleGeometry(0.38, 12), liftFanGlowMat, 0, 0.55, -1.05).rotation.x = -Math.PI / 2;
+  addMesh(root, new THREE.CircleGeometry(0.42, 12), liftFanNozzleMat, 0, -0.58, -1.05).rotation.x = Math.PI / 2;
+
+  const liftFanDoorPivot = new THREE.Group();
+  liftFanDoorPivot.position.set(0, 0.54, -1.68);
+  addBox(liftFanDoorPivot, 0.92, 0.08, 1.28, stealthBody, 0, 0.04, 0.64, true, true);
+  root.add(liftFanDoorPivot);
+  cabinHideable.push(liftFanDoorPivot);
+
+  // Trapezoidal stealth wings + control surfaces
+  const wingGeo = createExtrudedShape(
+    [
+      [-0.75, -2.65],
+      [-1.18, -1.15],
+      [-5.02, 0.9],
+      [-5.02, 1.95],
+      [-1.08, 2.15],
+      [1.08, 2.15],
+      [5.02, 1.95],
+      [5.02, 0.9],
+      [1.18, -1.15],
+      [0.75, -2.65],
+    ],
+    0.12,
+  );
+  addMesh(root, wingGeo, stealthBody, 0, 0.02, 0, true, true);
+
+  const leftFlap = createHingedBox(root, 1.55, 0.08, 0.42, -1.9, 0.02, 2.02, stealthTrim);
+  const rightFlap = createHingedBox(root, 1.55, 0.08, 0.42, 1.9, 0.02, 2.02, stealthTrim);
+  const leftAileron = createHingedBox(root, 1.85, 0.08, 0.36, -3.75, 0.02, 1.96, stealthBody);
+  const rightAileron = createHingedBox(root, 1.85, 0.08, 0.36, 3.75, 0.02, 1.96, stealthBody);
+
+  addWingtipNavLights(root, 5.1, 0.06, 1.0);
+  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  strobeMat.color.setRGB(3.5, 3.5, 3.5);
+  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 0.56, 2.4);
+
+  const sidewinderGeos = createSidewinderGeometries();
+  const missileSlots: THREE.Group[] = [];
+  for (const hp of vtolDef.missileHardpoints) {
+    const slot = createSidewinderVisual(missileMat, darkMetal, accentMat, sidewinderGeos);
+    slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
+    root.add(slot);
+    missileSlots.push(slot);
+  }
+
+  // Twin canted outward stealth V-tails + stabilators
+  const elevator = new THREE.Group();
+  elevator.position.set(0, -0.02, 3.65);
+  const leftStab = createExtrudedShape(
+    [
+      [-0.8, -0.5],
+      [-2.9, 0.55],
+      [-2.9, 1.2],
+      [-0.8, 0.9],
+    ],
+    0.09,
+  );
+  const rightStab = createExtrudedShape(
+    [
+      [0.8, -0.5],
+      [0.8, 0.9],
+      [2.9, 1.2],
+      [2.9, 0.55],
+    ],
+    0.09,
+  );
+  addMesh(elevator, leftStab, stealthTrim, 0, 0, 0, true, true);
+  addMesh(elevator, rightStab, stealthTrim, 0, 0, 0, true, true);
+  root.add(elevator);
+
+  const vFinGeo = createExtrudedShape(
+    [
+      [1.35, 0.35],
+      [3.35, 2.75],
+      [4.25, 2.75],
+      [4.35, 0.35],
+    ],
+    0.11,
+    'vertical',
+  );
+  const rudders: THREE.Group[] = [];
+  for (const side of [-1, 1] as const) {
+    const finGroup = new THREE.Group();
+    finGroup.position.set(side * 0.72, 0.15, 0.2);
+    finGroup.rotation.z = -side * 0.28;
+    addMesh(finGroup, vFinGeo, stealthTrim, 0, 0, 0, true, true);
+    const r = createHingedBox(finGroup, 0.08, 1.9, 0.38, 0, 1.45, 4.1, stealthBody);
+    rudders.push(r);
+    root.add(finGroup);
+  }
+
+  // 3-bearing swiveling aft exhaust nozzle + afterburner plume
+  const nozzlePivot = new THREE.Group();
+  nozzlePivot.position.set(0, -0.04, 4.45);
+  root.add(nozzlePivot);
+
+  const swivelNozzle = addMesh(nozzlePivot, new THREE.CylinderGeometry(0.56, 0.46, 1.05, 14), darkMetal, 0, 0, 0.48, true, false);
+  swivelNozzle.rotation.x = -Math.PI / 2;
+
+  const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  addMesh(nozzlePivot, new THREE.CircleGeometry(0.42, 14), nozzleGlowMat, 0, 0, 1.02);
+
+  const abOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b1a,
+    transparent: true,
+    opacity: 0.84,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  abOuterMat.color.setRGB(7.2, 2.8, 0.52);
+
+  const abInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.94,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  abInnerMat.color.setRGB(5.2, 7.0, 8.8);
+
+  const afterburnerGroup = new THREE.Group();
+  afterburnerGroup.position.set(0, 0, 0.98);
+  afterburnerGroup.visible = false;
+  const outerFlameGeo = new THREE.ConeGeometry(0.42, 4.6, 12);
+  outerFlameGeo.rotateX(Math.PI / 2);
+  outerFlameGeo.translate(0, 0, 2.3);
+  const innerFlameGeo = new THREE.ConeGeometry(0.24, 3.0, 10);
+  innerFlameGeo.rotateX(Math.PI / 2);
+  innerFlameGeo.translate(0, 0, 1.5);
+  addMesh(afterburnerGroup, outerFlameGeo, abOuterMat, 0, 0, 0);
+  addMesh(afterburnerGroup, innerFlameGeo, abInnerMat, 0, 0, 0);
+  nozzlePivot.add(afterburnerGroup);
+
+  const afterburnerLight = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
+  afterburnerLight.position.set(0, 0, 2.4);
+  nozzlePivot.add(afterburnerLight);
+
+  const machCone = createMachCone();
+  root.add(machCone.mesh);
+
+  // Retractable tricycle landing gear
+  const landingGear = new THREE.Group();
+  const noseStrut = new THREE.CylinderGeometry(0.05, 0.05, 1.02, 8);
+  const noseWheel = new THREE.CylinderGeometry(0.24, 0.24, 0.15, 12);
+  noseWheel.rotateZ(Math.PI / 2);
+  addMesh(landingGear, noseStrut, darkMetal, 0, -0.88, -3.15, true, false);
+  addMesh(landingGear, noseWheel, darkMetal, 0, -vtolGearH + 0.24, -3.15, true, false);
+
+  const mainStrut = new THREE.CylinderGeometry(0.06, 0.06, 1.2, 8);
+  const mainWheel = new THREE.CylinderGeometry(0.3, 0.3, 0.19, 12);
+  mainWheel.rotateZ(Math.PI / 2);
+  for (const side of [-1, 1] as const) {
+    const strut = addMesh(landingGear, mainStrut, darkMetal, side * 1.22, -0.86, 0.9, true, false);
+    strut.rotation.z = side * 0.3;
+    addMesh(landingGear, mainWheel, darkMetal, side * 1.4, -vtolGearH + 0.3, 0.9, true, false);
+  }
+  root.add(landingGear);
+
+  const landingLight = new THREE.SpotLight(0xfffbeb, 0, 320, Math.PI / 7, 0.45, 1.1);
+  landingLight.position.set(0, -0.65, -3.45);
+  const lightTarget = new THREE.Object3D();
+  lightTarget.position.set(0, -3.4, -46);
+  root.add(lightTarget);
+  landingLight.target = lightTarget;
+  root.add(landingLight);
+
+  let gearDeploy = 1;
+  const turret = vtolDef.turretMount ? createAircraftTurretVisual(root, vtolDef.turretMount, stealthTrim, darkMetal) : null;
+  const cockpit = createVtolCockpit();
+  root.add(cockpit.group);
+
+  return {
+    root,
+    cabinHideable,
+    canopyMesh: canopy,
+    cockpit,
+    landingLight,
+    missileSlots,
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false): void {
+      const pitchDefl = input?.pitch ?? 0;
+      const rollDefl = input?.roll ?? 0;
+      const yawDefl = input?.yaw ?? 0;
+
+      leftFlap.rotation.x = state.flaps * 0.5;
+      rightFlap.rotation.x = state.flaps * 0.5;
+      leftAileron.rotation.x = rollDefl * 0.4;
+      rightAileron.rotation.x = -rollDefl * 0.4;
+      elevator.rotation.x = -pitchDefl * 0.34;
+      for (const r of rudders) r.rotation.y = yawDefl * 0.36;
+      dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
+      if (turret) updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
+
+      if (weapons && weapons.aircraftId === 'vtol') {
+        for (let i = 0; i < missileSlots.length; i++) {
+          missileSlots[i].visible = Boolean(weapons.ammoMask[i]);
+        }
+      }
+
+      const stepDt = dt > 0 ? dt : 0;
+      if (stepDt > 0) {
+        const wantGear = state.onGround || state.aglFeet < 85 || state.flaps > 0.25 || (state.nozzleDeg ?? 0) >= 35;
+        gearDeploy += ((wantGear ? 1 : 0) - gearDeploy) * (1 - Math.exp(-4.5 * stepDt));
+      }
+      landingGear.visible = gearDeploy > 0.03;
+      landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
+
+      // Animate STOVL lift-fan bay door & swiveling aft exhaust nozzle
+      const nozDeg = clamp(state.nozzleDeg ?? 0, 0, 90);
+      const nozFrac = clamp(nozDeg / 90, 0, 1);
+      liftFanDoorPivot.rotation.x = nozFrac * 1.15;
+      nozzlePivot.rotation.x = -nozDeg * DEG2RAD;
+
+      if (nozDeg > 15 && !state.crashed && state.throttle > 0.1) {
+        const liftGlow = clamp(nozFrac * state.throttle * 1.4, 0.2, 1.5);
+        liftFanGlowMat.color.setRGB(0.25 * liftGlow, 0.7 * liftGlow, 1.1 * liftGlow);
+        liftFanNozzleMat.color.setRGB(1.8 * liftGlow, 0.85 * liftGlow, 0.25 * liftGlow);
+      } else {
+        liftFanGlowMat.color.setHex(0x0f172a);
+        liftFanNozzleMat.color.setHex(0x1e293b);
+      }
+
+      const showJetFlame = !state.crashed && (state.afterburner || (nozDeg >= 30 && state.throttle > 0.35));
+      if (showJetFlame) {
+        const powerFrac = state.afterburner
+          ? clamp((state.throttle - 0.8) / 0.2, 0.25, 1)
+          : clamp(state.throttle * 0.72, 0.2, 0.75);
+        const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
+        const lenFactor = nozDeg >= 45 ? 0.42 : 1.0;
+        afterburnerGroup.visible = true;
+        afterburnerGroup.scale.set(
+          0.85 + 0.18 * powerFrac,
+          0.85 + 0.18 * powerFrac,
+          (0.65 + 0.65 * powerFrac) * flicker * lenFactor,
+        );
+        nozzleGlowMat.color.setRGB(2.6, 3.2, 4.0);
+        afterburnerLight.intensity = (3.8 + 5.5 * powerFrac) * flicker;
+      } else {
+        afterburnerGroup.visible = false;
+        afterburnerLight.intensity = 0;
+        if (state.crashed || state.throttle < 0.05) {
+          nozzleGlowMat.color.setHex(0x1e293b);
+        } else if (state.throttle < 0.45) {
+          nozzleGlowMat.color.setRGB(0.6, 0.15, 0.03);
+        } else {
+          nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
+        }
+      }
+
+      machCone.update(state.mach, state.crashed || inCockpit, elapsed);
+    },
+  };
+}
+
 function createEjectionVisuals(scene: THREE.Scene): {
   update(eject: EjectionState | undefined, elapsed: number, pilotInHelmetCam: boolean): void;
 } {
@@ -1875,9 +2200,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const aircraftModels: Record<AircraftId, AircraftVisual> = {
     prop: createPropModel(textures),
     jet: createJetModel(textures),
+    vtol: createVtolModel(textures),
   };
   aircraftModels.jet.root.visible = false;
-  scene.add(aircraftModels.prop.root, aircraftModels.jet.root);
+  aircraftModels.vtol.root.visible = false;
+  scene.add(aircraftModels.prop.root, aircraftModels.jet.root, aircraftModels.vtol.root);
 
   const effects = createEffectsManager(scene, textures);
   const ambientVisuals = createAmbientVisuals(scene, textures);
@@ -2162,6 +2489,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     aircraftModels.prop.landingLight.intensity = p.landingLight;
     aircraftModels.jet.landingLight.intensity = p.landingLight;
+    aircraftModels.vtol.landingLight.intensity = p.landingLight;
   }
 
   applyTimeOfDay('day', true);
@@ -2565,6 +2893,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       aircraftModels.prop.cockpit.group.visible = inAircraftCockpit && activeAircraftId === 'prop';
       aircraftModels.jet.cockpit.group.visible = inAircraftCockpit && activeAircraftId === 'jet';
+      aircraftModels.vtol.cockpit.group.visible = inAircraftCockpit && activeAircraftId === 'vtol';
       if (inAircraftCockpit) {
         const cockpitAf = updateOpts?.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
         activeVisual.cockpit.update(
@@ -2811,6 +3140,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       canvas.classList.remove('can-look', 'looking');
       aircraftModels.prop.cockpit.dispose();
       aircraftModels.jet.cockpit.dispose();
+      aircraftModels.vtol.cockpit.dispose();
       effects.dispose();
       ambientVisuals.dispose();
       carrierVisuals.dispose();

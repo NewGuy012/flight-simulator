@@ -1,3 +1,4 @@
+import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
@@ -356,7 +357,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.lineTo(cx, cy + radiusPx);
       ctx.stroke();
 
-      const isJet = state.aircraftId === 'jet';
+      const isJet = isJetClass(state.aircraftId);
       const weapons = view.weapons;
 
       if (isJet && weapons && weapons.ammoRemaining > 0 && !state.onGround && !state.crashed) {

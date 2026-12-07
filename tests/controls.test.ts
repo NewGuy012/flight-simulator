@@ -5,7 +5,7 @@ import { AIRFIELDS } from '../src/terrain';
 
 const DT = 1 / 120;
 
-function airborneState(y = 400, vz = -54, aircraft: 'prop' | 'jet' = 'prop') {
+function airborneState(y = 400, vz = -54, aircraft: 'prop' | 'jet' | 'vtol' = 'prop') {
   const state = createInitialState(AIRFIELDS[0], aircraft);
   state.onGround = false;
   state.position.set(0, y, 0);
@@ -124,5 +124,27 @@ describe('flight controller', () => {
     expect(jet.rollDeg).toBeLessThan(72);
     stepFlight(jetCtrl, jet, 3.0, () => []);
     expect(Math.abs(jet.rollDeg)).toBeLessThan(4);
+  });
+
+  test('cycles and slews VTOL nozzles cleanly and suppresses AoA protection during hover', () => {
+    const ctrl = createFlightController();
+    const vtol = airborneState(350, -8, 'vtol');
+
+    expect(ctrl.cycleNozzlePreset(90)).toBe(45);
+    expect(ctrl.cycleNozzlePreset(90)).toBe(90);
+    expect(ctrl.cycleNozzlePreset(90)).toBe(0);
+
+    // Continuous Semicolon (down toward 90°) / Quote (aft toward 0°) slew clamped to [0, 90]
+    ctrl.step(vtol, new Set(['Semicolon']), 0.5);
+    expect(ctrl.input.nozzleTargetDeg).toBeCloseTo(19, 1);
+    ctrl.step(vtol, new Set(['Quote']), 0.25);
+    expect(ctrl.input.nozzleTargetDeg).toBeCloseTo(9.5, 1);
+
+    // Hover AoA suppression: nose-up pitch stick should not get zeroed out by AoA limiter when nozzle >= 35
+    vtol.aoaDeg = 28;
+    vtol.nozzleDeg = 90;
+    ctrl.reset({ nozzleTargetDeg: 90, throttle: 0.7 });
+    ctrl.step(vtol, new Set(['KeyS']), 0.2);
+    expect(ctrl.input.pitch).toBeGreaterThan(0.3);
   });
 });

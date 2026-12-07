@@ -1,3 +1,4 @@
+import { getAircraftDef, isJetClass } from './aircraft';
 import { clamp, formatHeadingDeg, normalizeDeg } from './math';
 import type { FlightState } from './physics';
 import type { IlsGuidance } from './hud';
@@ -333,7 +334,7 @@ export function createMsfsGauges(
     const ctx = ensureCanvasSize(leftCanvas, w, h);
     if (!ctx) return;
 
-    const isJet = state.aircraftId === 'jet';
+    const isJet = isJetClass(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
     // 1. AIRSPEED vertical scrolling tape (left: 6..96)
@@ -498,27 +499,47 @@ export function createMsfsGauges(
     const ctx = ensureCanvasSize(rightCanvas, w, h);
     if (!ctx) return;
 
-    const isJet = state.aircraftId === 'jet';
+    const isJet = isJetClass(state.aircraftId);
+    const acDef = getAircraftDef(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
-    // 1. FLAPS slim vertical bar
+    // 1. FLAPS slim vertical bar (or NOZ angle bar on VTOL aircraft)
     const flpX = 18;
     const barTop = 24;
     const barH = 82;
-    drawVerticalBarFrame(
-      ctx,
-      flpX,
-      barTop,
-      10,
-      barH,
-      h,
-      'FLAPS',
-      `${Math.round(state.flaps * 30)}°`,
-      state.flaps > 0.5 ? '#fbbf24' : '#94a3b8',
-    );
-    const flapPosY = barTop + 5 + clamp(state.flaps, 0, 1) * (barH - 10);
-    ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#4ade80';
-    ctx.fillRect(flpX - 2, flapPosY - 2, 14, 4);
+    if (acDef.vtolMaxNozzleDeg > 0) {
+      const nozDeg = Math.round(state.nozzleDeg ?? 0);
+      drawVerticalBarFrame(
+        ctx,
+        flpX,
+        barTop,
+        10,
+        barH,
+        h,
+        'NOZ',
+        `${nozDeg}°`,
+        nozDeg > 15 ? '#67e8f9' : '#94a3b8',
+      );
+      const nozFrac = clamp(nozDeg / acDef.vtolMaxNozzleDeg, 0, 1);
+      const nozPosY = barTop + 5 + nozFrac * (barH - 10);
+      ctx.fillStyle = nozDeg > 15 ? '#67e8f9' : '#4ade80';
+      ctx.fillRect(flpX - 2, nozPosY - 2, 14, 4);
+    } else {
+      drawVerticalBarFrame(
+        ctx,
+        flpX,
+        barTop,
+        10,
+        barH,
+        h,
+        'FLAPS',
+        `${Math.round(state.flaps * 30)}°`,
+        state.flaps > 0.5 ? '#fbbf24' : '#94a3b8',
+      );
+      const flapPosY = barTop + 5 + clamp(state.flaps, 0, 1) * (barH - 10);
+      ctx.fillStyle = state.flaps > 0.5 ? '#fbbf24' : '#4ade80';
+      ctx.fillRect(flpX - 2, flapPosY - 2, 14, 4);
+    }
 
     // 2. TRIM slim vertical center-zero bar
     const trmX = 58;

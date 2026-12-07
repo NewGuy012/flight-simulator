@@ -1,6 +1,6 @@
 import { DEG2RAD } from './math';
 
-export type AircraftId = 'prop' | 'jet';
+export type AircraftId = 'prop' | 'jet' | 'vtol';
 
 export interface WeaponHardpoint {
   readonly offset: readonly [number, number, number]; // local meters relative to CG
@@ -11,6 +11,12 @@ export interface AircraftDef {
   readonly id: AircraftId;
   readonly name: string;
   readonly hudLabel: string;
+  readonly defaultAirfieldId?: string;
+  readonly vtolMaxNozzleDeg: number;
+  readonly vtolHoverThrust: number;
+  readonly vtolRcsPitchAuth: number;
+  readonly vtolRcsRollAuth: number;
+  readonly vtolRcsYawAuth: number;
   readonly mass: number; // kg
   readonly wingArea: number; // m^2
   readonly groundEffectSpan: number; // m
@@ -80,6 +86,11 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     id: 'prop',
     name: 'Skyhawk 172',
     hudLabel: 'C172 PROP',
+    vtolMaxNozzleDeg: 0,
+    vtolHoverThrust: 0,
+    vtolRcsPitchAuth: 0,
+    vtolRcsRollAuth: 0,
+    vtolRcsYawAuth: 0,
     mass: 1100,
     wingArea: 16.2,
     groundEffectSpan: 11,
@@ -147,6 +158,11 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     id: 'jet',
     name: 'Viper F-16',
     hudLabel: 'F-16 JET',
+    vtolMaxNozzleDeg: 0,
+    vtolHoverThrust: 0,
+    vtolRcsPitchAuth: 0,
+    vtolRcsRollAuth: 0,
+    vtolRcsYawAuth: 0,
     mass: 9500,
     wingArea: 28.0,
     groundEffectSpan: 10.0,
@@ -220,6 +236,87 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       [0.52, -0.28, 3.45],
     ],
   },
+  {
+    id: 'vtol',
+    name: 'Lightning F-35B',
+    hudLabel: 'F-35B VTOL',
+    defaultAirfieldId: 'CVN',
+    vtolMaxNozzleDeg: 90,
+    vtolHoverThrust: 155000,
+    vtolRcsPitchAuth: 2.35,
+    vtolRcsRollAuth: 3.1,
+    vtolRcsYawAuth: 1.85,
+    mass: 13400,
+    wingArea: 42.7,
+    groundEffectSpan: 10.7,
+    gearHeight: 1.65,
+    maxThrust: 82000,
+    afterburnerThrust: 72000,
+    afterburnerThreshold: 0.8,
+    thrustSpeedFalloff: 0.09,
+    thrustSpeedRef: 410,
+    thrustFactorMin: 0.84,
+    thrustFactorMax: 1.12,
+    thrustAltitudeExp: 0.65,
+    cl0: 0.04,
+    clAlpha: 3.7,
+    clFlaps: 0.68,
+    stallAoaRad: 25 * DEG2RAD,
+    stallFalloffRate: 1.8,
+    stallMinFactor: 0.34,
+    stallDragCoeff: 0.4,
+    cd0: 0.031,
+    cdFlaps: 0.068,
+    cdAirbrake: 0.12,
+    inducedK: 0.105,
+    sideForceCoeff: 0.88,
+    waveDragMachStart: 0.82,
+    waveDragCoeff: 0.034,
+    qDynRef: 1800,
+    groundElevSpeedStart: 34,
+    groundElevSpeedSpan: 24,
+    groundPitchTorque: 2.2,
+    groundMaxPitchRad: 0.22,
+    alphaTrimBase: 0.01,
+    alphaTrimSpan: 0.08,
+    pitchAuth: 3.0,
+    pitchStab: 2.7,
+    pitchDamp: 3.9,
+    rollAuth: 5.4,
+    dihedral: 0.05,
+    rollDamp: 4.5,
+    yawAuth: 1.5,
+    yawStab: 3.4,
+    bankYawCoupling: 0.2,
+    yawDamp: 3.6,
+    maxG: 7.5,
+    brakeMu: 0.58,
+    maxSafeDescentMps: 9.0,
+    assistSoftBankRad: 48 * DEG2RAD,
+    assistMaxBankRad: 64 * DEG2RAD,
+    assistSoftPitchRad: 26 * DEG2RAD,
+    assistMaxPitchRad: 40 * DEG2RAD,
+    assistAoaProtectDeg: 20,
+    assistAoaProtectSpanDeg: 5,
+    chaseDist: Math.hypot(3.8, 15.8),
+    chaseElev: Math.atan2(3.8, 15.8),
+    cockpitEye: [0, 0.82, -2.55],
+    cockpitBasePitch: -3.5 * DEG2RAD,
+    shadowRadius: 5.2,
+    windAudioRefKt: 420,
+    missileHardpoints: [
+      { offset: [-5.12, 0.0, 1.3], railDrop: false },
+      { offset: [5.12, 0.0, 1.3], railDrop: false },
+      { offset: [-3.2, -0.25, 1.1], railDrop: true },
+      { offset: [3.2, -0.25, 1.1], railDrop: true },
+    ],
+    turretMount: [0, 0.74, -0.25],
+    flareCapacity: 12,
+    flareDispensers: [
+      [-0.56, -0.28, 3.6],
+      [0.56, -0.28, 3.6],
+    ],
+  },
 ];
 
 export const DEFAULT_AIRCRAFT: AircraftDef = AIRCRAFT[0];
@@ -227,8 +324,17 @@ export const DEFAULT_AIRCRAFT: AircraftDef = AIRCRAFT[0];
 const AIRCRAFT_BY_ID: Record<AircraftId, AircraftDef> = {
   prop: AIRCRAFT[0],
   jet: AIRCRAFT[1],
+  vtol: AIRCRAFT[2],
 };
 
 export function getAircraftDef(id: AircraftId): AircraftDef {
   return AIRCRAFT_BY_ID[id];
+}
+
+export function isJetClass(id: AircraftId): boolean {
+  return id === 'jet' || id === 'vtol';
+}
+
+export function isArmedAircraft(id: AircraftId): boolean {
+  return AIRCRAFT_BY_ID[id].missileHardpoints.length > 0;
 }

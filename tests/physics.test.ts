@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { getAircraftDef, type AircraftId } from '../src/aircraft';
+import { getAircraftDef, isArmedAircraft, isJetClass, type AircraftId } from '../src/aircraft';
 import { createAmbientState } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
@@ -555,5 +555,75 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(farEnv.rainIntensity).toBe(0);
     expect(farEnv.fogBoost).toBe(1);
     expect(farWind.length()).toBe(0);
+  });
+
+  test('F-35B Lightning II performs vertical carrier liftoff, forward cruise, hover RCS control, and VTOL landings', () => {
+    const vtolDef = getAircraftDef('vtol');
+    expect(isJetClass('vtol')).toBe(true);
+    expect(isArmedAircraft('vtol')).toBe(true);
+    expect(vtolDef.defaultAirfieldId).toBe('CVN');
+
+    const carrier = createCarrierState();
+    const shipAf = carrierToAirfieldDef(carrier);
+    const vtol = createInitialState(shipAf, 'vtol');
+    vtol.position.y = CARRIER_DECK_Y + vtolDef.gearHeight;
+    vtol.velocity.copy(carrier.velocity);
+    vtol.onCarrier = true;
+    vtol.nozzleDeg = 90;
+
+    // Vertical liftoff from CVN-71 deck at 90° nozzle
+    stepSeconds(vtol, 3.5, () => neutralInput({ throttle: 0.9, nozzleTargetDeg: 90 }), { carrier });
+    expect(vtol.crashed).toBe(false);
+    expect(vtol.onGround).toBe(false);
+    expect(vtol.onCarrier).toBe(false);
+    expect(vtol.position.y).toBeGreaterThan(CARRIER_DECK_Y + vtolDef.gearHeight + 7);
+    expect(vtol.stalling).toBe(false);
+
+    // STOVL 45° carrier launch with stick rotation climbs smoothly off deck without stalling
+    const stovl = createInitialState(shipAf, 'vtol');
+    stovl.position.y = CARRIER_DECK_Y + vtolDef.gearHeight;
+    stovl.velocity.copy(carrier.velocity);
+    stovl.onCarrier = true;
+    stovl.nozzleDeg = 45;
+    stepSeconds(stovl, 8.0, () => neutralInput({ throttle: 0.95, pitch: 0.45, nozzleTargetDeg: 45 }), { carrier });
+    expect(stovl.crashed).toBe(false);
+    expect(stovl.onCarrier).toBe(false);
+    expect(stovl.position.y).toBeGreaterThan(CARRIER_DECK_Y + 25);
+
+    // Transition from airborne hover to 0° forward flight accelerates past 300 kt
+    const cruise = airborne(700, -20, 0, 1200, 'vtol');
+    cruise.nozzleDeg = 90;
+    stepSeconds(cruise, 14.0, () => neutralInput({ throttle: 1.0, pitch: 0.08, nozzleTargetDeg: 0 }), { carrier });
+    expect(cruise.crashed).toBe(false);
+    expect(cruise.nozzleDeg).toBeCloseTo(0, 1);
+    expect(cruise.airspeedKnots).toBeGreaterThan(300);
+
+    // Slow hover RCS control yields positive pitch rate even below stall speed
+    const hover = airborne(220, -2, 0, -400, 'vtol');
+    hover.nozzleDeg = 90;
+    stepSeconds(hover, 0.5, () => neutralInput({ pitch: 0.6, throttle: 0.68, nozzleTargetDeg: 90 }));
+    expect(hover.pitchDeg).toBeGreaterThan(2.5);
+
+    // Vertical VTOL TRAP landing on CVN-71 deck (no wire required)
+    const deckLand = createInitialState(shipAf, 'vtol');
+    carrierLocalToWorld(15, CARRIER_DECK_Y + vtolDef.gearHeight + 2.0, 0, carrier, deckLand.position);
+    deckLand.velocity.set(carrier.velocity.x, -1.6, carrier.velocity.z);
+    deckLand.onGround = false;
+    deckLand.onCarrier = false;
+    deckLand.nozzleDeg = 90;
+    stepSeconds(deckLand, 2.0, () => neutralInput({ throttle: 0.4, nozzleTargetDeg: 90 }), { carrier });
+    expect(deckLand.crashed).toBe(false);
+    expect(deckLand.onCarrier).toBe(true);
+    expect(deckLand.lastTouchdown?.grade).toBe('VTOL TRAP');
+    expect(deckLand.arrestingWire).toBeNull();
+
+    // Vertical VTOL OK landing on Valley runway
+    const rwyHover = airborne(VLY.elevation + vtolDef.gearHeight + 1.8, -1.5, VLY.cx, VLY.cz, 'vtol');
+    rwyHover.velocity.set(0, -1.2, -3);
+    rwyHover.nozzleDeg = 90;
+    stepSeconds(rwyHover, 2.0, () => neutralInput({ throttle: 0.62, nozzleTargetDeg: 90 }));
+    expect(rwyHover.crashed).toBe(false);
+    expect(rwyHover.onGround).toBe(true);
+    expect(rwyHover.lastTouchdown?.grade).toBe('VTOL OK');
   });
 });

@@ -1,4 +1,4 @@
-import { getAircraftDef } from './aircraft';
+import { getAircraftDef, isJetClass } from './aircraft';
 import type { EjectionState } from './ejection';
 import type { FirefightingState } from './firefighting';
 import { clamp } from './math';
@@ -455,15 +455,16 @@ export function createAudio(): AudioController {
             ? clamp(1 / (1 + eject.pilotPos.distanceTo(state.position) * 0.008), 0, 1)
             : 1;
 
-      if (state.aircraftId === 'jet') {
+      if (isJetClass(state.aircraftId)) {
         engineGain.gain.setTargetAtTime(0, now, 0.04);
 
         const dryNorm = clamp(throttle / acDef.afterburnerThreshold, 0, 1);
         const abNorm = state.afterburner
           ? clamp((throttle - acDef.afterburnerThreshold) / (1 - acDef.afterburnerThreshold), 0.1, 1)
           : 0;
+        const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp((state.nozzleDeg ?? 0) / 90, 0, 1) * 145 : 0;
 
-        const whineFreq = 360 + dryNorm * 760 + abNorm * 140;
+        const whineFreq = 360 + dryNorm * 760 + abNorm * 140 + liftFanBoost;
         jetWhineOsc1.frequency.setTargetAtTime(whineFreq, now, 0.18);
         jetWhineOsc2.frequency.setTargetAtTime(whineFreq * 1.505, now, 0.18);
         jetWhineFilter.frequency.setTargetAtTime(whineFreq * 1.2, now, 0.18);

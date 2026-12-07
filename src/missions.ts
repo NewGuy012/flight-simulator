@@ -1,7 +1,14 @@
 import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
 import type { AmbientState } from './ambient';
-import { CARRIER_DECK_Y, CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_ID,
+  carrierToAirfieldDef,
+  createCarrierState,
+  getRelativeDeckSpeedKt,
+  type CarrierState,
+} from './carrier';
 import type { FirefightingState } from './firefighting';
 import { computeBearingDeg, DEG2RAD, distPointToSegmentSq, M_TO_FEET, NM_TO_METERS } from './math';
 import { createInitialState, syncTelemetry, type FlightState } from './physics';
@@ -58,6 +65,7 @@ type MissionObjectiveDef =
 
 interface MissionSpawn {
   readonly airfieldId: string;
+  readonly initialNozzleDeg?: number;
   readonly airborne?: {
     readonly x: number;
     readonly y: number;
@@ -585,6 +593,56 @@ export const MISSIONS: readonly MissionDef[] = [
       },
     ],
   },
+
+  // --- STOVL Jump Jet (Lightning F-35B) Missions ---
+  {
+    id: 'vtol-carrier-stovl',
+    title: 'Carrier STOVL Patrol',
+    aircraftId: 'vtol',
+    summary: 'Launch from CVN-71 deck with vectoring nozzles, down 2 strait target drones, and hover-land back onto CVN-71.',
+    timeOfDay: 'day',
+    windIndex: 1,
+    spawn: { airfieldId: CARRIER_ID, initialNozzleDeg: 45 },
+    targetAirfieldId: CARRIER_ID,
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'drone',
+        count: 2,
+        label: 'Shoot Down 2 Target Drones',
+      },
+      {
+        kind: 'land',
+        airfieldIds: [CARRIER_ID],
+        maxSpeedKt: 22,
+        label: 'VTOL Land on CVN-71 Deck',
+      },
+    ],
+  },
+  {
+    id: 'vtol-ridge-insert',
+    title: 'Ridge VTOL Strike',
+    aircraftId: 'vtol',
+    summary: 'Scramble off CVN-71 at sunset, destroy 2 coastal ridge radar sites, and land vertically on Ridge Strip (RDG).',
+    timeOfDay: 'sunset',
+    windIndex: 0,
+    spawn: { airfieldId: CARRIER_ID, initialNozzleDeg: 45 },
+    targetAirfieldId: 'RDG',
+    steps: [
+      {
+        kind: 'kills',
+        targetKind: 'radar',
+        count: 2,
+        label: 'Destroy 2 Coastal Radars',
+      },
+      {
+        kind: 'land',
+        airfieldIds: ['RDG'],
+        maxSpeedKt: 20,
+        label: 'VTOL Land at Ridge Strip (RDG)',
+      },
+    ],
+  },
 ];
 
 export function getMissionById(id: string): MissionDef | null {
@@ -610,16 +668,31 @@ export function createMissionRuntime(mission: MissionDef): MissionRuntime {
   };
 }
 
-export function spawnMissionFlightState(mission: MissionDef): {
+export function spawnMissionFlightState(
+  mission: MissionDef,
+  carrier?: CarrierState,
+): {
   state: FlightState;
   initialThrottle: number;
   initialFlaps: number;
+  initialNozzleDeg: number;
   targetAirfield: AirfieldDef;
 } {
-  const spawnAf = AIRFIELDS.find((a) => a.id === mission.spawn.airfieldId) ?? AIRFIELDS[0];
-  const targetAirfield = AIRFIELDS.find((a) => a.id === mission.targetAirfieldId) ?? AIRFIELDS[0];
+  const carrierRef = carrier ?? createCarrierState();
+  const carrierAf = carrierToAirfieldDef(carrierRef);
+  const spawnAf =
+    mission.spawn.airfieldId === CARRIER_ID
+      ? carrierAf
+      : (AIRFIELDS.find((a) => a.id === mission.spawn.airfieldId) ?? AIRFIELDS[0]);
+  const targetAirfield =
+    mission.targetAirfieldId === CARRIER_ID
+      ? carrierAf
+      : (AIRFIELDS.find((a) => a.id === mission.targetAirfieldId) ?? AIRFIELDS[0]);
   const ac = getAircraftDef(mission.aircraftId);
   const state = createInitialState(spawnAf, ac);
+  const initialNozzleDeg =
+    mission.spawn.initialNozzleDeg ?? (ac.vtolMaxNozzleDeg > 0 && !mission.spawn.airborne ? 45 : 0);
+  state.nozzleDeg = initialNozzleDeg;
 
   const air = mission.spawn.airborne;
   if (air) {
@@ -629,6 +702,7 @@ export function spawnMissionFlightState(mission: MissionDef): {
     state.velocity.set(Math.sin(hRad) * air.speedMps, 0, -Math.cos(hRad) * air.speedMps);
     state.angularVel.set(0, 0, 0);
     state.onGround = false;
+    state.onCarrier = false;
     state.throttle = air.throttle;
     state.flaps = air.flaps ?? 0;
     state.afterburner = ac.afterburnerThrust > 0 && air.throttle > ac.afterburnerThreshold;
@@ -637,14 +711,23 @@ export function spawnMissionFlightState(mission: MissionDef): {
       state,
       initialThrottle: air.throttle,
       initialFlaps: air.flaps ?? 0,
+      initialNozzleDeg,
       targetAirfield,
     };
+  }
+
+  if (mission.spawn.airfieldId === CARRIER_ID) {
+    state.position.y = CARRIER_DECK_Y + ac.gearHeight;
+    state.velocity.copy(carrierRef.velocity);
+    state.onCarrier = true;
+    syncTelemetry(state, undefined, carrierRef);
   }
 
   return {
     state,
     initialThrottle: 0,
     initialFlaps: 0,
+    initialNozzleDeg,
     targetAirfield,
   };
 }

@@ -80,6 +80,7 @@
           <span id="hud-assist" class="pill active">ASSIST</span>
           <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
           <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
+          <button type="button" id="hud-nozzle" class="hud-btn compact muted" title="F-35B STOVL Nozzle Preset (9 or ; / ')" hidden>NOZ 0°</button>
           <button type="button" id="hud-water" class="hud-btn compact muted" title="C172 Water Bomber: Toggle / Drop Water (Space or 8)">FIRE OPS</button>
           <button type="button" id="hud-ghost" class="hud-btn compact on" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
           <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)">M-CAM</button>
@@ -158,6 +159,10 @@
               <div class="mission-col-title jet">VIPER F-16 · JET FIGHTER</div>
               <div id="hud-missions-jet" class="mission-col"></div>
             </div>
+            <div class="mission-col">
+              <div class="mission-col-title vtol">LIGHTNING F-35B · VTOL CARRIER</div>
+              <div id="hud-missions-vtol" class="mission-col"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -179,10 +184,11 @@
         <div class="help-row">
           <div class="help-group">
             <span class="help-cat">AIRCRAFT</span>
-            <span class="help-item"><kbd>J</kbd> Jet/Prop</span>
+            <span class="help-item"><kbd>J</kbd> Aircraft</span>
             <span class="help-item"><kbd>F</kbd> Flaps</span>
             <span class="help-item"><kbd>B</kbd> Brake/Airbrk</span>
             <span class="help-item"><kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim</span>
+            <span class="help-item"><kbd>;</kbd>/<kbd>'</kbd>/<kbd>9</kbd> Nozzle</span>
             <span class="help-item"><kbd>L</kbd> Assist</span>
             <span class="help-item"><kbd>Y</kbd> Smoke</span>
             <span class="help-item"><kbd>8</kbd> Water/Drop</span>

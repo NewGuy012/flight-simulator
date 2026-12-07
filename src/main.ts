@@ -1,5 +1,5 @@
 import { Vector3, Quaternion } from 'three';
-import { AIRCRAFT } from './aircraft';
+import { AIRCRAFT, isArmedAircraft } from './aircraft';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
 import {
@@ -268,7 +268,7 @@ function main(): void {
     }
   }
 
-  function resetSimulationSubsystems(throttle = 0, flaps = 0): void {
+  function resetSimulationSubsystems(throttle = 0, flaps = 0, nozzleTargetDeg = 0): void {
     resetWeapons(weapons, state.aircraftId);
     syncCarrierTarget(weapons, carrier);
     resetAmbient(ambient);
@@ -288,7 +288,7 @@ function main(): void {
     pendingEjectionEvents.length = 0;
     pendingFireEvents.length = 0;
     pendingStormEvents.length = 0;
-    controller.reset({ throttle, flaps });
+    controller.reset({ throttle, flaps, nozzleTargetDeg });
     audio.reset();
     world.resetEffects();
     world.resetCameraLook(true);
@@ -309,21 +309,21 @@ function main(): void {
     timeIdx = foundTod >= 0 ? foundTod : 0;
     windIdx = Math.max(0, Math.min(WEATHER_PRESETS.length - 1, m.windIndex));
 
-    const spawned = spawnMissionFlightState(m);
+    resetCarrier(carrier);
+    const spawned = spawnMissionFlightState(m, carrier);
     state = spawned.state;
     const foundAf = AIRFIELDS.findIndex((a) => a.id === spawned.targetAirfield.id);
     airfieldIdx =
       m.targetAirfieldId === CARRIER_ID ? AIRFIELDS.length : foundAf >= 0 ? foundAf : 0;
 
     ambient.enabled = true;
-    resetCarrier(carrier);
     const isFireMission = Boolean(m.fireIds || m.initialWaterLoadFrac !== undefined);
     resetFirefighting(firefighting, {
       active: isFireMission,
       initialLoadFrac: m.initialWaterLoadFrac ?? 0,
       fireIds: m.fireIds,
     });
-    resetSimulationSubsystems(spawned.initialThrottle, spawned.initialFlaps);
+    resetSimulationSubsystems(spawned.initialThrottle, spawned.initialFlaps, spawned.initialNozzleDeg);
     activeMission = createMissionRuntime(m);
     hud.setMissionModalOpen(false, m.id, missionRecords);
   }
@@ -348,15 +348,17 @@ function main(): void {
       active: ac.id === 'prop' && firefighting.active,
       initialLoadFrac: ac.id === 'prop' && firefighting.active ? 1 : 0,
     });
+    const carrierDeckNozzle = ac.vtolMaxNozzleDeg > 0 && airfieldIdx >= AIRFIELDS.length ? 45 : 0;
     if (airfieldIdx >= AIRFIELDS.length) {
       state = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), ac);
       state.position.y = CARRIER_DECK_Y + ac.gearHeight;
       state.velocity.copy(carrier.velocity);
       state.onCarrier = true;
+      state.nozzleDeg = carrierDeckNozzle;
     } else {
       state = createInitialState(AIRFIELDS[airfieldIdx], ac);
     }
-    resetSimulationSubsystems();
+    resetSimulationSubsystems(0, 0, carrierDeckNozzle);
   }
 
   function exitReplay(snapCamera: boolean): void {
@@ -373,6 +375,12 @@ function main(): void {
   function cycleAircraft(): void {
     activeMission = null;
     aircraftIdx = (aircraftIdx + 1) % AIRCRAFT.length;
+    const nextAc = AIRCRAFT[aircraftIdx];
+    if (nextAc.defaultAirfieldId === CARRIER_ID) {
+      airfieldIdx = AIRFIELDS.length;
+    } else if (nextAc.id === 'prop' && airfieldIdx >= AIRFIELDS.length) {
+      airfieldIdx = 0;
+    }
     resetFlight();
   }
 
@@ -504,6 +512,10 @@ function main(): void {
     audio.unlock();
     toggleOrTriggerWaterOps();
   });
+  bindHudButton('hud-nozzle', () => {
+    if (paused || replay.active || state.crashed || state.pilotless) return;
+    controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
+  });
   bindHudButton('hud-ghost', () => {
     ghostEnabled = !ghostEnabled;
   });
@@ -522,7 +534,7 @@ function main(): void {
     triggerDeployFlares();
   });
   bindHudButton('hud-target-mode', (e) => {
-    if (state.aircraftId !== 'jet' || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+    if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
     if (e.shiftKey) {
       clearTargetDesignation(weapons);
     } else {
@@ -530,7 +542,7 @@ function main(): void {
     }
   });
   bindHudButton('hud-turret-mode', () => {
-    if (state.aircraftId !== 'jet' || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+    if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
     toggleTurretMode(weapons);
   });
   bindHudButton('hud-minimap-orient', () => {
@@ -614,12 +626,17 @@ function main(): void {
         case 'Digit8':
           toggleOrTriggerWaterOps();
           break;
+        case 'Digit9':
+          if (!paused && !replay.active && !state.crashed && !state.pilotless) {
+            controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
+          }
+          break;
         case 'Digit5':
         case 'Period':
           triggerDeployFlares();
           break;
         case 'Tab':
-          if (state.aircraftId === 'jet' && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
+          if (isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -630,7 +647,7 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (state.aircraftId === 'jet' && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
+          if (isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
             rearmWeapons(weapons, state.aircraftId);
           }
           break;

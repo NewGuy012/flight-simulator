@@ -1,4 +1,4 @@
-import { getAircraftDef } from './aircraft';
+import { getAircraftDef, isJetClass, type AircraftId } from './aircraft';
 import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
@@ -175,6 +175,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const trafficBtnEl = getEl('hud-traffic');
   const smokeBtnEl = getEl('hud-smoke');
   const waterBtnEl = getEl('hud-water');
+  const nozzleBtnEl = getEl('hud-nozzle');
   const ghostBtnEl = getEl('hud-ghost');
   const mcamBtnEl = getEl('hud-mcam');
   const ejectBtnEl = getEl('hud-eject');
@@ -210,6 +211,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const missionModalEl = getEl('hud-mission-modal');
   const missionsPropEl = getEl('hud-missions-prop');
   const missionsJetEl = getEl('hud-missions-jet');
+  const missionsVtolEl = getEl('hud-missions-vtol');
   const pipperEl = getEl<SVGGElement>('hud-pipper');
   const locGroupEl = getEl<SVGGElement>('hud-loc-group');
   const locNeedleEl = getEl<SVGPolygonElement>('hud-loc-needle');
@@ -250,7 +252,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     activeMissionId: string | null,
     records: Readonly<Record<string, number>>,
   ): void {
-    const populate = (container: Element, aircraftId: 'prop' | 'jet') => {
+    const populate = (container: Element, aircraftId: AircraftId) => {
       const fragment = document.createDocumentFragment();
       for (const m of MISSIONS) {
         if (m.aircraftId !== aircraftId) continue;
@@ -273,7 +275,11 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         }
 
         const windName = WEATHER_PRESETS[m.windIndex]?.label ?? 'CALM';
-        const startType = m.spawn.airborne ? 'AIRBORNE' : 'RUNWAY';
+        const startType = m.spawn.airborne
+          ? 'AIRBORNE'
+          : m.spawn.airfieldId === 'CVN'
+            ? 'CARRIER'
+            : 'RUNWAY';
         btn.append(
           top,
           makeDiv('mission-item-desc', m.summary),
@@ -289,6 +295,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     };
     populate(missionsPropEl, 'prop');
     populate(missionsJetEl, 'jet');
+    populate(missionsVtolEl, 'vtol');
   }
 
   return {
@@ -324,7 +331,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       } = view;
       const nowMs = view.nowMs ?? performance.now();
       const acDef = getAircraftDef(state.aircraftId);
-      const isJet = state.aircraftId === 'jet';
+      const isJet = isJetClass(state.aircraftId);
 
       aircraftEl.textContent = acDef.hudLabel;
       aircraftEl.classList.toggle('jet', isJet);
@@ -366,6 +373,13 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       waterBtnEl.hidden = state.aircraftId !== 'prop' || pilotOut;
+      nozzleBtnEl.hidden = acDef.vtolMaxNozzleDeg <= 0 || pilotOut;
+      if (!nozzleBtnEl.hidden) {
+        const nozDeg = Math.round(state.nozzleDeg ?? 0);
+        nozzleBtnEl.textContent = `NOZ ${nozDeg}°`;
+        nozzleBtnEl.className =
+          nozDeg >= 75 ? 'hud-btn compact jet' : nozDeg >= 30 ? 'hud-btn compact on' : 'hud-btn compact muted';
+      }
       if (!waterBtnEl.hidden) {
         if (!firefighting?.active) {
           waterBtnEl.textContent = 'FIRE OPS';

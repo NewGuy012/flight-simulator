@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Quaternion, Vector3 } from 'three';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState, stepCarrier } from '../src/carrier';
+import { getAircraftDef, isArmedAircraft } from '../src/aircraft';
 import {
   armOrTriggerEject,
   createEjectionState,
@@ -594,5 +595,25 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     resetStormCell(storm, false);
     expect(storm.pendingThunders.length).toBe(0);
     expect(storm.active).toBe(false);
+  });
+
+  test('F-35B STOVL missions spawn on CVN-71 deck with vectoring nozzle and armed loadout', () => {
+    const carrier = createCarrierState();
+    const msn = getMissionById('vtol-carrier-stovl')!;
+    expect(msn.aircraftId).toBe('vtol');
+
+    const spawned = spawnMissionFlightState(msn, carrier);
+    expect(spawned.state.aircraftId).toBe('vtol');
+    expect(spawned.state.onCarrier).toBe(true);
+    expect(spawned.state.position.y).toBeCloseTo(CARRIER_DECK_Y + getAircraftDef('vtol').gearHeight, 2);
+    expect(spawned.initialNozzleDeg).toBe(45);
+    expect(spawned.state.nozzleDeg).toBe(45);
+    expect(spawned.targetAirfield.id).toBe(CARRIER_ID);
+
+    expect(isArmedAircraft('vtol')).toBe(true);
+    const wpn = createWeaponState('vtol');
+    expect(wpn.maxAmmo).toBeGreaterThan(0);
+    expect(wpn.maxFlares).toBeGreaterThan(0);
+    expect(getAircraftDef('vtol').turretMount).not.toBeNull();
   });
 });

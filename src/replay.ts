@@ -16,6 +16,7 @@ interface ReplayFrame {
   quaternion: Quaternion;
   throttle: number;
   flaps: number;
+  nozzleDeg: number;
   afterburner: boolean;
   airbrake: boolean;
   onGround: boolean;
@@ -54,6 +55,7 @@ function createEmptyFrame(): ReplayFrame {
     quaternion: new Quaternion(),
     throttle: 0,
     flaps: 0,
+    nozzleDeg: 0,
     afterburner: false,
     airbrake: false,
     onGround: true,
@@ -125,6 +127,7 @@ export function recordReplayFrame(
   slot.quaternion.copy(state.quaternion);
   slot.throttle = state.throttle;
   slot.flaps = state.flaps;
+  slot.nozzleDeg = state.nozzleDeg ?? 0;
   slot.afterburner = state.afterburner;
   slot.airbrake = state.airbrake;
   slot.onGround = state.onGround;
@@ -242,6 +245,7 @@ export function sampleReplayState(
   outState.quaternion.slerpQuaternions(a.quaternion, b.quaternion, alpha);
   outState.throttle = lerp(a.throttle, b.throttle, alpha);
   outState.flaps = lerp(a.flaps, b.flaps, alpha);
+  outState.nozzleDeg = lerp(a.nozzleDeg, b.nozzleDeg, alpha);
   outState.afterburner = alpha < 0.5 ? a.afterburner : b.afterburner;
   outState.airbrake = alpha < 0.5 ? a.airbrake : b.airbrake;
   outState.onGround = alpha < 0.5 ? a.onGround : b.onGround;

@@ -37,8 +37,10 @@ export interface FlightController {
   getControlMode(): ControlMode;
   toggleAssist(): boolean;
   toggleFlaps(): void;
+  adjustNozzle(deltaDeg: number, maxDeg?: number): number;
+  cycleNozzlePreset(maxDeg?: number): number;
   resetTrim(): void;
-  reset(opts?: { throttle?: number; flaps?: number }): void;
+  reset(opts?: { throttle?: number; flaps?: number; nozzleTargetDeg?: number }): void;
   step(state: FlightState, keys: ReadonlySet<string>, dt: number, pad?: GamepadInput): void;
 }
 
@@ -97,6 +99,7 @@ export function createFlightController(): FlightController {
     flaps: 0,
     brake: false,
     trim: 0,
+    nozzleTargetDeg: 0,
   };
 
   let assistEnabled = true;
@@ -106,6 +109,7 @@ export function createFlightController(): FlightController {
   let kbYaw = 0;
   let targetFlaps = 0;
   let targetPitchRad = 0;
+  let nozzleTargetDeg = 0;
   let pitchHold: 'off' | 'settling' | 'active' = 'off';
 
   function clampAssistPitch(rad: number, aircraft: AircraftDef): number {
@@ -185,8 +189,9 @@ export function createFlightController(): FlightController {
     const turnLiftComp = 0.24 * (1 - Math.cos(rollRad));
     let holdCmd = clamp(2.8 * pitchErr * bankGain + turnLiftComp - 0.72 * state.angularVel.x, -0.65, 0.65);
 
-    // AoA protection yields pitch hold near stall
-    if (state.aoaDeg > aircraft.assistAoaProtectDeg) {
+    // AoA protection yields pitch hold near stall (suppressed during VTOL hover)
+    const inVtolHover = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 35;
+    if (!inVtolHover && state.aoaDeg > aircraft.assistAoaProtectDeg) {
       holdCmd = Math.min(
         holdCmd,
         -0.35 * ((state.aoaDeg - aircraft.assistAoaProtectDeg) / aircraft.assistAoaProtectSpanDeg),
@@ -214,6 +219,26 @@ export function createFlightController(): FlightController {
       targetFlaps = targetFlaps > 0.5 ? 0 : 1;
     },
 
+    adjustNozzle(deltaDeg: number, maxDeg = 90): number {
+      nozzleTargetDeg = clamp(nozzleTargetDeg + deltaDeg, 0, maxDeg);
+      input.nozzleTargetDeg = nozzleTargetDeg;
+      return nozzleTargetDeg;
+    },
+
+    cycleNozzlePreset(maxDeg = 90): number {
+      if (maxDeg <= 0) {
+        nozzleTargetDeg = 0;
+      } else if (nozzleTargetDeg < 22) {
+        nozzleTargetDeg = Math.min(45, maxDeg);
+      } else if (nozzleTargetDeg < 68) {
+        nozzleTargetDeg = maxDeg;
+      } else {
+        nozzleTargetDeg = 0;
+      }
+      input.nozzleTargetDeg = nozzleTargetDeg;
+      return nozzleTargetDeg;
+    },
+
     resetTrim(): void {
       input.trim = 0;
       if (assistEnabled) {
@@ -222,9 +247,10 @@ export function createFlightController(): FlightController {
       }
     },
 
-    reset(opts?: { throttle?: number; flaps?: number }): void {
+    reset(opts?: { throttle?: number; flaps?: number; nozzleTargetDeg?: number }): void {
       const initThr = clamp(opts?.throttle ?? 0, 0, 1);
       const initFlaps = clamp(opts?.flaps ?? 0, 0, 1);
+      const initNoz = clamp(opts?.nozzleTargetDeg ?? 0, 0, 90);
       input.pitch = 0;
       input.roll = 0;
       input.yaw = 0;
@@ -232,11 +258,13 @@ export function createFlightController(): FlightController {
       input.flaps = initFlaps;
       input.trim = 0;
       input.brake = false;
+      input.nozzleTargetDeg = initNoz;
       kbPitch = 0;
       kbRoll = 0;
       kbYaw = 0;
       targetFlaps = initFlaps;
       targetPitchRad = 0;
+      nozzleTargetDeg = initNoz;
       activeSource = 'keyboard';
       pitchHold = 'off';
     },
@@ -260,6 +288,15 @@ export function createFlightController(): FlightController {
         0,
         1,
       );
+
+      const aircraft = getAircraftDef(state.aircraftId);
+      const nozDir = (keys.has('Semicolon') ? 1 : 0) - (keys.has('Quote') ? 1 : 0);
+      if (aircraft.vtolMaxNozzleDeg > 0) {
+        nozzleTargetDeg = clamp(nozzleTargetDeg + nozDir * 38 * dt, 0, aircraft.vtolMaxNozzleDeg);
+      } else {
+        nozzleTargetDeg = 0;
+      }
+      input.nozzleTargetDeg = nozzleTargetDeg;
 
       input.trim = clamp((input.trim ?? 0) + trimDir * 0.35 * dt, -1, 1);
       input.flaps = moveToward(input.flaps, targetFlaps, 1.5 * dt);
@@ -302,7 +339,6 @@ export function createFlightController(): FlightController {
         return;
       }
 
-      const aircraft = getAircraftDef(state.aircraftId);
       input.roll = computeAssistRoll(rollOut, kbRollTarget, state, aircraft);
       input.pitch = computeAssistPitch(pitchOut, kbPitchTarget, trimDir, state, aircraft, dt);
       input.yaw = yawOut;
