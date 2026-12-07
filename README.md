@@ -18,6 +18,9 @@
 
 ## Quick Start
 
+> [!NOTE]
+> Local only for now — clone and run it locally via Bun to fly in your browser.
+
 ```bash
 bun install
 bun run dev
