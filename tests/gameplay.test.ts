@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { Quaternion, Vector3 } from 'three';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
-import { CARRIER_DECK_Y, CARRIER_ID, createCarrierState, stepCarrier } from '../src/carrier';
+import {
+  CARRIER_DECK_Y,
+  CARRIER_ID,
+  createCarrierState,
+  damageCarrier,
+  getCarrierLocalCoords,
+  stepCarrier,
+} from '../src/carrier';
 import { getAircraftDef, isArmedAircraft } from '../src/aircraft';
 import {
   armOrTriggerEject,
@@ -97,13 +104,26 @@ describe('missions', () => {
     expect(MISSIONS.filter((m) => m.aircraftId === 'prop').length).toBeGreaterThanOrEqual(3);
     expect(MISSIONS.filter((m) => m.aircraftId === 'jet').length).toBeGreaterThanOrEqual(3);
 
+    const carrier = createCarrierState();
     for (const m of MISSIONS) {
-      const { state } = spawnMissionFlightState(m);
-      const groundY = Math.max(0, getTerrainHeight(state.position.x, state.position.z));
-      expect(state.position.y).toBeGreaterThanOrEqual(groundY + 1.0);
+      const spawned = spawnMissionFlightState(m, carrier);
+      const groundY = Math.max(0, getTerrainHeight(spawned.state.position.x, spawned.state.position.z));
+      expect(spawned.state.position.y).toBeGreaterThanOrEqual(groundY + 1.0);
       if (m.spawn.airborne) {
-        expect(state.onGround).toBe(false);
-        expect(state.aglFeet).toBeGreaterThan(100);
+        expect(spawned.state.onGround).toBe(false);
+        expect(spawned.state.aglFeet).toBeGreaterThan(100);
+      }
+      if (m.id === 'vtol-carrier-stovl') {
+        expect(spawned.state.onCarrier).toBe(true);
+        expect(spawned.state.position.y).toBeCloseTo(CARRIER_DECK_Y + getAircraftDef('vtol').gearHeight, 2);
+        expect(spawned.initialNozzleDeg).toBe(45);
+        expect(spawned.state.nozzleDeg).toBe(45);
+        expect(spawned.targetAirfield.id).toBe(CARRIER_ID);
+        expect(isArmedAircraft('vtol')).toBe(true);
+        const wpn = createWeaponState('vtol');
+        expect(wpn.maxAmmo).toBeGreaterThan(0);
+        expect(wpn.maxFlares).toBeGreaterThan(0);
+        expect(getAircraftDef('vtol').turretMount).not.toBeNull();
       }
       for (const step of m.steps) {
         if (step.kind === 'gate') {
@@ -242,15 +262,19 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
   test('ambient traffic & flocks orbit safely, bank, strobe, scatter, and compute formation TCAS', () => {
     const ambient = createAmbientState();
     const player = createInitialState(VLY, 'prop');
+    let minTrafficClear = Infinity;
+    let minBirdClear = Infinity;
     for (let i = 0; i < 140; i++) {
       stepAmbient(ambient, player, 1.5);
       for (const t of ambient.traffic) {
-        expect(t.position.y).toBeGreaterThan(Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 75);
+        minTrafficClear = Math.min(minTrafficClear, t.position.y - Math.max(0, getTerrainHeight(t.position.x, t.position.z)));
       }
       for (const b of ambient.flocks[0].birds) {
-        expect(b.position.y).toBeGreaterThanOrEqual(Math.max(0, getTerrainHeight(b.position.x, b.position.z)) + 13);
+        minBirdClear = Math.min(minBirdClear, b.position.y - Math.max(0, getTerrainHeight(b.position.x, b.position.z)));
       }
     }
+    expect(minTrafficClear).toBeGreaterThan(75);
+    expect(minBirdClear).toBeGreaterThanOrEqual(13);
     expect(findRunwayAt(ambient.flocks[0].center.x, ambient.flocks[0].center.z)).toBeNull();
 
     // Bank & strobe pulse
@@ -440,6 +464,22 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     stepEjection(eject, deckJet, new Set(), 0.5, { carrier }, events);
     expect(eject.pilotPos.distanceTo(pBefore)).toBeGreaterThan(0.5);
 
+    // Offset deck-landed pilot rotates & translates rigidly with CVN-71 until carrier sinks
+    eject.pilotPos.x += Math.sin(carrier.headingRad) * 60;
+    eject.pilotPos.z -= Math.cos(carrier.headingRad) * 60;
+    const localStart = getCarrierLocalCoords(eject.pilotPos.x, eject.pilotPos.z, carrier);
+    for (let i = 0; i < 15; i++) {
+      stepCarrier(carrier, 0.1);
+      stepEjection(eject, deckJet, new Set(), 0.1, { carrier }, events);
+    }
+    const localEnd = getCarrierLocalCoords(eject.pilotPos.x, eject.pilotPos.z, carrier);
+    expect(localEnd.along).toBeCloseTo(localStart.along, 1);
+    expect(localEnd.lateral).toBeCloseTo(localStart.lateral, 1);
+    damageCarrier(carrier, 3);
+    stepEjection(eject, deckJet, new Set(), 0.05, { carrier }, events);
+    expect(eject.onCarrier).toBe(false);
+    expect(eject.landedSurface).toBe('water');
+
     const tracker = createStuntTracker();
     const stuntEvents: StuntEvent[] = [];
     recordChuteLandingStunt(tracker, 'carrier', stuntEvents);
@@ -481,10 +521,16 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const aheadDelta = computeGhostSplitSec(track, samplePos, track.samples[10].t - 0.8);
     expect(aheadDelta).toBeCloseTo(-0.8, 1);
 
-    // Storage validation rejects corrupted or forged entries
+    // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
+    const badMonotonic = { ...track, samples: [{ ...track.samples[0], t: 2 }, { ...track.samples[1], t: 1 }] };
+    const badQuat = { ...track, samples: [{ ...track.samples[0], qx: 0, qy: 0, qz: 0, qw: 0 }] };
+    const badBounds = { ...track, samples: [{ ...track.samples[0], x: 2e6 }] };
     const badJson = JSON.stringify({
       __proto__: { evil: true },
       'non-existent-mission': track,
+      'jet-bay-intercept': badMonotonic,
+      'jet-mach-canyon': badQuat,
+      'vtol-carrier-stovl': badBounds,
       'prop-island-hop': track,
     });
     const parsed = parseMissionGhostsJson(badJson);
@@ -615,26 +661,6 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(storm.active).toBe(false);
   });
 
-  test('F-35B STOVL missions spawn on CVN-71 deck with vectoring nozzle and armed loadout', () => {
-    const carrier = createCarrierState();
-    const msn = getMissionById('vtol-carrier-stovl')!;
-    expect(msn.aircraftId).toBe('vtol');
-
-    const spawned = spawnMissionFlightState(msn, carrier);
-    expect(spawned.state.aircraftId).toBe('vtol');
-    expect(spawned.state.onCarrier).toBe(true);
-    expect(spawned.state.position.y).toBeCloseTo(CARRIER_DECK_Y + getAircraftDef('vtol').gearHeight, 2);
-    expect(spawned.initialNozzleDeg).toBe(45);
-    expect(spawned.state.nozzleDeg).toBe(45);
-    expect(spawned.targetAirfield.id).toBe(CARRIER_ID);
-
-    expect(isArmedAircraft('vtol')).toBe(true);
-    const wpn = createWeaponState('vtol');
-    expect(wpn.maxAmmo).toBeGreaterThan(0);
-    expect(wpn.maxFlares).toBeGreaterThan(0);
-    expect(getAircraftDef('vtol').turretMount).not.toBeNull();
-  });
-
   test('emergency drills handle fire bottle checklists, seizure escalation, bird strikes, and emergency missions', () => {
     const fs = createFailureState();
     const events: FailureEvent[] = [];
@@ -738,13 +764,20 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const carrier = createCarrierState();
 
     // Tanker racetrack orbit stays well clear of terrain across full circuit
+    const jetStub = createInitialState(VLY, 'jet');
+    const wpnStub = createWeaponState('jet');
+    let allAtTankerAlt = true;
+    let minTankerClearance = Infinity;
     for (let i = 0; i < 160; i++) {
-      stepRefuel(refuel, createInitialState(VLY, 'jet'), createWeaponState('jet'), 1.0);
-      expect(refuel.tanker.position.y).toBe(TANKER_ALT_M);
-      expect(refuel.tanker.position.y).toBeGreaterThan(
-        Math.max(0, getTerrainHeight(refuel.tanker.position.x, refuel.tanker.position.z)) + 900,
+      stepRefuel(refuel, jetStub, wpnStub, 1.0);
+      if (refuel.tanker.position.y !== TANKER_ALT_M) allAtTankerAlt = false;
+      minTankerClearance = Math.min(
+        minTankerClearance,
+        refuel.tanker.position.y - Math.max(0, getTerrainHeight(refuel.tanker.position.x, refuel.tanker.position.z)),
       );
     }
+    expect(allAtTankerAlt).toBe(true);
+    expect(minTankerClearance).toBeGreaterThan(900);
 
     // 1. Ground service requires stopping on runway/carrier; midair manual service is refused
     resetRefuel(refuel);

@@ -30,6 +30,7 @@ import {
   toggleTurretMode,
   TURRET_MAX_RANGE_M,
   type WeaponEvent,
+  type WeaponSystemState,
 } from '../src/weapons';
 
 const DT = 1 / 120;
@@ -43,8 +44,26 @@ function airborneJet(x = 0, y = 800, z = 0, vz = -240) {
   return state;
 }
 
+function disableTargets(weapons: WeaponSystemState, ...keepIds: string[]): void {
+  const keep = new Set(keepIds);
+  for (const t of weapons.targets) {
+    const alive = keep.has(t.id);
+    t.alive = alive;
+    t.respawnTimer = alive ? 0 : 999;
+  }
+}
+
+function expectMissileImpact(weapons: WeaponSystemState, jet: ReturnType<typeof airborneJet>, expectedKind: 'ground' | 'water'): void {
+  fireMissile(weapons, jet);
+  let hit: WeaponEvent | undefined;
+  for (let i = 0; i < Math.round(4 / DT) && !hit; i++) {
+    hit = stepWeapons(weapons, jet, DT).find((e) => e.type === 'impact');
+  }
+  expect(hit?.type === 'impact' && hit.kind).toBe(expectedKind);
+}
+
 describe('F-16 weapons & missile system', () => {
-  test('prop ignores fire requests; F-16 cycles rails, enforces active cap, and supports finite rearm', () => {
+  test('prop ignores fire requests; F-16/F-35B default finite ammo, cycle rails, enforce cap, and rearm', () => {
     const prop = createInitialState(VLY, 'prop');
     const propWeapons = createWeaponState('prop');
     expect(propWeapons.maxAmmo).toBe(0);
@@ -54,7 +73,7 @@ describe('F-16 weapons & missile system', () => {
     jet.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 0.7);
     jet.velocity.set(0, 180, -180);
     const unlimited = createWeaponState('jet', true);
-    for (const t of unlimited.targets) t.alive = false;
+    disableTargets(unlimited);
     const events: WeaponEvent[] = [];
     const first = fireMissile(unlimited, jet, events);
     expect(first?.stationIndex).toBe(0);
@@ -71,11 +90,15 @@ describe('F-16 weapons & missile system', () => {
     }
     expect(unlimited.missiles.length).toBe(MAX_ACTIVE_MISSILES);
 
-    // Once earliest missile reaches max age (18s), a new slot opens
     stepWeapons(unlimited, jet, MISSILE_COOLDOWN_SEC + 0.02);
     expect(fireMissile(unlimited, jet, events)).not.toBeNull();
 
-    const finite = createWeaponState('jet', false);
+    const finite = createWeaponState('jet');
+    expect(finite.unlimitedAmmo).toBe(false);
+    expect([finite.maxAmmo, finite.maxGunAmmo]).toEqual([6, 180]);
+    const vtolWeapons = createWeaponState('vtol');
+    expect([vtolWeapons.maxAmmo, vtolWeapons.maxGunAmmo]).toEqual([4, 150]);
+
     for (let station = 0; station < 6; station++) {
       if (station > 0) stepWeapons(finite, jet, MISSILE_COOLDOWN_SEC + 0.02);
       const m = fireMissile(finite, jet);
@@ -97,34 +120,38 @@ describe('F-16 weapons & missile system', () => {
     const barges = weapons.targets.filter((t) => t.kind === 'barge');
     const frigates = weapons.targets.filter((t) => t.kind === 'frigate');
     const radars = weapons.targets.filter((t) => t.kind === 'radar');
-    expect(drones.length).toBe(12);
-    expect(bandits.length).toBe(6);
-    expect(barges.length).toBe(10);
-    expect(frigates.length).toBe(6);
-    expect(radars.length).toBe(6);
+    expect([drones.length, bandits.length, barges.length, frigates.length, radars.length]).toEqual([12, 6, 10, 6, 6]);
 
+    let minAirClearance = Infinity;
     for (const a of [...drones, ...bandits]) {
       for (let i = 0; i < 32; i++) {
         const p = (i / 32) * Math.PI * 2;
         const x = a.centerX + a.radiusX * Math.cos(p);
         const z = a.centerZ + a.radiusZ * (a.trackType === 'figure8' ? Math.sin(2 * p) : Math.sin(p));
-        expect(a.baseY - a.altAmp).toBeGreaterThan(Math.max(0, getTerrainHeight(x, z)) + 150);
+        minAirClearance = Math.min(minAirClearance, a.baseY - a.altAmp - Math.max(0, getTerrainHeight(x, z)));
       }
     }
+    expect(minAirClearance).toBeGreaterThan(150);
+
+    let maxShipTerrain = -Infinity;
     for (const s of [...barges, ...frigates]) {
       for (let i = 0; i < 32; i++) {
         const p = (i / 32) * Math.PI * 2;
-        expect(getTerrainHeight(s.centerX + s.radiusX * Math.cos(p), s.centerZ + s.radiusZ * Math.sin(p))).toBeLessThan(-1);
+        maxShipTerrain = Math.max(
+          maxShipTerrain,
+          getTerrainHeight(s.centerX + s.radiusX * Math.cos(p), s.centerZ + s.radiusZ * Math.sin(p)),
+        );
       }
     }
+    expect(maxShipTerrain).toBeLessThan(-1);
+
     for (const r of radars) {
       expect(getTerrainHeight(r.centerX, r.centerZ)).toBeGreaterThanOrEqual(20);
       expect(findRunwayAt(r.centerX, r.centerZ)).toBeNull();
     }
 
-    // Rocket burn & coast drag
     const highJet = airborneJet(0, 3000, 0, -250);
-    for (const t of weapons.targets) t.alive = false;
+    disableTargets(weapons);
     const m = fireMissile(weapons, highJet)!;
     for (let i = 0; i < Math.round(4.5 / DT); i++) stepWeapons(weapons, highJet, DT);
     const burnoutSpeed = m.velocity.length();
@@ -132,28 +159,17 @@ describe('F-16 weapons & missile system', () => {
     for (let i = 0; i < Math.round(2.5 / DT); i++) stepWeapons(weapons, highJet, DT);
     expect(m.velocity.length()).toBeLessThan(burnoutSpeed - 40);
 
-    // Ground & water impact events + reset
     resetWeapons(weapons, 'jet');
-    for (const t of weapons.targets) t.alive = false;
+    disableTargets(weapons);
     const overLand = airborneJet(0, 420, 0, -220);
     overLand.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -0.55);
     overLand.velocity.set(0, -140, -190);
-    fireMissile(weapons, overLand);
-    let groundHit: WeaponEvent | undefined;
-    for (let i = 0; i < Math.round(4 / DT) && !groundHit; i++) {
-      groundHit = stepWeapons(weapons, overLand, DT).find((e) => e.type === 'impact');
-    }
-    expect(groundHit?.type === 'impact' && groundHit.kind).toBe('ground');
+    expectMissileImpact(weapons, overLand, 'ground');
 
     const overWater = airborneJet(0, 380, -2400, -220);
     overWater.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -0.6);
     overWater.velocity.set(0, -140, -190);
-    fireMissile(weapons, overWater);
-    let waterHit: WeaponEvent | undefined;
-    for (let i = 0; i < Math.round(4 / DT) && !waterHit; i++) {
-      waterHit = stepWeapons(weapons, overWater, DT).find((e) => e.type === 'impact');
-    }
-    expect(waterHit?.type === 'impact' && waterHit.kind).toBe('water');
+    expectMissileImpact(weapons, overWater, 'water');
 
     resetWeapons(weapons, 'jet');
     expect(weapons.missiles.length).toBe(0);
@@ -188,11 +204,7 @@ describe('F-16 weapons & missile system', () => {
     resetWeapons(weapons, 'jet');
     const d1 = weapons.targets.find((t) => t.id === 'drone-1')!;
     const barge1 = weapons.targets.find((t) => t.id === 'barge-1')!;
-    for (const t of weapons.targets) {
-      const keep = t.id === 'drone-1' || t.id === 'drone-2';
-      t.alive = keep;
-      t.respawnTimer = keep ? 0 : 999;
-    }
+    disableTargets(weapons, 'drone-1', 'drone-2');
 
     const onRunway = createInitialState(VLY, 'jet');
     onRunway.position.set(d1.position.x, 12 + 1.55, d1.position.z + 1800);
@@ -211,11 +223,7 @@ describe('F-16 weapons & missile system', () => {
 
     // Manual target cycling & off-boresight cue
     resetWeapons(weapons, 'jet');
-    for (const t of weapons.targets) {
-      const keep = t.id === 'drone-1' || t.id === 'drone-2';
-      t.alive = keep;
-      t.respawnTimer = keep ? 0 : 999;
-    }
+    disableTargets(weapons, 'drone-1', 'drone-2');
     const cycleJet = airborneJet(750, 540, 1200, -240);
     for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, cycleJet, DT);
     expect(weapons.lockedTargetId).toBe('drone-1');
@@ -238,10 +246,7 @@ describe('F-16 weapons & missile system', () => {
   test('CVN-71 is targetable, absorbs multi-hit damage/sinks/respawns, and defends with CIWS & Sea Sparrow SAMs', () => {
     const carrier = createCarrierState();
     const weapons = createWeaponState('jet');
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(weapons);
     syncCarrierTarget(weapons, carrier);
     const cvnTarget = weapons.targets.find((t) => t.id === CARRIER_TARGET_ID)!;
     expect(cvnTarget).toBeDefined();
@@ -303,10 +308,7 @@ describe('F-16 weapons & missile system', () => {
 
     // Close-range salvo penetrates CIWS, damages & sinks CVN-71, then CVN respawns
     resetWeapons(weapons, 'jet');
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(weapons);
     const freshCarrier = createCarrierState();
     syncCarrierTarget(weapons, freshCarrier);
     const closeAttacker = airborneJet(freshCarrier.position.x, CARRIER_DECK_Y + 35, freshCarrier.position.z + 520, -260);
@@ -365,10 +367,7 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.maxFlares).toBe(12);
     expect(deployFlares(weapons, groundedJet)).toBe(false);
 
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(weapons);
     const carrier = createCarrierState();
     syncCarrierTarget(weapons, carrier);
 
@@ -435,12 +434,8 @@ describe('F-16 weapons & missile system', () => {
     // F-16 Jet dorsal turret tracks off-axis target and destroys it in manual burst mode
     const jet = airborneJet(0, 500, 0, -180);
     const weapons = createWeaponState('jet');
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
     const drone = weapons.targets.find((t) => t.kind === 'drone')!;
-    drone.alive = true;
+    disableTargets(weapons, drone.id);
     jet.position.set(drone.position.x - 420, drone.position.y - 120, drone.position.z + 580);
 
     expect(cycleTarget(weapons, jet)?.id).toBe(drone.id);
@@ -476,12 +471,8 @@ describe('F-16 weapons & missile system', () => {
     // Auto mode stays safe on ground and engages drones automatically once airborne
     const jet2 = createInitialState(VLY, 'jet');
     const jetWeapons = createWeaponState('jet');
-    for (const t of jetWeapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
     const targetB = jetWeapons.targets.find((t) => t.kind === 'drone')!;
-    targetB.alive = true;
+    disableTargets(jetWeapons, targetB.id);
     jet2.position.set(targetB.position.x, targetB.position.y - 80, targetB.position.z + 700);
 
     expect(toggleTurretMode(jetWeapons)).toBe('auto');
@@ -498,10 +489,7 @@ describe('F-16 weapons & missile system', () => {
 
     // Auto turret does NOT fire unprovoked on peaceful CVN-71; manual turret fire provokes & damages CVN-71
     resetWeapons(jetWeapons, 'jet');
-    for (const t of jetWeapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(jetWeapons);
     const carrier = createCarrierState();
     syncCarrierTarget(jetWeapons, carrier);
     const shipAttacker = airborneJet(carrier.position.x, CARRIER_DECK_Y + 90, carrier.position.z + 650, -140);
@@ -531,10 +519,7 @@ describe('F-16 weapons & missile system', () => {
     const ambient = createAmbientState();
     const targetTraffic = ambient.traffic[0]; // N172V ga-prop
     const weapons = createWeaponState('jet');
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(weapons);
 
     // Put airborne Jet 300m behind N172V pointing straight at it
     const jetShooter = airborneJet(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 300, -120);
@@ -572,10 +557,7 @@ describe('F-16 weapons & missile system', () => {
     // Unlocked bore AIM-9 shot downs airliner, locks out further firing, and resets cleanly
     resetAmbient(ambient);
     resetWeapons(weapons, 'jet');
-    for (const t of weapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
+    disableTargets(weapons);
     const airliner = ambient.traffic[3]; // A320
     const jet = airborneJet(airliner.position.x, airliner.position.y, airliner.position.z + 750, -240);
     const dirA = new Vector3().copy(airliner.position).sub(jet.position).normalize();
@@ -604,7 +586,7 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.friendlyFirePenalty).toBeNull();
   });
 
-  test('missile cam tracks launched AIM-9 and lingers briefly on impact before releasing', () => {
+  test('missile cam tracks launched AIM-9, and turret enforces finite gun ammo before full rearm', () => {
     const weapons = createWeaponState('jet');
     const jet = airborneJet(0, 500, 0, -220);
     expect(getActiveMissileCamTarget(weapons)).toBeNull();
@@ -616,7 +598,6 @@ describe('F-16 weapons & missile system', () => {
     expect(inFlight?.lingering).toBe(false);
     expect(inFlight!.camPos.distanceTo(m.position)).toBeGreaterThan(5);
 
-    // Impact ocean/terrain and verify 1.25s post-impact linger then expiry
     m.position.set(0, -1, -2000);
     stepWeapons(weapons, jet, DT);
     const linger = getActiveMissileCamTarget(weapons);
@@ -627,54 +608,33 @@ describe('F-16 weapons & missile system', () => {
       stepWeapons(weapons, jet, DT);
     }
     expect(getActiveMissileCamTarget(weapons)).toBeNull();
-  });
 
-  test('defaults to finite missiles and gun ammo, stops turret when dry, and restores full loadout on rearm', () => {
-    const jetWeapons = createWeaponState('jet');
-    expect(jetWeapons.unlimitedAmmo).toBe(false);
-    expect(jetWeapons.maxAmmo).toBe(6);
-    expect(jetWeapons.ammoRemaining).toBe(6);
-    expect(jetWeapons.maxGunAmmo).toBe(180);
-    expect(jetWeapons.gunAmmoRemaining).toBe(180);
-
-    const vtolWeapons = createWeaponState('vtol');
-    expect(vtolWeapons.maxAmmo).toBe(4);
-    expect(vtolWeapons.maxGunAmmo).toBe(150);
-
-    const jet = airborneJet(0, 500, 0, -180);
-    for (const t of jetWeapons.targets) {
-      t.alive = false;
-      t.respawnTimer = 999;
-    }
-
-    // Manual turret burst consumes finite gun ammo and stops once 0 rounds remain
-    jetWeapons.gunAmmoRemaining = 3;
+    // Finite gun ammo stops both manual and auto turret fire, then rearm restores full loadout
+    resetWeapons(weapons, 'jet');
+    disableTargets(weapons);
+    weapons.gunAmmoRemaining = 3;
     let shots = 0;
     for (let i = 0; i < 60; i++) {
-      const evs = stepWeapons(jetWeapons, jet, 0.05, undefined, undefined, false, true);
-      shots += evs.filter((e) => e.type === 'turret-fire').length;
+      shots += stepWeapons(weapons, jet, 0.05, undefined, undefined, false, true).filter((e) => e.type === 'turret-fire').length;
     }
     expect(shots).toBe(3);
-    expect(jetWeapons.gunAmmoRemaining).toBe(0);
-    expect(jetWeapons.turretFiring).toBe(false);
+    expect(weapons.gunAmmoRemaining).toBe(0);
+    expect(weapons.turretFiring).toBe(false);
 
-    // Auto turret also respects 0 ammo even with an active drone in range
-    const drone = jetWeapons.targets.find((t) => t.kind === 'drone')!;
+    const drone = weapons.targets.find((t) => t.kind === 'drone')!;
     drone.alive = true;
     jet.position.set(drone.position.x, drone.position.y - 60, drone.position.z + 550);
-    toggleTurretMode(jetWeapons);
+    toggleTurretMode(weapons);
+    let firedWhenDry = false;
     for (let i = 0; i < 20; i++) {
-      const evs = stepWeapons(jetWeapons, jet, 0.05);
-      expect(evs.some((e) => e.type === 'turret-fire')).toBe(false);
+      if (stepWeapons(weapons, jet, 0.05).some((e) => e.type === 'turret-fire')) firedWhenDry = true;
     }
-    expect(jetWeapons.turretTargetId).toBeNull();
+    expect(firedWhenDry).toBe(false);
+    expect(weapons.turretTargetId).toBeNull();
 
-    // Rearming restores missiles, gun ammo, and flares
-    fireMissile(jetWeapons, jet);
-    expect(jetWeapons.ammoRemaining).toBe(5);
-    rearmWeapons(jetWeapons, 'jet');
-    expect(jetWeapons.ammoRemaining).toBe(6);
-    expect(jetWeapons.gunAmmoRemaining).toBe(180);
-    expect(jetWeapons.flaresRemaining).toBe(12);
+    fireMissile(weapons, jet);
+    expect(weapons.ammoRemaining).toBe(5);
+    rearmWeapons(weapons, 'jet');
+    expect([weapons.ammoRemaining, weapons.gunAmmoRemaining, weapons.flaresRemaining]).toEqual([6, 180, 12]);
   });
 });

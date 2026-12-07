@@ -22,6 +22,10 @@ declare module 'bun:test' {
 
 declare namespace Bun {
   export function file(path: string): { text(): Promise<string> };
+  export class Glob {
+    constructor(pattern: string);
+    scanSync(root?: string): Iterable<string>;
+  }
   export function build(opts: { entrypoints: string[]; minify?: boolean }): Promise<{
     success: boolean;
     outputs: unknown[];

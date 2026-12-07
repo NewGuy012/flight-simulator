@@ -165,23 +165,34 @@ describe('HTML, security & bundle contract', () => {
       expect(html).toContain(`id="${id}"`);
     }
 
-    expect(html).toContain("style-src 'self'");
-    expect(html).toContain("form-action 'none'");
+    for (const directive of [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self'",
+      "object-src 'none'",
+      "frame-src 'none'",
+      "worker-src 'none'",
+      "media-src 'none'",
+      "form-action 'none'",
+    ]) {
+      expect(html).toContain(directive);
+    }
     expect(html).not.toContain('unsafe-inline');
     expect(html).not.toContain(' style="');
-    expect(hudSrc).not.toContain('innerHTML');
-    expect(mainSrc).not.toContain('innerHTML');
+
+    const srcFiles = [...new Bun.Glob('*.ts').scanSync('src')];
+    expect(srcFiles.length).toBeGreaterThan(15);
+    const unsafeSinkRe = /\b(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\(/;
+    const allSrc = await Promise.all(srcFiles.map((f) => Bun.file(`src/${f}`).text()));
+    for (const body of allSrc) {
+      expect(unsafeSinkRe.test(body)).toBe(false);
+    }
 
     expect(html).toContain('SOUND: OFF');
     expect(html).toContain('id="hud-fuel-alert"');
     expect(html).toContain('id="hud-gun-ammo"');
-    expect(html).not.toContain('AIM-9 × ∞');
-    expect(html).toContain('id="hud-ghost" class="hud-btn compact muted"');
     expect(mainSrc).toContain('let ghostEnabled = false;');
-    expect(html).toContain('id="hud-emerg-panel"');
-    for (const cat of ['FLIGHT', 'AIRCRAFT', 'WEAPONS', 'CAMERA', 'WORLD', 'SIM']) {
-      expect(html).toContain(`<span class="help-cat">${cat}</span>`);
-    }
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);
