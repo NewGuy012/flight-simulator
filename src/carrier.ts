@@ -8,14 +8,14 @@ export const CARRIER_LENGTH = 260;
 export const CARRIER_WIDTH = 48;
 export const CARRIER_DECK_Y = 18;
 export const CARRIER_WIRES_ALONG = [-86, -72, -58, -44] as const;
-export const CARRIER_MAX_HP = 3;
+const CARRIER_MAX_HP = 3;
 export const CARRIER_RESPAWN_SEC = 20;
-export const CARRIER_ALERT_SEC = 45;
+const CARRIER_ALERT_SEC = 45;
 const CARRIER_INITIAL_PHASE = 1.35;
 
-export type CarrierHitPart = 'island' | 'deck' | 'hull';
+type CarrierHitPart = 'island' | 'deck' | 'hull';
 
-export interface CarrierHitboxCollision {
+interface CarrierHitboxCollision {
   readonly t: number;
   readonly part: CarrierHitPart;
   readonly hitX: number;
@@ -55,7 +55,7 @@ interface MeatballView {
   readonly errorNorm: number; // -1 (low/red) .. 0 (on 3.5 deg slope) .. +1 (high)
 }
 
-export type MutableAirfieldDef = { -readonly [K in keyof AirfieldDef]: AirfieldDef[K] };
+type MutableAirfieldDef = { -readonly [K in keyof AirfieldDef]: AirfieldDef[K] };
 
 function syncCarrierKinematics(c: CarrierState): void {
   const cosP = Math.cos(c.phase);

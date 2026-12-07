@@ -1,4 +1,4 @@
-import { getAircraftDef, isJetClass } from './aircraft';
+import { computeThrottleSplit, getAircraftDef, isJetClass } from './aircraft';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
@@ -502,10 +502,8 @@ export function createAudio(): AudioController {
       if (isJetClass(state.aircraftId)) {
         engineGain.gain.setTargetAtTime(0, now, 0.04);
 
-        const dryNorm = clamp(throttle / acDef.afterburnerThreshold, 0, 1);
-        const abNorm = state.afterburner
-          ? clamp((throttle - acDef.afterburnerThreshold) / (1 - acDef.afterburnerThreshold), 0.1, 1)
-          : 0;
+        const { dryFrac: dryNorm, abFrac } = computeThrottleSplit(acDef, throttle);
+        const abNorm = state.afterburner ? Math.max(0.1, abFrac) : 0;
         const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp((state.nozzleDeg ?? 0) / 90, 0, 1) * 145 : 0;
 
         const whineFreq = 360 + dryNorm * 760 + abNorm * 140 + liftFanBoost;

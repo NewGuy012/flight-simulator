@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { clamp, computeBearingDeg, GRAVITY, M_TO_FEET, NM_TO_METERS, normalizeDeg, RAD2DEG } from './math';
+import { clamp, computeBearingDeg, GRAVITY, M_TO_FEET, NM_TO_METERS, normalizeDeg, RAD2DEG, wrapDeltaDeg } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
@@ -558,10 +558,6 @@ export function resetAmbient(ambient: AmbientState): void {
   }
 }
 
-function normalizeHeadingDeltaDeg(aDeg: number, bDeg: number): number {
-  return Math.abs((((aDeg - bDeg) % 360) + 540) % 360 - 180);
-}
-
 function computeClockPosition(acHeadingDeg: number, bearingDeg: number): number {
   const rel = normalizeDeg(bearingDeg - acHeadingDeg);
   const clock = Math.round(rel / 30) % 12;
@@ -608,7 +604,7 @@ export function stepAmbient(
       bestTraffic.position.x,
       bestTraffic.position.z,
     );
-    const hdgDiff = normalizeHeadingDeltaDeg(state.headingDeg, normalizeDeg(bestTraffic.headingRad * RAD2DEG));
+    const hdgDiff = Math.abs(wrapDeltaDeg(normalizeDeg(bestTraffic.headingRad * RAD2DEG), state.headingDeg));
 
     const isFormation =
       !state.onGround &&

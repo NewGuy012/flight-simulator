@@ -852,7 +852,7 @@ export function stepMission(
   firefighting?: FirefightingState,
   failures?: FailureState,
 ): { stepAdvanced: boolean; justCompleted: boolean; justFailed: boolean } {
-  if (rt.completed || rt.failed || state.crashed || dt <= 0) {
+  if (rt.completed || rt.failed || state.crashed || !Number.isFinite(dt) || dt <= 0) {
     return { stepAdvanced: false, justCompleted: false, justFailed: false };
   }
 

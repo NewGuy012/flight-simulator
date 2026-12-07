@@ -1,13 +1,13 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
-import { clamp, lerp, normalizeDeg } from './math';
+import { clamp, lerp, normalizeDeg, wrapDeltaDeg } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
 const REPLAY_SAMPLE_HZ = 30;
 const REPLAY_MAX_SECONDS = 15;
 export const REPLAY_MAX_FRAMES = REPLAY_SAMPLE_HZ * REPLAY_MAX_SECONDS;
-export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2] as const;
+const REPLAY_SPEEDS = [0.25, 0.5, 1, 2] as const;
 
 interface ReplayFrame {
   t: number;
@@ -260,8 +260,7 @@ export function sampleReplayState(
   outState.groundspeedKnots = lerp(a.groundspeedKnots, b.groundspeedKnots, alpha);
   outState.altitudeFeet = lerp(a.altitudeFeet, b.altitudeFeet, alpha);
   outState.aglFeet = lerp(a.aglFeet, b.aglFeet, alpha);
-  const dHdg = (((b.headingDeg - a.headingDeg) % 360) + 540) % 360 - 180;
-  outState.headingDeg = normalizeDeg(a.headingDeg + dHdg * alpha);
+  outState.headingDeg = normalizeDeg(a.headingDeg + wrapDeltaDeg(a.headingDeg, b.headingDeg) * alpha);
   outState.pitchDeg = lerp(a.pitchDeg, b.pitchDeg, alpha);
   outState.rollDeg = lerp(a.rollDeg, b.rollDeg, alpha);
   outState.mach = lerp(a.mach, b.mach, alpha);

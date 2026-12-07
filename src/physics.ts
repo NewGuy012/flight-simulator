@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import {
   computeFuelBurnKgPerSec,
+  computeThrottleSplit,
   DEFAULT_AIRCRAFT,
   getAircraftDef,
   type AircraftDef,
@@ -17,7 +18,7 @@ import {
   isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, moveToward, MPS_TO_FPM, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
 import type { FailureState } from './failures';
 import {
   AIRFIELDS,
@@ -49,7 +50,7 @@ export interface PhysicsEnv {
   failures?: FailureState;
 }
 
-export interface TouchdownReport {
+interface TouchdownReport {
   fpm: number;
   airfieldId: string | null;
   onRunway: boolean;
@@ -115,7 +116,6 @@ export const GEAR_HEIGHT = DEFAULT_AIRCRAFT.gearHeight; // default prop CG-to-wh
 const MAX_SAFE_ROLL_DEG = 42;
 const MIN_SAFE_PITCH_DEG = -18;
 const MAX_SAFE_PITCH_DEG = 45;
-const MPS_TO_FPM = 196.8504;
 
 // Single-threaded scratch vectors/quaternions
 const _qInv = new Quaternion();
@@ -314,6 +314,57 @@ function buildCarrierTouchdownReport(
   };
 }
 
+function resolveSurfaceTouchdown(
+  state: FlightState,
+  aircraft: AircraftDef,
+  minY: number,
+  rollRad: number,
+  failures: FailureState | undefined,
+  onPavedSurface: boolean,
+  hardCrash: boolean,
+  maxDescent: number,
+  crashMsg: string | null,
+  carrier?: CarrierState,
+): void {
+  const descentMps = Math.max(0, -state.velocity.y);
+  const fpm = Math.round(descentMps * MPS_TO_FPM);
+  const gearJammed = Boolean(failures?.gearJam);
+  const bellySafe =
+    gearJammed &&
+    onPavedSurface &&
+    !isUnsafeAttitude(state.quaternion) &&
+    Math.abs(rollRad) <= 12 * DEG2RAD &&
+    descentMps <= 3.8;
+  const crashed = gearJammed
+    ? !bellySafe
+    : hardCrash || descentMps > maxDescent || isUnsafeAttitude(state.quaternion);
+
+  if (crashed) {
+    crashAircraft(state, minY, crashMsg);
+    return;
+  }
+
+  state.position.y = minY;
+  state.onGround = true;
+  state.onCarrier = Boolean(carrier);
+  state.airbrake = false;
+  state.velocity.y = 0;
+
+  const relSpd = carrier
+    ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z)
+    : Math.hypot(state.velocity.x, state.velocity.z);
+  const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && relSpd < 22;
+
+  if (carrier) {
+    const local = getCarrierLocalCoords(state.position.x, state.position.z, carrier);
+    const wire = isVtolLanding || bellySafe ? null : detectCarrierWire(local.along);
+    state.arrestingWire = wire;
+    state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding, bellySafe);
+  } else {
+    state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm, isVtolLanding, bellySafe);
+  }
+}
+
 export function getSurfaceHeight(
   x: number,
   z: number,
@@ -491,9 +542,7 @@ export function stepPhysics(
   if (aircraft.vtolMaxNozzleDeg > 0) {
     const targetNoz = pilotOut ? state.nozzleDeg ?? 0 : clamp(input.nozzleTargetDeg ?? state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg);
     const curNoz = clamp(state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg);
-    const diff = targetNoz - curNoz;
-    const maxStep = 38 * dt;
-    state.nozzleDeg = Math.abs(diff) <= maxStep ? targetNoz : curNoz + Math.sign(diff) * maxStep;
+    state.nozzleDeg = moveToward(curNoz, targetNoz, 38 * dt);
   } else {
     state.nozzleDeg = 0;
   }
@@ -556,12 +605,7 @@ export function stepPhysics(
     baseThrust = 0;
   } else {
     if (aircraft.afterburnerThrust > 0) {
-      const dryFrac = clamp(state.throttle / aircraft.afterburnerThreshold, 0, 1);
-      const abFrac = clamp(
-        (state.throttle - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
-        0,
-        1,
-      );
+      const { dryFrac, abFrac } = computeThrottleSplit(aircraft, state.throttle);
       state.afterburner = abFrac > 0.01;
       baseThrust = dryFrac * aircraft.maxThrust + abFrac * aircraft.afterburnerThrust;
       if (vtolBlend > 0) {
@@ -575,9 +619,6 @@ export function stepPhysics(
     if (aircraft.fuelCapacityKg > 0) {
       const burnKg = computeFuelBurnKgPerSec(aircraft, state.throttle) * dt;
       state.fuel = clamp(state.fuel - burnKg / aircraft.fuelCapacityKg, 0, 1);
-      if (state.fuel <= 0) {
-        state.fuel = 0;
-      }
     }
   }
 
@@ -859,29 +900,18 @@ export function stepPhysics(
       state.position.y <= deckMinY &&
       isOnCarrierDeck(state.position.x, state.position.z, activeCarrier)
     ) {
-      const descentMps = Math.max(0, -state.velocity.y);
-      const fpm = Math.round(descentMps * MPS_TO_FPM);
-      const gearJammed = Boolean(failures?.gearJam);
-      const rollOkForBelly = Math.abs(rollRad) <= 12 * DEG2RAD;
-      const bellySafe = gearJammed && !isUnsafeAttitude(state.quaternion) && rollOkForBelly && descentMps <= 3.8;
-      const crashed = gearJammed
-        ? !bellySafe
-        : descentMps > aircraft.maxSafeDescentMps + 2.0 || isUnsafeAttitude(state.quaternion);
-      if (crashed) {
-        crashAircraft(state, deckMinY, gearJammed ? 'GEAR-UP CRASH ON CVN-71' : 'CRASHED INTO CVN-71');
-      } else {
-        state.position.y = deckMinY;
-        state.onGround = true;
-        state.onCarrier = true;
-        state.airbrake = false;
-        state.velocity.y = 0;
-        const local = getCarrierLocalCoords(state.position.x, state.position.z, activeCarrier);
-        const relDeckSpd = Math.hypot(state.velocity.x - activeCarrier.velocity.x, state.velocity.z - activeCarrier.velocity.z);
-        const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && relDeckSpd < 22;
-        const wire = isVtolLanding || bellySafe ? null : detectCarrierWire(local.along);
-        state.arrestingWire = wire;
-        state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding, bellySafe);
-      }
+      resolveSurfaceTouchdown(
+        state,
+        aircraft,
+        deckMinY,
+        rollRad,
+        failures,
+        true,
+        false,
+        aircraft.maxSafeDescentMps + 2.0,
+        failures?.gearJam ? 'GEAR-UP CRASH ON CVN-71' : 'CRASHED INTO CVN-71',
+        activeCarrier,
+      );
     } else {
       const shipHit = activeCarrier
         ? getCarrierHitboxCollision(
@@ -925,35 +955,18 @@ export function stepPhysics(
           const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
           if (state.position.y <= nextMinY) {
-            const descentMps = Math.max(0, -state.velocity.y);
-            const fpm = Math.round(descentMps * MPS_TO_FPM);
-            const gearJammed = Boolean(failures?.gearJam);
             const onPavedRunway = nextTerrainY >= 0 && findRunwayAt(state.position.x, state.position.z) !== null;
-            const rollOkForBelly = Math.abs(rollRad) <= 12 * DEG2RAD;
-            const bellySafe =
-              gearJammed && onPavedRunway && !isUnsafeAttitude(state.quaternion) && rollOkForBelly && descentMps <= 3.8;
-            const crashed = gearJammed
-              ? !bellySafe
-              : nextTerrainY < 0 || descentMps > aircraft.maxSafeDescentMps || isUnsafeAttitude(state.quaternion);
-
-            if (crashed) {
-              crashAircraft(state, nextMinY, gearJammed && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null);
-            } else {
-              state.position.y = nextMinY;
-              state.onGround = true;
-              state.onCarrier = false;
-              state.airbrake = false;
-              state.velocity.y = 0;
-              const groundSpd = Math.hypot(state.velocity.x, state.velocity.z);
-              const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && groundSpd < 22;
-              state.lastTouchdown = buildTouchdownReport(
-                state.position.x,
-                state.position.z,
-                fpm,
-                isVtolLanding,
-                bellySafe,
-              );
-            }
+            resolveSurfaceTouchdown(
+              state,
+              aircraft,
+              nextMinY,
+              rollRad,
+              failures,
+              onPavedRunway,
+              nextTerrainY < 0,
+              aircraft.maxSafeDescentMps,
+              failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
+            );
           }
         }
       }

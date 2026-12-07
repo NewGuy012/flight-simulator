@@ -1,5 +1,5 @@
 import { getAircraftDef, type AircraftDef } from './aircraft';
-import { clamp, DEG2RAD } from './math';
+import { clamp, DEG2RAD, moveToward } from './math';
 import type { ControlInput, FlightState } from './physics';
 
 const PITCH_RAMP_IN_RATE = 3.4;
@@ -32,21 +32,15 @@ export interface GamepadInput {
 
 export type ControlMode = 'assist' | 'manual' | 'gamepad';
 
-export interface FlightController {
+interface FlightController {
   readonly input: ControlInput;
   getControlMode(): ControlMode;
   toggleAssist(): boolean;
   toggleFlaps(): void;
-  adjustNozzle(deltaDeg: number, maxDeg?: number): number;
   cycleNozzlePreset(maxDeg?: number): number;
   resetTrim(): void;
   reset(opts?: { throttle?: number; flaps?: number; nozzleTargetDeg?: number }): void;
   step(state: FlightState, keys: ReadonlySet<string>, dt: number, pad?: GamepadInput): void;
-}
-
-function moveToward(current: number, target: number, maxDelta: number): number {
-  const diff = target - current;
-  return Math.abs(diff) <= maxDelta ? target : current + Math.sign(diff) * maxDelta;
 }
 
 function hasAnyKey(keys: ReadonlySet<string>, codes: readonly string[]): boolean {
@@ -217,12 +211,6 @@ export function createFlightController(): FlightController {
 
     toggleFlaps(): void {
       targetFlaps = targetFlaps > 0.5 ? 0 : 1;
-    },
-
-    adjustNozzle(deltaDeg: number, maxDeg = 90): number {
-      nozzleTargetDeg = clamp(nozzleTargetDeg + deltaDeg, 0, maxDeg);
-      input.nozzleTargetDeg = nozzleTargetDeg;
-      return nozzleTargetDeg;
     },
 
     cycleNozzlePreset(maxDeg = 90): number {

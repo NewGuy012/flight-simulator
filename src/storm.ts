@@ -2,12 +2,12 @@ import { Vector3 } from 'three';
 import { clamp } from './math';
 import { getTerrainHeight } from './terrain';
 
-export const STORM_OUTER_RADIUS_M = 1350;
-export const STORM_CORE_RADIUS_M = 580;
-export const STORM_BASE_ALT_M = 280;
+const STORM_OUTER_RADIUS_M = 1350;
+const STORM_CORE_RADIUS_M = 580;
+const STORM_BASE_ALT_M = 280;
 const SPEED_OF_SOUND_MPS = 343;
 
-export interface ThunderCue {
+interface ThunderCue {
   remainingSec: number;
   distanceM: number;
   intensity: number;
@@ -196,7 +196,7 @@ export function sampleStormWindAndFog(
   storm: StormCellState | undefined,
   pos: Vector3,
   elapsedSec: number,
-  outWind: Vector3,
+  outWind?: Vector3,
 ): { rainIntensity: number; fogBoost: number } {
   if (!storm || !storm.active) {
     return { rainIntensity: 0, fogBoost: 1 };
@@ -213,23 +213,25 @@ export function sampleStormWindAndFog(
   const altFade = clamp((storm.baseAltM + 850 - pos.y) / 260, 0, 1);
   const strength = radial * altFade;
 
-  // Cyclonic swirl + gusty crosswind turbulence
-  const invD = dist > 5 ? 1 / dist : 0;
-  const swirlX = -dz * invD;
-  const swirlZ = dx * invD;
-  const turbX = Math.sin(elapsedSec * 2.1 + pos.z * 0.008) * 3.8 + Math.cos(elapsedSec * 4.3 + pos.x * 0.015) * 2.2;
-  const turbZ = Math.cos(elapsedSec * 1.9 + pos.x * 0.008) * 3.8 + Math.sin(elapsedSec * 3.9 + pos.z * 0.015) * 2.2;
+  if (outWind) {
+    // Cyclonic swirl + gusty crosswind turbulence
+    const invD = dist > 5 ? 1 / dist : 0;
+    const swirlX = -dz * invD;
+    const swirlZ = dx * invD;
+    const turbX = Math.sin(elapsedSec * 2.1 + pos.z * 0.008) * 3.8 + Math.cos(elapsedSec * 4.3 + pos.x * 0.015) * 2.2;
+    const turbZ = Math.cos(elapsedSec * 1.9 + pos.x * 0.008) * 3.8 + Math.sin(elapsedSec * 3.9 + pos.z * 0.015) * 2.2;
 
-  outWind.x += (swirlX * 9.0 + turbX) * strength;
-  outWind.z += (swirlZ * 9.0 + turbZ) * strength;
+    outWind.x += (swirlX * 9.0 + turbX) * strength;
+    outWind.z += (swirlZ * 9.0 + turbZ) * strength;
 
-  // Core microburst downdraft surrounded by gust front updraft ring
-  if (dist < storm.coreRadiusM) {
-    const coreFrac = 1 - dist / storm.coreRadiusM;
-    const microburst = -6.2 * coreFrac + Math.sin(elapsedSec * 3.1 + pos.x * 0.01) * 2.4;
-    outWind.y += microburst * altFade;
-  } else {
-    outWind.y += 2.6 * strength;
+    // Core microburst downdraft surrounded by gust front updraft ring
+    if (dist < storm.coreRadiusM) {
+      const coreFrac = 1 - dist / storm.coreRadiusM;
+      const microburst = -6.2 * coreFrac + Math.sin(elapsedSec * 3.1 + pos.x * 0.01) * 2.4;
+      outWind.y += microburst * altFade;
+    } else {
+      outWind.y += 2.6 * strength;
+    }
   }
 
   const rainIntensity = pos.y <= storm.baseAltM + 420 ? clamp(strength * 1.35, 0, 1) : 0;

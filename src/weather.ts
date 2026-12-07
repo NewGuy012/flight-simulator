@@ -4,7 +4,7 @@ import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
 import { clamp } from './math';
 import { sampleStormWindAndFog, type StormCellState } from './storm';
 
-export interface WeatherPreset {
+interface WeatherPreset {
   readonly id: string;
   readonly label: string;
   readonly baseWind: Vector3;

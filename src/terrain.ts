@@ -1,4 +1,4 @@
-import { clamp, DEG2RAD, projectHeadingCoords, segmentIntersectsBox } from './math';
+import { DEG2RAD, projectHeadingCoords, segmentIntersectsBox, smoothstep } from './math';
 
 export const WORLD_SIZE = 4400;
 export const TOWER_LOCAL_X = 62;
@@ -60,11 +60,6 @@ interface ActiveRunwayEnd {
   departureEndAlong: number;
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
 function getHeadingBasis(headingDeg: number): { headingRad: number; sinH: number; cosH: number } {
   const headingRad = headingDeg * DEG2RAD;
   const rawSin = Math.sin(headingRad);
@@ -91,9 +86,9 @@ export function getTowerPosition(af: AirfieldDef): [number, number, number] {
     : [af.cx - 40, af.elevation + 18, af.cz - 75];
 }
 
-export type AirfieldStructurePart = 'tower' | 'hangar' | 'building';
+type AirfieldStructurePart = 'tower' | 'hangar' | 'building';
 
-export interface AirfieldStructureCollision {
+interface AirfieldStructureCollision {
   readonly t: number;
   readonly part: AirfieldStructurePart;
   readonly airfieldId: string;

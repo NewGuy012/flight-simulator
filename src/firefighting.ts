@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
-import { clamp, GRAVITY } from './math';
+import { clamp, compactActive, GRAVITY } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
@@ -34,7 +34,7 @@ const WILDFIRE_SPECS: readonly WildfireSpec[] = [
   { id: 'fire-rdg-north', label: 'RIDGE NORTH FIRE', x: 2150, z: -2220, baseRadiusM: 46, maxRadiusM: 78 },
 ];
 
-export interface WildfireZone {
+interface WildfireZone {
   readonly id: string;
   readonly label: string;
   readonly x: number;
@@ -47,12 +47,11 @@ export interface WildfireZone {
   extinguished: boolean;
 }
 
-export interface WaterDropPacket {
+interface WaterDropPacket {
   readonly position: Vector3;
   readonly velocity: Vector3;
   age: number;
   active: boolean;
-  volumeFrac: number;
 }
 
 export interface FirefightingEvent {
@@ -221,7 +220,6 @@ export function stepFirefighting(
         velocity: _dropFwd.clone(),
         age: 0,
         active: true,
-        volumeFrac: 1,
       });
     }
     if (ff.dropTimerSec <= 0 || ff.tankLoadFrac <= 0.005) {
@@ -234,9 +232,7 @@ export function stepFirefighting(
   const wx = wind?.x ?? 0;
   const wz = wind?.z ?? 0;
   const dragScale = Math.exp(-0.65 * dt);
-  let writeIdx = 0;
-  for (let i = 0; i < ff.drops.length; i++) {
-    const p = ff.drops[i];
+  for (const p of ff.drops) {
     if (!p.active) continue;
     p.age += dt;
     if (p.age > 10) {
@@ -258,7 +254,7 @@ export function stepFirefighting(
         const dx = p.position.x - fire.x;
         const dz = p.position.z - fire.z;
         if (dx * dx + dz * dz <= hitR * hitR) {
-          fire.intensity = Math.max(0, fire.intensity - 0.14 * p.volumeFrac);
+          fire.intensity = Math.max(0, fire.intensity - 0.14);
           outEvents?.push({ type: 'fire-hit', position: p.position.clone(), fireLabel: fire.label });
           if (fire.intensity <= 0.02) {
             fire.intensity = 0;
@@ -273,11 +269,9 @@ export function stepFirefighting(
           break;
         }
       }
-      continue;
     }
-    ff.drops[writeIdx++] = p;
   }
-  ff.drops.length = writeIdx;
+  compactActive(ff.drops);
 
   // 4. Slow wildfire expansion while burning
   for (const fire of ff.fires) {

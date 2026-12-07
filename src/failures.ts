@@ -164,7 +164,7 @@ export function stepFailures(
   ambient?: AmbientState,
   outEvents?: FailureEvent[],
 ): void {
-  if (dt <= 0 || state.crashed || state.pilotless) return;
+  if (!Number.isFinite(dt) || dt <= 0 || state.crashed || state.pilotless) return;
 
   if (fs.birdStrikeCooldownSec > 0) {
     fs.birdStrikeCooldownSec = Math.max(0, fs.birdStrikeCooldownSec - dt);

@@ -2,19 +2,19 @@ import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
 import {
   CARRIER_DECK_Y,
-  CARRIER_LENGTH,
-  CARRIER_WIDTH,
-  getCarrierLocalCoords,
+  getCarrierDeckVelocity,
+  getCarrierYawRateRad,
+  isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, M_TO_FEET, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
 import type { FlightState } from './physics';
 import { findRunwayAt, getTerrainHeight } from './terrain';
 
-export type EjectionPhase = 'none' | 'canopy' | 'rocket' | 'chute' | 'landed';
+type EjectionPhase = 'none' | 'canopy' | 'rocket' | 'chute' | 'landed';
 export type ChuteLandingSurface = 'runway' | 'carrier' | 'land' | 'water';
 
-export const EJECT_ARM_WINDOW_MS = 1500;
+const EJECT_ARM_WINDOW_MS = 1500;
 const CANOPY_STAGE_SEC = 0.18;
 const ROCKET_STAGE_SEC = 1.05;
 const EJECT_EARLY_DEPLOY_SEC = 0.35;
@@ -64,7 +64,7 @@ export interface EjectionState {
   aircraftImpacted: boolean;
 }
 
-export interface EjectionTelemetry {
+interface EjectionTelemetry {
   readonly aglFeet: number;
   readonly fpm: number;
   readonly groundspeedKt: number;
@@ -194,7 +194,7 @@ function stepDebrisBody(
   dt: number,
   carrier?: CarrierState,
 ): boolean {
-  vel.y -= 9.81 * dt;
+  vel.y -= GRAVITY * dt;
   vel.multiplyScalar(Math.exp(-dragRate * dt));
   pos.addScaledVector(vel, dt);
 
@@ -205,16 +205,9 @@ function stepDebrisBody(
     quat.multiply(_dq).normalize();
   }
 
-  const deckY =
-    carrier && !carrier.sunk && isOverCarrierDeck(pos.x, pos.z, carrier) ? CARRIER_DECK_Y : -Infinity;
+  const deckY = carrier && isOnCarrierDeck(pos.x, pos.z, carrier) ? CARRIER_DECK_Y : -Infinity;
   const surfaceY = Math.max(0, getTerrainHeight(pos.x, pos.z), deckY);
   return pos.y > surfaceY + 0.15;
-}
-
-function isOverCarrierDeck(x: number, z: number, carrier: CarrierState): boolean {
-  if (carrier.sunk) return false;
-  const { lateral, along } = getCarrierLocalCoords(x, z, carrier);
-  return Math.abs(along) <= CARRIER_LENGTH * 0.5 && Math.abs(lateral) <= CARRIER_WIDTH * 0.5;
 }
 
 export function stepEjection(
@@ -290,7 +283,7 @@ export function stepEjection(
     else _worldUpBlend.set(0, 1, 0);
 
     eject.pilotVel.addScaledVector(_worldUpBlend, 112 * dt);
-    eject.pilotVel.y -= 9.81 * dt;
+    eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
     eject.pilotPitchRad = clamp(eject.pilotVel.y * 0.015, -0.35, 0.45);
@@ -333,7 +326,7 @@ export function stepEjection(
     eject.pilotVel.y += (-sinkRate + wy - eject.pilotVel.y) * velAlpha;
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
 
-    const overCarrier = carrier !== undefined && isOverCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier);
+    const overCarrier = carrier !== undefined && isOnCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier);
     const terrainY = getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z);
     const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY);
 
@@ -347,7 +340,7 @@ export function stepEjection(
       if (overCarrier && carrier) {
         surface = 'carrier';
         eject.onCarrier = true;
-        eject.pilotVel.copy(carrier.velocity);
+        getCarrierDeckVelocity(eject.pilotPos.x, eject.pilotPos.z, carrier, eject.pilotVel);
       } else if (terrainY <= 0) {
         surface = 'water';
         eject.onCarrier = false;
@@ -373,9 +366,18 @@ export function stepEjection(
     return;
   }
 
-  // Landed state: stay deck-locked if riding CVN-71
-  if (eject.phase === 'landed' && eject.onCarrier && carrier && !carrier.sunk) {
-    eject.pilotPos.addScaledVector(carrier.velocity, dt);
+  // Landed state: stay deck-locked (translate + rotate) if riding CVN-71
+  if (eject.phase === 'landed' && eject.onCarrier && carrier) {
+    if (carrier.sunk) {
+      eject.onCarrier = false;
+      eject.landedSurface = 'water';
+      eject.pilotPos.y = 0.9;
+      eject.pilotVel.set(0, 0, 0);
+    } else {
+      getCarrierDeckVelocity(eject.pilotPos.x, eject.pilotPos.z, carrier, eject.pilotVel);
+      eject.pilotPos.addScaledVector(eject.pilotVel, dt);
+      eject.pilotYawRad = (eject.pilotYawRad + getCarrierYawRateRad(carrier) * dt + Math.PI * 2) % (Math.PI * 2);
+    }
   }
 }
 
@@ -383,10 +385,10 @@ export function getEjectionTelemetry(
   eject: EjectionState,
   carrier?: CarrierState,
 ): EjectionTelemetry {
-  const onDeck = eject.onCarrier || (carrier !== undefined && !carrier.sunk && isOverCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier));
+  const onDeck = eject.onCarrier || (carrier !== undefined && isOnCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier));
   const surfaceY = onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z));
   const aglMeters = Math.max(0, eject.pilotPos.y - 0.9 - surfaceY);
-  const fpm = Math.round(eject.pilotVel.y * 196.8504);
+  const fpm = Math.round(eject.pilotVel.y * MPS_TO_FPM);
   const groundspeedKt = Math.hypot(eject.pilotVel.x, eject.pilotVel.z) * MPS_TO_KNOTS;
   return {
     aglFeet: aglMeters * M_TO_FEET,

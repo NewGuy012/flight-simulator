@@ -4,8 +4,8 @@ import { clamp, lerp } from './math';
 import { getMissionById } from './missions';
 import type { FlightState } from './physics';
 
-export const GHOST_STORAGE_KEY = 'flight-sim-mission-ghosts-v1';
-export const GHOST_SAMPLE_HZ = 5;
+const GHOST_STORAGE_KEY = 'flight-sim-mission-ghosts-v1';
+const GHOST_SAMPLE_HZ = 5;
 export const GHOST_MAX_SAMPLES = 1800; // 6 minutes at 5Hz
 export const TRAIL_MAX_POINTS = 300; // 60 seconds at 5Hz
 const MAX_STORAGE_BYTES = 400_000;
@@ -13,7 +13,7 @@ const MAX_STORAGE_BYTES = 400_000;
 const _qA = new Quaternion();
 const _qB = new Quaternion();
 
-export interface GhostSample {
+interface GhostSample {
   readonly t: number;
   readonly x: number;
   readonly y: number;
@@ -32,13 +32,13 @@ export interface GhostTrack {
   readonly samples: readonly GhostSample[];
 }
 
-export interface GhostRecorder {
+interface GhostRecorder {
   clockSec: number;
   sampleAcc: number;
   readonly samples: GhostSample[];
 }
 
-export interface TrailPoint {
+interface TrailPoint {
   x: number;
   y: number;
   z: number;
@@ -123,10 +123,10 @@ export function sampleGhostTrack(
   elapsedSec: number,
   outPos: Vector3,
   outQuat: Quaternion,
-): { active: boolean; finished: boolean; progressFrac: number; speedKt: number } {
+): { active: boolean; finished: boolean } {
   const list = track.samples;
   if (list.length === 0) {
-    return { active: false, finished: false, progressFrac: 0, speedKt: 0 };
+    return { active: false, finished: false };
   }
   const dur = Math.max(0.05, track.durationSec);
   const clampedT = clamp(elapsedSec, 0, dur);
@@ -150,12 +150,7 @@ export function sampleGhostTrack(
   _qB.set(b.qx, b.qy, b.qz, b.qw).normalize();
   outQuat.slerpQuaternions(_qA, _qB, alpha);
 
-  return {
-    active: !finished,
-    finished,
-    progressFrac: clamp(clampedT / dur, 0, 1),
-    speedKt: lerp(a.spdKt, b.spdKt, alpha),
-  };
+  return { active: !finished, finished };
 }
 
 /** Estimates live split delta (negative = player ahead of ghost, positive = behind). */
@@ -185,33 +180,27 @@ export function computeGhostSplitSec(
 }
 
 function isValidAircraftId(v: unknown): v is AircraftId {
-  return v === 'prop' || v === 'jet' || (v as string) === 'vtol';
+  return v === 'prop' || v === 'jet' || v === 'vtol';
 }
 
-function isFiniteSample(s: unknown): s is GhostSample {
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isValidSample(s: unknown, minT: number): s is GhostSample {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
-  const rec = s as Record<string, unknown>;
-  return (
-    typeof rec.t === 'number' &&
-    Number.isFinite(rec.t) &&
-    rec.t >= 0 &&
-    typeof rec.x === 'number' &&
-    Number.isFinite(rec.x) &&
-    typeof rec.y === 'number' &&
-    Number.isFinite(rec.y) &&
-    typeof rec.z === 'number' &&
-    Number.isFinite(rec.z) &&
-    typeof rec.qx === 'number' &&
-    Number.isFinite(rec.qx) &&
-    typeof rec.qy === 'number' &&
-    Number.isFinite(rec.qy) &&
-    typeof rec.qz === 'number' &&
-    Number.isFinite(rec.qz) &&
-    typeof rec.qw === 'number' &&
-    Number.isFinite(rec.qw) &&
-    typeof rec.spdKt === 'number' &&
-    Number.isFinite(rec.spdKt)
-  );
+  const r = s as Record<string, unknown>;
+  if (
+    !isFiniteNum(r.t) || r.t < minT ||
+    !isFiniteNum(r.x) || Math.abs(r.x) > 1e6 ||
+    !isFiniteNum(r.y) || Math.abs(r.y) > 1e6 ||
+    !isFiniteNum(r.z) || Math.abs(r.z) > 1e6 ||
+    !isFiniteNum(r.qx) || !isFiniteNum(r.qy) || !isFiniteNum(r.qz) || !isFiniteNum(r.qw) ||
+    !isFiniteNum(r.spdKt) || r.spdKt < 0 || r.spdKt > 5000
+  ) {
+    return false;
+  }
+  return r.qx * r.qx + r.qy * r.qy + r.qz * r.qz + r.qw * r.qw > 1e-6;
 }
 
 export function parseMissionGhostsJson(raw: string | null): Record<string, GhostTrack> {
@@ -227,9 +216,9 @@ export function parseMissionGhostsJson(raw: string | null): Record<string, Ghost
       if (
         track.missionId !== key ||
         !isValidAircraftId(track.aircraftId) ||
-        typeof track.durationSec !== 'number' ||
-        !Number.isFinite(track.durationSec) ||
+        !isFiniteNum(track.durationSec) ||
         track.durationSec <= 0 ||
+        track.durationSec > 86400 ||
         !Array.isArray(track.samples) ||
         track.samples.length === 0 ||
         track.samples.length > GHOST_MAX_SAMPLES + 2
@@ -237,21 +226,17 @@ export function parseMissionGhostsJson(raw: string | null): Record<string, Ghost
         continue;
       }
       const validSamples: GhostSample[] = [];
+      let prevT = 0;
       let allValid = true;
       for (const s of track.samples) {
-        if (!isFiniteSample(s)) {
+        if (!isValidSample(s, prevT)) {
           allValid = false;
           break;
         }
+        prevT = s.t;
         validSamples.push({
-          t: s.t,
-          x: s.x,
-          y: s.y,
-          z: s.z,
-          qx: s.qx,
-          qy: s.qy,
-          qz: s.qz,
-          qw: s.qw,
+          t: s.t, x: s.x, y: s.y, z: s.z,
+          qx: s.qx, qy: s.qy, qz: s.qz, qw: s.qw,
           spdKt: s.spdKt,
         });
       }
@@ -277,14 +262,16 @@ export function loadMissionGhosts(): Record<string, GhostTrack> {
   }
 }
 
-export function saveMissionGhosts(records: Record<string, GhostTrack>): void {
+export function saveMissionGhosts(records: Record<string, GhostTrack>, keepKey?: string): void {
   try {
-    const keys = Object.keys(records);
-    let payload = JSON.stringify(records);
+    const copy = Object.assign(Object.create(null) as Record<string, GhostTrack>, records);
+    const keys = Object.keys(copy).filter((k) => k !== keepKey);
+    if (keepKey && Object.hasOwn(copy, keepKey)) keys.push(keepKey);
+    let payload = JSON.stringify(copy);
     while (payload.length > MAX_STORAGE_BYTES && keys.length > 0) {
       const oldestKey = keys.shift();
-      if (oldestKey) delete records[oldestKey];
-      payload = JSON.stringify(records);
+      if (oldestKey) delete copy[oldestKey];
+      payload = JSON.stringify(copy);
     }
     localStorage.setItem(GHOST_STORAGE_KEY, payload);
   } catch {

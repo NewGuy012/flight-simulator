@@ -1,41 +1,42 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
 import { CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
-import { clamp, DEG2RAD, GRAVITY, wrapAngleRad } from './math';
+import { clamp, GRAVITY, normalizeDeg, RAD2DEG, smoothstep, wrapDeltaDeg } from './math';
+import { setCraftOrientation } from './meshUtils';
 import type { FlightState } from './physics';
 import { findRunwayAt } from './terrain';
 import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapons';
 
-export const TANKER_CALLSIGN = 'TEXACO-1';
+const TANKER_CALLSIGN = 'TEXACO-1';
 export const TANKER_ALT_M = 1450;
-export const TANKER_SPEED_MPS = 105;
-export const TANKER_CENTER_X = 400;
-export const TANKER_CENTER_Z = -1000;
-export const TANKER_STRAIGHT_LEN = 1800;
-export const TANKER_TURN_RADIUS = 1900;
+const TANKER_SPEED_MPS = 105;
+const TANKER_CENTER_X = 400;
+const TANKER_CENTER_Z = -1000;
+const TANKER_STRAIGHT_LEN = 1800;
+const TANKER_TURN_RADIUS = 1900;
 export const TANKER_DROGUE_LOCAL: readonly [number, number, number] = [0, -4.8, 25.0];
 
 const TANKER_ARC_LEN = Math.PI * TANKER_TURN_RADIUS;
 const TANKER_PERIMETER = 2 * TANKER_STRAIGHT_LEN + 2 * TANKER_ARC_LEN;
 const TANKER_MAX_BANK_RAD = Math.atan((TANKER_SPEED_MPS * TANKER_SPEED_MPS) / (TANKER_TURN_RADIUS * GRAVITY));
 
-export const AAR_APPROACH_RANGE_M = 550;
-export const AAR_CONNECT_LAT_M = 14;
-export const AAR_CONNECT_VERT_M = 10;
-export const AAR_CONNECT_AFT_MIN_M = -6;
-export const AAR_CONNECT_AFT_MAX_M = 24;
-export const AAR_MAX_HDG_ERR_DEG = 28;
-export const AAR_MAX_REL_SPEED_MPS = 24;
-export const AAR_TRANSFER_RATE_PER_SEC = 0.16;
+const AAR_APPROACH_RANGE_M = 550;
+const AAR_CONNECT_LAT_M = 14;
+const AAR_CONNECT_VERT_M = 10;
+const AAR_CONNECT_AFT_MIN_M = -6;
+const AAR_CONNECT_AFT_MAX_M = 24;
+const AAR_MAX_HDG_ERR_DEG = 28;
+const AAR_MAX_REL_SPEED_MPS = 24;
+const AAR_TRANSFER_RATE_PER_SEC = 0.16;
 
-export const GROUND_REFUEL_RATE_PER_SEC = 0.28;
+const GROUND_REFUEL_RATE_PER_SEC = 0.28;
 export const GROUND_REARM_DELAY_SEC = 1.2;
-export const GROUND_SERVICE_MAX_SPEED_KT = 5;
+const GROUND_SERVICE_MAX_SPEED_KT = 5;
 export const LOW_FUEL_WARN_FRAC = 0.2;
 
 export type RefuelMode = 'none' | 'aerial' | 'ground';
 
-export interface TankerState {
+interface TankerState {
   readonly callsign: string;
   readonly position: Vector3;
   readonly velocity: Vector3;
@@ -78,23 +79,12 @@ export interface RefuelState {
   unsupportedNotified: boolean;
 }
 
-const _up = new Vector3(0, 1, 0);
-const _right = new Vector3(1, 0, 0);
-const _fwdZ = new Vector3(0, 0, 1);
-const _qYaw = new Quaternion();
-const _qPitch = new Quaternion();
-const _qRoll = new Quaternion();
 const _tankerQuat = new Quaternion();
 const _acFwd = new Vector3();
 const _nosePos = new Vector3();
 const _delta = new Vector3();
 const _tankerFwdH = new Vector3();
 const _tankerRightH = new Vector3();
-
-function smoothstep01(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
 
 /** Returns the standard fuel status color across HUD gauges and cockpit MFDs. */
 export function getFuelColor(fuelFrac: number, isRefueling = false): string {
@@ -112,7 +102,7 @@ function evalRacetrackTurn(
 ): { x: number; z: number; dirX: number; dirZ: number; bankRad: number } {
   const theta = u / TANKER_TURN_RADIUS;
   const turnFrac = u / TANKER_ARC_LEN;
-  const ease = smoothstep01(0, 0.14, turnFrac) * smoothstep01(1, 0.86, turnFrac);
+  const ease = smoothstep(0, 0.14, turnFrac) * smoothstep(1, 0.86, turnFrac);
   return {
     x: cx + sign * TANKER_TURN_RADIUS * Math.cos(theta),
     z: turnCz + sign * TANKER_TURN_RADIUS * Math.sin(theta),
@@ -122,8 +112,7 @@ function evalRacetrackTurn(
   };
 }
 
-/** Synchronizes tanker position, velocity, heading, bank, strobe, and boom drogue world position. */
-export function syncTankerKinematics(tanker: TankerState): void {
+function syncTankerKinematics(tanker: TankerState): void {
   const s = ((tanker.arcS % TANKER_PERIMETER) + TANKER_PERIMETER) % TANKER_PERIMETER;
   tanker.arcS = s;
 
@@ -161,14 +150,11 @@ export function syncTankerKinematics(tanker: TankerState): void {
   tanker.position.set(x, TANKER_ALT_M, z);
   tanker.velocity.set(dirX * TANKER_SPEED_MPS, 0, dirZ * TANKER_SPEED_MPS);
   tanker.headingRad = Math.atan2(dirX, -dirZ);
-  tanker.headingDeg = (((tanker.headingRad * 180) / Math.PI) % 360 + 360) % 360;
+  tanker.headingDeg = normalizeDeg(tanker.headingRad * RAD2DEG);
   tanker.pitchRad = 0;
   tanker.bankRad = bankRad;
 
-  _qYaw.setFromAxisAngle(_up, -tanker.headingRad);
-  _qPitch.setFromAxisAngle(_right, tanker.pitchRad);
-  _qRoll.setFromAxisAngle(_fwdZ, -tanker.bankRad);
-  _tankerQuat.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
+  setCraftOrientation(_tankerQuat, tanker.headingRad, tanker.pitchRad, tanker.bankRad);
 
   tanker.droguePos
     .set(TANKER_DROGUE_LOCAL[0], TANKER_DROGUE_LOCAL[1], TANKER_DROGUE_LOCAL[2])
@@ -232,8 +218,7 @@ export function resetRefuel(refuel: RefuelState): void {
   refuel.unsupportedNotified = false;
 }
 
-/** Returns the service pad id ('VLY', 'RDG', or 'CVN') when aircraft is grounded on a valid pad, else null. */
-export function isOnServicePad(
+function isOnServicePad(
   state: FlightState,
   carrier?: CarrierState,
   carrierHostile = false,
@@ -407,7 +392,7 @@ export function stepRefuel(
 
   const wasConnected = refuel.mode === 'aerial';
   const padTol = wasConnected ? 3.5 : 0;
-  const hdgErrDeg = Math.abs(wrapAngleRad((state.headingDeg - refuel.tanker.headingDeg) * DEG2RAD)) * (180 / Math.PI);
+  const hdgErrDeg = Math.abs(wrapDeltaDeg(refuel.tanker.headingDeg, state.headingDeg));
   const relSpeed = state.velocity.distanceTo(refuel.tanker.velocity);
 
   const inEnvelope =

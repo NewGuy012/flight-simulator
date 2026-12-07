@@ -2,6 +2,7 @@ export const DEG2RAD = Math.PI / 180;
 export const RAD2DEG = 180 / Math.PI;
 export const GRAVITY = 9.81;
 export const MPS_TO_KNOTS = 1.943844;
+export const MPS_TO_FPM = 196.8504;
 export const M_TO_FEET = 3.28084;
 export const NM_TO_METERS = 1852;
 const TAU = Math.PI * 2;
@@ -14,9 +15,25 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export function moveToward(current: number, target: number, maxDelta: number): number {
+  const diff = target - current;
+  return Math.abs(diff) <= maxDelta ? target : current + Math.sign(diff) * maxDelta;
+}
+
 export function normalizeDeg(deg: number): number {
   if (!Number.isFinite(deg)) return 0;
   return ((deg % 360) + 360) % 360;
+}
+
+/** Shortest signed angular delta (fromDeg -> toDeg) in [-180, 180). */
+export function wrapDeltaDeg(fromDeg: number, toDeg: number): number {
+  if (!Number.isFinite(fromDeg) || !Number.isFinite(toDeg)) return 0;
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }
 
 /** Formats headings in aviation convention: 001..360. */
@@ -119,6 +136,14 @@ export function segmentIntersectsBox(
     if (tMin > tMax) return null;
   }
   return tMin;
+}
+
+export function compactActive<T extends { active: boolean }>(list: T[]): void {
+  let write = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].active) list[write++] = list[i];
+  }
+  list.length = write;
 }
 
 export function createRng(seedInit = 42): () => number {

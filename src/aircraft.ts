@@ -2,7 +2,7 @@ import { clamp, DEG2RAD } from './math';
 
 export type AircraftId = 'prop' | 'jet' | 'vtol';
 
-export interface WeaponHardpoint {
+interface WeaponHardpoint {
   readonly offset: readonly [number, number, number]; // local meters relative to CG
   readonly railDrop: boolean; // false for wingtip rails, true for underwing pylons
 }
@@ -360,27 +360,30 @@ export function isJetClass(id: AircraftId): boolean {
 }
 
 export function isArmedAircraft(id: AircraftId): boolean {
-  return AIRCRAFT_BY_ID[id].missileHardpoints.length > 0;
+  const ac = AIRCRAFT_BY_ID[id];
+  return ac.missileHardpoints.length > 0 || ac.turretMount !== null;
+}
+
+export function computeThrottleSplit(
+  aircraft: AircraftDef,
+  throttle: number,
+): { dryFrac: number; abFrac: number } {
+  const t = clamp(throttle, 0, 1);
+  if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold < 1) {
+    return {
+      dryFrac: clamp(t / aircraft.afterburnerThreshold, 0, 1),
+      abFrac: clamp((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1),
+    };
+  }
+  return { dryFrac: t, abFrac: 0 };
 }
 
 /** Computes instantaneous fuel burn rate (kg/s) for an aircraft at the given throttle [0..1]. */
 export function computeFuelBurnKgPerSec(aircraft: AircraftDef, throttle: number): number {
-  const t = clamp(throttle, 0, 1);
-  if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold < 1) {
-    const dryFrac = clamp(t / aircraft.afterburnerThreshold, 0, 1);
-    const abFrac = clamp(
-      (t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold),
-      0,
-      1,
-    );
-    return (
-      aircraft.fuelBurnIdleKgPerSec +
-      dryFrac * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec) +
-      abFrac * aircraft.fuelBurnAbKgPerSec
-    );
-  }
+  const { dryFrac, abFrac } = computeThrottleSplit(aircraft, throttle);
   return (
     aircraft.fuelBurnIdleKgPerSec +
-    t * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec)
+    dryFrac * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec) +
+    abFrac * aircraft.fuelBurnAbKgPerSec
   );
 }

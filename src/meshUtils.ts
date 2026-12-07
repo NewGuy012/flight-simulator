@@ -1,5 +1,24 @@
 import * as THREE from 'three';
 
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _rightAxis = new THREE.Vector3(1, 0, 0);
+const _fwdZAxis = new THREE.Vector3(0, 0, 1);
+const _qYaw = new THREE.Quaternion();
+const _qPitch = new THREE.Quaternion();
+const _qRoll = new THREE.Quaternion();
+
+export function setCraftOrientation(
+  out: THREE.Quaternion,
+  headingRad: number,
+  pitchRad: number,
+  bankRad: number,
+): void {
+  _qYaw.setFromAxisAngle(_upAxis, -headingRad);
+  _qPitch.setFromAxisAngle(_rightAxis, pitchRad);
+  _qRoll.setFromAxisAngle(_fwdZAxis, -bankRad);
+  out.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
+}
+
 export function createExtrudedShape(
   points: readonly (readonly [number, number])[],
   thickness: number,
