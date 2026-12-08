@@ -51,6 +51,38 @@ body {
   pointer-events: none;
 }
 
+.hud-restore {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 12;
+  opacity: 0.42;
+  background: rgba(11, 18, 28, 0.58);
+  transition: opacity 0.16s, background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.hud-restore:hover,
+.hud-restore:focus-visible {
+  opacity: 1;
+}
+
+.hud.clean-view .hud-top,
+.hud.clean-view .hud-compass,
+.hud.clean-view .hud-mission-card,
+.hud.clean-view .hud-center,
+.hud.clean-view .gauge-cluster-left,
+.hud.clean-view .gauge-cluster-right,
+.hud.clean-view .hud-minimap,
+.hud.clean-view .waypoint-pin,
+.hud.clean-view .target-box,
+.hud.clean-view .hud-rwr,
+.hud.clean-view .hud-stall,
+.hud.clean-view .hud-stunt,
+.hud.clean-view .hud-radio,
+.hud.clean-view .quick-hint {
+  display: none;
+}
+
 .hud-rain-canvas {
   position: absolute;
   inset: 0;

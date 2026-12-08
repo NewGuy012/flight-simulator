@@ -15,7 +15,7 @@
   <body>
     <canvas id="sim-canvas"></canvas>
 
-    <div class="hud">
+    <div id="hud" class="hud">
       <canvas id="hud-rain-canvas" class="hud-rain-canvas" aria-hidden="true" hidden></canvas>
       <div class="hud-top panel">
         <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
@@ -25,9 +25,11 @@
         <button type="button" id="hud-tod" class="hud-btn" title="Cycle time of day (T)">DAY</button>
         <button type="button" id="hud-gfx" class="hud-btn" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
         <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
+        <button type="button" id="hud-clean" class="hud-btn" title="Clean fly view — hide all gauges &amp; HUD (F1)" aria-pressed="false">CLEAN VIEW</button>
         <button type="button" id="hud-pause" class="hud-btn" title="Pause / Resume (P or Esc)" aria-pressed="false">PAUSE</button>
         <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
       </div>
+      <button type="button" id="hud-restore" class="hud-btn compact hud-restore" title="Show gauges &amp; HUD (F1)" hidden>SHOW HUD</button>
 
       <div class="hud-compass">
         <canvas id="hud-compass-canvas"></canvas>
@@ -211,7 +213,7 @@
       </div>
 
       <div class="quick-hint panel">
-        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>P</b> Pause · <b>K</b> Quality · <b>H</b> Keys
+        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>P</b> Pause · <b>K</b> Quality · <b>F1</b> Clean · <b>H</b> Keys
       </div>
 
       <div id="hud-help" class="hud-help" hidden>
@@ -265,6 +267,7 @@
             <span class="help-cat">SIM</span>
             <span class="help-item"><kbd>O</kbd> Missions</span>
             <span class="help-item"><kbd>G</kbd> Map</span>
+            <span class="help-item"><kbd>F1</kbd> Clean View</span>
             <span class="help-item"><kbd>M</kbd> Sound</span>
             <span class="help-item"><kbd>K</kbd> Quality</span>
             <span class="help-item"><kbd>P</kbd>/<kbd>Esc</kbd> Pause</span>

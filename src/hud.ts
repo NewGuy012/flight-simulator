@@ -94,6 +94,7 @@ interface HudViewState {
   minimapVisible?: boolean;
   minimapRangeNm?: number;
   minimapOrient?: MinimapOrient;
+  cleanView?: boolean;
   nowMs?: number;
 }
 
@@ -192,6 +193,7 @@ function updateAmmoPill(
 }
 
 export function createHud(onSelectMission: (missionId: string) => void): HudController {
+  const hudEl = getEl('hud');
   const aircraftEl = getEl('hud-aircraft');
   const missionBtnEl = getEl('hud-mission');
   const rwyEl = getEl('hud-rwy');
@@ -228,6 +230,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const todEl = getEl('hud-tod');
   const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
+  const cleanBtnEl = getEl('hud-clean');
+  const restoreBtnEl = getEl('hud-restore');
   const pauseEl = getEl('hud-pause');
   const compassCanvasEl = getEl<HTMLCanvasElement>('hud-compass-canvas');
   const gaugesLeftCanvasEl = getEl<HTMLCanvasElement>('hud-gauges-left-canvas');
@@ -376,7 +380,11 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         waypointCue,
         mission,
         missionObjective,
+        cleanView = false,
       } = view;
+      hudEl.classList.toggle('clean-view', cleanView);
+      cleanBtnEl.setAttribute('aria-pressed', String(cleanView));
+      restoreBtnEl.hidden = !cleanView;
       const nowMs = view.nowMs ?? performance.now();
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = isJetClass(state.aircraftId);
@@ -657,9 +665,11 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         missionSplitEl.hidden = true;
       }
 
-      const showMinimap = view.minimapVisible ?? true;
+      const showMinimap = (view.minimapVisible ?? true) && !cleanView;
       minimapEl.hidden = !showMinimap;
-      if (showMinimap) {
+      if (!showMinimap) {
+        lastMinimapDrawAt = -Infinity;
+      } else {
         const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
         const orient = view.minimapOrient ?? 'heading';
         minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
@@ -792,10 +802,14 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         compassWp.distNm = rwyDistNm;
       }
 
-      const gaugeIntervalMs = quality === 'simple' ? 36 : 0;
-      if (nowMs - lastGaugeDrawAt >= gaugeIntervalMs) {
-        lastGaugeDrawAt = nowMs;
-        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
+      if (cleanView) {
+        lastGaugeDrawAt = -Infinity;
+      } else {
+        const gaugeIntervalMs = quality === 'simple' ? 36 : 0;
+        if (nowMs - lastGaugeDrawAt >= gaugeIntervalMs) {
+          lastGaugeDrawAt = nowMs;
+          gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
+        }
       }
 
       let bannerClass = '';

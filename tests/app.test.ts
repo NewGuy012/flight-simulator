@@ -150,8 +150,9 @@ describe('audio controller', () => {
 
 describe('HTML, security & bundle contract', () => {
   test('DOM element IDs match HTML, strict CSP/no-innerHTML hold, and production build succeeds', async () => {
-    const [html, hudSrc, mainSrc] = await Promise.all([
+    const [html, css, hudSrc, mainSrc] = await Promise.all([
       Bun.file('index.html').text(),
+      Bun.file('src/style.css').text(),
       Bun.file('src/hud.ts').text(),
       Bun.file('src/main.ts').text(),
     ]);
@@ -193,7 +194,16 @@ describe('HTML, security & bundle contract', () => {
     expect(html).toContain('SOUND: OFF');
     expect(html).toContain('id="hud-fuel-alert"');
     expect(html).toContain('id="hud-gun-ammo"');
+    expect(html).toContain('id="hud-clean"');
+    expect(html).toContain('id="hud-restore"');
+    expect(css).toContain('.hud.clean-view .gauge-cluster-left');
+    expect(css).toContain('.hud.clean-view .gauge-cluster-right');
+    expect(css).toContain('.hud.clean-view .hud-compass');
+    expect(css).toContain('.hud.clean-view .hud-minimap');
+    expect(css).toContain('.hud.clean-view .hud-top');
     expect(mainSrc).toContain('let ghostEnabled = false;');
+    expect(mainSrc).toContain('let cleanView = false;');
+    expect(mainSrc).toContain("'F1'");
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);

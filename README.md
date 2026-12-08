@@ -40,7 +40,7 @@ bun run dev
 | `Drag` / `Scroll` · `Dbl`/`Right`/`Mid-Click` | Free-look / Zoom · Recenter | `J` / `U` / `L` / `Y` | Aircraft (`C172`/`F-16`/`F-35B`) / Traffic & Birds / Assist / Smoke |
 | `C` / `1-3` / `6` | Cam (`Chase`/`Cockpit`/`Tower`) / Missile Cam | `T` / `V` / `N` | Time / Weather & Storm cell / Airfield & `CVN-71` |
 | `F` / `R` / `P` (`Esc`) / `H` | Flaps / Reset / Pause / Help | `K` / `M` / `7` / `` ` `` | Graphics (`Simple` default) / Sound / Ghost & Trail / Emergency Drills |
-| `O` / `Tab` / `G` | Missions (`Prop`/`Jet`/`VTOL`) / Target (`Shift+Tab` clear) / Minimap | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
+| `O` / `Tab` / `G` / `F1` | Missions (`Prop`/`Jet`/`VTOL`) / Target (`Shift+Tab` clear) / Minimap / Clean View | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `LB` flares, `RB` fire missile, `X` switch aircraft, `Y` camera).
 

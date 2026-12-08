@@ -149,6 +149,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'Backspace',
   'PageUp',
   'PageDown',
+  'F1',
 ]);
 
 const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
@@ -233,6 +234,7 @@ function main(): void {
   let minimapVisible = true;
   let minimapRangeIdx = DEFAULT_MINIMAP_RANGE_IDX;
   let minimapOrient: MinimapOrient = 'heading';
+  let cleanView = false;
   let paused = false;
   let pausedBeforeModal = false;
   let activeMission: MissionRuntime | null = null;
@@ -552,6 +554,8 @@ function main(): void {
       resetFailures(failures, { randomEnabled: false });
       pendingFailureEvents.push({ type: 'cleared', message: 'All emergency failures cleared.' });
     }],
+    ['hud-clean', () => { cleanView = !cleanView; }],
+    ['hud-restore', () => { cleanView = false; }],
     ['hud-pause', togglePause],
     ['hud-help-btn', () => hud.toggleHelp()],
     ['hud-flares', () => { audio.unlock(); triggerDeployFlares(); }],
@@ -726,6 +730,9 @@ function main(): void {
           break;
         case 'KeyG':
           minimapVisible = !minimapVisible;
+          break;
+        case 'F1':
+          cleanView = !cleanView;
           break;
         case 'KeyM':
           audio.toggleMute();
@@ -1360,6 +1367,7 @@ function main(): void {
       minimapVisible,
       minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
       minimapOrient,
+      cleanView,
       nowMs: now,
     });
 
