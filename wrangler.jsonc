@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
   "preview_urls": true,
+  "build": {
+    "command": "bun run build"
+  },
   "assets": {
     "directory": "./dist"
   }
