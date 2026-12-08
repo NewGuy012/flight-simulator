@@ -18,16 +18,22 @@
     <div id="hud" class="hud">
       <canvas id="hud-rain-canvas" class="hud-rain-canvas" aria-hidden="true" hidden></canvas>
       <div class="hud-top panel">
-        <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
-        <button type="button" id="hud-mission" class="hud-btn" title="Select Prop or Jet Mission (O)">MISSION: FREE</button>
-        <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
-        <button type="button" id="hud-cam" class="hud-btn" title="Switch camera: Chase / Cockpit / Tower (C or 1/2/3)">CAM: CHASE</button>
-        <button type="button" id="hud-tod" class="hud-btn" title="Cycle time of day (T)">DAY</button>
-        <button type="button" id="hud-gfx" class="hud-btn" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
-        <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
-        <button type="button" id="hud-clean" class="hud-btn" title="Clean fly view — hide all gauges &amp; HUD (F1)" aria-pressed="false">CLEAN VIEW</button>
-        <button type="button" id="hud-pause" class="hud-btn" title="Pause / Resume (P or Esc)" aria-pressed="false">PAUSE</button>
-        <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
+        <div class="hud-top-group" role="group" aria-label="Flight">
+          <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
+          <button type="button" id="hud-mission" class="hud-btn" title="Select mission (O)">MISSIONS</button>
+        </div>
+        <div class="hud-top-group hud-top-nav" role="group" aria-label="Navigation">
+          <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
+        </div>
+        <div class="hud-top-group" role="group" aria-label="View">
+          <button type="button" id="hud-cam" class="hud-btn" title="Switch camera: Chase / Cockpit / Tower (C or 1/2/3)">CAM: CHASE</button>
+          <button type="button" id="hud-clean" class="hud-btn" title="Clean fly view — hide all gauges &amp; HUD (F1)" aria-pressed="false">CLEAN VIEW</button>
+        </div>
+        <div class="hud-top-group" role="group" aria-label="Simulation">
+          <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
+          <button type="button" id="hud-pause" class="hud-btn" title="Pause / Resume (P or Esc)" aria-pressed="false">PAUSE</button>
+          <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
+        </div>
       </div>
       <button type="button" id="hud-restore" class="hud-btn compact hud-restore" title="Show gauges &amp; HUD (F1)" hidden>SHOW HUD</button>
 
@@ -112,6 +118,10 @@
             <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
             <button type="button" id="hud-ghost" class="hud-btn compact muted" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
             <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)" hidden>M-CAM</button>
+          </div>
+          <div class="dock-row">
+            <button type="button" id="hud-tod" class="hud-btn compact" title="Cycle time of day (T)">DAY</button>
+            <button type="button" id="hud-gfx" class="hud-btn compact" title="Toggle Simple / Advanced graphics (K)">GFX: SIMPLE</button>
           </div>
         </div>
         <div id="hud-weapons" class="hud-group panel hud-right-group" hidden>

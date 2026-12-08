@@ -201,6 +201,9 @@ describe('HTML, security & bundle contract', () => {
     expect(css).toContain('.hud.clean-view .hud-compass');
     expect(css).toContain('.hud.clean-view .hud-minimap');
     expect(css).toContain('.hud.clean-view .hud-top');
+    const hudTopBlock = css.match(/\.hud-top\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(hudTopBlock).toContain('flex-wrap: nowrap');
+    expect(html).toContain('class="hud-top-group"');
     expect(mainSrc).toContain('let ghostEnabled = false;');
     expect(mainSrc).toContain('let cleanView = false;');
     expect(mainSrc).toContain("'F1'");

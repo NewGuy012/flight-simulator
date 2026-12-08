@@ -644,6 +644,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       if (mission) {
         missionBtnEl.textContent = `MSN: ${mission.mission.title.toUpperCase()}`;
+        const msnTitle = `${mission.mission.title} — Select mission (O)`;
+        if (missionBtnEl.title !== msnTitle) missionBtnEl.title = msnTitle;
         missionBtnEl.classList.add('on');
         missionCardEl.hidden = false;
         missionTitleEl.textContent = mission.mission.title.toUpperCase();
@@ -660,6 +662,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         missionStepEl.textContent = `${formatMissionStepText(mission)}${distPart}`;
       } else {
         missionBtnEl.textContent = 'MISSIONS';
+        if (missionBtnEl.title !== 'Select mission (O)') missionBtnEl.title = 'Select mission (O)';
         missionBtnEl.classList.remove('on');
         missionCardEl.hidden = true;
         missionSplitEl.hidden = true;
