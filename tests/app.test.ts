@@ -189,6 +189,7 @@ describe('HTML, security & bundle contract', () => {
       expect(unsafeSinkRe.test(body)).toBe(false);
     }
 
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="./logo.svg" />');
     expect(html).toContain('SOUND: OFF');
     expect(html).toContain('id="hud-fuel-alert"');
     expect(html).toContain('id="hud-gun-ammo"');
@@ -196,6 +197,7 @@ describe('HTML, security & bundle contract', () => {
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);
-    expect(result.outputs.length).toBeGreaterThanOrEqual(3);
+    expect(result.outputs.length).toBeGreaterThanOrEqual(4);
+    expect(result.outputs.some((o) => o.path.endsWith('.svg'))).toBe(true);
   });
 });

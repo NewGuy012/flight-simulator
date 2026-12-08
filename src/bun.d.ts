@@ -28,7 +28,7 @@ declare namespace Bun {
   }
   export function build(opts: { entrypoints: string[]; minify?: boolean }): Promise<{
     success: boolean;
-    outputs: unknown[];
+    outputs: { path: string }[];
   }>;
 }
 
