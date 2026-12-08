@@ -2,8 +2,10 @@
   <img src="./logo.svg" alt="Flight Simulator Logo" width="88" height="88" />
   <h1>Flight Simulator</h1>
   <p>Ultra-slim 3D 6-DOF flight simulator powered by Bun and Three.js.</p>
+  <p><strong>Live App:</strong> <a href="https://flight-simulator.juyoung-m-yoo.workers.dev/">https://flight-simulator.juyoung-m-yoo.workers.dev/</a></p>
 
   <p>
+    <a href="https://flight-simulator.juyoung-m-yoo.workers.dev/"><img src="https://img.shields.io/badge/Live-Play_Now-f38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white" alt="Play Live" /></a>
     <img src="https://img.shields.io/github/actions/workflow/status/NewGuy012/flight-simulator/ci.yml?style=for-the-badge&label=CI" alt="CI" />
     <img src="https://img.shields.io/badge/Bun-1.4+-000000?style=for-the-badge&logo=bun&logoColor=fbf0df" alt="Bun" />
     <img src="https://img.shields.io/badge/TypeScript-Strict-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -18,8 +20,8 @@
 
 ## Quick Start
 
-> [!NOTE]
-> Local only for now — clone and run it locally via Bun to fly in your browser.
+> [!TIP]
+> **The app is live now!** Fly directly in your browser at **[https://flight-simulator.juyoung-m-yoo.workers.dev/](https://flight-simulator.juyoung-m-yoo.workers.dev/)**, or clone and run it locally via Bun below.
 
 ```bash
 bun install
@@ -45,11 +47,13 @@ Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `RT`/`LT` thr
 ## Scripts
 
 ```bash
-bun run dev    # Start local HMR dev server
-bun test       # Run physics, controls, weapons, gameplay, navigation & app tests
-bun check      # Strict TypeScript check
-bun run lint   # Type-aware lint (zero warnings)
-bun run build  # Build production bundle to dist/
+bun run dev      # Start local HMR dev server
+bun test         # Run physics, controls, weapons, gameplay, navigation & app tests
+bun check        # Strict TypeScript check
+bun run lint     # Type-aware lint (zero warnings)
+bun run build    # Build production bundle to dist/
+bun run preview  # Preview production build locally with Wrangler
+bun run deploy   # Build and deploy to Cloudflare Workers
 ```
 
 ---
