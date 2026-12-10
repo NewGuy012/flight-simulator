@@ -197,7 +197,7 @@ Rather than letting `weapons.ts` or `ejection.ts` call `audio` or `hud` directly
 
 ### 5.3 Rendering Pipelines (`Simple` vs. `Advanced`)
 [src/world.ts](src/world.ts) supports toggling quality at runtime (`K` key) via `getQualityRenderConfig`:
-- **`simple` (Default)**: `pixelRatio = 1`, no shadow maps, simple sky dome, flat Lambert ocean, sparser clouds, and a `12 ms` render throttle (~60 fps cap on 120 Hz displays) for smooth battery/laptop performance.
+- **`simple` (Default)**: `pixelRatio = 1`, no shadow maps, simple sky dome, flat Lambert ocean, and sparser clouds for smooth battery/laptop performance.
 - **`advanced`**: Lazily initializes a 4x MSAA half-float `EffectComposer` with `UnrealBloomPass` + `OutputPass`, dynamic Three.js `Sky` + `PMREMGenerator` environment lighting, PCF shadows, dense clouds, and the custom animated GLSL ocean shader ([src/shaders.ts](src/shaders.ts)).
 
 ### 5.4 HUD, Cockpits & Procedural Audio
