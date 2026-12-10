@@ -25,6 +25,6 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "wrangler": "^4.171.1"
+    "wrangler": "^4.172.1"
   }
 }
