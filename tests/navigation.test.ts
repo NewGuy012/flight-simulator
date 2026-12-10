@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Vector3 } from 'three';
+import { Color, PlaneGeometry, Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from '../src/aircraft';
 import { carrierToAirfieldDef, createCarrierState } from '../src/carrier';
 import { getAirspeedTapeStep, getAltitudeTapeStep } from '../src/gauges';
@@ -12,9 +12,9 @@ import {
   wrapAngleRad,
   wrapCoord,
 } from '../src/math';
-import { worldToMinimap } from '../src/minimap';
+import { CACHE_GRID, CACHE_ROWS_PER_STEP, renderMinimapTerrainRows, worldToMinimap } from '../src/minimap';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
-import { AIRFIELDS, getRunwayNumber, getTowerPosition } from '../src/terrain';
+import { AIRFIELDS, getRunwayNumber, getTowerPosition, WORLD_SIZE } from '../src/terrain';
 import {
   applyChaseZoom,
   applyFreeLookDrag,
@@ -22,11 +22,16 @@ import {
   computePapiLights,
   computeTowerFov,
   createCameraLookState,
+  createPoseSnapshot,
   DEFAULT_GRAPHICS_QUALITY,
   getQualityRenderConfig,
+  interpolateFlightPose,
   recenterFreeLook,
   resolveTowerCameraTarget,
   stepCameraLook,
+  TERRAIN_CELL,
+  TERRAIN_GRID,
+  updateTerrainGrid,
 } from '../src/world';
 
 const [VLY, RDG, VLY_HEAVY] = AIRFIELDS;
@@ -243,6 +248,117 @@ describe('camera, minimap, gauges & quality presets', () => {
 
     expect(DEFAULT_GRAPHICS_QUALITY).toBe('simple');
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
+    expect(getQualityRenderConfig('simple', 2).minRenderIntervalSec).toBe(0);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
+    expect(getQualityRenderConfig('advanced', 3).minRenderIntervalSec).toBe(0);
+  });
+
+  test('shifts terrain grid incrementally to match full rebuild and chunks minimap terrain rows', () => {
+    const geom = new PlaneGeometry(WORLD_SIZE, WORLD_SIZE, TERRAIN_GRID - 1, TERRAIN_GRID - 1);
+    geom.rotateX(-Math.PI / 2);
+    const pos = geom.attributes.position;
+    const localXZ = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      localXZ[i * 2] = pos.getX(i);
+      localXZ[i * 2 + 1] = pos.getZ(i);
+    }
+    geom.dispose();
+
+    const makeBuffers = () => ({
+      heights: new Float32Array(pos.count),
+      colors: new Float32Array(pos.count * 3),
+      normals: new Float32Array(pos.count * 3),
+    });
+    const inc = makeBuffers();
+    const ref = makeBuffers();
+    const tmpColor = new Color();
+
+    updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, 0, 0, tmpColor);
+    const steps: readonly [number, number][] = [
+      [1, 0],
+      [2, -1],
+      [-1, 2],
+      [-3, -2],
+    ];
+    let ax = 0;
+    let az = 0;
+    for (const [dx, dz] of steps) {
+      ax += dx * TERRAIN_CELL;
+      az += dz * TERRAIN_CELL;
+      updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, dx, dz, ax, az, tmpColor);
+    }
+    updateTerrainGrid(ref.heights, ref.colors, ref.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, ax, az, tmpColor);
+
+    let maxHeightDiff = 0;
+    let maxColorDiff = 0;
+    let maxNormalDiff = 0;
+    for (let i = 0; i < pos.count; i++) {
+      maxHeightDiff = Math.max(maxHeightDiff, Math.abs(inc.heights[i] - ref.heights[i]));
+      for (let k = 0; k < 3; k++) {
+        maxColorDiff = Math.max(maxColorDiff, Math.abs(inc.colors[i * 3 + k] - ref.colors[i * 3 + k]));
+        maxNormalDiff = Math.max(maxNormalDiff, Math.abs(inc.normals[i * 3 + k] - ref.normals[i * 3 + k]));
+      }
+    }
+    expect(maxHeightDiff).toBeLessThan(2e-4);
+    expect(maxColorDiff).toBeLessThan(1e-5);
+    expect(maxNormalDiff).toBeLessThan(1e-5);
+
+    const fullPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);
+    const chunkedPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);
+    renderMinimapTerrainRows(fullPixels, CACHE_GRID, 350, -420, 5556, 0, CACHE_GRID);
+    for (let row = 0; row < CACHE_GRID; row += CACHE_ROWS_PER_STEP) {
+      renderMinimapTerrainRows(chunkedPixels, CACHE_GRID, 350, -420, 5556, row, row + CACHE_ROWS_PER_STEP);
+    }
+    expect(chunkedPixels).toEqual(fullPixels);
+  });
+
+  test('interpolates flight pose across sub-ticks and wraps heading across 359 to 1 deg', () => {
+    const prevState = createInitialState(VLY, 'jet');
+    prevState.position.set(0, 100, 0);
+    prevState.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), (1 * Math.PI) / 180);
+    prevState.headingDeg = 359;
+    prevState.pitchDeg = -4;
+    prevState.rollDeg = -10;
+    prevState.altitudeFeet = 328;
+    prevState.aglFeet = 200;
+    const prev = createPoseSnapshot(prevState);
+
+    const curr = createInitialState(VLY, 'jet');
+    curr.position.set(100, 200, -50);
+    curr.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), (-1 * Math.PI) / 180);
+    curr.headingDeg = 1;
+    curr.pitchDeg = 6;
+    curr.rollDeg = 10;
+    curr.altitudeFeet = 656;
+    curr.aglFeet = 500;
+
+    const out = createInitialState(VLY, 'jet');
+    const outPosRef = out.position;
+    const outQuatRef = out.quaternion;
+
+    interpolateFlightPose(prev, curr, 0, out);
+    expect(out.position).toBe(outPosRef);
+    expect(out.quaternion).toBe(outQuatRef);
+    expect(out.position.x).toBeCloseTo(0, 5);
+    expect(out.headingDeg).toBeCloseTo(359, 5);
+    expect(out.pitchDeg).toBeCloseTo(-4, 5);
+
+    interpolateFlightPose(prev, curr, 0.5, out);
+    expect(out.position.x).toBeCloseTo(50, 5);
+    expect(out.position.y).toBeCloseTo(150, 5);
+    expect(out.position.z).toBeCloseTo(-25, 5);
+    expect(out.headingDeg).toBeCloseTo(0, 5);
+    expect(out.pitchDeg).toBeCloseTo(1, 5);
+    expect(out.rollDeg).toBeCloseTo(0, 5);
+    expect(out.altitudeFeet).toBeCloseTo(492, 5);
+    expect(out.aglFeet).toBeCloseTo(350, 5);
+    const midExpectedQuat = new Quaternion().slerpQuaternions(prev.quaternion, curr.quaternion, 0.5);
+    expect(out.quaternion.w).toBeCloseTo(midExpectedQuat.w, 5);
+    expect(curr.position.x).toBe(100);
+
+    interpolateFlightPose(prev, curr, 1, out);
+    expect(out.position.x).toBeCloseTo(100, 5);
+    expect(out.headingDeg).toBeCloseTo(1, 5);
+    expect(out.pitchDeg).toBeCloseTo(6, 5);
   });
 });
