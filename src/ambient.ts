@@ -1111,15 +1111,22 @@ function stepAirportAircraft(
   }
 
   if (t.airportPhase === 'lineup') {
-    const dx = spec.lineupPoint[0] - t.position.x;
-    const dz = spec.lineupPoint[1] - t.position.z;
-    const dist = Math.hypot(dx, dz);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
     const rwyHeading = rw.headingDeg * DEG2RAD;
-    const targetHdg = dist > 8 ? Math.atan2(dx, -dz) : rwyHeading;
+    let targetHdg: number;
+    if (Math.abs(local.lateral) > 7.5) {
+      const dx = spec.lineupPoint[0] - t.position.x;
+      const dz = spec.lineupPoint[1] - t.position.z;
+      targetHdg = Math.atan2(dx, -dz);
+    } else {
+      // Turn smoothly onto runway heading and converge onto centerline instead of orbiting lineupPoint.
+      targetHdg = wrapAngleRad(rwyHeading - clamp(local.lateral * 0.14, -0.9, 0.9));
+    }
     const turnErr = wrapAngleRad(targetHdg - t.headingRad);
-    t.headingRad = wrapAngleRad(t.headingRad + clamp(turnErr, -1.2 * dt, 1.2 * dt));
-    t.speedMps = dist > 2 ? moveToward(t.speedMps, 7.5, 5.5 * dt) : 0;
-    const step = Math.min(dist, t.speedMps * dt);
+    const maxTurnStep = 1.25 * dt;
+    t.headingRad = wrapAngleRad(t.headingRad + clamp(turnErr, -maxTurnStep, maxTurnStep));
+    t.speedMps = moveToward(t.speedMps, 7.5, 5.5 * dt);
+    const step = t.speedMps * dt;
     t.position.x += Math.sin(t.headingRad) * step;
     t.position.z -= Math.cos(t.headingRad) * step;
     t.position.y = groundY;
@@ -1127,8 +1134,9 @@ function stepAirportAircraft(
     t.landingLightsOn = true;
     syncAirportVelocity(t);
 
+    const alignedLocal = getLocalRunwayCoords(t.position.x, t.position.z, rw);
     const hdgDiff = Math.abs(wrapAngleRad(rwyHeading - t.headingRad));
-    if (dist <= 3.5 && hdgDiff < 0.08) {
+    if (Math.abs(alignedLocal.lateral) <= 1.2 && hdgDiff < 0.06) {
       t.headingRad = rwyHeading;
       t.airportPhase = 'takeoff-roll';
       t.phaseTimerSec = 0;

@@ -445,6 +445,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const skyhawk74 = ambient.airportTraffic.find((t) => t.callsign === 'SKYHAWK 74')!;
     const islander5 = ambient.airportTraffic.find((t) => t.callsign === 'ISLANDER 5')!;
     const pacific412 = ambient.airportTraffic.find((t) => t.callsign === 'PACIFIC 412')!;
+    const coastal208 = ambient.airportTraffic.find((t) => t.callsign === 'COASTAL 208')!;
 
     let sawHoldShort = false;
     let sawTouchdown = false;
@@ -469,14 +470,18 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(vehicleOnRunway).toBe(false);
     expect(pacific412.airportPhase === 'taxi-in' || pacific412.airportPhase === 'parked').toBe(true);
 
-    // Once player flies clear away from VLY 36, SKYHAWK 74 takes off
+    // Once player flies clear away from VLY 36, SKYHAWK 74 and COASTAL 208 complete lineup and take off
     const departed = createInitialState(VLY, 'prop');
     departed.onGround = false;
     departed.position.set(-2000, 600, -2000);
     for (let i = 0; i < 200; i++) {
       stepAmbient(ambient, departed, 0.1, events);
     }
-    expect(['lineup', 'takeoff-roll', 'climbout', 'pattern']).toContain(skyhawk74.airportPhase);
+    expect(['takeoff-roll', 'climbout', 'pattern']).toContain(skyhawk74.airportPhase);
+    for (let i = 0; i < 1300 && coastal208.airportPhase !== 'climbout'; i++) {
+      stepAmbient(ambient, departed, 0.1, events);
+    }
+    expect(coastal208.airportPhase).toBe('climbout');
 
     // Ground service vehicle brakes to a halt when player blocks its forward path
     resetAmbient(ambient);
