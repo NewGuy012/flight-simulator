@@ -86,6 +86,8 @@ interface HudViewState {
   ghostSplitSec?: number | null;
   ghostMinimap?: { active: boolean; x: number; z: number; track?: GhostTrack | null } | null;
   radioText?: string | null;
+  radioStaticActive?: boolean;
+  compassJitterDeg?: number;
   replayInfo?: { elapsedSec: number; durationSec: number; speed: number; paused: boolean } | null;
   targetCue?: TargetHudCue | null;
   waypointCue?: WaypointHudCue | null;
@@ -228,6 +230,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const turretModeEl = getEl('hud-turret-mode');
   const camEl = getEl('hud-cam');
   const todEl = getEl('hud-tod');
+  const stormBtnEl = getEl('hud-storm');
   const gfxEl = getEl('hud-gfx');
   const sfxEl = getEl('hud-sfx');
   const cleanBtnEl = getEl('hud-clean');
@@ -370,6 +373,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         ghostSplitSec = null,
         ghostMinimap = null,
         radioText = null,
+        radioStaticActive = false,
+        compassJitterDeg = 0,
         replayInfo = null,
         targetCue,
         waypointCue,
@@ -378,6 +383,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         cleanView = false,
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
+      hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
       cleanBtnEl.setAttribute('aria-pressed', String(cleanView));
       restoreBtnEl.hidden = !cleanView;
       const nowMs = view.nowMs ?? performance.now();
@@ -687,7 +693,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       }
 
       const showRainOverlay = Boolean(
-        cameraMode === 'cockpit' && !pilotOut && storm?.active && storm.inRain,
+        cameraMode === 'cockpit' && !pilotOut && storm?.inRain,
       );
       rainCanvasEl.hidden = !showRainOverlay;
       if (showRainOverlay && storm) {
@@ -718,6 +724,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       camEl.textContent = `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`;
       camEl.classList.toggle('on', cameraMode === 'cockpit');
       todEl.textContent = timeOfDay.toUpperCase();
+      const stormOn = Boolean(storm?.active);
+      stormBtnEl.textContent = stormOn ? 'STORM: ON' : 'STORM';
+      stormBtnEl.className = stormOn ? 'hud-btn compact jet' : 'hud-btn compact muted';
+      stormBtnEl.setAttribute('aria-pressed', String(stormOn));
       gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
       gfxEl.classList.toggle('on', quality === 'advanced');
       document.body.classList.toggle('gfx-advanced', quality === 'advanced');
@@ -761,8 +771,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       }
 
       radioEl.hidden = !radioText;
+      radioEl.classList.toggle('static', Boolean(radioStaticActive));
       if (radioText) {
-        radioEl.textContent = `📻 ${radioText}`;
+        radioEl.textContent = radioStaticActive ? `⚡ [STATIC] ${radioText}` : `📻 ${radioText}`;
       }
 
       if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
@@ -788,7 +799,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       }
 
       if (!cleanView) {
-        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
+        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none', compassJitterDeg);
       }
 
       let bannerClass = '';

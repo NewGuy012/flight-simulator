@@ -115,7 +115,7 @@ import {
   type TargetKind,
   type WeaponEvent,
 } from './weapons';
-import { sampleLocalWind, WEATHER_PRESETS } from './weather';
+import { sampleLocalWind, sampleMagneticAnomaly, WEATHER_PRESETS } from './weather';
 import {
   copyPoseSnapshot,
   createPoseSnapshot,
@@ -237,6 +237,7 @@ function main(): void {
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
+  let preStormWindIdx = 0;
   let airfieldIdx = 0;
   let quality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
   let minimapVisible = true;
@@ -252,6 +253,13 @@ function main(): void {
   let prevPadMask = 0;
   let rafId = 0;
   let disposed = false;
+  let compassGlitchTimerSec = 0;
+  let glitchElapsedSec = 0;
+  let announcedCessnaHigh = false;
+  let announcedSpeedCheck = false;
+  let announcedCycloneWall = false;
+  let announcedSquall = false;
+  let announcedBermuda = false;
 
   const keys = new Set<string>();
   const ac = new AbortController();
@@ -263,6 +271,7 @@ function main(): void {
   const pendingFireEvents: FirefightingEvent[] = [];
   const pendingRefuelEvents: RefuelEvent[] = [];
   const pendingStormEvents: StormEvent[] = [];
+  const pendingWorldStormEvents: StormEvent[] = [];
   const pendingFailureEvents: FailureEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
@@ -304,13 +313,20 @@ function main(): void {
     resetRadio(radio);
     resetEjection(eject);
     resetRefuel(refuel);
-    resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell));
+    resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell), true);
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
     clearReplay(replay);
     wasMissileCamActive = false;
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
+    compassGlitchTimerSec = 0;
+    glitchElapsedSec = 0;
+    announcedCessnaHigh = false;
+    announcedSpeedCheck = false;
+    announcedCycloneWall = false;
+    announcedSquall = false;
+    announcedBermuda = false;
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
     pendingWorldAmbientEvents.length = 0;
@@ -319,6 +335,7 @@ function main(): void {
     pendingFireEvents.length = 0;
     pendingRefuelEvents.length = 0;
     pendingStormEvents.length = 0;
+    pendingWorldStormEvents.length = 0;
     pendingFailureEvents.length = 0;
     controller.reset({ throttle, flaps, nozzleTargetDeg });
     audio.reset();
@@ -512,6 +529,20 @@ function main(): void {
     );
   }
 
+  const STORM_PRESET_IDX = WEATHER_PRESETS.findIndex((p) => Boolean(p.hasStormCell));
+  function toggleStormMode(): void {
+    audio.unlock();
+    if (STORM_PRESET_IDX < 0) return;
+    if (windIdx === STORM_PRESET_IDX) {
+      windIdx = preStormWindIdx === STORM_PRESET_IDX ? 0 : preStormWindIdx;
+      storm.active = false;
+    } else {
+      preStormWindIdx = windIdx;
+      windIdx = STORM_PRESET_IDX;
+      storm.active = true;
+    }
+  }
+
   function toggleDrillFailure(kind: FailureKind): void {
     audio.unlock();
     const active = triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
@@ -532,6 +563,7 @@ function main(): void {
     ['hud-fail-to-free', exitToFreeFlight],
     ['hud-cam', cycleCamera],
     ['hud-tod', () => { timeIdx = (timeIdx + 1) % TIME_MODES.length; }],
+    ['hud-storm', toggleStormMode],
     ['hud-sfx', () => audio.toggleMute()],
     ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
     ['hud-traffic', () => { ambient.enabled = !ambient.enabled; }],
@@ -726,8 +758,12 @@ function main(): void {
           break;
         case 'KeyV': {
           windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
-          if (WEATHER_PRESETS[windIdx]?.hasStormCell) storm.active = true;
-          else resetStormCell(storm, false);
+          if (WEATHER_PRESETS[windIdx]?.hasStormCell) {
+            storm.active = true;
+          } else {
+            preStormWindIdx = windIdx;
+            resetStormCell(storm, false, true);
+          }
           break;
         }
         case 'KeyU':
@@ -887,7 +923,10 @@ function main(): void {
         const sortieFailed = Boolean(activeMission?.failed || weapons.friendlyFirePenalty);
         stepCarrier(carrier, FIXED_DT);
         storm.active = Boolean(weatherPreset.hasStormCell);
+        storm.offshoreActive = true;
         stepStormCell(storm, state.position, FIXED_DT, pendingStormEvents);
+        compassGlitchTimerSec = Math.max(0, compassGlitchTimerSec - FIXED_DT);
+        glitchElapsedSec += FIXED_DT;
         lastThermalStrength = sampleLocalWind(
           weatherPreset,
           simElapsedSec,
@@ -932,7 +971,7 @@ function main(): void {
         }
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
         if (!sortieFailed && !state.pilotless) {
-          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents);
+          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, { carrier, storm });
         }
         if (activeMission && !activeMission.completed && !activeMission.failed) {
           const mRes = stepMission(
@@ -1031,6 +1070,8 @@ function main(): void {
           sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
         } else if (ev.type === 'ai-touchdown') {
           pendingWorldAmbientEvents.push(ev);
+        } else if (ev.type === 'ufo-sighting') {
+          sayRadio('ufo', 'AWACS', "Fast mover at 12 o'clock — Mach 4.2?! Disregard... weather balloon.", 25000);
         } else if (ev.type === 'atc-chatter' && nearVly) {
           if (
             pushRadioCall(
@@ -1050,12 +1091,26 @@ function main(): void {
       }
       pendingAmbientEvents.length = 0;
     }
+    let stormHitNote: string | null = null;
     if (pendingStormEvents.length > 0) {
       for (const ev of pendingStormEvents) {
         if (ev.type === 'thunder') {
           audio.playThunder(ev.distanceM, ev.intensity);
         } else if (ev.type === 'lightning' && ev.distanceM < 1800) {
           sayRadio('storm', 'VLY APP', 'Severe thunderstorm cell active — wind shear & lightning!', 18000);
+        } else if (ev.type === 'near-miss') {
+          pendingWorldStormEvents.push(ev);
+          audio.playThunder(30, 1.0);
+          compassGlitchTimerSec = 4.0;
+          if (!failures.hydraulicsDegraded) {
+            triggerFailure(failures, 'hydraulicsDegraded', state.flaps, pendingFailureEvents, true);
+            stormHitNote = 'LIGHTNING STRIKE — 4s static glitch & HYD LOW! Recover in EMERG (`)';
+          } else if (!failures.engineFire && failures.fireBottlesRemaining > 0) {
+            triggerFailure(failures, 'engineFire', state.flaps, pendingFailureEvents, true);
+            stormHitNote = 'LIGHTNING STRIKE — ENGINE FIRE! Cut throttle (Z) & pull Fire Bottle!';
+          } else {
+            stormHitNote = 'LIGHTNING STRIKE — 4s compass/radio static glitch!';
+          }
         }
       }
       pendingStormEvents.length = 0;
@@ -1075,6 +1130,9 @@ function main(): void {
         }
       }
       pendingFailureEvents.length = 0;
+    }
+    if (stormHitNote) {
+      sayRadio('storm-hit', 'WARN', stormHitNote, 3000);
     }
     if (pendingFireEvents.length > 0) {
       for (const ev of pendingFireEvents) {
@@ -1165,13 +1223,30 @@ function main(): void {
         } else {
           audio.playStuntChime();
         }
-        if (ev.kind === 'tower-buzz') {
+        if (ev.kind === 'hangar-park') {
+          sayRadio('hpark', 'VLY GND', `Nice parking — ${ev.detail} is yours!`, 12000);
+        } else if (ev.kind === 'barrel-roll' && ev.detail === 'TRIPLE!') {
+          sayRadio('roll3', 'VIPER-2', 'Do a barrel roll!', 12000);
+        } else if (ev.kind === 'tower-buzz') {
           sayRadio('buzz', 'VLY TWR', 'Negative Ghost Rider, the pattern is full!', 10000);
+        } else if (ev.kind === 'carrier-buzz') {
+          sayRadio('cbuzz', 'AIR BOSS', 'Somebody just spilled my coffee in Pri-Fly!', 10000);
+        } else if (ev.kind === 'secret-base') {
+          sayRadio('a52', 'AREA 52 TWR', 'You did not see this runway. Refueling denied — depart!', 15000);
+        } else if (ev.kind === 'island-hopper') {
+          sayRadio('isle', 'VLY APP', 'Nice bush landing out in the archipelago!', 12000);
+        } else if (ev.kind === 'eye-of-storm') {
+          sayRadio('eye', 'AWACS', 'You punched through the eyewall — welcome to the calm eye!', 15000);
+        } else if (ev.kind === 'stratosphere') {
+          sayRadio('space', 'SPACE CTR', 'Above 10,000 ft — entering high-altitude jet stream!', 18000);
+        } else if (ev.kind === 'off-the-chart') {
+          sayRadio('chart', 'AWACS', 'You flew off the chart — oceanic squall line ahead!', 18000);
         }
       }
       pendingStuntEvents.length = 0;
     }
 
+    const bermudaFrac = sampleMagneticAnomaly(state.position.x, state.position.z);
     if (!paused && !replay.active && !state.crashed && !state.pilotless) {
       if (prevFrameOnGround && !state.onGround) {
         if (prevFrameOnCarrier) {
@@ -1184,11 +1259,18 @@ function main(): void {
         if (td.airfieldId === CARRIER_ID) {
           if (td.grade === 'BOLTER') {
             sayRadio('trap', 'LSO', 'Bolter, bolter! Full power, go around!', 5000);
+          } else if (td.score >= 98) {
+            sayRadio('trap', 'LSO', `${td.grade} (${td.score}/100) — textbook pass, frame that HUD!`, 5000);
           } else {
             sayRadio('trap', 'LSO', `${td.grade}! Nice trap (${td.score}/100)`, 5000);
           }
         } else if (td.onRunway) {
-          sayRadio('land', `${td.airfieldId ?? 'VLY'} TWR`, `Touchdown ${td.grade}, ${td.fpm} FPM`, 6000);
+          sayRadio(
+            'land',
+            `${td.airfieldId ?? 'VLY'} TWR`,
+            td.score >= 98 ? `Butter (${td.score}/100), ${td.fpm} FPM — pure aviation poetry!` : `Touchdown ${td.grade}, ${td.fpm} FPM`,
+            6000,
+          );
         }
       }
       if (!state.onGround) {
@@ -1202,6 +1284,26 @@ function main(): void {
           const altH = Math.round(prox.relAltFt / 100);
           const altTxt = altH === 0 ? 'same altitude' : `${altH > 0 ? '+' : '-'}${Math.abs(altH) * 100} ft`;
           sayRadio('tfc', 'VLY APP', `Traffic ${prox.clockPos} o'clock, ${altTxt}`, 20000);
+        }
+        if (!announcedCessnaHigh && state.aircraftId === 'prop' && state.altitudeFeet >= 6500) {
+          announcedCessnaHigh = true;
+          sayRadio('cessna-hi', 'CABIN', 'Unpressurized Cessna above 6,500 ft — oxygen optional, bravery required!', 25000);
+        }
+        if (!announcedSpeedCheck && state.mach >= 1.15 && state.altitudeFeet >= 7500) {
+          announcedSpeedCheck = true;
+          sayRadio('spdchk', 'LA CTR', 'Viper-1, groundspeed checks Mach 1.15+ — everything looks good up there.', 25000);
+        }
+        if (!announcedCycloneWall && storm.inCycloneWall) {
+          announcedCycloneWall = true;
+          sayRadio('cyclone', 'AWACS', 'Caution: Tropical cyclone eyewall — extreme shear & lightning!', 20000);
+        }
+        if (!announcedSquall && storm.squallFactor >= 0.35) {
+          announcedSquall = true;
+          sayRadio('squall', 'VLY APP', 'Oceanic squall line ahead — suggest vector back to Valley Intl!', 20000);
+        }
+        if (!announcedBermuda && bermudaFrac >= 0.25) {
+          announcedBermuda = true;
+          sayRadio('bermuda', 'UNIDENTIFIED', '4... 8... 15... 16... 23... 42... magnetic anomaly detected.', 25000);
         }
       }
     }
@@ -1316,6 +1418,7 @@ function main(): void {
       fireEvents: replay.active ? undefined : pendingFireEvents,
       refuel: replay.active ? undefined : refuel,
       storm: replay.active ? undefined : storm,
+      stormEvents: replay.active ? undefined : pendingWorldStormEvents,
       failures: replay.active ? undefined : failures,
       smokeEnabled: renderSmoke,
       fogScale: weatherPreset.fogScale * (replay.active ? 1 : stormEnv.fogBoost),
@@ -1343,6 +1446,7 @@ function main(): void {
     });
     pendingWeaponEvents.length = 0;
     pendingWorldAmbientEvents.length = 0;
+    pendingWorldStormEvents.length = 0;
     pendingFireEvents.length = 0;
     snapNextCamera = false;
 
@@ -1378,16 +1482,25 @@ function main(): void {
       cameraMode === 'cockpit' && eject.phase === 'none',
       replay.active ? undefined : failures,
     );
+    const glitchActive = !replay.active && compassGlitchTimerSec > 0;
+    const compassJitterDeg = replay.active
+      ? 0
+      : bermudaFrac * Math.sin(glitchElapsedSec * 2.1) * 26 +
+        (glitchActive ? Math.sin(glitchElapsedSec * 29) * 34 * clamp(compassGlitchTimerSec / 1.5, 0.25, 1) : 0);
     hud.update(renderState, {
       cameraMode,
       timeOfDay,
       quality,
       targetAirfield,
-      windLabel: storm.active && storm.inCore
+      windLabel: storm.inCore
         ? `${weatherPreset.label} ⚡`
-        : lastThermalStrength > 0.25
-          ? `${weatherPreset.label} ▲`
-          : weatherPreset.label,
+        : storm.inCycloneEye
+          ? 'CYCLONE EYE'
+          : storm.squallFactor > 0.2
+            ? `${weatherPreset.label} ~`
+            : lastThermalStrength > 0.25
+              ? `${weatherPreset.label} ▲`
+              : weatherPreset.label,
       muted: audio.isMuted(),
       paused,
       brake: controller.input.brake,
@@ -1415,6 +1528,8 @@ function main(): void {
           }
         : null,
       radioText: replay.active ? null : getActiveRadioLine(radio, now),
+      radioStaticActive: glitchActive,
+      compassJitterDeg,
       replayInfo,
       targetCue: cueToPass,
       waypointCue,
