@@ -6,7 +6,7 @@ import type {
   GroundVehicle,
   TrafficAircraftBase,
 } from './ambient';
-import { createExtrudedShape, disposeObjectTree, setCraftOrientation } from './meshUtils';
+import { createExtrudedShape, createNavLightMaterials, disposeObjectTree, setCraftOrientation } from './meshUtils';
 import type { ProceduralTextures } from './textures';
 
 interface AmbientVisuals {
@@ -84,12 +84,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
 
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 });
-  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  redNavMat.color.setRGB(2.6, 0.28, 0.2);
-  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-  greenNavMat.color.setRGB(0.25, 2.5, 0.65);
-  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  strobeMat.color.setRGB(4.2, 4.2, 4.2);
+  const { redNavMat, greenNavMat, strobeMat } = createNavLightMaterials(4.2);
   const exhaustMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
   exhaustMat.color.setRGB(2.8, 1.2, 0.28);
   const landingLightMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });

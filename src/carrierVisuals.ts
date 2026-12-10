@@ -185,7 +185,7 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
       root.visible = !carrier.sunk || sink < 0.99;
       root.position.set(
         carrier.position.x + carrier.velocity.x * renderLagSec,
-        -26 * sink + carrier.velocity.y * renderLagSec,
+        -26 * sink,
         carrier.position.z + carrier.velocity.z * renderLagSec,
       );
       root.rotation.x = 0.08 * sink;

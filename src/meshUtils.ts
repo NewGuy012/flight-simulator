@@ -42,6 +42,53 @@ export function createExtrudedShape(
   return geo;
 }
 
+export function addMesh(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  castShadow = false,
+  receiveShadow = false,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+export function addBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  castShadow = false,
+  receiveShadow = false,
+): THREE.Mesh {
+  return addMesh(parent, new THREE.BoxGeometry(w, h, d), mat, x, y, z, castShadow, receiveShadow);
+}
+
+export function createNavLightMaterials(strobeRgb = 4.2): {
+  redNavMat: THREE.MeshBasicMaterial;
+  greenNavMat: THREE.MeshBasicMaterial;
+  strobeMat: THREE.MeshBasicMaterial;
+} {
+  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  redNavMat.color.setRGB(2.6, 0.28, 0.2);
+  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  greenNavMat.color.setRGB(0.25, 2.5, 0.65);
+  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  strobeMat.color.setRGB(strobeRgb, strobeRgb, strobeRgb);
+  return { redNavMat, greenNavMat, strobeMat };
+}
+
 export function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();

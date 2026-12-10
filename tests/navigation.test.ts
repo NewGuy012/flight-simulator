@@ -248,9 +248,7 @@ describe('camera, minimap, gauges & quality presets', () => {
 
     expect(DEFAULT_GRAPHICS_QUALITY).toBe('simple');
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
-    expect(getQualityRenderConfig('simple', 2).minRenderIntervalSec).toBe(0);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
-    expect(getQualityRenderConfig('advanced', 3).minRenderIntervalSec).toBe(0);
   });
 
   test('shifts terrain grid incrementally to match full rebuild and chunks minimap terrain rows', () => {

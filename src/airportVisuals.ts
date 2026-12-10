@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEG2RAD } from './math';
-import { disposeObjectTree, setCraftOrientation } from './meshUtils';
+import { addBox, disposeObjectTree, setCraftOrientation } from './meshUtils';
 import {
   AIRFIELDS,
   heavyRunwayLocalToWorld,
@@ -75,12 +75,7 @@ function addBoxAt(
   castShadow = true,
   receiveShadow = true,
 ): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  m.castShadow = castShadow;
-  m.receiveShadow = receiveShadow;
-  parent.add(m);
-  return m;
+  return addBox(parent, w, h, d, mat, x, y, z, castShadow, receiveShadow);
 }
 
 function buildStaticParkedCraft(
@@ -471,8 +466,7 @@ export function createAirportVisuals(
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 18, 6), darkMetalMat);
     pole.position.set(wx, VLY_ELEV + 9, wz);
     pole.castShadow = true;
-    const head = addBoxAt(root, 2.4, 0.6, 0.9, floodLampMat, wx, VLY_ELEV + 18.1, wz, false, false);
-    head.castShadow = false;
+    addBoxAt(root, 2.4, 0.6, 0.9, floodLampMat, wx, VLY_ELEV + 18.1, wz, false, false);
     const sp = new THREE.Sprite(floodHaloMat);
     sp.position.set(wx, VLY_ELEV + 18.1, wz);
     sp.scale.setScalar(8.5);

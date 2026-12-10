@@ -34,7 +34,7 @@ import {
 } from './cockpit';
 import { createEffectsManager, createSidewinderGeometries, createSidewinderVisual } from './effects';
 import { clamp, createRng, DEG2RAD, lerp, normalizeDeg, RAD2DEG, wrapAngleRad, wrapCoord, wrapDeltaDeg } from './math';
-import { createExtrudedShape, disposeObjectTree } from './meshUtils';
+import { addBox, addMesh, createExtrudedShape, disposeObjectTree } from './meshUtils';
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import { createRefuelVisuals } from './refuelVisuals';
@@ -69,7 +69,6 @@ interface QualityRenderConfig {
   bloom: boolean;
   useOceanShader: boolean;
   denseClouds: boolean;
-  minRenderIntervalSec: number;
 }
 
 export function getQualityRenderConfig(
@@ -84,7 +83,6 @@ export function getQualityRenderConfig(
       bloom: false,
       useOceanShader: false,
       denseClouds: false,
-      minRenderIntervalSec: 0,
     };
   }
   return {
@@ -93,7 +91,6 @@ export function getQualityRenderConfig(
     bloom: true,
     useOceanShader: true,
     denseClouds: true,
-    minRenderIntervalSec: 0,
   };
 }
 
@@ -532,39 +529,6 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     haloOpacity: 0.78,
   },
 };
-
-function addMesh(
-  parent: THREE.Object3D,
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  x: number,
-  y: number,
-  z: number,
-  castShadow = false,
-  receiveShadow = false,
-): THREE.Mesh {
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = castShadow;
-  mesh.receiveShadow = receiveShadow;
-  parent.add(mesh);
-  return mesh;
-}
-
-function addBox(
-  parent: THREE.Object3D,
-  w: number,
-  h: number,
-  d: number,
-  mat: THREE.Material,
-  x: number,
-  y: number,
-  z: number,
-  castShadow = false,
-  receiveShadow = false,
-): THREE.Mesh {
-  return addMesh(parent, new THREE.BoxGeometry(w, h, d), mat, x, y, z, castShadow, receiveShadow);
-}
 
 function setElevationColor(y: number, x: number, z: number, color: THREE.Color): void {
   if (y < 2.2) color.setHex(0xcab88c);
@@ -3297,7 +3261,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           cockpitAf,
           updateOpts?.weapons,
           updateOpts?.waypoint,
-          isSimple,
           updateOpts?.nowMs ?? elapsedVisualTime * 1000,
           updateOpts?.ambient,
           updateOpts?.carrier,

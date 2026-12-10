@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
-import { clamp, lerp } from './math';
+import { clamp, findTimeSampleBracket, lerp } from './math';
 import { getMissionById } from './missions';
 import type { FlightState } from './physics';
 
@@ -132,18 +132,9 @@ export function sampleGhostTrack(
   const clampedT = clamp(elapsedSec, 0, dur);
   const finished = elapsedSec >= dur;
 
-  let lo = 0;
-  let hi = list.length - 1;
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid].t <= clampedT) lo = mid;
-    else hi = mid;
-  }
-
+  const { lo, hi, alpha } = findTimeSampleBracket(list.length, (i) => list[i].t, clampedT);
   const a = list[lo];
   const b = list[hi];
-  const span = b.t - a.t;
-  const alpha = span > 1e-5 ? clamp((clampedT - a.t) / span, 0, 1) : 0;
 
   outPos.set(lerp(a.x, b.x, alpha), lerp(a.y, b.y, alpha), lerp(a.z, b.z, alpha));
   _qA.set(a.qx, a.qy, a.qz, a.qw).normalize();

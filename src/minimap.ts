@@ -221,6 +221,45 @@ function drawOwnAircraft(
   ctx.restore();
 }
 
+function drawTrafficMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rotRad: number,
+  relAltHundreds: number,
+  color: string,
+  withLeader: boolean,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotRad);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(0, -3.5);
+  ctx.lineTo(3.2, 0);
+  ctx.lineTo(0, 3.5);
+  ctx.lineTo(-3.2, 0);
+  ctx.closePath();
+  ctx.stroke();
+  if (withLeader) {
+    ctx.beginPath();
+    ctx.moveTo(0, -3.5);
+    ctx.lineTo(0, -6.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (Math.abs(relAltHundreds) <= 99) {
+    const sign = relAltHundreds > 0 ? '+' : relAltHundreds < 0 ? '-' : '';
+    ctx.font = '700 7.5px ui-monospace, monospace';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`, x + 5, y - 3);
+  }
+}
+
 /** Renders a slice [startRow, endRow) of the minimap terrain cache into RGBA pixel output. */
 export function renderMinimapTerrainRows(
   out: Uint8ClampedArray,
@@ -576,33 +615,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           const relAltHundreds = Math.round(((t.position.y - state.position.y) * M_TO_FEET) / 100);
           const nearTraffic = t.position.distanceToSquared(state.position) < NM_TO_METERS * NM_TO_METERS;
           const tfcColor = nearTraffic ? '#67e8f9' : 'rgba(148, 197, 255, 0.85)';
-
-          ctx.save();
-          ctx.translate(pt.x, pt.y);
-          ctx.rotate(t.headingRad + mapRotRad);
-          ctx.strokeStyle = tfcColor;
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.moveTo(0, -3.5);
-          ctx.lineTo(3.2, 0);
-          ctx.lineTo(0, 3.5);
-          ctx.lineTo(-3.2, 0);
-          ctx.closePath();
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(0, -3.5);
-          ctx.lineTo(0, -6.5);
-          ctx.stroke();
-          ctx.restore();
-
-          if (Math.abs(relAltHundreds) <= 99) {
-            const sign = relAltHundreds > 0 ? '+' : relAltHundreds < 0 ? '-' : '';
-            ctx.font = '700 7.5px ui-monospace, monospace';
-            ctx.fillStyle = tfcColor;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(`${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`, pt.x + 5, pt.y - 3);
-          }
+          drawTrafficMarker(ctx, pt.x, pt.y, t.headingRad + mapRotRad, relAltHundreds, tfcColor, true);
         }
         for (const apt of view.ambient.airportTraffic) {
           if (!apt.alive) continue;
@@ -616,27 +629,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             apt.airportPhase === 'flare';
           if (airborne) {
             const relAltHundreds = Math.round(((apt.position.y - state.position.y) * M_TO_FEET) / 100);
-            ctx.save();
-            ctx.translate(pt.x, pt.y);
-            ctx.rotate(apt.headingRad + mapRotRad);
-            ctx.strokeStyle = '#67e8f9';
-            ctx.lineWidth = 1.25;
-            ctx.beginPath();
-            ctx.moveTo(0, -3.5);
-            ctx.lineTo(3.2, 0);
-            ctx.lineTo(0, 3.5);
-            ctx.lineTo(-3.2, 0);
-            ctx.closePath();
-            ctx.stroke();
-            ctx.restore();
-            if (Math.abs(relAltHundreds) <= 99) {
-              const sign = relAltHundreds > 0 ? '+' : relAltHundreds < 0 ? '-' : '';
-              ctx.font = '700 7.5px ui-monospace, monospace';
-              ctx.fillStyle = '#67e8f9';
-              ctx.textAlign = 'left';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(`${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`, pt.x + 5, pt.y - 3);
-            }
+            drawTrafficMarker(ctx, pt.x, pt.y, apt.headingRad + mapRotRad, relAltHundreds, '#67e8f9', false);
           } else {
             ctx.fillStyle = apt.airportPhase === 'parked' ? 'rgba(148, 163, 184, 0.7)' : '#fbbf24';
             ctx.beginPath();

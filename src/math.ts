@@ -138,6 +138,23 @@ export function segmentIntersectsBox(
   return tMin;
 }
 
+export function findTimeSampleBracket(
+  count: number,
+  getTime: (index: number) => number,
+  targetTime: number,
+): { lo: number; hi: number; alpha: number } {
+  let lo = 0;
+  let hi = count - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (getTime(mid) <= targetTime) lo = mid;
+    else hi = mid;
+  }
+  const tA = getTime(lo);
+  const span = getTime(hi) - tA;
+  return { lo, hi, alpha: span > 1e-5 ? clamp((targetTime - tA) / span, 0, 1) : 0 };
+}
+
 export function compactActive<T extends { active: boolean }>(list: T[]): void {
   let write = 0;
   for (let i = 0; i < list.length; i++) {

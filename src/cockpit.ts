@@ -3,7 +3,7 @@ import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_ID, type CarrierState } from './carrier';
 import { clamp, DEG2RAD, formatHeadingDeg } from './math';
-import { disposeObjectTree } from './meshUtils';
+import { addMesh, disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { getFuelColor, type RefuelState } from './refuel';
 import { AIRFIELDS, getAirfieldAirportId, type AirfieldDef } from './terrain';
@@ -41,7 +41,6 @@ export interface CockpitInterior {
     targetAirfield: AirfieldDef,
     weapons: WeaponSystemState | undefined,
     waypoint: CockpitWaypointInfo | undefined,
-    simpleGraphics: boolean,
     nowMs: number,
     ambient?: AmbientState,
     carrier?: CarrierState,
@@ -75,12 +74,8 @@ function addPart(
   ry = 0,
   rz = 0,
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  mesh.rotation.x = rx;
-  mesh.rotation.y = ry;
-  mesh.rotation.z = rz;
-  parent.add(mesh);
+  const mesh = addMesh(parent, geo, mat, x, y, z);
+  mesh.rotation.set(rx, ry, rz);
   return mesh;
 }
 
@@ -448,7 +443,7 @@ export function createPropCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -748,7 +743,7 @@ export function createJetCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -1055,7 +1050,7 @@ export function createVtolCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
 

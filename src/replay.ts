@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
-import { clamp, lerp, normalizeDeg, wrapDeltaDeg } from './math';
+import { clamp, findTimeSampleBracket, lerp, normalizeDeg, wrapDeltaDeg } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
 
@@ -230,18 +230,9 @@ export function sampleReplayState(
   const first = getOrderedFrame(rec, 0);
   const targetT = first.t + clamp(playbackSec, 0, rec.durationSec);
 
-  let lo = 0;
-  let hi = rec.count - 1;
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (getOrderedFrame(rec, mid).t <= targetT) lo = mid;
-    else hi = mid;
-  }
-
+  const { lo, hi, alpha } = findTimeSampleBracket(rec.count, (i) => getOrderedFrame(rec, i).t, targetT);
   const a = getOrderedFrame(rec, lo);
   const b = getOrderedFrame(rec, hi);
-  const span = b.t - a.t;
-  const alpha = span > 1e-5 ? clamp((targetT - a.t) / span, 0, 1) : 0;
 
   outState.aircraftId = b.aircraftId;
   outState.position.copy(a.position).lerp(b.position, alpha);
