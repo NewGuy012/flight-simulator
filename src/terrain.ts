@@ -3,6 +3,8 @@ import { DEG2RAD, projectHeadingCoords, segmentIntersectsBox, smoothstep } from 
 export const WORLD_SIZE = 4400;
 export const TOWER_LOCAL_X = 62;
 export const TOWER_LOCAL_Z = 160;
+export const MT_PYRE_POS = { x: 4800, z: 4800, outerRadius: 950, craterRadius: 210 } as const;
+export const AREA_52_POS = { x: -4800, z: 4400, width: 32, length: 260, elevation: 18 } as const;
 
 export interface AirfieldDef {
   readonly id: string;
@@ -550,8 +552,21 @@ function isPointInZone(x: number, z: number, zone: PavedZoneDef): boolean {
   return Math.abs(lateral) <= zone.width * 0.5 + 1e-6 && Math.abs(along) <= zone.length * 0.5 + 1e-6;
 }
 
+export function isOnArea52Strip(x: number, z: number): boolean {
+  return (
+    Math.abs(x - AREA_52_POS.x) <= AREA_52_POS.width * 0.5 + 1e-6 &&
+    Math.abs(z - AREA_52_POS.z) <= AREA_52_POS.length * 0.5 + 1e-6
+  );
+}
+
+export function isOnOuterIsland(x: number, z: number): boolean {
+  const vlyRadius = Math.hypot(x, z);
+  const rdgRadius = Math.hypot(x - AIRFIELDS[1].cx, z - AIRFIELDS[1].cz);
+  return vlyRadius > 3000 && rdgRadius > 1350 && getTerrainHeight(x, z) > 0;
+}
+
 export function isOnPavedSurface(x: number, z: number): boolean {
-  if (findRunwayAt(x, z) !== null) return true;
+  if (findRunwayAt(x, z) !== null || isOnArea52Strip(x, z)) return true;
   for (const zone of VLY_PAVED_ZONES) {
     if (isPointInZone(x, z, zone)) return true;
   }
@@ -687,6 +702,29 @@ export function getTerrainHeight(x: number, z: number): number {
     const detail = 42 * Math.sin(x * 0.0041) * Math.cos(z * 0.0039) + 20 * Math.cos(x * 0.009 + z * 0.008);
     const hFar = oceanDepth + islandShape * (135 + detail);
     height = height * (1 - farBlend) + hFar * farBlend;
+  }
+
+  // Hidden outer landmarks: Mt. Pyre Caldera & Area 52 unmarked island strip
+  const pyreDist = Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z);
+  if (pyreDist < MT_PYRE_POS.outerRadius) {
+    const islandMask = 1 - smoothstep(680, MT_PYRE_POS.outerRadius, pyreDist);
+    const cone = 1 - smoothstep(MT_PYRE_POS.craterRadius, 800, pyreDist);
+    const craterDip = 1 - smoothstep(40, MT_PYRE_POS.craterRadius, pyreDist);
+    const ridgeNoise = 16 * Math.sin(x * 0.012) * Math.cos(z * 0.011);
+    const hPyre = oceanDepth + islandMask * (24 + 408 * cone - 235 * craterDip + ridgeNoise * cone);
+    height = height * (1 - islandMask) + hPyre * islandMask;
+  }
+
+  const a52Dx = Math.max(0, Math.abs(x - AREA_52_POS.x) - 110) / 360;
+  const a52Dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 240) / 380;
+  const a52IslandMask = 1 - smoothstep(0.35, 1.0, Math.hypot(a52Dx, a52Dz));
+  if (a52IslandMask > 0) {
+    const stripDx = Math.max(0, Math.abs(x - AREA_52_POS.x) - AREA_52_POS.width * 0.65) / 60;
+    const stripDz = Math.max(0, Math.abs(z - AREA_52_POS.z) - AREA_52_POS.length * 0.56) / 70;
+    const plateauBlend = smoothstep(0, 1, Math.hypot(stripDx, stripDz));
+    const hills = 24 * Math.sin(x * 0.008) * Math.cos(z * 0.007) + 12;
+    const hA52 = AREA_52_POS.elevation + hills * plateauBlend;
+    height = height * (1 - a52IslandMask) + hA52 * a52IslandMask;
   }
 
   return height;

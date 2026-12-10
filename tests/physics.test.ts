@@ -33,12 +33,16 @@ import {
 } from '../src/physics';
 import {
   AIRFIELDS,
+  AREA_52_POS,
   findRunwayAt,
   getAirfieldAirportId,
   getAirfieldStructureCollision,
   getLocalRunwayCoords,
   getTerrainHeight,
+  isOnArea52Strip,
+  isOnOuterIsland,
   isOnPavedSurface,
+  MT_PYRE_POS,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   VLY_HANGARS,
@@ -132,6 +136,20 @@ describe('terrain & runway', () => {
     stepSeconds(pavedTaxi, 3, () => neutralInput({ throttle: 0.35 }));
     stepSeconds(grassTaxi, 3, () => neutralInput({ throttle: 0.35 }));
     expect(pavedTaxi.airspeedKnots).toBeGreaterThan(grassTaxi.airspeedKnots + 2);
+  });
+
+  test('carves Mt. Pyre Caldera and unmarked flat Area 52 strip in outer archipelago', () => {
+    const craterY = getTerrainHeight(MT_PYRE_POS.x, MT_PYRE_POS.z);
+    const rimY = getTerrainHeight(MT_PYRE_POS.x + MT_PYRE_POS.craterRadius, MT_PYRE_POS.z);
+    expect(rimY).toBeGreaterThan(380);
+    expect(craterY).toBeLessThan(rimY - 180);
+    expect(isOnOuterIsland(MT_PYRE_POS.x, MT_PYRE_POS.z)).toBe(true);
+
+    expect(isOnArea52Strip(AREA_52_POS.x, AREA_52_POS.z)).toBe(true);
+    expect(isOnPavedSurface(AREA_52_POS.x, AREA_52_POS.z)).toBe(true);
+    expect(findRunwayAt(AREA_52_POS.x, AREA_52_POS.z)).toBeNull();
+    expect(getTerrainHeight(AREA_52_POS.x, AREA_52_POS.z)).toBe(AREA_52_POS.elevation);
+    expect(getTerrainHeight(AREA_52_POS.x + 12, AREA_52_POS.z - 120)).toBe(AREA_52_POS.elevation);
   });
 });
 
