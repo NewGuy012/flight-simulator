@@ -33,7 +33,18 @@ import {
   type CockpitWaypointInfo,
 } from './cockpit';
 import { createEffectsManager, createSidewinderGeometries, createSidewinderVisual } from './effects';
-import { clamp, createRng, DEG2RAD, lerp, normalizeDeg, RAD2DEG, wrapAngleRad, wrapCoord, wrapDeltaDeg } from './math';
+import {
+  clamp,
+  createRng,
+  DEG2RAD,
+  lerp,
+  normalizeDeg,
+  RAD2DEG,
+  smoothstep,
+  wrapAngleRad,
+  wrapCoord,
+  wrapDeltaDeg,
+} from './math';
 import { addBox, addMesh, createExtrudedShape, disposeObjectTree } from './meshUtils';
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
@@ -41,12 +52,14 @@ import { createRefuelVisuals } from './refuelVisuals';
 import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
+  AREA_52_POS,
   getAirfieldAirportId,
   getAimOffset,
   getLocalRunwayCoords,
   getNearestAirfield,
   getTerrainHeight,
   getTowerPosition,
+  MT_PYRE_POS,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   WORLD_SIZE,
@@ -54,7 +67,7 @@ import {
 } from './terrain';
 import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
-import type { StormCellState } from './storm';
+import type { StormCellState, StormEvent } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
@@ -115,6 +128,7 @@ interface WorldUpdateOptions {
   fireEvents?: readonly FirefightingEvent[];
   refuel?: RefuelState;
   storm?: StormCellState;
+  stormEvents?: readonly StormEvent[];
   failures?: FailureState;
   smokeEnabled?: boolean;
   fogScale?: number;
@@ -531,7 +545,17 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
 };
 
 function setElevationColor(y: number, x: number, z: number, color: THREE.Color): void {
-  if (y < 2.2) color.setHex(0xcab88c);
+  const pyreDist = Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z);
+  if (pyreDist < MT_PYRE_POS.outerRadius && y > 18) {
+    if (pyreDist < MT_PYRE_POS.craterRadius && y < 275) {
+      if (y < 205) color.setHex(0xf97316);
+      else color.setHex(0x9a3412);
+    } else if (y > 95) {
+      color.setHex(0x334155);
+    } else {
+      color.setHex(0x365b36);
+    }
+  } else if (y < 2.2) color.setHex(0xcab88c);
   else if (y < 28) color.setHex(0x4b7740);
   else if (y < 98) color.setHex(0x365b36);
   else if (y < 175) color.setHex(0x6d7076);
@@ -541,7 +565,7 @@ function setElevationColor(y: number, x: number, z: number, color: THREE.Color):
 
 function createSimpleSkyDome(): {
   mesh: THREE.Mesh;
-  setColors(zenithHex: number, horizonHex: number, nadirHex: number): void;
+  setColors(zenithHex: number | THREE.Color, horizonHex: number | THREE.Color, nadirHex: number | THREE.Color): void;
 } {
   const geo = new THREE.SphereGeometry(4600, 16, 12);
   const pos = geo.attributes.position;
@@ -563,10 +587,17 @@ function createSimpleSkyDome(): {
   const cNadir = new THREE.Color();
   const cTmp = new THREE.Color();
 
-  function setColors(zenithHex: number, horizonHex: number, nadirHex: number): void {
-    cZenith.setHex(zenithHex);
-    cHorizon.setHex(horizonHex);
-    cNadir.setHex(nadirHex);
+  function setColors(
+    zenithHex: number | THREE.Color,
+    horizonHex: number | THREE.Color,
+    nadirHex: number | THREE.Color,
+  ): void {
+    if (typeof zenithHex === 'number') cZenith.setHex(zenithHex);
+    else cZenith.copy(zenithHex);
+    if (typeof horizonHex === 'number') cHorizon.setHex(horizonHex);
+    else cHorizon.copy(horizonHex);
+    if (typeof nadirHex === 'number') cNadir.setHex(nadirHex);
+    else cNadir.copy(nadirHex);
     for (let i = 0; i < pos.count; i++) {
       const ny = clamp(pos.getY(i) / 4600, -1, 1);
       if (ny >= 0) {
@@ -2662,6 +2693,24 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
 
+  // Area 52 secret monolith + cyan beacon on unmarked outer island
+  const monolithMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.92 });
+  const monolithMesh = addBox(
+    scene,
+    2.2,
+    10,
+    0.8,
+    monolithMat,
+    AREA_52_POS.x + 26,
+    AREA_52_POS.elevation + 5,
+    AREA_52_POS.z - 80,
+    true,
+    true,
+  );
+  const monolithGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
+  addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
+
   // Mission 3D checkpoint gate rings (active + next preview)
   const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
   const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
@@ -2688,6 +2737,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const shakeVec = new THREE.Vector3();
   const projVec = new THREE.Vector3();
   const lightningFogColor = new THREE.Color(0xcbd5e1);
+  const skyZenithCol = new THREE.Color();
+  const skyHorizonCol = new THREE.Color();
+  const skyNadirCol = new THREE.Color();
+  const spaceZenithCol = new THREE.Color(0x020612);
+  const spaceHorizonCol = new THREE.Color(0x132b54);
+  const stormZenithCol = new THREE.Color(0x1e293b);
+  const stormHorizonCol = new THREE.Color(0x475569);
+  const stormNadirCol = new THREE.Color(0x17202e);
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
@@ -2708,6 +2765,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let lastPointerX = 0;
   let lastPointerY = 0;
   let elapsedVisualTime = 0;
+  let lastSkyQuant = -1;
 
   function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
     const u = targetSky.material.uniforms;
@@ -2726,6 +2784,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   function applyTimeOfDay(tod: TimeOfDay, force = false): void {
     if (tod === activeTod && !force) return;
     activeTod = tod;
+    lastSkyQuant = -1;
     const p = TIME_PRESETS[tod];
     const isSimple = activeQuality === 'simple';
     const simpleSpec = SIMPLE_SKY_COLORS[tod];
@@ -3021,24 +3080,41 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       clouds.group.position.y = -(updateOpts?.cloudDropM ?? 0);
 
       const storm = updateOpts?.storm;
-      const flash = storm?.active ? storm.lightningFlash : 0;
-      const simpleHemiBoost = isSimple ? SIMPLE_SKY_COLORS[activeTod ?? 'day'].hemiBoost : 0;
+      const flash = storm ? storm.lightningFlash : 0;
+      const stormMood = storm?.active ? 1 : clamp(Math.max(storm?.intensityAtPlayer ?? 0, storm?.squallFactor ?? 0), 0, 1);
+      const overcastDim = 1 - stormMood * (activeTod === 'day' ? 0.36 : 0.22);
+      const simpleSpecNow = SIMPLE_SKY_COLORS[activeTod ?? 'day'];
+      const simpleHemiBoost = isSimple ? simpleSpecNow.hemiBoost : 0;
       const baseHemi = todPreset.hemiIntensity + simpleHemiBoost;
-      hemi.intensity = baseHemi + flash * 1.1;
+      const baseSun = isSimple ? todPreset.sunIntensity + simpleSpecNow.sunBoost : todPreset.sunIntensity;
+      hemi.intensity = baseHemi * overcastDim + flash * 1.15;
+      sun.intensity = baseSun * overcastDim;
       if (flash > 0.02) {
-        fog.color.setHex(todPreset.fog).lerp(lightningFogColor, flash * 0.45);
+        fog.color.setHex(todPreset.fog).lerp(lightningFogColor, flash * 0.55);
       } else {
         fog.color.setHex(todPreset.fog);
       }
 
-      if (storm?.active) {
-        stormGroup.visible = true;
-        stormGroup.position.set(storm.centerX, storm.baseAltM, storm.centerZ);
+      if (storm && (storm.active || storm.offshoreActive)) {
+        const distHome = storm.active ? Math.hypot(focusPos.x - storm.centerX, focusPos.z - storm.centerZ) : Infinity;
+        const distCyclone = storm.offshoreActive ? Math.hypot(focusPos.x - storm.cycloneX, focusPos.z - storm.cycloneZ) : Infinity;
+        const showCyclone = storm.offshoreActive && distCyclone < distHome && distCyclone < 9500;
+        if (showCyclone) {
+          stormGroup.visible = true;
+          stormGroup.position.set(storm.cycloneX, 380, storm.cycloneZ);
+          stormGroup.scale.set(2.6, 1.8, 2.6);
+        } else if (storm.active) {
+          stormGroup.visible = true;
+          stormGroup.position.set(storm.centerX, storm.baseAltM, storm.centerZ);
+          stormGroup.scale.set(1, 1, 1);
+        } else {
+          stormGroup.visible = false;
+        }
         if (storm.boltActive) {
           boltLine.visible = true;
           if (storm.boltSeed !== lastBoltSeed) {
             lastBoltSeed = storm.boltSeed;
-            const topY = storm.baseAltM + 20;
+            const topY = showCyclone ? 1100 : storm.baseAltM + 20;
             const botY = storm.boltPos.y;
             for (let i = 0; i <= BOLT_SEGS; i++) {
               const frac = i / BOLT_SEGS;
@@ -3147,6 +3223,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.ambientEvents && updateOpts.ambientEvents.length > 0) {
         effects.handleAmbientEvents(updateOpts.ambientEvents);
+      }
+      if (updateOpts?.stormEvents && updateOpts.stormEvents.length > 0) {
+        effects.handleStormEvents(updateOpts.stormEvents);
       }
       if (updateOpts?.weapons) {
         effects.update(
@@ -3390,12 +3469,48 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.position.add(shakeVec);
       }
 
-      // Keep sky dome and stars centered on camera
+      // Keep sky dome and stars centered on camera, transitioning into stratosphere sky above 1,900 m
+      const tod = activeTod ?? 'day';
+      const spaceFrac = smoothstep(1900, 4200, camera.position.y);
+      const dayStarOpacity = spaceFrac * 0.88 * (1 - stormMood * 0.55);
+      nightSky.setMode(tod, lightDirVec, dayStarOpacity);
+      nightSky.step(dt, tod === 'night' || spaceFrac > 0.25);
+
+      const skyQuant =
+        Math.round(spaceFrac * 40) * 100 +
+        Math.round(stormMood * 25) +
+        (tod === 'day' ? 0 : tod === 'sunset' ? 10000 : 20000);
+      if (skyQuant !== lastSkyQuant) {
+        lastSkyQuant = skyQuant;
+        if (isSimple) {
+          const sSpec = SIMPLE_SKY_COLORS[tod];
+          skyZenithCol.setHex(sSpec.zenith);
+          skyHorizonCol.setHex(sSpec.horizon);
+          skyNadirCol.setHex(sSpec.nadir);
+          if (stormMood > 0.01) {
+            const sMix = stormMood * (tod === 'day' ? 0.68 : 0.42);
+            skyZenithCol.lerp(stormZenithCol, sMix);
+            skyHorizonCol.lerp(stormHorizonCol, sMix);
+            skyNadirCol.lerp(stormNadirCol, sMix);
+          }
+          if (spaceFrac > 0.01) {
+            skyZenithCol.lerp(spaceZenithCol, spaceFrac);
+            skyHorizonCol.lerp(spaceHorizonCol, spaceFrac * 0.78);
+          }
+          simpleSky.setColors(skyZenithCol, skyHorizonCol, skyNadirCol);
+        } else if (adv) {
+          const u = adv.sky.material.uniforms;
+          (u.rayleigh.value as number) = todPreset.rayleigh * (1 - spaceFrac * 0.88) * (1 - stormMood * 0.45);
+          (u.turbidity.value as number) = todPreset.turbidity * (1 - spaceFrac * 0.72) + stormMood * 6.5;
+          (u.cloudCoverage.value as number) = clamp(todPreset.cloudCoverage + stormMood * 0.42, 0, 0.95);
+        }
+      }
+
       simpleSky.mesh.position.copy(camera.position);
       if (adv) adv.sky.position.copy(camera.position);
       nightSky.group.position.copy(camera.position);
 
-      if (storm?.active && storm.inRain) {
+      if (storm?.inRain) {
         const count = isSimple ? 64 : MAX_RAIN_STREAKS;
         const rainW = 70;
         const rainH = 44;

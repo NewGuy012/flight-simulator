@@ -8,7 +8,8 @@ import type { FirefightingEvent, FirefightingState } from './firefighting';
 import { clamp } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
-import { getTerrainHeight } from './terrain';
+import { getTerrainHeight, MT_PYRE_POS } from './terrain';
+import type { StormEvent } from './storm';
 import type { ProceduralTextures } from './textures';
 import {
   MAX_ACTIVE_FLARES,
@@ -121,6 +122,7 @@ interface EffectsManager {
   handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
+  handleStormEvents(events: readonly StormEvent[]): void;
   update(
     weapons: WeaponSystemState,
     state: FlightState,
@@ -804,7 +806,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   const ACC_WATER_DROP = 10;
   const ACC_ENGINE_FIRE = 11;
   const ACC_BELLY_SPARK = 12;
-  const acc = new Float32Array(13);
+  const ACC_VOLCANO = 13;
+  const acc = new Float32Array(14);
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
@@ -1070,6 +1073,14 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             drag: 2.2,
             buoyancy: 1.0,
           });
+        }
+      }
+    },
+
+    handleStormEvents(events): void {
+      for (const ev of events) {
+        if (ev.type === 'near-miss') {
+          shakeIntensity = Math.max(shakeIntensity, 0.95);
         }
       }
     },
@@ -1641,6 +1652,31 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         };
         for (const t of ambient.traffic) emitTrafficContrail(t, 0);
         for (const apt of ambient.airportTraffic) emitTrafficContrail(apt, 320);
+      }
+
+      if (
+        stepDt > 0 &&
+        Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z) < 3200 &&
+        consumeCadence(ACC_VOLCANO, stepDt, simple ? 0.24 : 0.12)
+      ) {
+        const px = MT_PYRE_POS.x + (Math.random() - 0.5) * 44;
+        const pz = MT_PYRE_POS.z + (Math.random() - 0.5) * 44;
+        spawnPuff({
+          x: px,
+          y: Math.max(185, getTerrainHeight(px, pz) + 8),
+          z: pz,
+          vx: (Math.random() - 0.5) * 6,
+          vy: 18 + Math.random() * 14,
+          vz: (Math.random() - 0.5) * 6,
+          life: 6.5,
+          startScale: 16,
+          endScale: 68,
+          startAlpha: 0.42,
+          c0: [0.32, 0.22, 0.18],
+          c1: [0.16, 0.18, 0.22],
+          drag: 0.22,
+          buoyancy: 3.4,
+        });
       }
 
       // Step & upload instanced puff pool

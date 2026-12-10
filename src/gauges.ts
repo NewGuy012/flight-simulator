@@ -174,6 +174,7 @@ interface MsfsGaugeController {
     ils: IlsGuidance,
     bestScore: number | null,
     refuelMode?: RefuelMode,
+    compassJitterDeg?: number,
   ): void;
 }
 
@@ -182,7 +183,7 @@ export function createMsfsGauges(
   leftCanvas: HTMLCanvasElement,
   rightCanvas: HTMLCanvasElement,
 ): MsfsGaugeController {
-  function drawCompass(state: FlightState, waypoint: CompassWaypoint): void {
+  function drawCompass(state: FlightState, waypoint: CompassWaypoint, compassJitterDeg = 0): void {
     const size = 148;
     const ctx = ensureCanvasSize(compassCanvas, size, size);
     if (!ctx) return;
@@ -190,7 +191,7 @@ export function createMsfsGauges(
     const cx = size * 0.5;
     const cy = size * 0.5 + 8;
     const r = 56;
-    const hdgDeg = normalizeDeg(state.headingDeg);
+    const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
 
     // Soft radial disc background (MSFS translucent HSI style)
     const bg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
@@ -300,13 +301,14 @@ export function createMsfsGauges(
     ctx.fill();
 
     // Top digital heading box (e.g. 360°)
+    const glitching = Math.abs(compassJitterDeg) > 1;
     roundRectPath(ctx, cx - 23, 2, 46, 18, 4);
     ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+    ctx.strokeStyle = glitching ? 'rgba(251, 191, 36, 0.85)' : 'rgba(203, 213, 225, 0.45)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = glitching ? '#fbbf24' : '#f8fafc';
     ctx.font = '700 12px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -713,8 +715,9 @@ export function createMsfsGauges(
       ils: IlsGuidance,
       bestScore: number | null,
       refuelMode: RefuelMode = 'none',
+      compassJitterDeg = 0,
     ): void {
-      drawCompass(state, waypoint);
+      drawCompass(state, waypoint, compassJitterDeg);
       drawLeftCluster(state, refuelMode);
       drawRightCluster(state, ils, bestScore);
     },

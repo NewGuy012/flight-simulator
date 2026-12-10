@@ -8,7 +8,12 @@ import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
 import type { RefuelState } from './refuel';
-import type { StormCellState } from './storm';
+import {
+  CYCLONE_EYEWALL_IN_M,
+  CYCLONE_EYEWALL_OUT_M,
+  CYCLONE_OUTER_RADIUS_M,
+  type StormCellState,
+} from './storm';
 import {
   AIRFIELDS,
   getAirfieldAirportId,
@@ -705,6 +710,46 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         }
         if (!spt.inRange) {
           drawRimChevron(ctx, spt.clampedX, spt.clampedY, spt.bearingRad, '#facc15', 5.0);
+        }
+      }
+
+      if (view.storm?.offshoreActive) {
+        const s = view.storm;
+        const cpt = project(s.cycloneX, s.cycloneZ, 0);
+        const cyOuterPx = CYCLONE_OUTER_RADIUS_M * pxPerMeter;
+        const cyWallOutPx = CYCLONE_EYEWALL_OUT_M * pxPerMeter;
+        const cyWallInPx = CYCLONE_EYEWALL_IN_M * pxPerMeter;
+        if (Math.hypot(cpt.x - cx, cpt.y - cy) < radiusPx + cyOuterPx) {
+          const drawRing = (rIn: number, rOut: number, fill: string): void => {
+            ctx.beginPath();
+            ctx.arc(cpt.x, cpt.y, rOut, 0, Math.PI * 2, false);
+            ctx.arc(cpt.x, cpt.y, rIn, 0, Math.PI * 2, true);
+            ctx.fillStyle = fill;
+            ctx.fill();
+          };
+          drawRing(cyWallInPx * 0.72, cyOuterPx, 'rgba(34, 197, 94, 0.20)');
+          drawRing(cyWallInPx * 0.85, cyWallOutPx * 1.15, 'rgba(250, 204, 21, 0.24)');
+          drawRing(cyWallInPx, cyWallOutPx * 0.86, 'rgba(239, 68, 68, 0.30)');
+        }
+      }
+
+      if (view.ambient?.enabled && view.ambient.ufo.active) {
+        const upt = project(view.ambient.ufo.position.x, view.ambient.ufo.position.z, 3);
+        if (upt.inRange) {
+          ctx.strokeStyle = '#67e8f9';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(upt.x, upt.y - 5);
+          ctx.lineTo(upt.x + 5, upt.y);
+          ctx.lineTo(upt.x, upt.y + 5);
+          ctx.lineTo(upt.x - 5, upt.y);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.fillStyle = '#67e8f9';
+          ctx.font = '700 7.5px ui-monospace, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('UNKN', upt.x + 6, upt.y - 2);
+          ctx.textAlign = 'center';
         }
       }
 

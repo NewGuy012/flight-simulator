@@ -200,7 +200,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, wetFactor);`,
 
 interface NightSkyExtras {
   group: THREE.Group;
-  setMode(mode: 'day' | 'sunset' | 'night', moonDir: THREE.Vector3): void;
+  setMode(mode: 'day' | 'sunset' | 'night', moonDir: THREE.Vector3, dayStarOpacity?: number): void;
+  step(dt: number, showMeteors: boolean): void;
   dispose(): void;
 }
 
@@ -279,23 +280,91 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
   moonHalo.scale.setScalar(560);
   moon.add(moonHalo);
 
-  group.add(stars, moon);
+  const meteorCoords = new Float32Array(6);
+  const meteorGeo = new THREE.BufferGeometry();
+  const meteorAttr = new THREE.BufferAttribute(meteorCoords, 3);
+  meteorGeo.setAttribute('position', meteorAttr);
+  const meteorMat = new THREE.LineBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const meteorLine = new THREE.Line(meteorGeo, meteorMat);
+  meteorLine.frustumCulled = false;
+  meteorLine.visible = false;
+
+  let meteorAge = -1;
+  let meteorCooldown = 4.5;
+  const meteorStart = new THREE.Vector3();
+  const meteorDir = new THREE.Vector3();
+
+  group.add(stars, moon, meteorLine);
   group.visible = false;
 
   return {
     group,
-    setMode(mode, moonDir): void {
-      if (mode === 'day') {
+    setMode(mode, moonDir, dayStarOpacity = 0): void {
+      const targetStarOpacity =
+        mode === 'night'
+          ? 0.92
+          : mode === 'sunset'
+            ? Math.max(0.18, Math.min(0.92, dayStarOpacity))
+            : Math.min(0.88, Math.max(0, dayStarOpacity));
+      if (mode === 'day' && targetStarOpacity <= 0.02) {
         group.visible = false;
+        meteorLine.visible = false;
         return;
       }
       group.visible = true;
-      starMat.opacity = mode === 'night' ? 0.92 : 0.18;
+      starMat.opacity = targetStarOpacity;
       moon.visible = mode === 'night';
       if (mode === 'night') {
         moon.position.copy(moonDir).normalize().multiplyScalar(3800);
         moon.lookAt(_origin);
       }
+    },
+    step(dt, showMeteors): void {
+      if (!showMeteors || dt <= 0) {
+        meteorLine.visible = false;
+        return;
+      }
+      if (meteorAge < 0) {
+        meteorCooldown -= dt;
+        meteorLine.visible = false;
+        if (meteorCooldown <= 0) {
+          const az = rand() * Math.PI * 2;
+          const el = 0.35 + rand() * 0.55;
+          const r = 3650;
+          meteorStart.set(Math.cos(az) * Math.cos(el) * r, Math.sin(el) * r, Math.sin(az) * Math.cos(el) * r);
+          meteorDir.set(-Math.sin(az) * 0.75 + 0.2, -0.55, Math.cos(az) * 0.75).normalize().multiplyScalar(820);
+          meteorAge = 0;
+          meteorCooldown = 7 + rand() * 7;
+        }
+        return;
+      }
+      meteorAge += dt;
+      const dur = 0.65;
+      if (meteorAge >= dur) {
+        meteorAge = -1;
+        meteorLine.visible = false;
+        return;
+      }
+      const frac = meteorAge / dur;
+      const headT = frac;
+      const tailT = Math.max(0, frac - 0.28);
+      meteorCoords[0] = meteorStart.x + meteorDir.x * tailT;
+      meteorCoords[1] = meteorStart.y + meteorDir.y * tailT;
+      meteorCoords[2] = meteorStart.z + meteorDir.z * tailT;
+      meteorCoords[3] = meteorStart.x + meteorDir.x * headT;
+      meteorCoords[4] = meteorStart.y + meteorDir.y * headT;
+      meteorCoords[5] = meteorStart.z + meteorDir.z * headT;
+      meteorAttr.needsUpdate = true;
+      meteorMat.opacity = Math.sin(frac * Math.PI) * 0.95;
+      meteorLine.visible = true;
     },
     dispose(): void {
       starGeo.dispose();
@@ -303,6 +372,8 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       moonGeo.dispose();
       moonMat.dispose();
       moonHaloMat.dispose();
+      meteorGeo.dispose();
+      meteorMat.dispose();
     },
   };
 }

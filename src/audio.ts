@@ -546,7 +546,7 @@ export function createAudio(): AudioController {
         engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
       }
 
-      const rainNorm = storm?.active && storm.inRain ? clamp(storm.intensityAtPlayer, 0, 1) : 0;
+      const rainNorm = storm?.inRain ? clamp(storm.intensityAtPlayer, 0, 1) : 0;
       rainFilter.frequency.setTargetAtTime(inCockpit ? 2100 : 1450, now, 0.08);
       rainGain.gain.setTargetAtTime(rainNorm * (inCockpit ? 0.14 : 0.09), now, 0.08);
 
