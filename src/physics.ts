@@ -23,11 +23,13 @@ import type { FailureState } from './failures';
 import {
   AIRFIELDS,
   findRunwayAt,
+  getAirfieldAirportId,
   getAirfieldStructureCollision,
   getAimOffset,
   getAirfieldSpawn,
   getLocalRunwayCoords,
   getTerrainHeight,
+  isOnPavedSurface,
   type AirfieldDef,
 } from './terrain';
 
@@ -240,7 +242,7 @@ function buildTouchdownReport(
   else if (score >= 75) grade = 'GREAT';
   else if (fpm < 450) grade = 'GOOD';
 
-  return { fpm, airfieldId: af.id, onRunway: true, centerlineErrorM, zoneErrorM, score, grade };
+  return { fpm, airfieldId: getAirfieldAirportId(af), onRunway: true, centerlineErrorM, zoneErrorM, score, grade };
 }
 
 function buildCarrierTouchdownReport(
@@ -779,7 +781,7 @@ export function stepPhysics(
     let relVz = state.velocity.z - refVz;
     const relSpeed = Math.hypot(relVx, relVz);
 
-    const onRunway = onDeck || findRunwayAt(state.position.x, state.position.z) !== null;
+    const onRunway = onDeck || isOnPavedSurface(state.position.x, state.position.z);
     const bellySlide = Boolean(failures?.gearJam && onRunway);
     const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
     const normalForce = Math.max(0, -_force.y);
@@ -955,7 +957,7 @@ export function stepPhysics(
           const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
           if (state.position.y <= nextMinY) {
-            const onPavedRunway = nextTerrainY >= 0 && findRunwayAt(state.position.x, state.position.z) !== null;
+            const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
             resolveSurfaceTouchdown(
               state,
               aircraft,

@@ -34,17 +34,21 @@ import {
 import {
   AIRFIELDS,
   findRunwayAt,
+  getAirfieldAirportId,
+  getAirfieldStructureCollision,
   getLocalRunwayCoords,
   getTerrainHeight,
+  isOnPavedSurface,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
+  VLY_HANGARS,
 } from '../src/terrain';
 import { createInitialTargets } from '../src/weapons';
 import { createStormCellState, sampleStormWindAndFog } from '../src/storm';
 import { sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
 
 const DT = 1 / 120;
-const [VLY, RDG] = AIRFIELDS;
+const [VLY, RDG, VLY_HEAVY] = AIRFIELDS;
 
 function neutralInput(overrides: Partial<ControlInput> = {}): ControlInput {
   return { pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, brake: false, ...overrides };
@@ -85,7 +89,8 @@ describe('terrain & runway', () => {
         for (let lat = -af.width / 2; lat <= af.width / 2; lat += 7) {
           const wx = af.cx + along * fwdX + lat * rightX;
           const wz = af.cz + along * fwdZ + lat * rightZ;
-          if (findRunwayAt(wx, wz)?.id !== af.id) allOnRunway = false;
+          const hitRw = findRunwayAt(wx, wz);
+          if (!hitRw || getAirfieldAirportId(hitRw) !== getAirfieldAirportId(af)) allOnRunway = false;
           maxElevDiff = Math.max(maxElevDiff, Math.abs(getTerrainHeight(wx, wz) - af.elevation));
         }
       }
@@ -94,10 +99,39 @@ describe('terrain & runway', () => {
       expect(findRunwayAt(af.cx + af.width * rightX, af.cz + af.width * rightZ)).toBeNull();
     }
 
+    expect(VLY_HEAVY.id).toBe('VLY-H');
+    expect(getAirfieldAirportId(VLY_HEAVY)).toBe('VLY');
+    const heavySpawn = createInitialState(VLY_HEAVY);
+    expect(heavySpawn.headingDeg).toBeCloseTo(60, 2);
+    expect(findRunwayAt(heavySpawn.position.x, heavySpawn.position.z)?.id).toBe('VLY-H');
+
     const rdgCoords = getLocalRunwayCoords(RDG.cx + 100, RDG.cz + 5, RDG);
     expect(rdgCoords.along).toBeCloseTo(100, 4);
     expect(rdgCoords.lateral).toBeCloseTo(5, 4);
     expect(findRunwayAt(0, VLY.length)).toBeNull();
+  });
+
+  test('VLY 06/24 touchdown grades as VLY and paved taxiways roll smoothly vs grass', () => {
+    const heavyRad = (VLY_HEAVY.headingDeg * Math.PI) / 180;
+    const hLanding = airborne(VLY_HEAVY.elevation + GEAR_HEIGHT + 1.6, 0, VLY_HEAVY.cx, VLY_HEAVY.cz);
+    hLanding.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -heavyRad);
+    hLanding.velocity.set(Math.sin(heavyRad) * 30, -1.0, -Math.cos(heavyRad) * 30);
+    stepSeconds(hLanding, 5, () => neutralInput({ throttle: 0, flaps: 1, pitch: hLanding.onGround ? 0 : 0.14 }));
+    expect(hLanding.crashed).toBe(false);
+    expect(hLanding.onGround).toBe(true);
+    expect(hLanding.lastTouchdown?.airfieldId).toBe('VLY');
+    expect(hLanding.lastTouchdown?.onRunway).toBe(true);
+
+    // Taxiway Alpha (x=42, z=350) is paved and rolls faster under identical throttle than grass (x=160, z=0)
+    expect(isOnPavedSurface(42, 350)).toBe(true);
+    expect(isOnPavedSurface(160, 0)).toBe(false);
+    const pavedTaxi = createInitialState(VLY);
+    pavedTaxi.position.set(42, VLY.elevation + GEAR_HEIGHT, 350);
+    const grassTaxi = createInitialState(VLY);
+    grassTaxi.position.set(160, getTerrainHeight(160, 0) + GEAR_HEIGHT, 0);
+    stepSeconds(pavedTaxi, 3, () => neutralInput({ throttle: 0.35 }));
+    stepSeconds(grassTaxi, 3, () => neutralInput({ throttle: 0.35 }));
+    expect(pavedTaxi.airspeedKnots).toBeGreaterThan(grassTaxi.airspeedKnots + 2);
   });
 });
 
@@ -474,6 +508,37 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const safeBuzz = airborne(55, -140, towerWorldX, towerWorldZ + 60, 'jet');
     stepSeconds(safeBuzz, 0.9, () => neutralInput({ throttle: 0.65 }));
     expect(safeBuzz.crashed).toBe(false);
+
+    // Hollow open-bay Hangar 2 allows taxiing safely inside while crashing into side wall, back wall, roof, or terminal
+    const h2 = VLY_HANGARS.find((h) => h.id === 'hangar-2')!;
+    const taxiIn = createInitialState(VLY, 'prop');
+    taxiIn.position.set(h2.cx - 24, VLY.elevation + GEAR_HEIGHT, h2.cz);
+    taxiIn.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2);
+    taxiIn.velocity.set(10, 0, 0);
+    stepSeconds(taxiIn, 2.2, () => neutralInput({ throttle: 0.25 }));
+    expect(taxiIn.crashed).toBe(false);
+    expect(taxiIn.position.x).toBeGreaterThan(h2.cx - 8);
+    expect(taxiIn.position.x).toBeLessThan(h2.cx + 10);
+
+    // Back wall & side wall & roof collisions inside Hangar 2
+    expect(
+      getAirfieldStructureCollision(h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz, h2.cx + h2.width * 0.5 + 2, VLY.elevation + GEAR_HEIGHT, h2.cz)?.reason,
+    ).toBe('CRASHED INTO HANGAR');
+    expect(
+      getAirfieldStructureCollision(h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz, h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz + h2.depth * 0.5 + 2)?.reason,
+    ).toBe('CRASHED INTO HANGAR');
+    expect(
+      getAirfieldStructureCollision(h2.cx, VLY.elevation + h2.height + 1, h2.cz - 20, h2.cx, VLY.elevation + h2.height + 1, h2.cz + 5)?.reason,
+    ).toBe('CRASHED INTO HANGAR');
+
+    // Passenger Terminal collision in VLY-H local space
+    const termSin = Math.sin((60 * Math.PI) / 180);
+    const termCos = Math.cos((60 * Math.PI) / 180);
+    const termX = VLY_HEAVY.cx + 230 * termSin + 229 * termCos;
+    const termZ = VLY_HEAVY.cz - 230 * termCos + 229 * termSin;
+    expect(
+      getAirfieldStructureCollision(termX - 60, VLY.elevation + 8, termZ - 60, termX, VLY.elevation + 8, termZ)?.reason,
+    ).toBe('CRASHED INTO TERMINAL');
   });
 
   test('pilotless ejected aircraft ignores stick input and crashes autonomously', () => {

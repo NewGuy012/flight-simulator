@@ -4,7 +4,7 @@ import { CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier
 import { clamp, GRAVITY, normalizeDeg, RAD2DEG, smoothstep, wrapDeltaDeg } from './math';
 import { setCraftOrientation } from './meshUtils';
 import type { FlightState } from './physics';
-import { findRunwayAt } from './terrain';
+import { findServicePadAt } from './terrain';
 import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapons';
 
 const TANKER_CALLSIGN = 'TEXACO-1';
@@ -228,8 +228,7 @@ function isOnServicePad(
     if (!carrier || carrier.sunk || carrierHostile) return null;
     return CARRIER_ID;
   }
-  const rw = findRunwayAt(state.position.x, state.position.z);
-  return rw ? rw.id : null;
+  return findServicePadAt(state.position.x, state.position.z);
 }
 
 /** Triggers immediate ground refuel & rearm if cleanly stopped on a runway or non-hostile carrier deck. */

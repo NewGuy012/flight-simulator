@@ -40,6 +40,7 @@ import { createRefuelVisuals } from './refuelVisuals';
 import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
+  getAirfieldAirportId,
   getAimOffset,
   getLocalRunwayCoords,
   getNearestAirfield,
@@ -248,7 +249,7 @@ export function resolveTowerCameraTarget(
     }
   }
   const [tx, ty, tz] = getTowerPosition(nearestAf);
-  return { x: tx, y: ty, z: tz, airfieldId: nearestAf.id, onCarrier: false };
+  return { x: tx, y: ty, z: tz, airfieldId: getAirfieldAirportId(nearestAf), onCarrier: false };
 }
 
 export function createCameraLookState(): CameraLookState {
@@ -2886,7 +2887,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       for (const av of airfieldVisuals) {
         if (av.towerGroup) {
           // Hide the watch tower mesh when the camera is stationed inside/on that tower
-          av.towerGroup.visible = towerTarget?.airfieldId !== av.def.id;
+          av.towerGroup.visible = towerTarget?.airfieldId !== getAirfieldAirportId(av.def);
         }
         if (av.beaconGroup) {
           av.beaconGroup.rotation.y = elapsedVisualTime * 2.4;

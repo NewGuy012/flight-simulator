@@ -14,7 +14,7 @@ import type { FailureKind, FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { computeBearingDeg, DEG2RAD, distPointToSegmentSq, M_TO_FEET, NM_TO_METERS } from './math';
 import { createInitialState, syncTelemetry, type FlightState } from './physics';
-import { AIRFIELDS, findRunwayAt, type AirfieldDef } from './terrain';
+import { AIRFIELDS, findRunwayAt, getAirfieldAirportId, type AirfieldDef } from './terrain';
 import type { TargetKind, WeaponEvent, WeaponSystemState } from './weapons';
 
 const _up = new Vector3(0, 1, 0);
@@ -951,7 +951,7 @@ export function stepMission(
       const speedKt = getRelativeDeckSpeedKt(state, carrier);
       if (state.onGround && speedKt <= step.maxSpeedKt) {
         const rw = findRunwayAt(state.position.x, state.position.z);
-        const landedId = state.onCarrier ? CARRIER_ID : (rw?.id ?? null);
+        const landedId = state.onCarrier ? CARRIER_ID : (rw ? getAirfieldAirportId(rw) : null);
         const minScore = step.minScore ?? 0;
         const scoreOk = (state.lastTouchdown?.score ?? 100) >= minScore;
         if (landedId && step.airfieldIds.includes(landedId) && scoreOk) {

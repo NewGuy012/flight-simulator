@@ -29,7 +29,7 @@ import {
   stepCameraLook,
 } from '../src/world';
 
-const [VLY, RDG] = AIRFIELDS;
+const [VLY, RDG, VLY_HEAVY] = AIRFIELDS;
 
 describe('math, headings, bearings & runway formatting', () => {
   test('formats aviation headings, bearings, runway numbers, and modular/segment utilities', () => {
@@ -98,6 +98,27 @@ describe('bidirectional ILS & PAPI guidance', () => {
     jetState.headingDeg = 360;
     jetState.position.set(0, VLY.elevation + getAircraftDef('jet').gearHeight + 1000 * Math.tan((3 * Math.PI) / 180), 1460);
     expect(Math.abs(computeIlsGuidance(jetState, VLY).gsPx)).toBeLessThan(0.5);
+
+    // Bidirectional ILS on heavy diagonal runway VLY-H (06 and 24)
+    const sin60 = Math.sin((60 * Math.PI) / 180);
+    const cos60 = Math.cos((60 * Math.PI) / 180);
+    const aim06 = VLY_HEAVY.length / 2 - 140;
+    for (const [hdg, rwy, alongPos] of [
+      [60, '06', -(aim06 + 900)],
+      [240, '24', aim06 + 900],
+    ] as const) {
+      state.headingDeg = hdg;
+      state.position.set(
+        VLY_HEAVY.cx + alongPos * sin60,
+        VLY_HEAVY.elevation + GEAR_HEIGHT + 900 * Math.tan((3 * Math.PI) / 180),
+        VLY_HEAVY.cz - alongPos * cos60,
+      );
+      const hIls = computeIlsGuidance(state, VLY_HEAVY);
+      expect(hIls.visible).toBe(true);
+      expect(hIls.runwayNumber).toBe(rwy);
+      expect(Math.abs(hIls.locPx)).toBeLessThan(0.5);
+      expect(Math.abs(hIls.gsPx)).toBeLessThan(0.5);
+    }
   });
 
   test('maps ICAO PAPI thresholds and disables lights behind aiming point', () => {
@@ -162,6 +183,10 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(vlyCam.airfieldId).toBe('VLY');
     expect(vlyCam.onCarrier).toBe(false);
     expect([vlyCam.x, vlyCam.y, vlyCam.z]).toEqual(getTowerPosition(VLY));
+    expect(getTowerPosition(VLY_HEAVY)).toEqual(getTowerPosition(VLY));
+    const heavyCam = resolveTowerCameraTarget(new Vector3(VLY_HEAVY.cx, 60, VLY_HEAVY.cz), false, carrier, VLY_HEAVY);
+    expect(heavyCam.airfieldId).toBe('VLY');
+    expect([heavyCam.x, heavyCam.y, heavyCam.z]).toEqual(getTowerPosition(VLY));
 
     // Flying near RDG picks RDG vantage
     const rdgCam = resolveTowerCameraTarget(new Vector3(2350, 90, -1880), false, carrier, VLY);

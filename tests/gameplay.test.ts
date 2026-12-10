@@ -93,11 +93,11 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
+import { AIRFIELDS, findRunwayAt, getTerrainHeight, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 
 const DT = 1 / 120;
-const [VLY] = AIRFIELDS;
+const [VLY, , VLY_HEAVY] = AIRFIELDS;
 
 describe('missions', () => {
   test('spawns prop & jet missions safely with accurate airborne AGL and sweeps gates/landings', () => {
@@ -175,6 +175,21 @@ describe('missions', () => {
     expect(rtFinal.completed).toBe(false);
     fState.lastTouchdown.score = 88;
     expect(stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []).justCompleted).toBe(true);
+
+    // VLY landing mission also accepts landing cleanly on heavy runway VLY 06/24
+    const finalHeavyMsn = getMissionById('prop-crosswind-final')!;
+    const { state: fhState } = spawnMissionFlightState(finalHeavyMsn);
+    const rtHeavy = createMissionRuntime(finalHeavyMsn);
+    const gHeavy = finalHeavyMsn.steps[0];
+    if (gHeavy.kind === 'gate') {
+      fhState.position.set(gHeavy.gate.x, gHeavy.gate.y, gHeavy.gate.z);
+      stepMission(rtHeavy, fhState, gHeavy.gate.x, gHeavy.gate.y, gHeavy.gate.z + 30, 0.2, []);
+    }
+    fhState.onGround = true;
+    fhState.position.set(VLY_HEAVY.cx, VLY_HEAVY.elevation + 1.35, VLY_HEAVY.cz);
+    fhState.groundspeedKnots = 4;
+    fhState.lastTouchdown = { fpm: 160, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 1.5, zoneErrorM: 8, score: 90, grade: 'GREAT' };
+    expect(stepMission(rtHeavy, fhState, fhState.position.x, fhState.position.y, fhState.position.z, 0.2, []).justCompleted).toBe(true);
 
     // Kills + Mach gate
     const canyon = getMissionById('jet-mach-canyon')!;
@@ -831,6 +846,16 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     jetWeapons.carrierHostile = true;
     expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('not-landed');
     jetWeapons.carrierHostile = false;
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('serviced');
+    expect(jet.fuel).toBe(1);
+
+    // Ground service also works inside hollow open-bay Hangar 2 and on VLY 06/24
+    const h2 = VLY_HANGARS.find((h) => h.id === 'hangar-2')!;
+    jet.onCarrier = false;
+    jet.onGround = true;
+    jet.fuel = 0.5;
+    jet.position.set(h2.cx, VLY.elevation + getAircraftDef('jet').gearHeight, h2.cz);
+    jet.velocity.set(0, 0, 0);
     expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('serviced');
     expect(jet.fuel).toBe(1);
 
