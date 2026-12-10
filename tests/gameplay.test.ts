@@ -87,6 +87,8 @@ import {
 } from '../src/replay';
 import {
   createStormCellState,
+  CYCLONE_CENTER_X,
+  CYCLONE_CENTER_Z,
   resetStormCell,
   stepStormCell,
   triggerLightningStrike,
@@ -759,9 +761,20 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(firstThunder).toBeDefined();
     expect(firstThunder?.position.distanceTo(firstBoltPos)).toBeLessThan(1e-4);
 
+    // Core exposure emits a near-miss lightning strike with 4s strobe flash, and offshore cyclone eye stays calm
+    stormEvents.length = 0;
+    for (let i = 0; i < 18; i++) {
+      stepStormCell(storm, new Vector3(storm.centerX, 180, storm.centerZ), 0.5, stormEvents);
+    }
+    expect(stormEvents.some((e) => e.type === 'near-miss')).toBe(true);
+    expect(storm.nearMissTimerSec).toBeGreaterThan(3.0);
+
     resetStormCell(storm, false);
     expect(storm.pendingThunders.length).toBe(0);
     expect(storm.active).toBe(false);
+    stepStormCell(storm, new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z), 0.2, stormEvents);
+    expect(storm.inCycloneEye).toBe(true);
+    expect(storm.inRain).toBe(false);
   });
 
   test('emergency drills handle fire bottle checklists, seizure escalation, bird strikes, and emergency missions', () => {

@@ -48,8 +48,21 @@ import {
   VLY_HANGARS,
 } from '../src/terrain';
 import { createInitialTargets } from '../src/weapons';
-import { createStormCellState, sampleStormWindAndFog } from '../src/storm';
-import { sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
+import {
+  createStormCellState,
+  CYCLONE_CENTER_X,
+  CYCLONE_CENTER_Z,
+  CYCLONE_EYEWALL_IN_M,
+  CYCLONE_EYEWALL_OUT_M,
+  sampleStormWindAndFog,
+  SQUALL_FULL_RADIUS_M,
+} from '../src/storm';
+import {
+  BERMUDA_CENTER,
+  sampleLocalWind,
+  sampleMagneticAnomaly,
+  WEATHER_PRESETS,
+} from '../src/weather';
 
 const DT = 1 / 120;
 const [VLY, RDG, VLY_HEAVY] = AIRFIELDS;
@@ -623,6 +636,30 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(farEnv.rainIntensity).toBe(0);
     expect(farEnv.fogBoost).toBe(1);
     expect(farWind.length()).toBe(0);
+
+    // Offshore cyclone eyewall, calm eye, boundary squall, high-altitude jet stream & Bermuda anomaly
+    const calmPresetStorm = createStormCellState(false);
+    const eyeWind = new Vector3();
+    const eyeEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z), 2.0, eyeWind);
+    expect(eyeEnv.rainIntensity).toBe(0);
+    expect(eyeWind.length()).toBe(0);
+
+    const wallR = (CYCLONE_EYEWALL_IN_M + CYCLONE_EYEWALL_OUT_M) * 0.5;
+    const wallWind = new Vector3();
+    const wallEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(CYCLONE_CENTER_X + wallR, 400, CYCLONE_CENTER_Z), 2.0, wallWind);
+    expect(wallEnv.rainIntensity).toBeGreaterThan(0.7);
+    expect(wallWind.length()).toBeGreaterThan(10);
+
+    const squallWind = new Vector3();
+    const squallEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(SQUALL_FULL_RADIUS_M, 400, 0), 2.0, squallWind);
+    expect(squallEnv.rainIntensity).toBeGreaterThan(0.7);
+    expect(squallEnv.fogBoost).toBeGreaterThan(2.5);
+
+    const jetWind = new Vector3();
+    sampleLocalWind(WEATHER_PRESETS[0], 1.0, new Vector3(0, 3200, 0), undefined, jetWind, undefined, calmPresetStorm);
+    expect(jetWind.x).toBeGreaterThan(18);
+    expect(sampleMagneticAnomaly(BERMUDA_CENTER.x, BERMUDA_CENTER.z)).toBe(1);
+    expect(sampleMagneticAnomaly(0, 0)).toBe(0);
   });
 
   test('F-35B Lightning II performs vertical carrier liftoff, forward cruise, hover RCS control, and VTOL landings', () => {

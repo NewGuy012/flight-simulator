@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
 import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
-import { clamp } from './math';
+import { clamp, smoothstep } from './math';
 import { sampleStormWindAndFog, type StormCellState } from './storm';
 
 interface WeatherPreset {
@@ -75,6 +75,13 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
 
 const THERMAL_RADIUS_M = 340;
 const THERMAL_CEILING_M = 820;
+export const JET_STREAM_MIN_M = 1800;
+export const BERMUDA_CENTER = { x: -5200, z: -4800, radiusM: 1100 } as const;
+
+export function sampleMagneticAnomaly(x: number, z: number): number {
+  const d = Math.hypot(x - BERMUDA_CENTER.x, z - BERMUDA_CENTER.z);
+  return 1 - smoothstep(320, BERMUDA_CENTER.radiusM, d);
+}
 
 export function sampleLocalWind(
   preset: WeatherPreset,
@@ -117,7 +124,17 @@ export function sampleLocalWind(
     outWind.y += fireUpdraft * 5.5;
   }
 
-  if (storm?.active) {
+  // High-altitude Jet Stream river & Clear-Air Turbulence (present across all presets)
+  if (pos.y > JET_STREAM_MIN_M) {
+    const jetFrac = smoothstep(JET_STREAM_MIN_M, 2600, pos.y) * (1 - smoothstep(5400, 8200, pos.y));
+    if (jetFrac > 0) {
+      outWind.x += 22.0 * jetFrac + Math.sin(elapsedSec * 2.6 + pos.z * 0.004) * 3.1 * jetFrac;
+      outWind.z += -9.0 * jetFrac + Math.cos(elapsedSec * 2.2 + pos.x * 0.004) * 2.7 * jetFrac;
+      outWind.y += Math.sin(elapsedSec * 3.8 + (pos.x + pos.z) * 0.005) * 2.2 * jetFrac;
+    }
+  }
+
+  if (storm && (storm.active || storm.offshoreActive)) {
     sampleStormWindAndFog(storm, pos, elapsedSec, outWind);
   }
 
