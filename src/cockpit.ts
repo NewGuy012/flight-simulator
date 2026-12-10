@@ -446,11 +446,9 @@ export function createPropCockpit(): CockpitInterior {
   addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), cabinCreamMat, 0, 0.058, 0);
   group.add(flapsLever);
 
-  let lastDrawAt = -Infinity;
-
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -461,10 +459,6 @@ export function createPropCockpit(): CockpitInterior {
       rightYoke.wheel.rotation.z = -rollIn * 0.68;
       throttleRod.position.z = -0.92 - state.throttle * 0.065;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
-
-      const intervalMs = simpleGraphics ? 42 : 16;
-      if (nowMs - lastDrawAt < intervalMs) return;
-      lastDrawAt = nowMs;
 
       const ctx = panelCanvas.ctx;
       if (!ctx) return;
@@ -752,11 +746,9 @@ export function createJetCockpit(): CockpitInterior {
   addMfdWithBezel(group, leftMfdMat, titaniumMat, osbButtonMat, -0.225, 0.46, -3.32, -0.1, 0.15);
   addMfdWithBezel(group, rightMfdMat, titaniumMat, osbButtonMat, 0.225, 0.46, -3.32, -0.1, -0.15);
 
-  let lastDrawAt = -Infinity;
-
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -774,10 +766,6 @@ export function createJetCockpit(): CockpitInterior {
       } else {
         rwrEyebrowMat.color.setHex(0x166534);
       }
-
-      const intervalMs = simpleGraphics ? 42 : 16;
-      if (nowMs - lastDrawAt < intervalMs) return;
-      lastDrawAt = nowMs;
 
       // 1. Wide-Angle Green F-16 HUD Combiner Glass
       const hCtx = hudGlassCanvas.ctx;
@@ -1065,16 +1053,11 @@ export function createVtolCockpit(): CockpitInterior {
   addPart(group, new THREE.PlaneGeometry(0.32, 0.24), hmdGlassMat, 0, 0.78, -3.26, -0.18, 0, 0);
   addPart(group, new THREE.PlaneGeometry(0.28, 0.21), hudMat, 0, 0.78, -3.255, -0.18, 0, 0);
 
-  let lastDrawMs = -Infinity;
-
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, simpleGraphics, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, _simpleGraphics, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
-      const intervalMs = simpleGraphics ? 42 : 16;
-      if (nowMs - lastDrawMs < intervalMs) return;
-      lastDrawMs = nowMs;
 
       const nozDeg = Math.round(state.nozzleDeg ?? 0);
       const inHoverMode = nozDeg >= 25;

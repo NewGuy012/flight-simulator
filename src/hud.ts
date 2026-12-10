@@ -285,11 +285,6 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   let stuntBannerUntil = 0;
   let stuntBannerText = '';
   let bestScore = loadBestScore();
-  let lastMinimapDrawAt = -Infinity;
-  let lastMinimapRange = -1;
-  let lastMinimapOrient: MinimapOrient | null = null;
-  let lastGaugeDrawAt = -Infinity;
-  let lastMissionRenderId: string | null | undefined = undefined;
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
   function buildMissionCards(
@@ -671,38 +666,24 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       const showMinimap = (view.minimapVisible ?? true) && !cleanView;
       minimapEl.hidden = !showMinimap;
-      if (!showMinimap) {
-        lastMinimapDrawAt = -Infinity;
-      } else {
+      if (showMinimap) {
         const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
         const orient = view.minimapOrient ?? 'heading';
         minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
         minimapZoomEl.textContent = `${rangeNm} NM`;
-        const minimapIntervalMs = quality === 'simple' ? 65 : 0;
-        if (
-          nowMs - lastMinimapDrawAt >= minimapIntervalMs ||
-          rangeNm !== lastMinimapRange ||
-          orient !== lastMinimapOrient ||
-          lastMissionRenderId !== (mission?.mission.id ?? null)
-        ) {
-          lastMinimapDrawAt = nowMs;
-          lastMinimapRange = rangeNm;
-          lastMinimapOrient = orient;
-          lastMissionRenderId = mission?.mission.id ?? null;
-          minimap.update(state, {
-            rangeNm,
-            orient,
-            targetAirfield,
-            weapons,
-            ambient,
-            carrier,
-            firefighting,
-            refuel,
-            storm,
-            missionObjective,
-            ghost: ghostEnabled ? ghostMinimap : null,
-          });
-        }
+        minimap.update(state, {
+          rangeNm,
+          orient,
+          targetAirfield,
+          weapons,
+          ambient,
+          carrier,
+          firefighting,
+          refuel,
+          storm,
+          missionObjective,
+          ghost: ghostEnabled ? ghostMinimap : null,
+        });
       }
 
       const showRainOverlay = Boolean(
@@ -806,14 +787,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         compassWp.distNm = rwyDistNm;
       }
 
-      if (cleanView) {
-        lastGaugeDrawAt = -Infinity;
-      } else {
-        const gaugeIntervalMs = quality === 'simple' ? 36 : 0;
-        if (nowMs - lastGaugeDrawAt >= gaugeIntervalMs) {
-          lastGaugeDrawAt = nowMs;
-          gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
-        }
+      if (!cleanView) {
+        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none');
       }
 
       let bannerClass = '';

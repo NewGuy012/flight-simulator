@@ -30,7 +30,8 @@ export type MinimapOrient = 'heading' | 'north';
 export const MINIMAP_RANGES_NM = [1.5, 3, 6] as const;
 export const DEFAULT_MINIMAP_RANGE_IDX = 1; // 3 NM
 
-const CACHE_GRID = 112;
+export const CACHE_GRID = 112;
+export const CACHE_ROWS_PER_STEP = 14; // 112 / 8 frames
 const CACHE_COVERAGE_SCALE = 1.45;
 const CACHE_REBUILD_DRIFT = 0.22;
 
@@ -220,41 +221,96 @@ function drawOwnAircraft(
   ctx.restore();
 }
 
+/** Renders a slice [startRow, endRow) of the minimap terrain cache into RGBA pixel output. */
+export function renderMinimapTerrainRows(
+  out: Uint8ClampedArray,
+  grid: number,
+  centerX: number,
+  centerZ: number,
+  rangeMeters: number,
+  startRow: number,
+  endRow: number,
+): void {
+  const halfSpan = rangeMeters * CACHE_COVERAGE_SCALE;
+  const step = (halfSpan * 2) / grid;
+  const minX = centerX - halfSpan + step * 0.5;
+  const minZ = centerZ - halfSpan + step * 0.5;
+  const r0 = Math.max(0, startRow);
+  const r1 = Math.min(grid, endRow);
+  for (let py = r0; py < r1; py++) {
+    const wz = minZ + py * step;
+    const rowOffset = py * grid * 4;
+    for (let px = 0; px < grid; px++) {
+      writeTerrainPixel(out, rowOffset + px * 4, getTerrainHeight(minX + px * step, wz));
+    }
+  }
+}
+
 export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
   const cacheCanvas = document.createElement('canvas');
   cacheCanvas.width = CACHE_GRID;
   cacheCanvas.height = CACHE_GRID;
   const cacheCtx = cacheCanvas.getContext('2d');
-  const cacheImg = cacheCtx ? cacheCtx.createImageData(CACHE_GRID, CACHE_GRID) : null;
+  const stagingImg = cacheCtx ? cacheCtx.createImageData(CACHE_GRID, CACHE_GRID) : null;
 
   let cacheReady = false;
   let cacheCenterX = 0;
   let cacheCenterZ = 0;
   let cacheRangeM = 0;
+  let rebuilding = false;
+  let rebuildRow = 0;
+  let pendingCenterX = 0;
+  let pendingCenterZ = 0;
+  let pendingRangeM = 0;
   let carrierAirfield: ReturnType<typeof carrierToAirfieldDef> | null = null;
   const runwaysWithCarrier: AirfieldDef[] = [...AIRFIELDS];
 
-  function rebuildTerrainCache(acX: number, acZ: number, rangeMeters: number): void {
-    if (!cacheCtx || !cacheImg) return;
-    const halfSpan = rangeMeters * CACHE_COVERAGE_SCALE;
-    const step = (halfSpan * 2) / CACHE_GRID;
-    const data = cacheImg.data;
-    const minX = acX - halfSpan + step * 0.5;
-    const minZ = acZ - halfSpan + step * 0.5;
-
-    for (let py = 0; py < CACHE_GRID; py++) {
-      const wz = minZ + py * step;
-      const rowOffset = py * CACHE_GRID * 4;
-      for (let px = 0; px < CACHE_GRID; px++) {
-        writeTerrainPixel(data, rowOffset + px * 4, getTerrainHeight(minX + px * step, wz));
-      }
-    }
-
-    cacheCtx.putImageData(cacheImg, 0, 0);
+  function rebuildTerrainCacheSync(acX: number, acZ: number, rangeMeters: number): void {
+    if (!cacheCtx || !stagingImg) return;
+    renderMinimapTerrainRows(stagingImg.data, CACHE_GRID, acX, acZ, rangeMeters, 0, CACHE_GRID);
+    cacheCtx.putImageData(stagingImg, 0, 0);
     cacheReady = true;
     cacheCenterX = acX;
     cacheCenterZ = acZ;
     cacheRangeM = rangeMeters;
+    rebuilding = false;
+    rebuildRow = 0;
+  }
+
+  function stepAmortizedTerrainCache(acX: number, acZ: number, rangeMeters: number): void {
+    if (!cacheCtx || !stagingImg) return;
+    if (!cacheReady || cacheRangeM !== rangeMeters) {
+      rebuildTerrainCacheSync(acX, acZ, rangeMeters);
+      return;
+    }
+    if (!rebuilding && Math.hypot(acX - cacheCenterX, acZ - cacheCenterZ) > rangeMeters * CACHE_REBUILD_DRIFT) {
+      rebuilding = true;
+      rebuildRow = 0;
+      pendingCenterX = acX;
+      pendingCenterZ = acZ;
+      pendingRangeM = rangeMeters;
+    }
+    if (!rebuilding) return;
+
+    const nextRow = Math.min(CACHE_GRID, rebuildRow + CACHE_ROWS_PER_STEP);
+    renderMinimapTerrainRows(
+      stagingImg.data,
+      CACHE_GRID,
+      pendingCenterX,
+      pendingCenterZ,
+      pendingRangeM,
+      rebuildRow,
+      nextRow,
+    );
+    rebuildRow = nextRow;
+    if (rebuildRow >= CACHE_GRID) {
+      cacheCtx.putImageData(stagingImg, 0, 0);
+      cacheCenterX = pendingCenterX;
+      cacheCenterZ = pendingCenterZ;
+      cacheRangeM = pendingRangeM;
+      rebuilding = false;
+      rebuildRow = 0;
+    }
   }
 
   return {
@@ -269,13 +325,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const headingRad = state.headingDeg * DEG2RAD;
       const mapRotRad = view.orient === 'heading' ? -headingRad : 0;
 
-      if (
-        !cacheReady ||
-        cacheRangeM !== rangeMeters ||
-        Math.hypot(acX - cacheCenterX, acZ - cacheCenterZ) > rangeMeters * CACHE_REBUILD_DRIFT
-      ) {
-        rebuildTerrainCache(acX, acZ, rangeMeters);
-      }
+      stepAmortizedTerrainCache(acX, acZ, rangeMeters);
 
       const cx = cssSize * 0.5;
       const cy = cssSize * 0.5;
