@@ -270,6 +270,19 @@ describe('missions', () => {
     expect(getMissionObjectiveView(rtHop, hopState, jetWeapons, ambient, carrier)).toBeNull();
     expect(stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.5, [], ambient, carrier).justCompleted).toBe(false);
     expect(rtHop.completed).toBe(false);
+
+    // Multi-option recovery step picks the nearest viable airfield and avoids a sunk carrier
+    const stormMsn = getMissionById('jet-storm-intercept')!;
+    const { state: stormState } = spawnMissionFlightState(stormMsn);
+    const rtStorm = createMissionRuntime(stormMsn);
+    rtStorm.stepIndex = 1;
+    stormState.position.set(0, 400, 0);
+    expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe('LAND VLY');
+    stormState.position.set(carrier.position.x + 80, 400, carrier.position.z);
+    expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe(`TRAP ${CARRIER_ID}`);
+    carrier.sunk = true;
+    expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe('LAND VLY');
+    carrier.sunk = false;
   });
 });
 
@@ -714,23 +727,32 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(storm.inRain).toBe(true);
     expect(storm.inCore).toBe(true);
 
-    // Distant lightning queues thunder delayed by distance / 343 m/s
-    const farPlayer = new Vector3(storm.centerX + 1715, 200, storm.centerZ);
+    // Distant lightning queues thunder delayed by distance / 343 m/s and retains strike position across overlapping strikes
+    const farPlayer = new Vector3(storm.centerX + 1200, 200, storm.centerZ);
+    storm.nextBoltTimer = 30;
     triggerLightningStrike(storm, farPlayer, stormEvents);
+    const firstBoltPos = storm.boltPos.clone();
     expect(storm.boltActive).toBe(true);
     expect(storm.lightningFlash).toBe(1);
     expect(storm.pendingThunders.length).toBe(1);
     const expectedDelay = storm.pendingThunders[0].distanceM / 343;
-    expect(expectedDelay).toBeGreaterThan(3.0);
+    expect(expectedDelay).toBeGreaterThan(1.5);
+
+    const fartherPlayer = new Vector3(storm.centerX + 3200, 200, storm.centerZ);
+    triggerLightningStrike(storm, fartherPlayer, stormEvents);
+    expect(storm.boltPos.distanceTo(firstBoltPos)).toBeGreaterThan(1);
+    expect(storm.pendingThunders.length).toBe(2);
 
     stormEvents.length = 0;
     stepStormCell(storm, farPlayer, 1.0, stormEvents);
     expect(stormEvents.some((e) => e.type === 'thunder')).toBe(false);
 
-    for (let i = 0; i < 60; i++) {
-      stepStormCell(storm, farPlayer, 0.2, stormEvents);
+    for (let i = 0; i < 20; i++) {
+      stepStormCell(storm, farPlayer, 0.25, stormEvents);
     }
-    expect(stormEvents.some((e) => e.type === 'thunder')).toBe(true);
+    const firstThunder = stormEvents.find((e) => e.type === 'thunder');
+    expect(firstThunder).toBeDefined();
+    expect(firstThunder?.position.distanceTo(firstBoltPos)).toBeLessThan(1e-4);
 
     resetStormCell(storm, false);
     expect(storm.pendingThunders.length).toBe(0);

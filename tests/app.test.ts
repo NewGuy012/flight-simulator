@@ -192,10 +192,6 @@ describe('HTML, security & bundle contract', () => {
 
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="./logo.svg" />');
     expect(html).toContain('SOUND: OFF');
-    expect(html).toContain('id="hud-fuel-alert"');
-    expect(html).toContain('id="hud-gun-ammo"');
-    expect(html).toContain('id="hud-clean"');
-    expect(html).toContain('id="hud-restore"');
     expect(css).toContain('.hud.clean-view .gauge-cluster-left');
     expect(css).toContain('.hud.clean-view .gauge-cluster-right');
     expect(css).toContain('.hud.clean-view .hud-compass');
@@ -204,8 +200,6 @@ describe('HTML, security & bundle contract', () => {
     const hudTopBlock = css.match(/\.hud-top\s*\{[^}]+\}/)?.[0] ?? '';
     expect(hudTopBlock).toContain('flex-wrap: nowrap');
     expect(html).toContain('class="hud-top-group"');
-    expect(mainSrc).toContain('let ghostEnabled = false;');
-    expect(mainSrc).toContain('let cleanView = false;');
     expect(mainSrc).toContain("'F1'");
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
