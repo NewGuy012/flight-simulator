@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef, isArmedAircraft, type AircraftId } from './aircraft';
-import type { AmbientState, TrafficAircraft } from './ambient';
+import type { AmbientState, TrafficAircraftBase } from './ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_TARGET_ID,
@@ -194,7 +194,7 @@ export type WeaponEvent =
       kind: 'ground' | 'water' | 'target' | 'intercept' | 'player' | 'bullet-hit' | 'traffic' | 'decoy';
       targetKind?: TargetKind;
       trafficCallsign?: string;
-      trafficKind?: TrafficAircraft['kind'];
+      trafficKind?: TrafficAircraftBase['kind'];
       destroyed?: boolean;
       hpRemaining?: number;
       maxHp?: number;
@@ -1302,7 +1302,7 @@ function destroyPointTarget(
 
 function destroyTrafficAircraft(
   weapons: WeaponSystemState,
-  traffic: TrafficAircraft,
+  traffic: TrafficAircraftBase,
   events: WeaponEvent[],
 ): void {
   traffic.alive = false;
@@ -1640,11 +1640,13 @@ function findManualTrafficAim(
 ): { dist: number; yaw: number; pitch: number } | null {
   _qInv.copy(state.quaternion).invert();
   let best: { dist: number; yaw: number; pitch: number } | null = null;
-  for (const t of ambient.traffic) {
-    if (!t.alive) continue;
-    const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS);
-    if (sol && (!best || sol.dist < best.dist)) {
-      best = sol;
+  for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
+    for (const t of list) {
+      if (!t.alive) continue;
+      const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS);
+      if (sol && (!best || sol.dist < best.dist)) {
+        best = sol;
+      }
     }
   }
   return best;
@@ -1820,7 +1822,9 @@ function updateTurretAndBullets(
     }
 
     if (ambient?.enabled) {
-      const hitTraffic = findSegmentHit(ambient.traffic, _tracerPrev, b.position, true);
+      const hitTraffic =
+        findSegmentHit(ambient.traffic, _tracerPrev, b.position, true) ??
+        findSegmentHit(ambient.airportTraffic, _tracerPrev, b.position, true);
       if (hitTraffic) {
         b.active = false;
         hitTraffic.bulletHits++;
@@ -1933,17 +1937,19 @@ export function stepWeapons(
         if (ambient?.enabled) {
           const speedNow = m.velocity.length();
           if (speedNow > 1) {
-            let boreTraffic: TrafficAircraft | null = null;
+            let boreTraffic: TrafficAircraftBase | null = null;
             let bestCos = BORE_TRAFFIC_MISSILE_COS;
-            for (const t of ambient.traffic) {
-              if (!t.alive) continue;
-              _toTarget.copy(t.position).sub(m.position);
-              const d = _toTarget.length();
-              if (d < 15 || d > 1800) continue;
-              const cosAngle = _toTarget.dot(m.velocity) / (d * speedNow);
-              if (cosAngle >= bestCos && hasTargetLineOfSight(m.position, t.position)) {
-                bestCos = cosAngle;
-                boreTraffic = t;
+            for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
+              for (const t of list) {
+                if (!t.alive) continue;
+                _toTarget.copy(t.position).sub(m.position);
+                const d = _toTarget.length();
+                if (d < 15 || d > 1800) continue;
+                const cosAngle = _toTarget.dot(m.velocity) / (d * speedNow);
+                if (cosAngle >= bestCos && hasTargetLineOfSight(m.position, t.position)) {
+                  bestCos = cosAngle;
+                  boreTraffic = t;
+                }
               }
             }
             if (boreTraffic) {
@@ -1988,7 +1994,9 @@ export function stepWeapons(
     }
 
     if (ambient?.enabled) {
-      const hitTraffic = findSegmentHit(ambient.traffic, _prevPos, m.position);
+      const hitTraffic =
+        findSegmentHit(ambient.traffic, _prevPos, m.position) ??
+        findSegmentHit(ambient.airportTraffic, _prevPos, m.position);
       if (hitTraffic) {
         m.active = false;
         noteTrackedMissileImpact(weapons, m.id, hitTraffic.position);

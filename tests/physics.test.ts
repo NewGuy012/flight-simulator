@@ -539,6 +539,26 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(
       getAirfieldStructureCollision(termX - 60, VLY.elevation + 8, termZ - 60, termX, VLY.elevation + 8, termZ)?.reason,
     ).toBe('CRASHED INTO TERMINAL');
+
+    // Collision with active airport AI aircraft and ground service vehicles when ambient is enabled
+    const ambient = createAmbientState();
+    const skyhawk74 = ambient.airportTraffic.find((t) => t.callsign === 'SKYHAWK 74')!;
+    const groundHitCraft = createInitialState(VLY, 'prop');
+    groundHitCraft.position.set(skyhawk74.position.x - 16, VLY.elevation + GEAR_HEIGHT, skyhawk74.position.z);
+    groundHitCraft.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2);
+    groundHitCraft.velocity.set(16, 0, 0);
+    stepSeconds(groundHitCraft, 1.5, () => neutralInput({ throttle: 0.4 }), { ambient });
+    expect(groundHitCraft.crashed).toBe(true);
+    expect(groundHitCraft.crashReason).toContain('SKYHAWK 74');
+
+    const fuelTruck = ambient.groundVehicles.find((v) => v.kind === 'fuel-truck')!;
+    const truckHitCraft = createInitialState(VLY, 'prop');
+    truckHitCraft.position.set(fuelTruck.position.x - 14, VLY.elevation + GEAR_HEIGHT, fuelTruck.position.z);
+    truckHitCraft.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2);
+    truckHitCraft.velocity.set(18, 0, 0);
+    stepSeconds(truckHitCraft, 1.2, () => neutralInput({ throttle: 0.4 }), { ambient });
+    expect(truckHitCraft.crashed).toBe(true);
+    expect(truckHitCraft.crashReason).toBe('COLLIDED WITH SERVICE VEHICLE');
   });
 
   test('pilotless ejected aircraft ignores stick input and crashes autonomously', () => {

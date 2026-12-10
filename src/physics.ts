@@ -7,6 +7,7 @@ import {
   type AircraftDef,
   type AircraftId,
 } from './aircraft';
+import { getAmbientTrafficCollision, type AmbientState } from './ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -47,6 +48,7 @@ export interface ControlInput {
 export interface PhysicsEnv {
   wind?: Vector3;   // world wind vector in m/s
   carrier?: CarrierState;
+  ambient?: AmbientState;
   extraMassKg?: number;
   extraDragN?: number;
   failures?: FailureState;
@@ -854,9 +856,25 @@ export function stepPhysics(
           gearHeight: aircraft.gearHeight,
         });
 
+    const ambientHit =
+      !obstacleHit && env?.ambient?.enabled
+        ? getAmbientTrafficCollision(
+            prevX,
+            prevY,
+            prevZ,
+            state.position.x,
+            state.position.y,
+            state.position.z,
+            env.ambient,
+            aircraft.gearHeight + 1.0,
+          )
+        : null;
+
     if (obstacleHit) {
       const reason = 'reason' in obstacleHit ? obstacleHit.reason : 'CRASHED INTO CVN-71';
       crashAircraft(state, state.position.y, reason);
+    } else if (ambientHit) {
+      crashAircraft(state, ambientHit.hitY, ambientHit.reason);
     } else if (isUnsafeAttitude(state.quaternion)) {
       crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null);
     } else if ((state.onCarrier && !onDeck) || (onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
@@ -953,22 +971,38 @@ export function stepPhysics(
         if (structureHit) {
           crashAircraft(state, structureHit.hitY, structureHit.reason);
         } else {
-          const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
-          const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+          const ambientHit = env?.ambient?.enabled
+            ? getAmbientTrafficCollision(
+                prevX,
+                prevY,
+                prevZ,
+                state.position.x,
+                state.position.y,
+                state.position.z,
+                env.ambient,
+                aircraft.gearHeight + 1.0,
+              )
+            : null;
+          if (ambientHit) {
+            crashAircraft(state, ambientHit.hitY, ambientHit.reason);
+          } else {
+            const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+            const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
-          if (state.position.y <= nextMinY) {
-            const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
-            resolveSurfaceTouchdown(
-              state,
-              aircraft,
-              nextMinY,
-              rollRad,
-              failures,
-              onPavedRunway,
-              nextTerrainY < 0,
-              aircraft.maxSafeDescentMps,
-              failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
-            );
+            if (state.position.y <= nextMinY) {
+              const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
+              resolveSurfaceTouchdown(
+                state,
+                aircraft,
+                nextMinY,
+                rollRad,
+                failures,
+                onPavedRunway,
+                nextTerrainY < 0,
+                aircraft.maxSafeDescentMps,
+                failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
+              );
+            }
           }
         }
       }

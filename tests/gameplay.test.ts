@@ -306,12 +306,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     jet.position.copy(flock.center).add(new Vector3(45, 5, 0));
     const events: AmbientEvent[] = [];
     stepAmbient(ambient, jet, 0.05, events);
-    expect(events.length).toBe(1);
+    expect(events.filter((e) => e.type === 'flock-scatter').length).toBe(1);
     jet.position.add(new Vector3(0, 0, -600));
     for (let i = 0; i < 22; i++) stepAmbient(ambient, jet, 0.05, events);
     const scattered = flock.birds.reduce((a, b) => a + b.position.distanceTo(flock.center), 0) / flock.birds.length;
     expect(scattered).toBeGreaterThan(baseSpread * 1.35);
-    expect(events.length).toBe(1);
+    expect(events.filter((e) => e.type === 'flock-scatter').length).toBe(1);
 
     // Explosion shockwave scatter & formation
     const blastFlock = ambient.flocks[2];
@@ -410,14 +410,75 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     sampleReplayState(rec, rec.durationSec * 0.5, out);
     expect(out.headingDeg < 15 || out.headingDeg > 345).toBe(true);
 
-    // Radio throttling
+    // Radio throttling & low-priority ATC call preservation
     const radio = createRadioState();
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Pattern full!', 1000, 10000, 4000)).toBe(true);
     expect(getActiveRadioLine(radio, 2000)).toBe('VLY TWR: Pattern full!');
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Again!', 3000, 10000, 4000)).toBe(false);
+    expect(pushRadioCall(radio, 'atc', 'VLY TWR', 'Ambient chatter', 2500, 5000, 4000, true)).toBe(false);
+    expect(getActiveRadioLine(radio, 2500)).toBe('VLY TWR: Pattern full!');
     expect(getActiveRadioLine(radio, 6000)).toBeNull();
+    expect(pushRadioCall(radio, 'atc', 'VLY TWR', 'Ambient chatter', 6000, 5000, 4000, true)).toBe(true);
+    expect(getActiveRadioLine(radio, 6100)).toBe('VLY TWR: Ambient chatter');
     resetRadio(radio);
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Cleared', 4000)).toBe(true);
+  });
+
+  test('active airport AI holds short/goes around for occupied runways, lands with tire smoke, and ground vehicles yield off runways', () => {
+    const ambient = createAmbientState();
+    const playerOn36 = createInitialState(VLY, 'prop'); // sitting at VLY 36 spawn (0, 520)
+    const events: AmbientEvent[] = [];
+
+    const skyhawk74 = ambient.airportTraffic.find((t) => t.callsign === 'SKYHAWK 74')!;
+    const islander5 = ambient.airportTraffic.find((t) => t.callsign === 'ISLANDER 5')!;
+    const pacific412 = ambient.airportTraffic.find((t) => t.callsign === 'PACIFIC 412')!;
+
+    let sawHoldShort = false;
+    let sawTouchdown = false;
+    let sawGoAround = false;
+    let vehicleOnRunway = false;
+
+    for (let i = 0; i < 720; i++) {
+      stepAmbient(ambient, playerOn36, 0.1, events);
+      if (skyhawk74.airportPhase === 'hold-short') sawHoldShort = true;
+      if (islander5.airportPhase === 'go-around') sawGoAround = true;
+      if (events.some((e) => e.type === 'ai-touchdown' && e.callsign === 'PACIFIC 412' && e.heavy)) sawTouchdown = true;
+      for (const gv of ambient.groundVehicles) {
+        if (findRunwayAt(gv.position.x, gv.position.z) !== null) vehicleOnRunway = true;
+      }
+    }
+
+    expect(sawHoldShort).toBe(true);
+    expect(skyhawk74.airportPhase).toBe('hold-short');
+    expect(sawGoAround).toBe(true);
+    expect(islander5.goAroundCount).toBeGreaterThanOrEqual(1);
+    expect(sawTouchdown).toBe(true);
+    expect(vehicleOnRunway).toBe(false);
+    expect(pacific412.airportPhase === 'taxi-in' || pacific412.airportPhase === 'parked').toBe(true);
+
+    // Once player flies clear away from VLY 36, SKYHAWK 74 takes off
+    const departed = createInitialState(VLY, 'prop');
+    departed.onGround = false;
+    departed.position.set(-2000, 600, -2000);
+    for (let i = 0; i < 200; i++) {
+      stepAmbient(ambient, departed, 0.1, events);
+    }
+    expect(['lineup', 'takeoff-roll', 'climbout', 'pattern']).toContain(skyhawk74.airportPhase);
+
+    // Ground service vehicle brakes to a halt when player blocks its forward path
+    resetAmbient(ambient);
+    const fuelTruck = ambient.groundVehicles.find((g) => g.kind === 'fuel-truck')!;
+    const blocker = createInitialState(VLY, 'prop');
+    blocker.position.set(
+      fuelTruck.position.x + Math.sin(fuelTruck.headingRad) * 14,
+      VLY.elevation + 1.35,
+      fuelTruck.position.z - Math.cos(fuelTruck.headingRad) * 14,
+    );
+    for (let i = 0; i < 15; i++) {
+      stepAmbient(ambient, blocker, 0.1);
+    }
+    expect(fuelTruck.yielding).toBe(true);
+    expect(fuelTruck.speedMps).toBeLessThan(0.5);
   });
 
   test('ejection double-tap arms, executes zero-zero rocket & steerable chute, lands on carrier, and fails active mission', () => {

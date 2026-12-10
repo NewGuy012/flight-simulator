@@ -584,6 +584,30 @@ describe('F-16 weapons & missile system', () => {
     resetWeapons(weapons, 'jet');
     expect(airliner.alive).toBe(true);
     expect(weapons.friendlyFirePenalty).toBeNull();
+
+    // Active airportTraffic (PACIFIC 412) is also safe from TURRET: AUTO and triggers friendly-fire when manually shot down
+    disableTargets(weapons);
+    const pacific = ambient.airportTraffic.find((t) => t.callsign === 'PACIFIC 412')!;
+    toggleTurretMode(weapons); // auto
+    const autoShooter = airborneJet(pacific.position.x - 280, pacific.position.y, pacific.position.z + 160, -140);
+    const dirP = new Vector3().copy(pacific.position).sub(autoShooter.position).normalize();
+    autoShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirP);
+    stepWeapons(weapons, autoShooter, DT, undefined, undefined, false, false, ambient);
+    expect(weapons.turretFiring).toBe(false);
+    expect(pacific.alive).toBe(true);
+
+    toggleTurretMode(weapons); // back to manual
+    autoShooter.velocity.copy(dirP).multiplyScalar(140);
+    for (let i = 0; i < Math.round(4.0 / DT) && pacific.alive; i++) {
+      stepAmbient(ambient, autoShooter, DT);
+      dirP.copy(pacific.position).sub(autoShooter.position).normalize();
+      autoShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirP);
+      autoShooter.velocity.copy(dirP).multiplyScalar(140);
+      autoShooter.position.copy(pacific.position).addScaledVector(dirP, -220);
+      stepWeapons(weapons, autoShooter, DT, undefined, undefined, false, true, ambient);
+    }
+    expect(pacific.alive).toBe(false);
+    expect(weapons.friendlyFirePenalty).toContain('PACIFIC 412');
   });
 
   test('missile cam tracks launched AIM-9, and turret enforces finite gun ammo before full rearm', () => {
