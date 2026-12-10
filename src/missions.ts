@@ -1087,21 +1087,27 @@ export function getMissionObjectiveView(
   }
 
   if (step.kind !== 'land') return null;
+  let best: { label: string; x: number; y: number; z: number; dist: number } | null = null;
+  for (const afId of step.airfieldIds) {
+    let cand: { label: string; x: number; y: number; z: number } | null = null;
+    if (afId === CARRIER_ID) {
+      if (carrier && !carrier.sunk) {
+        cand = { label: `TRAP ${CARRIER_ID}`, x: carrier.position.x, y: CARRIER_DECK_Y + 24, z: carrier.position.z };
+      }
+    } else {
+      const af = AIRFIELDS.find((a) => a.id === afId);
+      if (af) cand = { label: `LAND ${af.id}`, x: af.cx, y: af.elevation + 28, z: af.cz };
+    }
+    if (!cand) continue;
+    const dist = Math.hypot(cand.x - state.position.x, cand.z - state.position.z);
+    if (!best || dist < best.dist) best = { ...cand, dist };
+  }
+  if (best) return makeObjective(best.label, best.x, best.y, best.z, state);
   if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
     return makeObjective(`TRAP ${CARRIER_ID}`, carrier.position.x, CARRIER_DECK_Y + 24, carrier.position.z, state);
   }
-  let bestAf = AIRFIELDS.find((a) => a.id === step.airfieldIds[0]) ?? AIRFIELDS[0];
-  let bestDist = Infinity;
-  for (const afId of step.airfieldIds) {
-    const af = AIRFIELDS.find((a) => a.id === afId);
-    if (!af) continue;
-    const d = Math.hypot(af.cx - state.position.x, af.cz - state.position.z);
-    if (d < bestDist) {
-      bestDist = d;
-      bestAf = af;
-    }
-  }
-  return makeObjective(`LAND ${bestAf.id}`, bestAf.cx, bestAf.elevation + 28, bestAf.cz, state);
+  const fallbackAf = AIRFIELDS.find((a) => a.id === step.airfieldIds[0]) ?? AIRFIELDS[0];
+  return makeObjective(`LAND ${fallbackAf.id}`, fallbackAf.cx, fallbackAf.elevation + 28, fallbackAf.cz, state);
 }
 
 const TARGET_PLURAL_NOUN: Record<TargetKind, string> = {

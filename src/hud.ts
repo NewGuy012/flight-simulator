@@ -148,7 +148,7 @@ export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuid
 
 function loadBestScore(): number | null {
   try {
-    const raw = localStorage.getItem(BEST_SCORE_KEY);
+    const raw = localStorage.getItem(BEST_SCORE_KEY)?.trim();
     if (!raw) return null;
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;

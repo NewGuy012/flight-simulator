@@ -11,6 +11,7 @@ interface ThunderCue {
   remainingSec: number;
   distanceM: number;
   intensity: number;
+  position: Vector3;
 }
 
 export interface StormEvent {
@@ -115,14 +116,16 @@ export function triggerLightningStrike(
 
   const distM = playerPos.distanceTo(storm.boltPos);
   const intensity = clamp(1 - distM / 4500, 0.2, 1.0);
+  const strikePos = storm.boltPos.clone();
   storm.pendingThunders.push({
     remainingSec: distM / SPEED_OF_SOUND_MPS,
     distanceM: distM,
     intensity,
+    position: strikePos,
   });
   outEvents?.push({
     type: 'lightning',
-    position: storm.boltPos.clone(),
+    position: strikePos.clone(),
     distanceM: distM,
     intensity,
   });
@@ -181,7 +184,7 @@ export function stepStormCell(
     if (cue.remainingSec <= 0) {
       outEvents?.push({
         type: 'thunder',
-        position: storm.boltPos.clone(),
+        position: cue.position,
         distanceM: cue.distanceM,
         intensity: cue.intensity,
       });

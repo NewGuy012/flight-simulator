@@ -285,6 +285,7 @@ function main(): void {
 
   function setMissionModal(open: boolean): void {
     if (open === hud.isMissionModalOpen()) return;
+    if (open && replay.active) exitReplay(false);
     if (open) {
       pausedBeforeModal = paused;
       paused = true;
@@ -547,6 +548,7 @@ function main(): void {
     ['hud-emerg', () => { audio.unlock(); emergPanelOpen = !emergPanelOpen; }],
     ['hud-emerg-close', () => { emergPanelOpen = false; }],
     ['hud-fire-bottle', () => {
+      if (paused || replay.active || state.crashed || state.pilotless) return;
       audio.unlock();
       const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
       if (res === 'extinguished') audio.playFireBottle();
@@ -678,7 +680,7 @@ function main(): void {
           triggerDeployFlares();
           break;
         case 'Tab':
-          if (isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
+          if (!paused && isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
             if (e.shiftKey) {
               clearTargetDesignation(weapons);
             } else {
@@ -689,7 +691,7 @@ function main(): void {
           }
           break;
         case 'Backspace':
-          if (!state.crashed && !state.pilotless && !replay.active) {
+          if (!paused && !state.crashed && !state.pilotless && !replay.active) {
             const res = triggerManualService(refuel, state, weapons, carrier, pendingRefuelEvents);
             if (res === 'not-landed') {
               if (pushRadioCall(radio, 'service-deny', 'CREW CHIEF', 'Land cleanly on runway or CVN-71 to refuel & reload!', performance.now(), 3500)) {
@@ -761,7 +763,7 @@ function main(): void {
         case 'KeyI':
           if (replay.active) {
             exitReplay(true);
-          } else if (startReplay(replay)) {
+          } else if (!hud.isMissionModalOpen() && startReplay(replay)) {
             preReplayCamIdx = cameraIdx;
             cameraIdx = 2; // Start replay in cinematic Flyby/Tower view
             snapNextCamera = true;
@@ -771,7 +773,6 @@ function main(): void {
           emergPanelOpen = !emergPanelOpen;
           break;
         case 'KeyO':
-          if (replay.active) exitReplay(false);
           setMissionModal(true);
           break;
         case 'Escape':
@@ -954,10 +955,10 @@ function main(): void {
               missionRecords[mId] = activeMission.completionTimeSec;
               saveMissionRecords(missionRecords);
               missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
-              saveMissionGhosts(missionGhosts);
+              saveMissionGhosts(missionGhosts, mId);
             } else if (!missionGhosts[mId]) {
               missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
-              saveMissionGhosts(missionGhosts);
+              saveMissionGhosts(missionGhosts, mId);
             }
           }
         }
