@@ -1,9 +1,18 @@
 import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
+import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { ChuteLandingSurface } from './ejection';
-import { DEG2RAD } from './math';
+import { DEG2RAD, NM_TO_METERS } from './math';
 import type { FlightState } from './physics';
-import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
+import type { StormCellState } from './storm';
+import {
+  AIRFIELDS,
+  getTerrainHeight,
+  getTowerPosition,
+  isOnArea52Strip,
+  isOnOuterIsland,
+  VLY_HANGARS,
+} from './terrain';
 
 type StuntKind =
   | 'tower-buzz'
@@ -13,7 +22,14 @@ type StuntKind =
   | 'wave-skimmer'
   | 'mach-boom'
   | 'wingman-ace'
-  | 'chute-bullseye';
+  | 'chute-bullseye'
+  | 'stratosphere'
+  | 'off-the-chart'
+  | 'eye-of-storm'
+  | 'secret-base'
+  | 'island-hopper'
+  | 'carrier-buzz'
+  | 'hangar-park';
 
 export interface StuntEvent {
   readonly kind: StuntKind;
@@ -27,6 +43,8 @@ interface StuntTracker {
   count: number;
   rollAccumRad: number;
   pitchAccumRad: number;
+  rollWindowSec: number;
+  rollStreak: number;
   invertedSec: number;
   skimSec: number;
   formationStreakSec: number;
@@ -44,6 +62,8 @@ export function createStuntTracker(): StuntTracker {
     count: 0,
     rollAccumRad: 0,
     pitchAccumRad: 0,
+    rollWindowSec: 0,
+    rollStreak: 0,
     invertedSec: 0,
     skimSec: 0,
     formationStreakSec: 0,
@@ -57,6 +77,8 @@ export function resetStuntTracker(tracker: StuntTracker): void {
   tracker.count = 0;
   tracker.rollAccumRad = 0;
   tracker.pitchAccumRad = 0;
+  tracker.rollWindowSec = 0;
+  tracker.rollStreak = 0;
   tracker.invertedSec = 0;
   tracker.skimSec = 0;
   tracker.formationStreakSec = 0;
@@ -98,11 +120,25 @@ function stepSpinAccum(
     tracker[field] += rate * dt;
     if (!tracker.cooldowns.has(kind) && Math.abs(tracker[field]) >= FULL_TURN_RAD) {
       tracker[field] = 0;
-      emitStunt(tracker, kind, title, '360°', points, cooldownSec, outEvents);
+      let detail = '360°';
+      if (kind === 'barrel-roll') {
+        tracker.rollStreak = tracker.rollWindowSec > 0 ? tracker.rollStreak + 1 : 1;
+        tracker.rollWindowSec = 18;
+        if (tracker.rollStreak >= 3) {
+          detail = 'TRIPLE!';
+          tracker.rollStreak = 0;
+        }
+      }
+      emitStunt(tracker, kind, title, detail, points, cooldownSec, outEvents);
     }
   } else {
     tracker[field] *= Math.exp(-3 * dt);
   }
+}
+
+export interface StuntStepExtras {
+  readonly carrier?: CarrierState;
+  readonly storm?: StormCellState;
 }
 
 export function stepStunts(
@@ -111,12 +147,17 @@ export function stepStunts(
   ambient: AmbientState | undefined,
   dt: number,
   outEvents?: StuntEvent[],
+  extras?: StuntStepExtras,
 ): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
 
   for (const [key, remaining] of tracker.cooldowns) {
     if (remaining <= dt) tracker.cooldowns.delete(key);
     else tracker.cooldowns.set(key, remaining - dt);
+  }
+  if (tracker.rollWindowSec > 0) {
+    tracker.rollWindowSec = Math.max(0, tracker.rollWindowSec - dt);
+    if (tracker.rollWindowSec === 0) tracker.rollStreak = 0;
   }
 
   if (state.onGround || state.crashed) {
@@ -126,6 +167,28 @@ export function stepStunts(
     tracker.skimSec = 0;
     tracker.formationStreakSec = 0;
     tracker.wasSubsonic = true;
+
+    if (!state.crashed && state.groundspeedKnots < 4) {
+      const px = state.position.x;
+      const pz = state.position.z;
+      if (!tracker.cooldowns.has('secret-base') && isOnArea52Strip(px, pz)) {
+        emitStunt(tracker, 'secret-base', 'SECRET BASE', 'AREA 52', 500, 60, outEvents);
+      } else if (!tracker.cooldowns.has('island-hopper') && !isOnArea52Strip(px, pz) && isOnOuterIsland(px, pz)) {
+        emitStunt(tracker, 'island-hopper', 'ISLAND HOPPER', 'OUTER ISLE', 350, 45, outEvents);
+      } else if (!tracker.cooldowns.has('hangar-park')) {
+        for (const h of VLY_HANGARS) {
+          if (
+            h.openBay &&
+            Math.abs(px - h.cx) <= h.width * 0.45 &&
+            Math.abs(pz - h.cz) <= h.depth * 0.42 &&
+            state.position.y < AIRFIELDS[0].elevation + h.height
+          ) {
+            emitStunt(tracker, 'hangar-park', 'HANGAR BAY', h.id.toUpperCase(), 150, 30, outEvents);
+            break;
+          }
+        }
+      }
+    }
     return;
   }
 
@@ -144,6 +207,19 @@ export function stepStunts(
       10,
       outEvents,
     );
+  }
+
+  const carrier = extras?.carrier;
+  if (
+    carrier &&
+    !carrier.sunk &&
+    !tracker.cooldowns.has('carrier-buzz') &&
+    state.airspeedKnots >= 260 &&
+    state.position.y >= CARRIER_DECK_Y &&
+    state.position.y <= CARRIER_DECK_Y + 35 &&
+    Math.hypot(state.position.x - carrier.position.x, state.position.z - carrier.position.z) <= 65
+  ) {
+    emitStunt(tracker, 'carrier-buzz', 'CARRIER BUZZ', `${Math.round(state.airspeedKnots)} KT`, 200, 12, outEvents);
   }
 
   stepSpinAccum(tracker, 'rollAccumRad', state.angularVel.z, 0.35, 'barrel-roll', 'BARREL ROLL', 100, 4, dt, outEvents);
@@ -182,6 +258,27 @@ export function stepStunts(
   } else if (tracker.wasSubsonic && state.mach >= 1.0 && !tracker.cooldowns.has('mach-boom')) {
     tracker.wasSubsonic = false;
     emitStunt(tracker, 'mach-boom', 'MACH BOOM', `M${state.mach.toFixed(2)}`, 200, 12, outEvents);
+  }
+
+  if (!tracker.cooldowns.has('stratosphere') && state.altitudeFeet >= 10000) {
+    emitStunt(tracker, 'stratosphere', 'STRATOSPHERE', `${Math.round(state.altitudeFeet)} FT`, 300, 60, outEvents);
+  }
+
+  const distHomeM = Math.hypot(state.position.x, state.position.z);
+  if (!tracker.cooldowns.has('off-the-chart') && distHomeM >= 5.0 * NM_TO_METERS) {
+    emitStunt(
+      tracker,
+      'off-the-chart',
+      'OFF THE CHART',
+      `${(distHomeM / NM_TO_METERS).toFixed(1)} NM`,
+      250,
+      60,
+      outEvents,
+    );
+  }
+
+  if (!tracker.cooldowns.has('eye-of-storm') && extras?.storm?.inCycloneEye) {
+    emitStunt(tracker, 'eye-of-storm', 'EYE OF THE STORM', 'CALM EYE', 400, 45, outEvents);
   }
 
   const prox = ambient?.enabled ? ambient.nearestTraffic : null;

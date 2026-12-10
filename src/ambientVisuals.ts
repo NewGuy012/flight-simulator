@@ -114,6 +114,26 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     depthWrite: false,
   });
 
+  const ufoMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  ufoMat.color.setRGB(3.6, 3.8, 4.2);
+  const ufoHaloMat = new THREE.SpriteMaterial({
+    map: textures.glowHalo,
+    color: 0x67e8f9,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const ufoGeo = new THREE.SphereGeometry(1.5, 12, 8);
+  const ufoGroup = new THREE.Group();
+  const ufoMesh = new THREE.Mesh(ufoGeo, ufoMat);
+  ufoMesh.scale.set(1.0, 1.0, 3.6);
+  const ufoHalo = new THREE.Sprite(ufoHaloMat);
+  ufoHalo.scale.setScalar(26);
+  ufoGroup.add(ufoMesh, ufoHalo);
+  ufoGroup.visible = false;
+  root.add(ufoGroup);
+
   const airlinerWingGeo = createExtrudedShape(
     [
       [-1.3, -2.6],
@@ -570,6 +590,14 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         const aPulse = 0.5 + 2.8 * gv.beaconPulse;
         slot.beaconMat.color.setRGB(aPulse, 0.72 * aPulse, 0.1 * aPulse);
       }
+
+      if (ambient.ufo.active) {
+        ufoGroup.visible = true;
+        ufoGroup.position.copy(ambient.ufo.position).addScaledVector(ambient.ufo.velocity, renderLagSec);
+        ufoGroup.rotation.y = -Math.atan2(ambient.ufo.velocity.x, -ambient.ufo.velocity.z);
+      } else {
+        ufoGroup.visible = false;
+      }
     },
 
     dispose(): void {
@@ -578,7 +606,8 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       for (const r of [
         darkMetalMat, glassMat, redNavMat, greenNavMat, strobeMat, exhaustMat,
         landingLightMat, landingHaloMat, navBulbGeo, strobeBulbGeo, landingBulbGeo,
-        strutGeo, tireGeo, strobeHaloMat, airlinerWingGeo, widebodyWingGeo, patrolWingGeo,
+        strutGeo, tireGeo, strobeHaloMat, ufoMat, ufoHaloMat, ufoGeo,
+        airlinerWingGeo, widebodyWingGeo, patrolWingGeo,
       ]) {
         r.dispose();
       }

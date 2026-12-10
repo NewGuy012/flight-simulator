@@ -95,7 +95,7 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, findRunwayAt, getTerrainHeight, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MT_PYRE_POS, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 
 const DT = 1 / 120;
@@ -385,6 +385,65 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(kinds.size).toBe(7);
     resetStuntTracker(tracker);
     expect(tracker.score).toBe(0);
+  });
+
+  test('tracks expedition/in-world Easter egg stunts and UFO Tic-Tac intercept', () => {
+    const tracker = createStuntTracker();
+    const ambient = createAmbientState();
+    const carrier = createCarrierState();
+    const storm = createStormCellState(false);
+    const jet = createInitialState(VLY, 'jet');
+    const events: StuntEvent[] = [];
+
+    // Stratosphere, off-the-chart, cyclone eye, and carrier buzz
+    jet.onGround = false;
+    jet.altitudeFeet = 10500;
+    jet.position.set(CYCLONE_CENTER_X, 3200, CYCLONE_CENTER_Z);
+    stepStormCell(storm, new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z), 0.1);
+    stepStunts(tracker, jet, ambient, 0.05, events, { carrier, storm });
+
+    jet.altitudeFeet = 1200;
+    jet.position.set(9600, 360, 0);
+    stepStunts(tracker, jet, ambient, 0.05, events, { carrier, storm });
+
+    jet.position.set(carrier.position.x, CARRIER_DECK_Y + 12, carrier.position.z);
+    jet.airspeedKnots = 320;
+    stepStunts(tracker, jet, ambient, 0.05, events, { carrier });
+
+    // Ground stops: Area 52 secret base, outer island hopper, and open-bay hangar park
+    jet.onGround = true;
+    jet.groundspeedKnots = 0;
+    jet.position.set(AREA_52_POS.x, AREA_52_POS.elevation + 2, AREA_52_POS.z);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+
+    jet.position.set(MT_PYRE_POS.x, 300, MT_PYRE_POS.z);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+
+    const h2 = VLY_HANGARS.find((h) => h.openBay)!;
+    jet.position.set(h2.cx, VLY.elevation + 2, h2.cz);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+
+    const unlocked = new Set(events.map((e) => e.kind));
+    for (const expected of [
+      'stratosphere',
+      'eye-of-storm',
+      'off-the-chart',
+      'carrier-buzz',
+      'secret-base',
+      'island-hopper',
+      'hangar-park',
+    ] as const) {
+      expect(unlocked.has(expected)).toBe(true);
+    }
+
+    // UFO Tic-Tac intercept triggers above 7,500 ft or >= 4,800 m offshore
+    jet.onGround = false;
+    jet.position.set(0, 2600, -5200);
+    jet.altitudeFeet = 8500;
+    const ambEvents: AmbientEvent[] = [];
+    stepAmbient(ambient, jet, 0.1, ambEvents);
+    expect(ambient.ufo.active).toBe(true);
+    expect(ambEvents.some((e) => e.type === 'ufo-sighting')).toBe(true);
   });
 
   test('replay recorder wraps 450 frames, interpolates headings across 360/0, and radio throttles cooldowns', () => {

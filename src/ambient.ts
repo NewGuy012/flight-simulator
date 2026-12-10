@@ -180,7 +180,19 @@ export type AmbientEvent =
       readonly sender: string;
       readonly text: string;
       readonly urgent?: boolean;
+    }
+  | {
+      readonly type: 'ufo-sighting';
+      readonly position: Vector3;
     };
+
+export interface UfoFlybyState {
+  active: boolean;
+  readonly position: Vector3;
+  readonly velocity: Vector3;
+  timerSec: number;
+  cooldownSec: number;
+}
 
 export interface AmbientState {
   enabled: boolean;
@@ -192,6 +204,7 @@ export interface AmbientState {
   nearestTraffic: TrafficProximity | null;
   formationTimeSec: number;
   flocksStartled: number;
+  ufo: UfoFlybyState;
 }
 
 interface TrafficSpec {
@@ -1648,6 +1661,13 @@ export function createAmbientState(): AmbientState {
     nearestTraffic: null,
     formationTimeSec: 0,
     flocksStartled: 0,
+    ufo: {
+      active: false,
+      position: new Vector3(),
+      velocity: new Vector3(),
+      timerSec: 0,
+      cooldownSec: 0,
+    },
   };
 }
 
@@ -1656,6 +1676,9 @@ export function resetAmbient(ambient: AmbientState): void {
   ambient.nearestTraffic = null;
   ambient.formationTimeSec = 0;
   ambient.flocksStartled = 0;
+  ambient.ufo.active = false;
+  ambient.ufo.timerSec = 0;
+  ambient.ufo.cooldownSec = 0;
 
   for (const t of ambient.traffic) {
     t.phase = t.basePhase;
@@ -1846,5 +1869,40 @@ export function stepAmbient(
     for (const bird of flock.birds) {
       syncBirdKinematics(flock, bird, safeDt, ambient.elapsedSec);
     }
+  }
+
+  const ufo = ambient.ufo;
+  if (ufo.cooldownSec > 0) {
+    ufo.cooldownSec = Math.max(0, ufo.cooldownSec - safeDt);
+  }
+  if (ufo.active) {
+    ufo.position.addScaledVector(ufo.velocity, safeDt);
+    ufo.timerSec -= safeDt;
+    if (ufo.timerSec <= 0) {
+      ufo.active = false;
+      ufo.timerSec = 0;
+    }
+  } else if (
+    safeDt > 0 &&
+    ufo.cooldownSec <= 0 &&
+    !state.crashed &&
+    !state.onGround &&
+    (state.altitudeFeet >= 7500 || Math.hypot(state.position.x, state.position.z) >= 4800)
+  ) {
+    const hdg = state.headingDeg * DEG2RAD;
+    const fwdX = Math.sin(hdg);
+    const fwdZ = -Math.cos(hdg);
+    const rightX = Math.cos(hdg);
+    const rightZ = Math.sin(hdg);
+    ufo.active = true;
+    ufo.timerSec = 2.6;
+    ufo.cooldownSec = 120;
+    ufo.position.set(
+      state.position.x + fwdX * 1200 + rightX * 1550,
+      state.position.y + 85,
+      state.position.z + fwdZ * 1200 + rightZ * 1550,
+    );
+    ufo.velocity.set(-rightX * 1350 - fwdX * 180, 35, -rightZ * 1350 - fwdZ * 180);
+    outEvents?.push({ type: 'ufo-sighting', position: ufo.position.clone() });
   }
 }
