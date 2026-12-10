@@ -77,6 +77,7 @@ body {
 .hud.clean-view .target-box,
 .hud.clean-view .hud-rwr,
 .hud.clean-view .hud-stall,
+.hud.clean-view .hud-top-stack,
 .hud.clean-view .hud-stunt,
 .hud.clean-view .hud-radio,
 .hud.clean-view .quick-hint {
@@ -519,7 +520,7 @@ body.gfx-advanced .panel {
 
 .hud-rwr {
   position: absolute;
-  top: 15%;
+  top: max(16%, 122px);
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 15px;
@@ -541,7 +542,7 @@ body.gfx-advanced .panel {
 
 .hud-stall {
   position: absolute;
-  top: 22%;
+  top: max(23%, 162px);
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 16px;
@@ -586,11 +587,20 @@ body.gfx-advanced .panel {
   color: #dcfce7;
 }
 
-.hud-stunt {
+.hud-top-stack {
   position: absolute;
-  top: 62px;
+  top: 56px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 352px);
+  pointer-events: none;
+}
+
+.hud-stunt {
   padding: 5px 14px;
   border-radius: 6px;
   background: rgba(15, 23, 42, 0.84);
@@ -600,13 +610,12 @@ body.gfx-advanced .panel {
   font-weight: 700;
   letter-spacing: 0.08em;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-radio {
-  position: absolute;
-  bottom: 44px;
-  left: 50%;
-  transform: translateX(-50%);
   padding: 4px 12px;
   border-radius: 6px;
   background: rgba(8, 15, 26, 0.82);
@@ -616,7 +625,7 @@ body.gfx-advanced .panel {
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  max-width: calc(100vw - 24px);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -939,6 +948,10 @@ body.gfx-advanced .panel {
   .hud-top {
     max-width: calc(100vw - 24px);
   }
+  .hud-top-stack {
+    top: 54px;
+    max-width: calc(100vw - 290px);
+  }
   .hud-compass {
     top: 56px;
     left: 12px;
@@ -1010,6 +1023,10 @@ body.gfx-advanced .panel {
   }
   .hud-top-nav {
     display: none;
+  }
+  .hud-top-stack {
+    top: 48px;
+    max-width: calc(100vw - 230px);
   }
   #hud-mission {
     max-width: 88px;
