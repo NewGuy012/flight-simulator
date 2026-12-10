@@ -436,6 +436,20 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       expect(unlocked.has(expected)).toBe(true);
     }
 
+    // Triple barrel roll within 18s flags TRIPLE!
+    resetStuntTracker(tracker);
+    events.length = 0;
+    jet.onGround = false;
+    jet.position.set(0, 800, 0);
+    jet.angularVel.set(0, 0, 4.0);
+    for (let r = 0; r < 3; r++) {
+      for (let i = 0; i < 16; i++) stepStunts(tracker, jet, ambient, 0.1, events);
+      jet.angularVel.set(0, 0, 0);
+      for (let i = 0; i < 42; i++) stepStunts(tracker, jet, ambient, 0.1, events);
+      jet.angularVel.set(0, 0, 4.0);
+    }
+    expect(events.some((e) => e.kind === 'barrel-roll' && e.detail === 'TRIPLE!')).toBe(true);
+
     // UFO Tic-Tac intercept triggers above 7,500 ft or >= 4,800 m offshore
     jet.onGround = false;
     jet.position.set(0, 2600, -5200);

@@ -192,6 +192,8 @@ describe('HTML, security & bundle contract', () => {
 
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="./logo.svg" />');
     expect(html).toContain('SOUND: OFF');
+    expect(html).toContain('id="hud-storm"');
+    expect(css).toContain('.hud.lightning-flash');
     expect(css).toContain('.hud.clean-view .gauge-cluster-left');
     expect(css).toContain('.hud.clean-view .gauge-cluster-right');
     expect(css).toContain('.hud.clean-view .hud-compass');
