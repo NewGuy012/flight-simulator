@@ -5,7 +5,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { getAircraftDef, type AircraftId } from './aircraft';
-import type { AmbientState } from './ambient';
+import type { AmbientEvent, AmbientState } from './ambient';
+import { createAirportVisuals } from './airportVisuals';
 import { createAmbientVisuals } from './ambientVisuals';
 import {
   CARRIER_DECK_Y,
@@ -110,6 +111,7 @@ interface WorldUpdateOptions {
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
   ambient?: AmbientState;
+  ambientEvents?: readonly AmbientEvent[];
   carrier?: CarrierState;
   eject?: EjectionState;
   firefighting?: FirefightingState;
@@ -668,15 +670,19 @@ function createTrees(): {
       for (const af of AIRFIELDS) {
         const { lateral, along } = getLocalRunwayCoords(x, z, af);
         const inRunway = Math.abs(lateral) < af.width + 32 && Math.abs(along) < af.length / 2 + 110;
+        const inHeavyCorridor = af.id === 'VLY-H' && Math.abs(lateral) < 85 && Math.abs(along) < af.length / 2 + 750;
         const [tx, , tz] = getTowerPosition(af);
         const inTower = af.hasTower
           ? lateral > 40 && lateral < 105 && along > -260 && along < -120
-          : Math.hypot(x - tx, z - tz) < 18;
-        if (inRunway || inTower) {
+          : af.id === 'RDG'
+            ? Math.hypot(x - af.cx, z - af.cz) < 125
+            : Math.hypot(x - tx, z - tz) < 18;
+        if (inRunway || inHeavyCorridor || inTower) {
           clear = false;
           break;
         }
       }
+      if (x >= -25 && x <= 575 && z >= -410 && z <= 560) clear = false;
       if (!clear) continue;
 
       candidates.push({ x, y, z, scale: 0.72 + rand() * 0.8 });
@@ -766,14 +772,18 @@ function createAirfieldGroup(
   group.position.set(af.cx, af.elevation, af.cz);
   group.rotation.y = -af.headingDeg * DEG2RAD;
 
+  const isHeavy = af.id === 'VLY-H';
   const rwyMat = new THREE.MeshStandardMaterial({
     map: textures.runwayAlbedo,
     bumpMap: textures.runwayBump,
     bumpScale: 0.06,
     roughness: 0.88,
     metalness: 0.04,
+    polygonOffset: isHeavy,
+    polygonOffsetFactor: isHeavy ? -1 : 0,
+    polygonOffsetUnits: isHeavy ? -1 : 0,
   });
-  addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, 0.01, 0, false, true);
+  addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, isHeavy ? 0.012 : 0.01, 0, false, true);
 
   const deckGeo = new THREE.PlaneGeometry(af.width, af.length);
   deckGeo.rotateX(-Math.PI / 2);
@@ -783,7 +793,7 @@ function createAirfieldGroup(
     uv.setY(i, i < 2 ? repeatY : 0);
   }
   uv.needsUpdate = true;
-  addMesh(group, deckGeo, rwyMat, 0, 0.055, 0, false, true);
+  addMesh(group, deckGeo, rwyMat, 0, isHeavy ? 0.058 : 0.055, 0, false, true);
 
   // Rubber touchdown skid marks at both runway aiming points
   const skidMat = new THREE.MeshBasicMaterial({
@@ -795,30 +805,54 @@ function createAirfieldGroup(
   const skidGeo = new THREE.PlaneGeometry(af.width * 0.65, 90);
   skidGeo.rotateX(-Math.PI / 2);
   const aimZ = getAimOffset(af);
-  addMesh(group, skidGeo, skidMat, 0, 0.062, aimZ);
-  const recSkid = addMesh(group, skidGeo, skidMat, 0, 0.062, -aimZ);
+  const skidY = isHeavy ? 0.066 : 0.062;
+  addMesh(group, skidGeo, skidMat, 0, skidY, aimZ);
+  const recSkid = addMesh(group, skidGeo, skidMat, 0, skidY, -aimZ);
   recSkid.rotation.y = Math.PI;
 
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.85, metalness: 0 });
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xdbe3ec,
+    roughness: 0.85,
+    metalness: 0,
+    polygonOffset: isHeavy,
+    polygonOffsetFactor: isHeavy ? -2 : 0,
+    polygonOffsetUnits: isHeavy ? -2 : 0,
+  });
+  const stripeY = isHeavy ? 0.075 : 0.072;
   const dashGeo = new THREE.PlaneGeometry(0.9, 18);
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
-    addMesh(group, dashGeo, stripeMat, 0, 0.072, z, false, true);
+    addMesh(group, dashGeo, stripeMat, 0, stripeY, z, false, true);
   }
 
   const keyGeo = new THREE.PlaneGeometry(1.5, 20);
   keyGeo.rotateX(-Math.PI / 2);
   for (const endZ of [-af.length / 2 + 24, af.length / 2 - 24]) {
     for (let x = -(af.width / 2 - 5); x <= af.width / 2 - 5; x += 4) {
-      if (Math.abs(x) >= 1) addMesh(group, keyGeo, stripeMat, x, 0.072, endZ, false, true);
+      if (Math.abs(x) >= 1) addMesh(group, keyGeo, stripeMat, x, stripeY, endZ, false, true);
     }
   }
 
   const edgeGeo = new THREE.BoxGeometry(0.6, 0.42, 0.6);
+  const sinAf = Math.sin(af.headingDeg * DEG2RAD);
+  const cosAf = Math.cos(af.headingDeg * DEG2RAD);
+  const insideOtherRunway = (lx: number, lz: number): boolean => {
+    const wx = af.cx + lx * cosAf - lz * sinAf;
+    const wz = af.cz + lx * sinAf + lz * cosAf;
+    for (const other of AIRFIELDS) {
+      if (other.id === af.id) continue;
+      const loc = getLocalRunwayCoords(wx, wz, other);
+      if (Math.abs(loc.lateral) <= other.width * 0.5 + 2.5 && Math.abs(loc.along) <= other.length * 0.5 + 2.5) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   for (let z = -af.length / 2; z <= af.length / 2; z += 80) {
     for (const side of [-1, 1]) {
       const lx = side * (af.width / 2 + 1);
+      if (insideOtherRunway(lx, z)) continue;
       addMesh(group, edgeGeo, edgeLightMaterials.white, lx, 0.25, z);
       const halo = new THREE.Sprite(haloMaterials.white);
       halo.position.set(lx, 0.45, z);
@@ -898,7 +932,6 @@ function createAirfieldGroup(
     addMesh(towerGroup, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, TOWER_LOCAL_X, 24, TOWER_LOCAL_Z, true, false);
     addMesh(towerGroup, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, TOWER_LOCAL_X, 26.3, TOWER_LOCAL_Z, true, true);
     group.add(towerGroup);
-    addBox(group, 28, 10, 34, hangarMat, 68, 5, 220, true, true);
 
     // Rotating dual-lens green/white airport beacon
     beaconGroup = new THREE.Group();
@@ -910,19 +943,6 @@ function createAirfieldGroup(
     addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), greenLens, 0, 0, 0.5);
     addMesh(beaconGroup, new THREE.SphereGeometry(0.32, 8, 8), whiteLens, 0, 0, -0.5);
     towerGroup.add(beaconGroup);
-  } else {
-    addBox(
-      group,
-      12,
-      4.5,
-      10,
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72, metalness: 0.2 }),
-      af.width / 2 + 16,
-      2.25,
-      40,
-      true,
-      true,
-    );
   }
 
   return {
@@ -2290,6 +2310,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     airfieldVisuals.push(visual);
   }
 
+  const airportVisuals = createAirportVisuals(scene, textures, towerWindowMat);
   const clouds = createClouds(textures.cloudPuff);
   scene.add(clouds.group);
 
@@ -2899,6 +2920,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       updatePapiLights(state, acDef.gearHeight);
+      airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity);
 
       const mObj = updateOpts?.missionObjective;
       if (mObj && mObj.isGate) {
@@ -2931,6 +2953,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.fireEvents && updateOpts.fireEvents.length > 0) {
         effects.handleFireEvents(updateOpts.fireEvents);
+      }
+      if (updateOpts?.ambientEvents && updateOpts.ambientEvents.length > 0) {
+        effects.handleAmbientEvents(updateOpts.ambientEvents);
       }
       if (updateOpts?.weapons) {
         effects.update(
@@ -3273,6 +3298,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       aircraftModels.jet.cockpit.dispose();
       aircraftModels.vtol.cockpit.dispose();
       effects.dispose();
+      airportVisuals.dispose();
       ambientVisuals.dispose();
       carrierVisuals.dispose();
       refuelVisuals.dispose();

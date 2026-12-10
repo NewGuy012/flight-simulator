@@ -25,7 +25,7 @@ import type { FlightState } from './physics';
 import { LOW_FUEL_WARN_FRAC, type RefuelState } from './refuel';
 import type { StormCellState } from './storm';
 import type { StuntEvent } from './stunts';
-import { getActiveRunwayEnd, type AirfieldDef } from './terrain';
+import { getActiveRunwayEnd, getAirfieldAirportId, type AirfieldDef } from './terrain';
 import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
@@ -397,7 +397,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       const rel = wrapDeltaDeg(state.headingDeg, rwyBrg);
       const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
       const ils = computeIlsGuidance(state, targetAirfield);
-      rwyEl.textContent = `${targetAirfield.id} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${rwyDistNm.toFixed(1)} NM`;
+      const afLabel = getAirfieldAirportId(targetAirfield);
+      rwyEl.textContent = `${afLabel} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${rwyDistNm.toFixed(1)} NM`;
 
       brkEl.textContent = isJet && !state.onGround ? 'AIRBRK' : 'BRK';
       brkEl.classList.toggle('active', brake);
@@ -800,7 +801,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         compassWp.bearingDeg = waypointCue.bearingDeg;
         compassWp.distNm = waypointCue.distNm;
       } else {
-        compassWp.label = `${targetAirfield.id} ${ils.runwayNumber}`;
+        compassWp.label = `${afLabel} ${ils.runwayNumber}`;
         compassWp.bearingDeg = rwyBrg;
         compassWp.distNm = rwyDistNm;
       }

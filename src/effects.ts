@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getAircraftDef, isJetClass } from './aircraft';
-import type { AmbientState } from './ambient';
+import type { AmbientEvent, AmbientState, TrafficAircraftBase } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
@@ -118,6 +118,7 @@ interface EffectsEnvParams {
 interface EffectsManager {
   handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
   handleFireEvents(events: readonly FirefightingEvent[]): void;
+  handleAmbientEvents(events: readonly AmbientEvent[]): void;
   update(
     weapons: WeaponSystemState,
     state: FlightState,
@@ -1036,6 +1037,32 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
+    handleAmbientEvents(events): void {
+      for (const ev of events) {
+        if (ev.type !== 'ai-touchdown') continue;
+        const puffCount = ev.heavy ? 8 : 4;
+        const spread = ev.heavy ? 2.8 : 1.2;
+        for (let i = 0; i < puffCount; i++) {
+          spawnPuff({
+            x: ev.position.x + (Math.random() - 0.5) * spread,
+            y: Math.max(0.4, ev.position.y - (ev.heavy ? 2.6 : 1.0)),
+            z: ev.position.z + (Math.random() - 0.5) * spread,
+            vx: (Math.random() - 0.5) * (ev.heavy ? 6.5 : 3.2),
+            vy: 0.9 + Math.random() * (ev.heavy ? 2.4 : 1.5),
+            vz: (Math.random() - 0.5) * (ev.heavy ? 6.5 : 3.2),
+            life: ev.heavy ? 1.8 : 1.15,
+            startScale: ev.heavy ? 0.9 : 0.45,
+            endScale: ev.heavy ? 3.8 : 2.1,
+            startAlpha: 0.68,
+            c0: [0.95, 0.96, 0.98],
+            c1: [0.78, 0.8, 0.84],
+            drag: 2.2,
+            buoyancy: 1.0,
+          });
+        }
+      }
+    },
+
     update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting, failures): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
@@ -1559,13 +1586,15 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       if (ambient?.enabled && stepDt > 0) {
         const trafficInterval = simple ? 0.42 : 0.18;
-        for (const t of ambient.traffic) {
-          if (!t.alive || !t.hasContrail) continue;
+        const emitTrafficContrail = (t: TrafficAircraftBase, minAltM: number): void => {
+          if (!t.alive || !t.hasContrail || t.position.y < minAltM) return;
           t.contrailAcc += stepDt;
-          if (t.contrailAcc < trafficInterval) continue;
+          if (t.contrailAcc < trafficInterval) return;
           t.contrailAcc = 0;
           const invSpd = 1 / Math.max(1, t.speedMps);
-          const trailBack = t.kind === 'airliner' ? 14.5 : 6.4;
+          const isWide = t.kind === 'widebody-airliner';
+          const isJetliner = t.kind === 'airliner' || isWide;
+          const trailBack = isWide ? 20.5 : isJetliner ? 14.5 : 6.4;
           spawnPuff({
             x: t.position.x - t.velocity.x * invSpd * trailBack,
             y: t.position.y - t.velocity.y * invSpd * trailBack,
@@ -1573,16 +1602,18 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
             vx: 0,
             vy: 0,
             vz: 0,
-            life: t.kind === 'airliner' ? 5.5 : 3.8,
-            startScale: t.kind === 'airliner' ? 0.95 : 0.5,
-            endScale: t.kind === 'airliner' ? 5.2 : 3.2,
+            life: isWide ? 6.2 : isJetliner ? 5.5 : 3.8,
+            startScale: isWide ? 1.25 : isJetliner ? 0.95 : 0.5,
+            endScale: isWide ? 6.4 : isJetliner ? 5.2 : 3.2,
             startAlpha: 0.34,
             c0: [0.96, 0.98, 1.0],
             c1: [0.84, 0.9, 0.96],
             drag: 1.1,
             buoyancy: 0.12,
           });
-        }
+        };
+        for (const t of ambient.traffic) emitTrafficContrail(t, 0);
+        for (const apt of ambient.airportTraffic) emitTrafficContrail(apt, 320);
       }
 
       // Step & upload instanced puff pool

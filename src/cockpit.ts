@@ -6,7 +6,7 @@ import { clamp, DEG2RAD, formatHeadingDeg } from './math';
 import { disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { getFuelColor, type RefuelState } from './refuel';
-import { AIRFIELDS, type AirfieldDef } from './terrain';
+import { AIRFIELDS, getAirfieldAirportId, type AirfieldDef } from './terrain';
 import { TARGET_COLORS, type WeaponSystemState } from './weapons';
 
 function drawFuelBar(
@@ -258,13 +258,21 @@ function drawMiniRadar(
     return [cx + rx * pxPerM, cy + ry * pxPerM];
   };
 
+  const seenAirports = new Set<string>();
+  const targetAirportId = getAirfieldAirportId(targetAirfield);
   for (const af of AIRFIELDS) {
     const [ax, ay] = projectPt(af.cx, af.cz);
-    ctx.fillStyle = af.id === targetAirfield.id ? '#4ade80' : '#94a3b8';
+    const label = getAirfieldAirportId(af);
+    const isSel = af.id === targetAirfield.id;
+    ctx.fillStyle = isSel ? '#4ade80' : '#94a3b8';
     ctx.fillRect(ax - 3.5, ay - 3.5, 7, 7);
-    ctx.font = '700 8px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(af.id, ax, ay + 11);
+    if (!seenAirports.has(label)) {
+      seenAirports.add(label);
+      ctx.fillStyle = label === targetAirportId ? '#4ade80' : '#94a3b8';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, ax, ay + 11);
+    }
   }
   if (carrier && !carrier.sunk) {
     const [cxPt, cyPt] = projectPt(carrier.position.x, carrier.position.z);
@@ -316,16 +324,19 @@ function drawMiniRadar(
   if (ambient?.enabled) {
     ctx.strokeStyle = '#67e8f9';
     ctx.lineWidth = 1.2;
-    for (const t of ambient.traffic) {
-      if (!t.alive) continue;
-      const [tx, ty] = projectPt(t.position.x, t.position.z);
-      ctx.beginPath();
-      ctx.moveTo(tx, ty - 3.5);
-      ctx.lineTo(tx + 3.5, ty);
-      ctx.lineTo(tx, ty + 3.5);
-      ctx.lineTo(tx - 3.5, ty);
-      ctx.closePath();
-      ctx.stroke();
+    for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
+      for (const t of list) {
+        if (!t.alive) continue;
+        if ('airportPhase' in t && t.airportPhase === 'parked') continue;
+        const [tx, ty] = projectPt(t.position.x, t.position.z);
+        ctx.beginPath();
+        ctx.moveTo(tx, ty - 3.5);
+        ctx.lineTo(tx + 3.5, ty);
+        ctx.lineTo(tx, ty + 3.5);
+        ctx.lineTo(tx - 3.5, ty);
+        ctx.closePath();
+        ctx.stroke();
+      }
     }
   }
 
@@ -880,7 +891,7 @@ export function createJetCockpit(): CockpitInterior {
               ? '!! FUEL EMPTY !!'
               : waypoint
                 ? `STPT ${waypoint.label}`
-                : `TAC ${targetAirfield.id}`,
+                : `TAC ${getAirfieldAirportId(targetAirfield)}`,
           16,
           102,
         );
@@ -989,7 +1000,7 @@ export function createJetCockpit(): CockpitInterior {
         rCtx.font = '700 11px ui-monospace, monospace';
         rCtx.textAlign = 'center';
         rCtx.fillText(
-          waypoint ? `HSD · ${waypoint.label} ${waypoint.distNm.toFixed(1)}NM` : `FCR · ${targetAirfield.id}`,
+          waypoint ? `HSD · ${waypoint.label} ${waypoint.distNm.toFixed(1)}NM` : `FCR · ${getAirfieldAirportId(targetAirfield)}`,
           128,
           240,
         );
@@ -1198,7 +1209,7 @@ export function createVtolCockpit(): CockpitInterior {
         pCtx.fillText(weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN', 184, 164);
         pCtx.fillStyle = '#cbd5e1';
         pCtx.fillText(
-          waypoint ? `WPT: ${waypoint.label}` : `TAC: ${targetAirfield.id}`,
+          waypoint ? `WPT: ${waypoint.label}` : `TAC: ${getAirfieldAirportId(targetAirfield)}`,
           184,
           196,
         );

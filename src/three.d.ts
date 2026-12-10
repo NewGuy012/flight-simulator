@@ -161,7 +161,7 @@ declare module 'three' {
     constructor(width?: number, height?: number, depth?: number);
   }
   export class CylinderGeometry extends BufferGeometry {
-    constructor(radiusTop?: number, radiusBottom?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean);
+    constructor(radiusTop?: number, radiusBottom?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean, thetaStart?: number, thetaLength?: number);
   }
   export class ConeGeometry extends BufferGeometry {
     constructor(radius?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean);
@@ -203,6 +203,9 @@ declare module 'three' {
       toneMapped?: boolean;
       vertexColors?: boolean;
       wireframe?: boolean;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     });
   }
   export class MeshLambertMaterial extends Material {
@@ -250,6 +253,9 @@ declare module 'three' {
       side?: number;
       depthWrite?: boolean;
       envMapIntensity?: number;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     });
   }
 

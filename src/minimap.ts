@@ -9,7 +9,14 @@ import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import type { StormCellState } from './storm';
-import { AIRFIELDS, getTerrainHeight, type AirfieldDef } from './terrain';
+import {
+  AIRFIELDS,
+  getAirfieldAirportId,
+  getTerrainHeight,
+  RDG_PAVED_ZONES,
+  VLY_PAVED_ZONES,
+  type AirfieldDef,
+} from './terrain';
 import {
   getLockedTarget,
   SEEKER_CONE_DEG,
@@ -311,6 +318,19 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         );
       }
 
+      for (const zoneList of [VLY_PAVED_ZONES, RDG_PAVED_ZONES] as const) {
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
+        for (const z of zoneList) {
+          ctx.save();
+          ctx.translate((z.cx - acX) * pxPerMeter, (z.cz - acZ) * pxPerMeter);
+          ctx.rotate(z.headingDeg * DEG2RAD);
+          const zw = Math.max(2, z.width * pxPerMeter);
+          const zl = Math.max(2, z.length * pxPerMeter);
+          ctx.fillRect(-zw * 0.5, -zl * 0.5, zw, zl);
+          ctx.restore();
+        }
+      }
+
       for (const af of runways) {
         const isCarrier = af.id === 'CVN';
         if (isCarrier && view.carrier?.sunk) continue;
@@ -382,16 +402,21 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      const seenAirportLabels = new Set<string>();
+      const targetAirportId = getAirfieldAirportId(view.targetAirfield);
       for (const af of runways) {
         if (af.id === 'CVN' && view.carrier?.sunk) continue;
-        const isSelected = af.id === view.targetAirfield.id;
+        const afLabel = getAirfieldAirportId(af);
+        if (seenAirportLabels.has(afLabel)) continue;
+        seenAirportLabels.add(afLabel);
+        const isSelected = afLabel === targetAirportId;
         const carrierHostile = af.id === 'CVN' && (view.carrier?.alertTimer ?? 0) > 0;
         const pt = project(af.cx, af.cz, 2);
         if (pt.inRange) {
           ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
           ctx.fillRect(pt.x - 12, pt.y + 5, 24, 10);
           ctx.fillStyle = carrierHostile ? '#fca5a5' : isSelected ? '#4ade80' : '#cbd5e1';
-          ctx.fillText(af.id, pt.x, pt.y + 10);
+          ctx.fillText(afLabel, pt.x, pt.y + 10);
         } else if (isSelected) {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
         }
@@ -527,6 +552,46 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.fillText(`${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`, pt.x + 5, pt.y - 3);
+          }
+        }
+        for (const apt of view.ambient.airportTraffic) {
+          if (!apt.alive) continue;
+          const pt = project(apt.position.x, apt.position.z);
+          if (!pt.inRange) continue;
+          const airborne =
+            apt.airportPhase === 'climbout' ||
+            apt.airportPhase === 'pattern' ||
+            apt.airportPhase === 'approach' ||
+            apt.airportPhase === 'go-around' ||
+            apt.airportPhase === 'flare';
+          if (airborne) {
+            const relAltHundreds = Math.round(((apt.position.y - state.position.y) * M_TO_FEET) / 100);
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(apt.headingRad + mapRotRad);
+            ctx.strokeStyle = '#67e8f9';
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.moveTo(0, -3.5);
+            ctx.lineTo(3.2, 0);
+            ctx.lineTo(0, 3.5);
+            ctx.lineTo(-3.2, 0);
+            ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+            if (Math.abs(relAltHundreds) <= 99) {
+              const sign = relAltHundreds > 0 ? '+' : relAltHundreds < 0 ? '-' : '';
+              ctx.font = '700 7.5px ui-monospace, monospace';
+              ctx.fillStyle = '#67e8f9';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(`${sign}${String(Math.abs(relAltHundreds)).padStart(2, '0')}`, pt.x + 5, pt.y - 3);
+            }
+          } else {
+            ctx.fillStyle = apt.airportPhase === 'parked' ? 'rgba(148, 163, 184, 0.7)' : '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 2.4, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
         ctx.textAlign = 'center';

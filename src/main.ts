@@ -99,7 +99,7 @@ import {
   type StormEvent,
 } from './storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
-import { AIRFIELDS, getActiveRunwayEnd } from './terrain';
+import { AIRFIELDS, getActiveRunwayEnd, getAirfieldAirportId } from './terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -249,6 +249,7 @@ function main(): void {
   const ac = new AbortController();
   const pendingWeaponEvents: WeaponEvent[] = [];
   const pendingAmbientEvents: AmbientEvent[] = [];
+  const pendingWorldAmbientEvents: AmbientEvent[] = [];
   const pendingStuntEvents: StuntEvent[] = [];
   const pendingEjectionEvents: EjectionEvent[] = [];
   const pendingFireEvents: FirefightingEvent[] = [];
@@ -303,6 +304,7 @@ function main(): void {
     prevFrameOnCarrier = state.onCarrier;
     pendingWeaponEvents.length = 0;
     pendingAmbientEvents.length = 0;
+    pendingWorldAmbientEvents.length = 0;
     pendingStuntEvents.length = 0;
     pendingEjectionEvents.length = 0;
     pendingFireEvents.length = 0;
@@ -722,9 +724,12 @@ function main(): void {
         case 'KeyY':
           smokeEnabled = !smokeEnabled;
           break;
-        case 'KeyN':
-          airfieldIdx = (airfieldIdx + 1) % (AIRFIELDS.length + 1);
+        case 'KeyN': {
+          const cycle = [0, 2, 1, AIRFIELDS.length] as const;
+          const pos = cycle.indexOf(airfieldIdx);
+          airfieldIdx = cycle[(pos + 1) % cycle.length];
           break;
+        }
         case 'KeyK':
           quality = quality === 'simple' ? 'advanced' : 'simple';
           break;
@@ -887,6 +892,7 @@ function main(): void {
         stepPhysics(state, controller.input, FIXED_DT, {
           wind: localWind,
           carrier,
+          ambient,
           extraMassKg: firefighting.extraMassKg,
           extraDragN: firefighting.extraDragN,
           failures,
@@ -1006,11 +1012,33 @@ function main(): void {
       }
     }
     if (pendingAmbientEvents.length > 0) {
-      if (now - lastBirdAudioMs >= 3000) {
-        audio.playBirdScatter();
-        lastBirdAudioMs = now;
+      const nearVly = Math.hypot(state.position.x, state.position.z) <= 5556;
+      for (const ev of pendingAmbientEvents) {
+        if (ev.type === 'flock-scatter') {
+          if (now - lastBirdAudioMs >= 3000) {
+            audio.playBirdScatter();
+            lastBirdAudioMs = now;
+          }
+          sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
+        } else if (ev.type === 'ai-touchdown') {
+          pendingWorldAmbientEvents.push(ev);
+        } else if (ev.type === 'atc-chatter' && nearVly) {
+          if (
+            pushRadioCall(
+              radio,
+              'atc-chatter',
+              ev.sender,
+              ev.text,
+              now,
+              ev.urgent ? 2500 : 7500,
+              4200,
+              !ev.urgent,
+            )
+          ) {
+            audio.playRadioSquelch();
+          }
+        }
       }
-      sayRadio('birds', 'VLY TWR', 'Caution, bird activity along shoreline', 18000);
       pendingAmbientEvents.length = 0;
     }
     if (pendingStormEvents.length > 0) {
@@ -1187,7 +1215,7 @@ function main(): void {
     } else {
       waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
       wpBrg = computeBearingDeg(state.position.x, state.position.z, waypointWorldPos.x, waypointWorldPos.z);
-      wpLabel = `${targetAirfield.id} ${activeRwy.runwayNumber}`;
+      wpLabel = `${getAirfieldAirportId(targetAirfield)} ${activeRwy.runwayNumber}`;
       wpDistNm = Math.hypot(waypointWorldPos.x - state.position.x, waypointWorldPos.z - state.position.z) / NM_TO_METERS;
     }
 
@@ -1257,6 +1285,7 @@ function main(): void {
       weapons,
       weaponEvents: pendingWeaponEvents,
       ambient,
+      ambientEvents: pendingWorldAmbientEvents,
       carrier: renderCarrier,
       eject: replay.active ? undefined : eject,
       firefighting: replay.active ? undefined : firefighting,
@@ -1288,6 +1317,7 @@ function main(): void {
       },
     });
     pendingWeaponEvents.length = 0;
+    pendingWorldAmbientEvents.length = 0;
     pendingFireEvents.length = 0;
     snapNextCamera = false;
 
