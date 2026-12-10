@@ -4,7 +4,7 @@ import { TANKER_DROGUE_LOCAL, type RefuelState } from './refuel';
 import type { ProceduralTextures } from './textures';
 
 interface RefuelVisuals {
-  update(refuel: RefuelState): void;
+  update(refuel: RefuelState, renderLagSec?: number): void;
   dispose(): void;
 }
 
@@ -150,9 +150,9 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   root.add(basketMesh, ringMesh, drogueHalo);
 
   return {
-    update(refuel: RefuelState): void {
+    update(refuel: RefuelState, renderLagSec = 0): void {
       const t = refuel.tanker;
-      root.position.copy(t.position);
+      root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
       setCraftOrientation(root.quaternion, t.headingRad, t.pitchRad, t.bankRad);
 
       strobeMesh.visible = t.strobeOn;

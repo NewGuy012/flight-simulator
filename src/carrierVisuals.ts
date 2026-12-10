@@ -15,7 +15,7 @@ import { disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
 
 interface CarrierVisuals {
-  update(carrier: CarrierState, state: FlightState, hideIsland?: boolean): void;
+  update(carrier: CarrierState, state: FlightState, hideIsland?: boolean, renderLagSec?: number): void;
   dispose(): void;
 }
 
@@ -25,8 +25,18 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
 
   const hullMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.35 });
   const deckMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.9, metalness: 0.08 });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-  const foulMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const stripeMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const foulMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const wireMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
   const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.32 });
   const windowMat = new THREE.MeshStandardMaterial({
@@ -41,6 +51,9 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const datumMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   datumMat.color.setRGB(0.3, 2.8, 0.7);
@@ -62,14 +75,14 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -CARRIER_LENGTH / 2 + 18; z <= CARRIER_LENGTH / 2 - 18; z += 24) {
     const dash = new THREE.Mesh(dashGeo, stripeMat);
-    dash.position.set(0, CARRIER_DECK_Y + 0.04, z);
+    dash.position.set(0, CARRIER_DECK_Y + 0.06, z);
     root.add(dash);
   }
   const foulGeo = new THREE.PlaneGeometry(0.55, CARRIER_LENGTH - 12);
   foulGeo.rotateX(-Math.PI / 2);
   for (const sx of [-19, 15] as const) {
     const foul = new THREE.Mesh(foulGeo, foulMat);
-    foul.position.set(sx, CARRIER_DECK_Y + 0.04, 0);
+    foul.position.set(sx, CARRIER_DECK_Y + 0.06, 0);
     root.add(foul);
   }
 
@@ -167,10 +180,14 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   root.add(samSponson, samBase, samPod);
 
   return {
-    update(carrier: CarrierState, state: FlightState, hideIsland = false): void {
+    update(carrier: CarrierState, state: FlightState, hideIsland = false, renderLagSec = 0): void {
       const sink = carrier.sunk ? carrier.sinkProgress : 0;
       root.visible = !carrier.sunk || sink < 0.99;
-      root.position.set(carrier.position.x, -26 * sink, carrier.position.z);
+      root.position.set(
+        carrier.position.x + carrier.velocity.x * renderLagSec,
+        -26 * sink + carrier.velocity.y * renderLagSec,
+        carrier.position.z + carrier.velocity.z * renderLagSec,
+      );
       root.rotation.x = 0.08 * sink;
       root.rotation.y = -carrier.headingRad;
       root.rotation.z = 0.24 * sink;

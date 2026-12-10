@@ -27,6 +27,7 @@ const MAX_ENEMY_MISSILES = 8;
 const MAX_CIWS_TRACERS = 96;
 const MAX_PLAYER_BULLETS = 96;
 const _tmpVec = new THREE.Vector3();
+const _primaryFlarePos = new THREE.Vector3();
 const _tracerDir = new THREE.Vector3();
 const _tracerQuat = new THREE.Quaternion();
 const _negZ = new THREE.Vector3(0, 0, -1);
@@ -36,12 +37,13 @@ function syncTracerInstancedMesh(
   mesh: THREE.InstancedMesh,
   tracers: readonly TracerRound[],
   maxCount: number,
+  renderLagSec = 0,
 ): void {
   const count = Math.min(maxCount, tracers.length);
   mesh.count = count;
   for (let i = 0; i < count; i++) {
     const tr = tracers[i];
-    _tracerDummy.position.copy(tr.position);
+    _tracerDummy.position.copy(tr.position).addScaledVector(tr.velocity, renderLagSec);
     if (tr.velocity.lengthSq() > 1) {
       _tracerDir.copy(tr.velocity).normalize();
       _tracerQuat.setFromUnitVectors(_negZ, _tracerDir);
@@ -130,6 +132,7 @@ interface EffectsManager {
     eject?: EjectionState,
     firefighting?: FirefightingState,
     failures?: FailureState,
+    renderLagSec?: number,
   ): void;
   getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
@@ -412,7 +415,6 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
   const puffs: PuffSlot[] = [];
   const puffPool: PuffSlot[] = [];
-  let puffOverwriteIdx = 0;
 
   function spawnPuff(opts: {
     x: number;
@@ -456,10 +458,18 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         buoyancy: 1.8,
       };
       puffs.push(slot);
-      puffOverwriteIdx = 0;
     } else {
-      slot = puffs[puffOverwriteIdx];
-      puffOverwriteIdx = (puffOverwriteIdx + 1) % MAX_PUFFS;
+      let oldestIdx = 0;
+      let maxAgeFrac = -1;
+      for (let i = 0; i < puffs.length; i++) {
+        const p = puffs[i];
+        const frac = p.age / Math.max(0.01, p.life);
+        if (frac > maxAgeFrac) {
+          maxAgeFrac = frac;
+          oldestIdx = i;
+        }
+      }
+      slot = puffs[oldestIdx];
     }
     slot.x = opts.x;
     slot.y = opts.y;
@@ -881,6 +891,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     missiles: readonly MissileState[],
     elapsed: number,
     spawnSmokeThisFrame: boolean,
+    renderLagSec: number,
   ): THREE.Vector3 | null {
     let burningPos: THREE.Vector3 | null = null;
     for (let i = 0; i < slots.length; i++) {
@@ -891,7 +902,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         continue;
       }
       slot.root.visible = true;
-      slot.root.position.copy(m.position);
+      slot.root.position.copy(m.position).addScaledVector(m.velocity, renderLagSec);
       slot.root.quaternion.copy(m.quaternion);
 
       const burning = m.burnRemaining > 0;
@@ -899,10 +910,10 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       if (burning) {
         const flicker = 0.85 + 0.25 * Math.sin(elapsed * 85 + i * 2.1);
         slot.plume.scale.set(0.9 + 0.15 * flicker, 0.9 + 0.15 * flicker, 0.85 + 0.35 * flicker);
-        if (!burningPos) burningPos = m.position;
+        if (!burningPos) burningPos = slot.root.position;
 
         if (spawnSmokeThisFrame) {
-          _tmpVec.set(0, 0, 1.5).applyQuaternion(m.quaternion).add(m.position);
+          _tmpVec.set(0, 0, 1.5).applyQuaternion(m.quaternion).add(slot.root.position);
           spawnPuff({
             x: _tmpVec.x + (Math.random() - 0.5) * 0.25,
             y: _tmpVec.y + (Math.random() - 0.5) * 0.25,
@@ -1063,7 +1074,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
     },
 
-    update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting, failures): void {
+    update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting, failures, renderLagSec = 0): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
@@ -1076,8 +1087,20 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       const emitSmoke = stepDt > 0;
       const spawnSmokeThisFrame = emitSmoke && consumeCadence(ACC_MISSILE, stepDt, simple ? 1 / 32 : 1 / 90);
 
-      const primaryPlayerBurning = syncMissileSlots(missileSlots, weapons.missiles, elapsed, spawnSmokeThisFrame);
-      const primaryEnemyBurning = syncMissileSlots(enemyMissileSlots, weapons.enemyMissiles, elapsed, spawnSmokeThisFrame);
+      const primaryPlayerBurning = syncMissileSlots(
+        missileSlots,
+        weapons.missiles,
+        elapsed,
+        spawnSmokeThisFrame,
+        renderLagSec,
+      );
+      const primaryEnemyBurning = syncMissileSlots(
+        enemyMissileSlots,
+        weapons.enemyMissiles,
+        elapsed,
+        spawnSmokeThisFrame,
+        renderLagSec,
+      );
 
       // Sync active countermeasure flares (incandescent cores, glow halos & twin smoke ribbons)
       const spawnFlareSmoke = emitSmoke && consumeCadence(ACC_FLARE, stepDt, simple ? 0.065 : 0.028);
@@ -1096,21 +1119,25 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         const flicker = 0.85 + 0.25 * Math.sin(elapsed * 78 + f.id * 1.9);
         const coreScale = (0.65 + 0.65 * fade) * flicker;
 
-        dummy.position.copy(f.position);
+        _tmpVec.copy(f.position).addScaledVector(f.velocity, renderLagSec);
+        dummy.position.copy(_tmpVec);
         dummy.scale.setScalar(coreScale);
         dummy.updateMatrix();
         flareCoreMesh.setMatrixAt(i, dummy.matrix);
 
         sp.visible = true;
-        sp.position.copy(f.position);
+        sp.position.copy(_tmpVec);
         sp.scale.setScalar((2.4 + 3.6 * fade) * flicker);
-        if (!primaryFlarePos) primaryFlarePos = f.position;
+        if (!primaryFlarePos) {
+          _primaryFlarePos.copy(_tmpVec);
+          primaryFlarePos = _primaryFlarePos;
+        }
 
         if (spawnFlareSmoke && fade > 0.12) {
           spawnPuff({
-            x: f.position.x + (Math.random() - 0.5) * 0.25,
-            y: f.position.y + (Math.random() - 0.5) * 0.25,
-            z: f.position.z + (Math.random() - 0.5) * 0.25,
+            x: _tmpVec.x + (Math.random() - 0.5) * 0.25,
+            y: _tmpVec.y + (Math.random() - 0.5) * 0.25,
+            z: _tmpVec.z + (Math.random() - 0.5) * 0.25,
             vx: (Math.random() - 0.5) * 1.8,
             vy: 0.4 + Math.random() * 0.8,
             vz: (Math.random() - 0.5) * 1.8,
@@ -1139,8 +1166,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
 
       // Sync CIWS tracer bolts & player turret bullets
-      syncTracerInstancedMesh(tracerMesh, weapons.ciwsTracers, MAX_CIWS_TRACERS);
-      syncTracerInstancedMesh(playerBulletMesh, weapons.playerBullets, MAX_PLAYER_BULLETS);
+      syncTracerInstancedMesh(tracerMesh, weapons.ciwsTracers, MAX_CIWS_TRACERS, renderLagSec);
+      syncTracerInstancedMesh(playerBulletMesh, weapons.playerBullets, MAX_PLAYER_BULLETS, renderLagSec);
 
       // Sync target visuals (carrier is rendered by carrierVisuals.ts)
       for (const t of weapons.targets) {
@@ -1153,7 +1180,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         slot.root.visible = t.alive;
         if (!t.alive) continue;
 
-        slot.root.position.copy(t.position);
+        slot.root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
         if (t.kind === 'drone' || t.kind === 'bandit') {
           slot.root.rotation.y = -t.headingRad;
           slot.root.rotation.z = t.angularSpeed > 0 ? -0.35 : 0.35;
@@ -1166,9 +1193,9 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           if (slot.smokeAcc >= (simple ? 0.24 : isBandit ? 0.065 : 0.08)) {
             slot.smokeAcc = 0;
             spawnPuff({
-              x: t.position.x,
-              y: t.position.y,
-              z: t.position.z,
+              x: slot.root.position.x,
+              y: slot.root.position.y,
+              z: slot.root.position.z,
               vx: (Math.random() - 0.5) * 1.2,
               vy: 0.3,
               vz: (Math.random() - 0.5) * 1.2,
@@ -1596,9 +1623,9 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           const isJetliner = t.kind === 'airliner' || isWide;
           const trailBack = isWide ? 20.5 : isJetliner ? 14.5 : 6.4;
           spawnPuff({
-            x: t.position.x - t.velocity.x * invSpd * trailBack,
-            y: t.position.y - t.velocity.y * invSpd * trailBack,
-            z: t.position.z - t.velocity.z * invSpd * trailBack,
+            x: t.position.x + t.velocity.x * renderLagSec - t.velocity.x * invSpd * trailBack,
+            y: t.position.y + t.velocity.y * renderLagSec - t.velocity.y * invSpd * trailBack,
+            z: t.position.z + t.velocity.z * renderLagSec - t.velocity.z * invSpd * trailBack,
             vx: 0,
             vy: 0,
             vz: 0,
@@ -1708,7 +1735,6 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     reset(): void {
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;
-      puffOverwriteIdx = 0;
       puffsMesh.count = 0;
       tracerMesh.count = 0;
       playerBulletMesh.count = 0;

@@ -10,7 +10,7 @@ import { createExtrudedShape, disposeObjectTree, setCraftOrientation } from './m
 import type { ProceduralTextures } from './textures';
 
 interface AmbientVisuals {
-  update(ambient: AmbientState): void;
+  update(ambient: AmbientState, renderLagSec?: number): void;
   dispose(): void;
 }
 
@@ -459,10 +459,15 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     return { root: g, beaconMat };
   }
 
-  function updateAircraftSlot(t: TrafficAircraftBase, slot: TrafficVisualSlot, apt?: AirportTrafficAircraft): void {
+  function updateAircraftSlot(
+    t: TrafficAircraftBase,
+    slot: TrafficVisualSlot,
+    renderLagSec: number,
+    apt?: AirportTrafficAircraft,
+  ): void {
     slot.root.visible = t.alive;
     if (!t.alive) return;
-    slot.root.position.copy(t.position);
+    slot.root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
     setCraftOrientation(slot.root.quaternion, t.headingRad, t.pitchRad, t.bankRad);
 
     for (const prop of slot.props) {
@@ -486,7 +491,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   }
 
   return {
-    update(ambient: AmbientState): void {
+    update(ambient: AmbientState, renderLagSec = 0): void {
       root.visible = ambient.enabled;
       if (!ambient.enabled) return;
 
@@ -506,7 +511,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         const b = flatBirds[i];
         setCraftOrientation(_qBase, b.headingRad, b.pitchRad, b.bankRad);
 
-        dummy.position.copy(b.position);
+        dummy.position.copy(b.position).addScaledVector(b.velocity, renderLagSec);
         dummy.quaternion.copy(_qBase);
         dummy.scale.setScalar(b.scale);
         dummy.updateMatrix();
@@ -547,7 +552,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
           slot = buildTrafficSlot(t, false);
           trafficSlots.set(t.id, slot);
         }
-        updateAircraftSlot(t, slot);
+        updateAircraftSlot(t, slot, renderLagSec);
       }
 
       for (const apt of ambient.airportTraffic) {
@@ -556,7 +561,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
           slot = buildTrafficSlot(apt, true);
           trafficSlots.set(apt.id, slot);
         }
-        updateAircraftSlot(apt, slot, apt);
+        updateAircraftSlot(apt, slot, renderLagSec, apt);
       }
 
       for (const gv of ambient.groundVehicles) {
@@ -565,7 +570,7 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
           slot = buildGroundVehicleSlot(gv);
           vehicleSlots.set(gv.id, slot);
         }
-        slot.root.position.copy(gv.position);
+        slot.root.position.copy(gv.position).addScaledVector(gv.velocity, renderLagSec);
         slot.root.rotation.y = -gv.headingRad;
         const aPulse = 0.5 + 2.8 * gv.beaconPulse;
         slot.beaconMat.color.setRGB(aPulse, 0.72 * aPulse, 0.1 * aPulse);

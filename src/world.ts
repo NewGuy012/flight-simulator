@@ -33,7 +33,7 @@ import {
   type CockpitWaypointInfo,
 } from './cockpit';
 import { createEffectsManager, createSidewinderGeometries, createSidewinderVisual } from './effects';
-import { clamp, createRng, DEG2RAD, RAD2DEG, wrapAngleRad, wrapCoord } from './math';
+import { clamp, createRng, DEG2RAD, lerp, normalizeDeg, RAD2DEG, wrapAngleRad, wrapCoord, wrapDeltaDeg } from './math';
 import { createExtrudedShape, disposeObjectTree } from './meshUtils';
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
@@ -84,7 +84,7 @@ export function getQualityRenderConfig(
       bloom: false,
       useOceanShader: false,
       denseClouds: false,
-      minRenderIntervalSec: 0.012, // Caps 120Hz displays to ~60fps without skipping 60Hz frames
+      minRenderIntervalSec: 0,
     };
   }
   return {
@@ -140,6 +140,7 @@ interface WorldUpdateOptions {
   waypoint?: CockpitWaypointInfo;
   missionObjective?: MissionObjectiveView | null;
   nowMs?: number;
+  renderLagSec?: number;
 }
 
 interface WorldView {
@@ -169,8 +170,69 @@ interface TowerCameraTarget {
   readonly onCarrier: boolean;
 }
 
+export interface PoseSnapshot {
+  readonly position: THREE.Vector3;
+  readonly quaternion: THREE.Quaternion;
+  headingDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  altitudeFeet: number;
+  aglFeet: number;
+}
+
+export function createPoseSnapshot(src: FlightState): PoseSnapshot {
+  return {
+    position: src.position.clone(),
+    quaternion: src.quaternion.clone(),
+    headingDeg: src.headingDeg,
+    pitchDeg: src.pitchDeg,
+    rollDeg: src.rollDeg,
+    altitudeFeet: src.altitudeFeet,
+    aglFeet: src.aglFeet,
+  };
+}
+
+export function copyPoseSnapshot(src: FlightState, out: PoseSnapshot): void {
+  out.position.copy(src.position);
+  out.quaternion.copy(src.quaternion);
+  out.headingDeg = src.headingDeg;
+  out.pitchDeg = src.pitchDeg;
+  out.rollDeg = src.rollDeg;
+  out.altitudeFeet = src.altitudeFeet;
+  out.aglFeet = src.aglFeet;
+}
+
+/** Interpolates player FlightState pose/telemetry between prev and curr into pre-allocated out. */
+export function interpolateFlightPose(
+  prev: PoseSnapshot,
+  curr: FlightState,
+  alpha: number,
+  out: FlightState,
+): void {
+  const t = clamp(alpha, 0, 1);
+  const outPos = out.position;
+  const outVel = out.velocity;
+  const outQuat = out.quaternion;
+  const outAng = out.angularVel;
+  Object.assign(out, curr);
+  out.position = outPos;
+  out.velocity = outVel;
+  out.quaternion = outQuat;
+  out.angularVel = outAng;
+  outPos.copy(prev.position).lerp(curr.position, t);
+  outQuat.slerpQuaternions(prev.quaternion, curr.quaternion, t);
+  out.headingDeg = normalizeDeg(prev.headingDeg + wrapDeltaDeg(prev.headingDeg, curr.headingDeg) * t);
+  out.pitchDeg = lerp(prev.pitchDeg, curr.pitchDeg, t);
+  out.rollDeg = lerp(prev.rollDeg, curr.rollDeg, t);
+  out.altitudeFeet = lerp(prev.altitudeFeet, curr.altitudeFeet, t);
+  out.aglFeet = lerp(prev.aglFeet, curr.aglFeet, t);
+  outVel.copy(curr.velocity);
+  outAng.copy(curr.angularVel);
+}
+
 const TERRAIN_SEGS = 168;
-const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
+export const TERRAIN_GRID = TERRAIN_SEGS + 1;
+export const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
 const SHADOW_EXTENT = 95;
 const SHADOW_TEXEL = (SHADOW_EXTENT * 2) / 2048;
 const PAPI_THRESHOLDS = [2.5, 2.83, 3.17, 3.5] as const;
@@ -563,6 +625,132 @@ function createSimpleSkyDome(): {
   };
 }
 
+export function computeTerrainGridNormal(
+  heights: ArrayLike<number>,
+  grid: number,
+  cellSize: number,
+  ix: number,
+  iy: number,
+  outNormals: Float32Array,
+  outOffset: number,
+): void {
+  const row = iy * grid;
+  const hx =
+    ix === 0
+      ? (heights[row + 1] - heights[row]) / cellSize
+      : ix === grid - 1
+        ? (heights[row + grid - 1] - heights[row + grid - 2]) / cellSize
+        : (heights[row + ix + 1] - heights[row + ix - 1]) / (2 * cellSize);
+  const hz =
+    iy === 0
+      ? (heights[grid + ix] - heights[ix]) / cellSize
+      : iy === grid - 1
+        ? (heights[iy * grid + ix] - heights[(iy - 1) * grid + ix]) / cellSize
+        : (heights[(iy + 1) * grid + ix] - heights[(iy - 1) * grid + ix]) / (2 * cellSize);
+  const invLen = 1 / Math.hypot(hx, 1, hz);
+  outNormals[outOffset] = -hx * invLen;
+  outNormals[outOffset + 1] = invLen;
+  outNormals[outOffset + 2] = -hz * invLen;
+}
+
+/** Shifts existing terrain grid cells in-place and updates exposed strips + border normals. */
+export function updateTerrainGrid(
+  heights: Float32Array,
+  colors: Float32Array,
+  normals: Float32Array,
+  localXZ: Float32Array,
+  grid: number,
+  cellSize: number,
+  dxCells: number,
+  dzCells: number,
+  anchorX: number,
+  anchorZ: number,
+  tmpColor: THREE.Color,
+): void {
+  const evalVertex = (idx: number): void => {
+    const wx = anchorX + localXZ[idx * 2];
+    const wz = anchorZ + localXZ[idx * 2 + 1];
+    const y = getTerrainHeight(wx, wz);
+    heights[idx] = y;
+    setElevationColor(y, wx, wz, tmpColor);
+    const cOff = idx * 3;
+    colors[cOff] = tmpColor.r;
+    colors[cOff + 1] = tmpColor.g;
+    colors[cOff + 2] = tmpColor.b;
+  };
+
+  if (Math.abs(dxCells) >= grid || Math.abs(dzCells) >= grid) {
+    for (let i = 0; i < grid * grid; i++) evalVertex(i);
+    for (let iy = 0; iy < grid; iy++) {
+      for (let ix = 0; ix < grid; ix++) {
+        computeTerrainGridNormal(heights, grid, cellSize, ix, iy, normals, (iy * grid + ix) * 3);
+      }
+    }
+    return;
+  }
+  if (dxCells === 0 && dzCells === 0) return;
+
+  const xKeepMin = Math.max(0, -dxCells);
+  const xKeepMax = Math.min(grid - 1, grid - 1 - dxCells);
+  const yKeepMin = Math.max(0, -dzCells);
+  const yKeepMax = Math.min(grid - 1, grid - 1 - dzCells);
+  const forward = dzCells > 0 || (dzCells === 0 && dxCells > 0);
+  const yStep = forward ? 1 : -1;
+  const xStep = forward ? 1 : -1;
+  const yStart = forward ? yKeepMin : yKeepMax;
+  const yEnd = forward ? yKeepMax : yKeepMin;
+  const xStart = forward ? xKeepMin : xKeepMax;
+  const xEnd = forward ? xKeepMax : xKeepMin;
+
+  for (let iy = yStart; forward ? iy <= yEnd : iy >= yEnd; iy += yStep) {
+    const dstRow = iy * grid;
+    const srcRow = (iy + dzCells) * grid;
+    for (let ix = xStart; forward ? ix <= xEnd : ix >= xEnd; ix += xStep) {
+      const dstIdx = dstRow + ix;
+      const srcIdx = srcRow + ix + dxCells;
+      heights[dstIdx] = heights[srcIdx];
+      const dst3 = dstIdx * 3;
+      const src3 = srcIdx * 3;
+      colors[dst3] = colors[src3];
+      colors[dst3 + 1] = colors[src3 + 1];
+      colors[dst3 + 2] = colors[src3 + 2];
+      normals[dst3] = normals[src3];
+      normals[dst3 + 1] = normals[src3 + 1];
+      normals[dst3 + 2] = normals[src3 + 2];
+    }
+  }
+
+  for (let iy = 0; iy < yKeepMin; iy++) {
+    for (let ix = 0; ix < grid; ix++) evalVertex(iy * grid + ix);
+  }
+  for (let iy = yKeepMax + 1; iy < grid; iy++) {
+    for (let ix = 0; ix < grid; ix++) evalVertex(iy * grid + ix);
+  }
+  for (let iy = yKeepMin; iy <= yKeepMax; iy++) {
+    const row = iy * grid;
+    for (let ix = 0; ix < xKeepMin; ix++) evalVertex(row + ix);
+    for (let ix = xKeepMax + 1; ix < grid; ix++) evalVertex(row + ix);
+  }
+
+  const recomputeRow = (iy: number): void => {
+    const row = iy * grid;
+    for (let ix = 0; ix < grid; ix++) {
+      computeTerrainGridNormal(heights, grid, cellSize, ix, iy, normals, (row + ix) * 3);
+    }
+  };
+  for (let iy = 0; iy <= yKeepMin; iy++) recomputeRow(iy);
+  for (let iy = Math.max(yKeepMin + 1, yKeepMax); iy < grid; iy++) recomputeRow(iy);
+  for (let iy = yKeepMin + 1; iy < yKeepMax; iy++) {
+    const row = iy * grid;
+    for (let ix = 0; ix <= xKeepMin; ix++) {
+      computeTerrainGridNormal(heights, grid, cellSize, ix, iy, normals, (row + ix) * 3);
+    }
+    for (let ix = Math.max(xKeepMin + 1, xKeepMax); ix < grid; ix++) {
+      computeTerrainGridNormal(heights, grid, cellSize, ix, iy, normals, (row + ix) * 3);
+    }
+  }
+}
+
 function createTerrainUpdater(): {
   mesh: THREE.Mesh;
   recenterIfNeeded(x: number, z: number): void;
@@ -574,13 +762,17 @@ function createTerrainUpdater(): {
 
   const pos = geom.attributes.position;
   const localXZ = new Float32Array(pos.count * 2);
+  const heights = new Float32Array(pos.count);
   const colors = new Float32Array(pos.count * 3);
+  const normals = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     localXZ[i * 2] = pos.getX(i);
     localXZ[i * 2 + 1] = pos.getZ(i);
   }
   const colAttr = new THREE.BufferAttribute(colors, 3);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
   geom.setAttribute('color', colAttr);
+  geom.setAttribute('normal', normAttr);
 
   const simpleMat = new THREE.MeshLambertMaterial({
     vertexColors: true,
@@ -600,34 +792,44 @@ function createTerrainUpdater(): {
   let anchorX = 0;
   let anchorZ = 0;
 
-  function rebuildAt(ax: number, az: number): void {
+  function applyAnchor(ax: number, az: number, dxCells: number, dzCells: number): void {
     anchorX = ax;
     anchorZ = az;
     mesh.position.set(ax, 0, az);
-
-    for (let i = 0; i < pos.count; i++) {
-      const wx = ax + localXZ[i * 2];
-      const wz = az + localXZ[i * 2 + 1];
-      const y = getTerrainHeight(wx, wz);
-      pos.setY(i, y);
-      setElevationColor(y, wx, wz, tmpColor);
-      colors[i * 3] = tmpColor.r;
-      colors[i * 3 + 1] = tmpColor.g;
-      colors[i * 3 + 2] = tmpColor.b;
+    updateTerrainGrid(
+      heights,
+      colors,
+      normals,
+      localXZ,
+      TERRAIN_GRID,
+      TERRAIN_CELL,
+      dxCells,
+      dzCells,
+      ax,
+      az,
+      tmpColor,
+    );
+    for (let i = 0; i < heights.length; i++) {
+      pos.setY(i, heights[i]);
     }
-
     pos.needsUpdate = true;
     colAttr.needsUpdate = true;
-    geom.computeVertexNormals();
+    normAttr.needsUpdate = true;
   }
 
-  rebuildAt(0, 0);
+  applyAnchor(0, 0, TERRAIN_GRID, TERRAIN_GRID);
 
   return {
     mesh,
     recenterIfNeeded(x: number, z: number): void {
       if (Math.abs(x - anchorX) >= TERRAIN_CELL || Math.abs(z - anchorZ) >= TERRAIN_CELL) {
-        rebuildAt(Math.round(x / TERRAIN_CELL) * TERRAIN_CELL, Math.round(z / TERRAIN_CELL) * TERRAIN_CELL);
+        const nextAx = Math.round(x / TERRAIN_CELL) * TERRAIN_CELL;
+        const nextAz = Math.round(z / TERRAIN_CELL) * TERRAIN_CELL;
+        const dxCells = Math.round((nextAx - anchorX) / TERRAIN_CELL);
+        const dzCells = Math.round((nextAz - anchorZ) / TERRAIN_CELL);
+        if (dxCells !== 0 || dzCells !== 0) {
+          applyAnchor(nextAx, nextAz, dxCells, dzCells);
+        }
       }
     },
     setSimpleMode(simple: boolean): void {
@@ -772,18 +974,30 @@ function createAirfieldGroup(
   group.position.set(af.cx, af.elevation, af.cz);
   group.rotation.y = -af.headingDeg * DEG2RAD;
 
-  const isHeavy = af.id === 'VLY-H';
+  const isPrimaryVly = af.id === 'VLY';
+  const layerBase = isPrimaryVly ? 0.07 : 0;
   const rwyMat = new THREE.MeshStandardMaterial({
     map: textures.runwayAlbedo,
     bumpMap: textures.runwayBump,
     bumpScale: 0.06,
     roughness: 0.88,
     metalness: 0.04,
-    polygonOffset: isHeavy,
-    polygonOffsetFactor: isHeavy ? -1 : 0,
-    polygonOffsetUnits: isHeavy ? -1 : 0,
+    polygonOffset: true,
+    polygonOffsetFactor: isPrimaryVly ? -3 : -1,
+    polygonOffsetUnits: -1,
   });
-  addBox(group, af.width, 0.08, af.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, isHeavy ? 0.012 : 0.01, 0, false, true);
+  addBox(
+    group,
+    af.width,
+    0.12,
+    af.length,
+    new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }),
+    0,
+    layerBase - 0.02,
+    0,
+    false,
+    true,
+  );
 
   const deckGeo = new THREE.PlaneGeometry(af.width, af.length);
   deckGeo.rotateX(-Math.PI / 2);
@@ -793,7 +1007,7 @@ function createAirfieldGroup(
     uv.setY(i, i < 2 ? repeatY : 0);
   }
   uv.needsUpdate = true;
-  addMesh(group, deckGeo, rwyMat, 0, isHeavy ? 0.058 : 0.055, 0, false, true);
+  addMesh(group, deckGeo, rwyMat, 0, 0.065 + layerBase, 0, false, true);
 
   // Rubber touchdown skid marks at both runway aiming points
   const skidMat = new THREE.MeshBasicMaterial({
@@ -801,11 +1015,14 @@ function createAirfieldGroup(
     transparent: true,
     opacity: 0.85,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: isPrimaryVly ? -4 : -2,
+    polygonOffsetUnits: -2,
   });
   const skidGeo = new THREE.PlaneGeometry(af.width * 0.65, 90);
   skidGeo.rotateX(-Math.PI / 2);
   const aimZ = getAimOffset(af);
-  const skidY = isHeavy ? 0.066 : 0.062;
+  const skidY = 0.085 + layerBase;
   addMesh(group, skidGeo, skidMat, 0, skidY, aimZ);
   const recSkid = addMesh(group, skidGeo, skidMat, 0, skidY, -aimZ);
   recSkid.rotation.y = Math.PI;
@@ -814,11 +1031,11 @@ function createAirfieldGroup(
     color: 0xdbe3ec,
     roughness: 0.85,
     metalness: 0,
-    polygonOffset: isHeavy,
-    polygonOffsetFactor: isHeavy ? -2 : 0,
-    polygonOffsetUnits: isHeavy ? -2 : 0,
+    polygonOffset: true,
+    polygonOffsetFactor: isPrimaryVly ? -5 : -2,
+    polygonOffsetUnits: -3,
   });
-  const stripeY = isHeavy ? 0.075 : 0.072;
+  const stripeY = 0.105 + layerBase;
   const dashGeo = new THREE.PlaneGeometry(0.9, 18);
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
@@ -2162,9 +2379,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let viewportW = window.innerWidth;
   let viewportH = window.innerHeight;
   let activeQuality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
-  let activeQualityCfg = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1);
+  const initCfg = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1);
 
-  const initCfg = activeQualityCfg;
   renderer.setPixelRatio(initCfg.pixelRatio);
   renderer.setSize(viewportW, viewportH);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2178,7 +2394,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.fog = fog;
 
   const baseFov = 65;
-  const camera = new THREE.PerspectiveCamera(baseFov, viewportW / Math.max(1, viewportH), 0.15, 6200);
+  const camera = new THREE.PerspectiveCamera(baseFov, viewportW / Math.max(1, viewportH), 0.85, 6200);
 
   // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active)
   interface AdvancedPipeline {
@@ -2500,6 +2716,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const chaseOffset = new THREE.Vector3();
   const lookOffset = new THREE.Vector3();
   const upVec = new THREE.Vector3();
+  const worldUpVec = new THREE.Vector3(0, 1, 0);
+  const lightRightVec = new THREE.Vector3();
+  const lightUpVec = new THREE.Vector3();
   const lightDirVec = new THREE.Vector3(0.52, 0.72, 0.38).normalize();
   const skySunVec = new THREE.Vector3();
   const shakeVec = new THREE.Vector3();
@@ -2520,12 +2739,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let activeCamMode: CameraMode = 'chase';
   let activePointerId: number | null = null;
   let isDragging = false;
+  let chaseZoomDirty = false;
   let contextLost = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
   let elapsedVisualTime = 0;
-  let renderAccumSec = 0;
-  let hasRenderedOnce = false;
 
   function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
     const u = targetSky.material.uniforms;
@@ -2620,7 +2838,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     if (quality === activeQuality) return;
     activeQuality = quality;
     const cfg = getQualityRenderConfig(quality, window.devicePixelRatio || 1);
-    activeQualityCfg = cfg;
     const isSimple = quality === 'simple';
 
     renderer.shadowMap.enabled = cfg.shadows;
@@ -2640,7 +2857,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       pipeline.bloomPass.enabled = cfg.bloom;
     }
 
-    hasRenderedOnce = false;
     applyTimeOfDay(activeTod ?? 'day', true);
   }
 
@@ -2702,6 +2918,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (activeCamMode === 'chase') {
         e.preventDefault();
         applyChaseZoom(cameraLook, e.deltaY);
+        chaseZoomDirty = true;
       } else if (activeCamMode === 'tower') {
         e.preventDefault();
         applyTowerZoom(cameraLook, e.deltaY);
@@ -2730,7 +2947,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     'webglcontextrestored',
     () => {
       contextLost = false;
-      hasRenderedOnce = false;
       if (adv) {
         for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
           adv.envCache[key]?.dispose();
@@ -2891,13 +3107,23 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         c.position.z = wrapCoord(c.position.z, focusPos.z, 3800);
       }
 
-      // Snap directional shadow camera box to world texel grid around camera focus
+      // Snap directional shadow camera box in light-view texel space around camera focus
       if (!isSimple) {
-        sun.target.position.set(
-          Math.round(focusPos.x / SHADOW_TEXEL) * SHADOW_TEXEL,
-          Math.round(focusPos.y / SHADOW_TEXEL) * SHADOW_TEXEL,
-          Math.round(focusPos.z / SHADOW_TEXEL) * SHADOW_TEXEL,
-        );
+        lightRightVec.crossVectors(worldUpVec, lightDirVec);
+        if (lightRightVec.lengthSq() < 1e-6) {
+          lightRightVec.set(1, 0, 0);
+        } else {
+          lightRightVec.normalize();
+        }
+        lightUpVec.crossVectors(lightDirVec, lightRightVec);
+        const uSnap = Math.round(focusPos.dot(lightRightVec) / SHADOW_TEXEL) * SHADOW_TEXEL;
+        const vSnap = Math.round(focusPos.dot(lightUpVec) / SHADOW_TEXEL) * SHADOW_TEXEL;
+        const wDepth = focusPos.dot(lightDirVec);
+        sun.target.position
+          .set(0, 0, 0)
+          .addScaledVector(lightRightVec, uSnap)
+          .addScaledVector(lightUpVec, vSnap)
+          .addScaledVector(lightDirVec, wDepth);
         sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
       }
 
@@ -2942,6 +3168,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         nextGateRing.visible = false;
       }
 
+      const renderLagSec = updateOpts?.renderLagSec ?? 0;
       const inCockpit = cameraMode === 'cockpit';
       const inAircraftCockpit = inCockpit && !pilotOut;
       activeVisual.root.position.copy(state.position);
@@ -2976,6 +3203,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           eject,
           updateOpts.firefighting,
           updateOpts.failures,
+          renderLagSec,
         );
       }
       ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);
@@ -3028,13 +3256,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         trailLine.visible = false;
       }
       if (updateOpts?.ambient) {
-        ambientVisuals.update(updateOpts.ambient);
+        ambientVisuals.update(updateOpts.ambient, renderLagSec);
       }
       if (updateOpts?.carrier) {
-        carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier));
+        carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier), renderLagSec);
       }
       if (updateOpts?.refuel) {
-        refuelVisuals.update(updateOpts.refuel);
+        refuelVisuals.update(updateOpts.refuel, renderLagSec);
       }
 
       const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
@@ -3088,11 +3316,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           camera.position.copy(desiredCamPos);
           currentLookAt.copy(desiredLookAt);
           initializedCam = true;
+          chaseZoomDirty = false;
         } else {
-          const camDt = cameraLook.recentering ? lookDt : dt;
+          const camDt = cameraLook.recentering || chaseZoomDirty ? lookDt : dt;
           const alpha = 1 - Math.exp(-8 * camDt);
           camera.position.lerp(desiredCamPos, alpha);
           currentLookAt.lerp(desiredLookAt, alpha);
+          if (chaseZoomDirty && (dt > 0 || camera.position.distanceToSquared(desiredCamPos) < 1e-4)) {
+            chaseZoomDirty = false;
+          }
         }
         camera.up.set(0, 1, 0);
         camera.lookAt(currentLookAt);
@@ -3228,30 +3460,32 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         rainLines.visible = false;
       }
 
+      let projDirty = false;
+      const desiredNear = cameraMode === 'cockpit' ? 0.18 : 0.85;
+      if (camera.near !== desiredNear) {
+        camera.near = desiredNear;
+        projDirty = true;
+      }
+
       if (snapCamera) {
         if (Math.abs(camera.fov - desiredFov) > 0.05) {
           camera.fov = desiredFov;
-          camera.updateProjectionMatrix();
+          projDirty = true;
         }
       } else {
         const fovAlpha = 1 - Math.exp(-6 * lookDt);
         const nextFov = camera.fov + (desiredFov - camera.fov) * fovAlpha;
         if (Math.abs(camera.fov - nextFov) > 0.02) {
           camera.fov = nextFov;
-          camera.updateProjectionMatrix();
+          projDirty = true;
         }
       }
+      if (projDirty) {
+        camera.updateProjectionMatrix();
+      }
+      camera.updateMatrixWorld();
 
-      renderAccumSec += dt;
-      if (
-        !contextLost &&
-        (!hasRenderedOnce ||
-          snapCamera ||
-          activeQualityCfg.minRenderIntervalSec <= 0 ||
-          renderAccumSec >= activeQualityCfg.minRenderIntervalSec)
-      ) {
-        renderAccumSec = 0;
-        hasRenderedOnce = true;
+      if (!contextLost) {
         if (!isSimple && adv) {
           adv.composer.render();
         } else {
@@ -3288,7 +3522,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (adv) {
         adv.composer.setSize(width, viewportH);
       }
-      hasRenderedOnce = false;
     },
 
     dispose(): void {

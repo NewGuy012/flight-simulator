@@ -56,6 +56,7 @@ declare module 'three' {
     setFromAxisAngle(axis: Vector3, angle: number): this;
     setFromUnitVectors(vFrom: Vector3, vTo: Vector3): this;
     slerpQuaternions(qa: Quaternion, qb: Quaternion, t: number): this;
+    clone(): Quaternion;
   }
 
   export class Color {
@@ -109,6 +110,7 @@ declare module 'three' {
     traverse(cb: (object: Object3D) => void): void;
     lookAt(target: Vector3): void;
     updateMatrix(): void;
+    updateMatrixWorld(force?: boolean): void;
   }
 
   export class Group extends Object3D {}
@@ -186,6 +188,9 @@ declare module 'three' {
     opacity: number;
     transparent: boolean;
     toneMapped: boolean;
+    polygonOffset?: boolean;
+    polygonOffsetFactor?: number;
+    polygonOffsetUnits?: number;
     dispose(): void;
   }
 
@@ -219,6 +224,9 @@ declare module 'three' {
       transparent?: boolean;
       opacity?: number;
       side?: number;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     });
   }
   export interface ShaderCompileObject {
@@ -402,6 +410,8 @@ declare module 'three' {
   export class PerspectiveCamera extends Object3D {
     fov: number;
     aspect: number;
+    near: number;
+    far: number;
     up: Vector3;
     constructor(fov?: number, aspect?: number, near?: number, far?: number);
     lookAt(target: Vector3): void;
