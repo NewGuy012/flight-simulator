@@ -611,19 +611,19 @@ function getValleyIslandHeight(x: number, z: number): number {
   const blend06 = smoothstep(
     0,
     1,
-    Math.hypot(Math.max(0, Math.abs(latH) - 110) / 220, Math.max(0, Math.abs(alongH) - 1020) / 380),
+    Math.hypot(Math.max(0, Math.abs(latH) - 110) / 300, Math.max(0, Math.abs(alongH) - 1020) / 400),
   );
 
   // Keep SE terminal, hangars, fuel farm, and ASR radar plateau flat at 12 m
   const blendCompound = smoothstep(
     0,
     1,
-    Math.hypot(Math.max(0, Math.abs(x - 280) - 280) / 220, Math.max(0, Math.abs(z - 50) - 430) / 260),
+    Math.hypot(Math.max(0, Math.abs(x - 280) - 280) / 240, Math.max(0, Math.abs(z - 50) - 430) / 280),
   );
   const plateauBlend = Math.min(blend36, blend06, blendCompound);
 
   const northCorridor = z < -450 ? smoothstep(90, 420, Math.abs(x)) : 1;
-  const corridor06 = Math.abs(alongH) > 700 ? smoothstep(70, 260, Math.abs(latH)) : 1;
+  const corridor06 = Math.abs(alongH) > 650 ? smoothstep(130, 460, Math.abs(latH)) : 1;
 
   const hills =
     65 * Math.sin(x * 0.0024 + 0.5) * Math.cos(z * 0.0021 - 0.3) +
@@ -637,11 +637,8 @@ function getValleyIslandHeight(x: number, z: number): number {
     corridor06 *
     (185 + 95 * Math.sin(x * 0.0042 + 1.1) * Math.sin(z * 0.0038 + 0.7));
 
-  let rawHeight = baseElev + 22 + hills + mountainPeaks;
-  if (corridor06 < 1) {
-    const valleyFloor = baseElev + 8;
-    rawHeight = valleyFloor + (rawHeight - valleyFloor) * corridor06;
-  }
+  const hillScale = 0.35 + 0.65 * corridor06;
+  const rawHeight = baseElev + 22 + hills * hillScale + mountainPeaks;
   return baseElev + (rawHeight - baseElev) * plateauBlend;
 }
 
