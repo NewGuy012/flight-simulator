@@ -55,7 +55,7 @@ import {
   type GhostTrack,
 } from './ghost';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
-import { computeBearingDeg, NM_TO_METERS } from './math';
+import { clamp, computeBearingDeg, NM_TO_METERS } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
   MINIMAP_RANGES_NM,
@@ -117,8 +117,11 @@ import {
 } from './weapons';
 import { sampleLocalWind, WEATHER_PRESETS } from './weather';
 import {
+  copyPoseSnapshot,
+  createPoseSnapshot,
   createWorld,
   DEFAULT_GRAPHICS_QUALITY,
+  interpolateFlightPose,
   type CameraMode,
   type GraphicsQuality,
   type ProjectedScreenPoint,
@@ -211,6 +214,11 @@ function main(): void {
   const replay = createReplayRecorder();
   const replayState = createInitialState(AIRFIELDS[0], AIRCRAFT[0]);
   const replayCarrier = createCarrierState();
+  const prevPose = createPoseSnapshot(state);
+  const interpState = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
+  const projTargetPos = new Vector3();
+  let lastTime: number | null = null;
+  let accumulator = 0;
   let preReplayCamIdx = 0;
   const localWind = new Vector3();
   const ghostPos = new Vector3();
@@ -315,6 +323,8 @@ function main(): void {
     audio.reset();
     world.resetEffects();
     world.resetCameraLook(true);
+    copyPoseSnapshot(state, prevPose);
+    accumulator = 0;
     paused = false;
     pausedBeforeModal = false;
     snapNextCamera = true;
@@ -845,12 +855,9 @@ function main(): void {
     };
   }
 
-  let lastTime = performance.now();
-  let accumulator = 0;
-
   function frame(now: number): void {
     if (disposed) return;
-    const frameDt = Math.max(0, Math.min(MAX_FRAME_DT, (now - lastTime) / 1000));
+    const frameDt = lastTime === null ? 0 : Math.max(0, Math.min(MAX_FRAME_DT, (now - lastTime) / 1000));
     lastTime = now;
 
     const cameraMode = CAMERA_MODES[cameraIdx];
@@ -871,6 +878,7 @@ function main(): void {
       const turretFireHeld = keys.has('Slash') || keys.has('Digit4');
       accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
+        copyPoseSnapshot(state, prevPose);
         simElapsedSec += FIXED_DT;
         const prevX = state.position.x;
         const prevY = state.position.y;
@@ -1219,9 +1227,10 @@ function main(): void {
       wpDistNm = Math.hypot(waypointWorldPos.x - state.position.x, waypointWorldPos.z - state.position.z) / NM_TO_METERS;
     }
 
-    let renderState = state;
+    let renderState: typeof state;
     let renderCarrier = carrier;
     let renderSmoke = smokeEnabled;
+    let renderLagSec = 0;
     let overrideCamPos: Vector3 | null = null;
     let overrideCamLookAt: Vector3 | null = null;
     let missileCamActive = false;
@@ -1241,12 +1250,26 @@ function main(): void {
         speed: replay.playbackSpeed,
         paused: replay.playbackPaused,
       };
-    } else if (missileCamEnabled && eject.phase === 'none') {
-      const mCam = getActiveMissileCamTarget(weapons, missileCamBuf);
-      if (mCam) {
-        overrideCamPos = mCam.camPos;
-        overrideCamLookAt = mCam.lookAt;
-        missileCamActive = true;
+    } else {
+      const alpha = clamp(accumulator / FIXED_DT, 0, 1);
+      renderLagSec = paused ? 0 : accumulator - FIXED_DT;
+      interpolateFlightPose(prevPose, state, alpha, interpState);
+      renderState = interpState;
+
+      if (missileCamEnabled && eject.phase === 'none') {
+        const mCam = getActiveMissileCamTarget(weapons, missileCamBuf);
+        if (mCam) {
+          if (!mCam.lingering && renderLagSec !== 0 && weapons.trackedMissileId !== null) {
+            const tracked = weapons.missiles.find((m) => m.active && m.id === weapons.trackedMissileId);
+            if (tracked) {
+              missileCamBuf.camPos.addScaledVector(tracked.velocity, renderLagSec);
+              missileCamBuf.lookAt.addScaledVector(tracked.velocity, renderLagSec);
+            }
+          }
+          overrideCamPos = mCam.camPos;
+          overrideCamLookAt = mCam.lookAt;
+          missileCamActive = true;
+        }
       }
     }
     if (wasMissileCamActive && !missileCamActive) {
@@ -1308,6 +1331,7 @@ function main(): void {
       targetAirfield,
       missionObjective,
       nowMs: now,
+      renderLagSec,
       waypoint: {
         label: wpLabel,
         x: waypointWorldPos.x,
@@ -1324,9 +1348,10 @@ function main(): void {
     const selection = selectHudTargetCue(weapons, renderState, suppressCarrierAutoLock);
     let cueToPass: TargetHudCue | null = null;
     if (selection) {
-      world.projectToScreen(selection.target.position, targetScreen);
+      projTargetPos.copy(selection.target.position).addScaledVector(selection.target.velocity, renderLagSec);
+      world.projectToScreen(projTargetPos, targetScreen);
       targetCue.kind = selection.target.kind;
-      targetCue.distNm = selection.target.position.distanceTo(renderState.position) / NM_TO_METERS;
+      targetCue.distNm = projTargetPos.distanceTo(renderState.position) / NM_TO_METERS;
       targetCue.locked = selection.locked;
       targetCue.lockStrength = selection.lockStrength;
       targetCue.designated = selection.designated;
