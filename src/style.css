@@ -76,6 +76,7 @@ body {
 .hud.clean-view .hud-stunt,
 .hud.clean-view .hud-radio,
 .hud.clean-view .emerg-panel,
+.hud.clean-view .squawk-panel,
 .hud.clean-view .mission-done-bar,
 .hud.clean-view .quick-hint {
   display: none;
@@ -490,7 +491,8 @@ body.gfx-advanced .panel {
   }
 }
 
-.emerg-panel {
+.emerg-panel,
+.squawk-panel {
   position: absolute;
   bottom: 262px;
   left: 16px;
@@ -507,7 +509,12 @@ body.gfx-advanced .panel {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
 }
 
-.emerg-panel-head {
+.squawk-panel {
+  border-color: rgba(103, 232, 249, 0.45);
+}
+
+.emerg-panel-head,
+.squawk-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -515,6 +522,34 @@ body.gfx-advanced .panel {
   font-weight: 800;
   letter-spacing: 0.08em;
   color: var(--amber);
+}
+
+.squawk-panel-head {
+  color: var(--cyan);
+}
+
+.squawk-readout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: var(--green);
+  background: rgba(5, 10, 18, 0.85);
+  border: 1px solid rgba(148, 197, 255, 0.22);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.squawk-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.squawk-grid [data-sqk-preset] {
+  grid-column: span 2;
 }
 
 .emerg-grid {
@@ -1003,6 +1038,31 @@ body.gfx-advanced .panel {
   letter-spacing: 0.04em;
 }
 
+.logbook-stats {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+  margin-top: 2px;
+}
+
+.logbook-entry {
+  text-align: left;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  border-radius: 7px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.logbook-entry.locked {
+  background: rgba(148, 197, 255, 0.04);
+  border-color: rgba(148, 197, 255, 0.14);
+  opacity: 0.72;
+}
+
 @media (max-width: 1240px) {
   .hud-top {
     max-width: calc(100vw - 24px);
@@ -1130,7 +1190,8 @@ body.gfx-advanced .panel {
   .hud-right-group {
     width: 196px;
   }
-  .emerg-panel {
+  .emerg-panel,
+  .squawk-panel {
     left: 8px;
     bottom: 228px;
   }

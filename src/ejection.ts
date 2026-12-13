@@ -9,7 +9,7 @@ import {
 } from './carrier';
 import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM } from './math';
 import type { FlightState } from './physics';
-import { findRunwayAt, getTerrainHeight } from './terrain';
+import { AIRFIELDS, findRunwayAt, getTerrainHeight, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
 
 type EjectionPhase = 'none' | 'canopy' | 'rocket' | 'chute' | 'landed';
 export type ChuteLandingSurface = 'runway' | 'carrier' | 'land' | 'water';
@@ -215,7 +215,11 @@ function getPilotSurfaceInfo(
 ): { overCarrier: boolean; terrainY: number; groundY: number } {
   const overCarrier = carrier !== undefined && isOnCarrierDeck(x, z, carrier);
   const terrainY = getTerrainHeight(x, z);
-  const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY);
+  const vly = AIRFIELDS[0];
+  const onTowerRoof =
+    Math.abs(x - (vly.cx + TOWER_LOCAL_X)) <= 6.2 && Math.abs(z - (vly.cz + TOWER_LOCAL_Z)) <= 6.2;
+  const roofY = onTowerRoof ? vly.elevation + 26.8 : 0;
+  const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY, roofY);
   return { overCarrier, terrainY, groundY };
 }
 

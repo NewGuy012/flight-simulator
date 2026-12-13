@@ -5,6 +5,7 @@ export const TOWER_LOCAL_X = 62;
 export const TOWER_LOCAL_Z = 160;
 export const MT_PYRE_POS = { x: 4800, z: 4800, outerRadius: 950, craterRadius: 210 } as const;
 export const AREA_52_POS = { x: -4800, z: 4400, width: 32, length: 260, elevation: 18 } as const;
+export const MONOLITH_POS = { x: AREA_52_POS.x + 26, y: AREA_52_POS.elevation + 5, z: AREA_52_POS.z - 80 } as const;
 
 export interface AirfieldDef {
   readonly id: string;

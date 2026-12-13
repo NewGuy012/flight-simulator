@@ -1,0 +1,144 @@
+export type DiscoveryCategory = 'aerobatics' | 'expedition' | 'secrets';
+
+export interface DiscoveryEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly points: number;
+  readonly category: DiscoveryCategory;
+  readonly hint: string;
+}
+
+export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
+  // Aerobatics (9)
+  { id: 'barrel-roll', title: 'Barrel Roll', points: 100, category: 'aerobatics', hint: 'Roll 360° in flight — chain three fast for a bonus.' },
+  { id: 'full-loop', title: 'Full Loop', points: 150, category: 'aerobatics', hint: 'Pull smoothly vertical through a 360° loop.' },
+  { id: 'inverted-pass', title: 'Inverted Pass', points: 150, category: 'aerobatics', hint: 'Hold wings upside-down below 1,000 ft AGL for 2.5 s.' },
+  { id: 'wave-skimmer', title: 'Wave Skimmer', points: 150, category: 'aerobatics', hint: 'Skim below 35 ft over the open strait for 2.5 s.' },
+  { id: 'mach-boom', title: 'Sonic Boom', points: 200, category: 'aerobatics', hint: 'Accelerate a jet past Mach 1.0 in flight.' },
+  { id: 'wingman-ace', title: 'Wingman Ace', points: 250, category: 'aerobatics', hint: 'Hold close formation alongside VIPER-2 for 10 s.' },
+  { id: 'polaroid', title: 'Foreign Relations', points: 450, category: 'aerobatics', hint: 'Fly inverted within 65 m directly above VIPER-2 or a bandit.' },
+  { id: 'bridge-thread', title: 'Needle Thread', points: 350, category: 'aerobatics', hint: 'Thread underneath the East Strait Suspension Bridge.' },
+  { id: 'arch-thread', title: 'Arch Runner', points: 400, category: 'aerobatics', hint: 'Fly cleanly through the Coastal Sea Arch SE of Ridge Strip.' },
+
+  // Expedition (10)
+  { id: 'tower-buzz', title: 'Tower Buzz', points: 150, category: 'expedition', hint: 'Buzz low and fast past Valley Control Tower.' },
+  { id: 'carrier-buzz', title: 'Pri-Fly Spill', points: 200, category: 'expedition', hint: 'Streak low and fast across the CVN-71 flight deck.' },
+  { id: 'hangar-park', title: 'Hangar Parking', points: 150, category: 'expedition', hint: 'Taxi safely inside Valley Hangar 2 and come to a stop.' },
+  { id: 'hangar-thread', title: 'Barnstormer', points: 400, category: 'expedition', hint: 'Fly straight through the open-ended outer SW Blimp Hangar.' },
+  { id: 'island-hopper', title: 'Island Hopper', points: 350, category: 'expedition', hint: 'Land and stop cleanly on an outer archipelago islet.' },
+  { id: 'stratosphere', title: 'Stratosphere', points: 250, category: 'expedition', hint: 'Climb above 10,000 ft MSL into the jet stream.' },
+  { id: 'off-the-chart', title: 'Off the Chart', points: 300, category: 'expedition', hint: 'Fly past 7,800 m out into the oceanic squall line.' },
+  { id: 'eye-of-storm', title: 'Eye of the Storm', points: 400, category: 'expedition', hint: 'Penetrate a cyclone eyewall into the calm eye.' },
+  { id: 'whale-watcher', title: 'Whale Watcher', points: 250, category: 'expedition', hint: 'Fly low and slow past breaching strait humpback whales.' },
+  { id: 'chute-bullseye', title: 'Chute Bullseye', points: 300, category: 'expedition', hint: 'Steer a parachute onto a runway, carrier, frigate, roof, or rim.' },
+
+  // Secrets (8)
+  { id: 'secret-base', title: 'You Saw Nothing', points: 500, category: 'secrets', hint: 'Unmarked desert strip tucked in the far southwest islands...' },
+  { id: 'monolith-contact', title: 'Full of Stars', points: 600, category: 'secrets', hint: 'Taxi near the Area 52 obsidian monolith under cover of night.' },
+  { id: 'volcano-diver', title: 'Crater Diver', points: 350, category: 'secrets', hint: 'Drop down inside Mt. Pyre volcanic caldera in flight.' },
+  { id: 'volcano-steam', title: 'Geothermal Steam', points: 300, category: 'secrets', hint: 'Drop firefighting water straight into Mt. Pyre crater.' },
+  { id: 'volcano-eruption', title: 'Wake the Giant', points: 500, category: 'secrets', hint: 'Send a live AIM-9 into Mt. Pyre crater.' },
+  { id: 'triangle-survivor', title: 'Signal Survivor', points: 450, category: 'secrets', hint: 'Enter the NW Bermuda anomaly core (100%) and escape intact.' },
+  { id: 'window-wash', title: 'Unsolicited Wash', points: 350, category: 'secrets', hint: 'Drop seawater onto Valley Control Tower or CVN-71 Pri-Fly.' },
+  { id: 'c172-trap', title: 'Wait... A Cessna?!', points: 600, category: 'secrets', hint: 'Land and stop a piston C172 safely on CVN-71 flight deck.' },
+];
+
+const VALID_DISCOVERY_IDS = new Set<string>(DISCOVERY_CATALOG.map((d) => d.id));
+export const LOGBOOK_STORAGE_KEY = 'flight-sim-logbook';
+
+export interface LogbookState {
+  readonly unlockedIds: Set<string>;
+  bestCombo: number;
+  totalScore: number;
+  area52Unlocked: boolean;
+}
+
+export function createLogbookState(): LogbookState {
+  return {
+    unlockedIds: new Set<string>(),
+    bestCombo: 0,
+    totalScore: 0,
+    area52Unlocked: false,
+  };
+}
+
+export function recordDiscovery(
+  logbook: LogbookState,
+  id: string,
+  points: number,
+  combo = 1,
+): { unlockedNew: boolean } {
+  const safePts = Number.isFinite(points) && points > 0 ? Math.min(100000, Math.round(points)) : 0;
+  const safeCombo = Number.isFinite(combo) && combo > 0 ? Math.min(99, Math.round(combo)) : 1;
+  logbook.totalScore = Math.min(10_000_000, logbook.totalScore + safePts);
+  logbook.bestCombo = Math.max(logbook.bestCombo, safeCombo);
+
+  if (!VALID_DISCOVERY_IDS.has(id)) {
+    return { unlockedNew: false };
+  }
+  const unlockedNew = !logbook.unlockedIds.has(id);
+  logbook.unlockedIds.add(id);
+  if (id === 'secret-base' || id === 'monolith-contact') {
+    logbook.area52Unlocked = true;
+  }
+  return { unlockedNew };
+}
+
+export function parseLogbookJson(raw: string | null): LogbookState {
+  const out = createLogbookState();
+  if (typeof raw !== 'string' || !raw.trim()) return out;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.unlockedIds)) {
+      for (const item of obj.unlockedIds) {
+        if (typeof item === 'string' && VALID_DISCOVERY_IDS.has(item)) {
+          out.unlockedIds.add(item);
+        }
+      }
+    }
+    if (typeof obj.bestCombo === 'number' && Number.isFinite(obj.bestCombo) && obj.bestCombo >= 0) {
+      out.bestCombo = Math.min(99, Math.round(obj.bestCombo));
+    }
+    if (typeof obj.totalScore === 'number' && Number.isFinite(obj.totalScore) && obj.totalScore >= 0) {
+      out.totalScore = Math.min(10_000_000, Math.round(obj.totalScore));
+    }
+    out.area52Unlocked =
+      obj.area52Unlocked === true ||
+      out.unlockedIds.has('secret-base') ||
+      out.unlockedIds.has('monolith-contact');
+  } catch {
+    return createLogbookState();
+  }
+  return out;
+}
+
+export function loadLogbook(storage: Storage | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null): LogbookState {
+  if (!storage) return createLogbookState();
+  try {
+    return parseLogbookJson(storage.getItem(LOGBOOK_STORAGE_KEY));
+  } catch {
+    return createLogbookState();
+  }
+}
+
+export function saveLogbook(
+  logbook: LogbookState,
+  storage: Storage | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(
+      LOGBOOK_STORAGE_KEY,
+      JSON.stringify({
+        unlockedIds: [...logbook.unlockedIds],
+        bestCombo: logbook.bestCombo,
+        totalScore: logbook.totalScore,
+        area52Unlocked: logbook.area52Unlocked,
+      }),
+    );
+  } catch {
+    // Private browsing or quota full
+  }
+}

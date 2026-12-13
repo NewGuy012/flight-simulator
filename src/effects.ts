@@ -156,6 +156,7 @@ interface EffectsEnvParams {
   smokePalette?: SmokePalette;
   stormIntensity?: number;
   showThermals?: boolean;
+  volcanoErupting?: boolean;
 }
 
 interface EffectsManager {
@@ -1059,22 +1060,45 @@ export function createEffectsManager(
                 buoyancy: 0.5,
               });
             }
+          } else if (ev.special === 'monolith') {
+            for (let i = 0; i < 24; i++) {
+              const theta = Math.random() * Math.PI * 2;
+              const spd = 12 + Math.random() * 26;
+              spawnPuff({
+                x: ev.position.x + (Math.random() - 0.5) * 4,
+                y: ev.position.y + Math.random() * 4,
+                z: ev.position.z + (Math.random() - 0.5) * 4,
+                vx: Math.cos(theta) * spd,
+                vy: 6 + Math.random() * 20,
+                vz: Math.sin(theta) * spd,
+                life: 1.4 + Math.random() * 0.8,
+                startScale: 2.0,
+                endScale: 9.0,
+                startAlpha: 0.9,
+                c0: [0.6, 3.2, 4.2],
+                c1: [0.15, 0.75, 1.0],
+                drag: 2.1,
+                buoyancy: 2.0,
+              });
+            }
           } else {
             const dist = ev.position.distanceTo(aircraftPos);
             const scale =
-              ev.kind === 'intercept'
-                ? 0.55
-                : ev.kind === 'decoy'
-                  ? 0.7
-                  : ev.kind === 'traffic'
-                    ? ev.trafficKind === 'airliner' || ev.trafficKind === 'widebody-airliner'
-                      ? 1.7
-                      : 1.15
-                    : ev.targetKind === 'carrier'
-                      ? ev.destroyed
-                        ? 1.9
-                        : 1.35
-                      : 1.0;
+              ev.special === 'volcano'
+                ? 2.6
+                : ev.kind === 'intercept'
+                  ? 0.55
+                  : ev.kind === 'decoy'
+                    ? 0.7
+                    : ev.kind === 'traffic'
+                      ? ev.trafficKind === 'airliner' || ev.trafficKind === 'widebody-airliner'
+                        ? 1.7
+                        : 1.15
+                      : ev.targetKind === 'carrier'
+                        ? ev.destroyed
+                          ? 1.9
+                          : 1.35
+                        : 1.0;
             triggerExplosion(ev.position, ev.kind === 'water', dist, scale);
             if (ev.kind === 'player') {
               shakeIntensity = Math.max(shakeIntensity, 0.95);
@@ -1086,26 +1110,33 @@ export function createEffectsManager(
 
     handleFireEvents(events): void {
       for (const ev of events) {
-        if (ev.type === 'fire-hit' || ev.type === 'fire-extinguished') {
-          const count = ev.type === 'fire-extinguished' ? 14 : 4;
+        if (
+          ev.type === 'fire-hit' ||
+          ev.type === 'fire-extinguished' ||
+          ev.type === 'volcano-steam' ||
+          ev.type === 'tower-wash' ||
+          ev.type === 'carrier-wash'
+        ) {
+          const isVolcanoSteam = ev.type === 'volcano-steam';
+          const count = isVolcanoSteam ? 28 : ev.type === 'fire-extinguished' ? 14 : ev.type === 'fire-hit' ? 4 : 12;
           for (let i = 0; i < count; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const spd = 4 + Math.random() * 10;
+            const spd = (isVolcanoSteam ? 8 : 4) + Math.random() * (isVolcanoSteam ? 22 : 10);
             spawnPuff({
-              x: ev.position.x + (Math.random() - 0.5) * 10,
+              x: ev.position.x + (Math.random() - 0.5) * (isVolcanoSteam ? 28 : 10),
               y: ev.position.y + 2,
-              z: ev.position.z + (Math.random() - 0.5) * 10,
+              z: ev.position.z + (Math.random() - 0.5) * (isVolcanoSteam ? 28 : 10),
               vx: Math.cos(ang) * spd,
-              vy: 8 + Math.random() * 14,
+              vy: (isVolcanoSteam ? 28 : 8) + Math.random() * (isVolcanoSteam ? 42 : 14),
               vz: Math.sin(ang) * spd,
-              life: ev.type === 'fire-extinguished' ? 2.4 : 1.3,
-              startScale: 2.2,
-              endScale: ev.type === 'fire-extinguished' ? 12 : 7,
-              startAlpha: 0.72,
+              life: isVolcanoSteam ? 3.8 : ev.type === 'fire-extinguished' ? 2.4 : 1.5,
+              startScale: isVolcanoSteam ? 5.5 : 2.2,
+              endScale: isVolcanoSteam ? 28 : ev.type === 'fire-extinguished' ? 12 : 7,
+              startAlpha: isVolcanoSteam ? 0.88 : 0.72,
               c0: [0.95, 0.98, 1.0],
-              c1: [0.8, 0.88, 0.94],
-              drag: 1.9,
-              buoyancy: 3.5,
+              c1: [0.82, 0.89, 0.95],
+              drag: isVolcanoSteam ? 1.1 : 1.9,
+              buoyancy: isVolcanoSteam ? 7.5 : 3.5,
             });
           }
         }
@@ -1840,28 +1871,30 @@ export function createEffectsManager(
         for (const apt of ambient.airportTraffic) emitTrafficContrail(apt, 320);
       }
 
+      const erupting = Boolean(env?.volcanoErupting);
       if (
         stepDt > 0 &&
-        Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z) < 3200 &&
-        consumeCadence(ACC_VOLCANO, stepDt, simple ? 0.24 : 0.12)
+        (erupting || Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z) < 3200) &&
+        consumeCadence(ACC_VOLCANO, stepDt, erupting ? 0.045 : simple ? 0.24 : 0.12)
       ) {
-        const px = MT_PYRE_POS.x + (Math.random() - 0.5) * 44;
-        const pz = MT_PYRE_POS.z + (Math.random() - 0.5) * 44;
+        const px = MT_PYRE_POS.x + (Math.random() - 0.5) * (erupting ? 95 : 44);
+        const pz = MT_PYRE_POS.z + (Math.random() - 0.5) * (erupting ? 95 : 44);
+        const fiery = erupting && Math.random() < 0.65;
         spawnPuff({
           x: px,
           y: Math.max(185, getTerrainHeight(px, pz) + 8),
           z: pz,
-          vx: (Math.random() - 0.5) * 6,
-          vy: 18 + Math.random() * 14,
-          vz: (Math.random() - 0.5) * 6,
-          life: 6.5,
-          startScale: 16,
-          endScale: 68,
-          startAlpha: 0.42,
-          c0: [0.32, 0.22, 0.18],
-          c1: [0.16, 0.18, 0.22],
-          drag: 0.22,
-          buoyancy: 3.4,
+          vx: (Math.random() - 0.5) * (erupting ? 34 : 6),
+          vy: (erupting ? 55 : 18) + Math.random() * (erupting ? 70 : 14),
+          vz: (Math.random() - 0.5) * (erupting ? 34 : 6),
+          life: erupting ? 5.5 : 6.5,
+          startScale: erupting ? 18 : 16,
+          endScale: erupting ? 78 : 68,
+          startAlpha: fiery ? 0.9 : 0.42,
+          c0: fiery ? [4.8, 1.5, 0.28] : [0.32, 0.22, 0.18],
+          c1: fiery ? [0.22, 0.14, 0.14] : [0.16, 0.18, 0.22],
+          drag: erupting ? 0.35 : 0.22,
+          buoyancy: fiery ? 9.5 : 3.4,
         });
       }
 

@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
+import { CARRIER_DECK_Y, carrierLocalToWorld, type CarrierState } from './carrier';
 import { clamp, compactActive, GRAVITY } from './math';
 import type { FlightState } from './physics';
-import { getTerrainHeight } from './terrain';
+import { AIRFIELDS, getTerrainHeight, MT_PYRE_POS, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
 
 export const WATER_TANK_CAPACITY_KG = 350;
 const SCOOP_MAX_AGL_M = 4.6;
@@ -53,7 +54,15 @@ interface WaterDropPacket {
 }
 
 export interface FirefightingEvent {
-  readonly type: 'scoop-start' | 'tank-full' | 'drop-start' | 'fire-hit' | 'fire-extinguished';
+  readonly type:
+    | 'scoop-start'
+    | 'tank-full'
+    | 'drop-start'
+    | 'fire-hit'
+    | 'fire-extinguished'
+    | 'volcano-steam'
+    | 'tower-wash'
+    | 'carrier-wash';
   readonly position: Vector3;
   readonly fireLabel?: string;
 }
@@ -71,6 +80,7 @@ export interface FirefightingState {
   drops: WaterDropPacket[];
   extinguishedCount: number;
   wasFullSignaled: boolean;
+  specialEventCooldownSec: number;
 }
 
 function buildFires(fireIds?: readonly string[]): WildfireZone[] {
@@ -101,6 +111,7 @@ export function createFirefightingState(active = false): FirefightingState {
     drops: [],
     extinguishedCount: 0,
     wasFullSignaled: false,
+    specialEventCooldownSec: 0,
   };
 }
 
@@ -122,6 +133,7 @@ export function resetFirefighting(
   ff.drops.length = 0;
   ff.extinguishedCount = 0;
   ff.wasFullSignaled = ff.tankLoadFrac >= 1;
+  ff.specialEventCooldownSec = 0;
 }
 
 export function triggerWaterDrop(
@@ -153,6 +165,7 @@ export function stepFirefighting(
   dt: number,
   wind?: Vector3,
   outEvents?: FirefightingEvent[],
+  carrier?: CarrierState,
 ): void {
   if (!ff.active) {
     ff.scooping = false;
@@ -164,6 +177,7 @@ export function stepFirefighting(
   if (!Number.isFinite(dt) || dt <= 0) {
     return;
   }
+  ff.specialEventCooldownSec = Math.max(0, ff.specialEventCooldownSec - dt);
 
   // 1. Ocean water scooping check for C172 skimming just above water
   const acDef = getAircraftDef(state.aircraftId);
@@ -247,16 +261,44 @@ export function stepFirefighting(
     p.velocity.y -= GRAVITY * dt;
     p.position.addScaledVector(p.velocity, dt);
 
+    const vly = AIRFIELDS[0];
+    if (
+      p.position.y >= vly.elevation + 14 &&
+      p.position.y <= vly.elevation + 36 &&
+      Math.hypot(p.position.x - (vly.cx + TOWER_LOCAL_X), p.position.z - (vly.cz + TOWER_LOCAL_Z)) <= 22
+    ) {
+      p.active = false;
+      if (ff.specialEventCooldownSec <= 0) {
+        ff.specialEventCooldownSec = 3.0;
+        outEvents?.push({ type: 'tower-wash', position: p.position.clone() });
+      }
+      continue;
+    }
+
+    if (carrier && !carrier.sunk) {
+      carrierLocalToWorld(-12, CARRIER_DECK_Y + 8, 19.5, carrier, _dropOffset);
+      if (p.position.distanceToSquared(_dropOffset) <= 24 * 24) {
+        p.active = false;
+        if (ff.specialEventCooldownSec <= 0) {
+          ff.specialEventCooldownSec = 3.0;
+          outEvents?.push({ type: 'carrier-wash', position: p.position.clone() });
+        }
+        continue;
+      }
+    }
+
     const groundY = Math.max(0, getTerrainHeight(p.position.x, p.position.z));
     if (p.position.y <= groundY) {
       p.position.y = groundY;
       p.active = false;
+      let hitFire = false;
       for (const fire of ff.fires) {
         if (fire.extinguished) continue;
         const hitR = fire.radiusM + FIRE_HIT_RADIUS_PAD_M;
         const dx = p.position.x - fire.x;
         const dz = p.position.z - fire.z;
         if (dx * dx + dz * dz <= hitR * hitR) {
+          hitFire = true;
           fire.intensity = Math.max(0, fire.intensity - 0.14);
           outEvents?.push({ type: 'fire-hit', position: p.position.clone(), fireLabel: fire.label });
           if (fire.intensity <= 0.02) {
@@ -271,6 +313,14 @@ export function stepFirefighting(
           }
           break;
         }
+      }
+      if (
+        !hitFire &&
+        ff.specialEventCooldownSec <= 0 &&
+        Math.hypot(p.position.x - MT_PYRE_POS.x, p.position.z - MT_PYRE_POS.z) <= MT_PYRE_POS.craterRadius
+      ) {
+        ff.specialEventCooldownSec = 3.5;
+        outEvents?.push({ type: 'volcano-steam', position: p.position.clone() });
       }
     }
   }

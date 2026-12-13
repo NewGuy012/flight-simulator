@@ -8,6 +8,7 @@ import { FIRE_CUT_THROTTLE_MAX, getActiveFailureLabels, hasActiveFailure, type F
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
+import { DISCOVERY_CATALOG, type DiscoveryCategory, type LogbookState } from './logbook';
 import { clamp, computeBearingDeg, createRng, formatHeadingDeg, NM_TO_METERS, RAD2DEG, wrapDeltaDeg } from './math';
 import {
   createMinimap,
@@ -107,6 +108,10 @@ interface HudViewState {
   minimapOrient?: MinimapOrient;
   cleanView?: boolean;
   nowMs?: number;
+  logbookCount?: number;
+  squawkCode?: string;
+  squawkEntry?: string;
+  squawkPanelOpen?: boolean;
 }
 
 export interface IlsGuidance {
@@ -124,6 +129,8 @@ interface HudController {
   isHelpOpen(): boolean;
   setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
   isMissionModalOpen(): boolean;
+  setLogbookModalOpen(open: boolean, logbook: LogbookState): void;
+  isLogbookModalOpen(): boolean;
   reset(): void;
 }
 
@@ -217,6 +224,16 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const mcamBtnEl = getEl('hud-mcam');
   const ejectBtnEl = getEl('hud-eject');
   const emergBtnEl = getEl('hud-emerg');
+  const squawkBtnEl = getEl('hud-squawk');
+  const squawkPanelEl = getEl('hud-squawk-panel');
+  const squawkEntryEl = getEl('hud-squawk-entry');
+  const logbookBtnEl = getEl('hud-logbook');
+  const logbookModalEl = getEl('hud-logbook-modal');
+  const logbookCloseBtnEl = getEl('hud-logbook-close');
+  const logbookStatsEl = getEl('hud-logbook-stats');
+  const logbookAeroEl = getEl('hud-logbook-aero');
+  const logbookExpEl = getEl('hud-logbook-exp');
+  const logbookSecEl = getEl('hud-logbook-sec');
   const fireBottleBtnEl = getEl('hud-fire-bottle');
   const cautionEl = getEl('hud-caution');
   const fuelAlertEl = getEl('hud-fuel-alert');
@@ -357,6 +374,32 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     populate(missionsVtolEl, 'vtol');
   }
 
+  function buildLogbookCards(logbook: LogbookState): void {
+    logbookStatsEl.textContent = `${logbook.unlockedIds.size} / ${DISCOVERY_CATALOG.length} DISCOVERIES · BEST COMBO ×${Math.max(1, logbook.bestCombo)} · TOTAL ${logbook.totalScore} PTS`;
+    const populate = (container: Element, category: DiscoveryCategory) => {
+      const fragment = document.createDocumentFragment();
+      for (const entry of DISCOVERY_CATALOG) {
+        if (entry.category !== category) continue;
+        const unlocked = logbook.unlockedIds.has(entry.id);
+        const card = makeDiv(`logbook-entry${unlocked ? '' : ' locked'}`);
+        const top = makeDiv('mission-item-top');
+        const name = document.createElement('span');
+        name.className = 'mission-item-name';
+        name.textContent = unlocked ? entry.title : '???';
+        const badge = document.createElement('span');
+        badge.className = `mission-item-badge${unlocked ? '' : ' emerg'}`;
+        badge.textContent = unlocked ? `UNLOCKED · ${entry.points}` : `${entry.points} PTS`;
+        top.append(name, badge);
+        card.append(top, makeDiv('mission-item-desc', entry.hint));
+        fragment.appendChild(card);
+      }
+      container.replaceChildren(fragment);
+    };
+    populate(logbookAeroEl, 'aerobatics');
+    populate(logbookExpEl, 'expedition');
+    populate(logbookSecEl, 'secrets');
+  }
+
   return {
     update(state: FlightState, view: HudViewState): void {
       const {
@@ -394,6 +437,10 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         mission,
         missionObjective,
         cleanView = false,
+        logbookCount = 0,
+        squawkCode = '1200',
+        squawkEntry = '1200',
+        squawkPanelOpen = false,
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
       hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
@@ -499,6 +546,13 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       }
 
       emergPanelEl.hidden = !emergPanelOpen;
+      logbookBtnEl.textContent = `LOGBOOK ${logbookCount}/${DISCOVERY_CATALOG.length}`;
+      squawkBtnEl.textContent = `SQK ${squawkCode}`;
+      squawkBtnEl.className = `hud-btn compact${squawkCode === '7700' || squawkCode === '7600' ? ' empty' : squawkCode === '0051' || squawkCode === '1986' ? ' on' : ''}`;
+      squawkPanelEl.hidden = !squawkPanelOpen;
+      if (squawkPanelOpen) {
+        squawkEntryEl.textContent = squawkEntry.padEnd(4, '-');
+      }
       if (emergPanelOpen && failures) {
         for (const [el, label, active, activeClass] of [
           [failBirdsBtnEl, failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF', failures.randomEnabled, 'on'],
@@ -910,7 +964,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     },
 
     showStunt(ev: StuntEvent, nowMs = performance.now()): void {
-      stuntBannerText = `★ ${ev.title} · ${ev.detail} · +${ev.points}`;
+      const comboSuffix = (ev.combo ?? 1) > 1 ? ` (×${ev.combo})` : '';
+      stuntBannerText = `★ ${ev.title} · ${ev.detail} · +${ev.points}${comboSuffix}`;
       stuntBannerUntil = nowMs + 3400;
     },
 
@@ -930,6 +985,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       records: Readonly<Record<string, number>>,
     ): void {
       if (open) {
+        logbookModalEl.hidden = true;
         prevModalFocus =
           typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
             ? document.activeElement
@@ -947,6 +1003,28 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
     isMissionModalOpen(): boolean {
       return !missionModalEl.hidden;
+    },
+
+    setLogbookModalOpen(open: boolean, logbook: LogbookState): void {
+      if (open) {
+        missionModalEl.hidden = true;
+        prevModalFocus =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        buildLogbookCards(logbook);
+      }
+      logbookModalEl.hidden = !open;
+      if (open) {
+        logbookCloseBtnEl.focus?.();
+      } else {
+        prevModalFocus?.focus?.();
+        prevModalFocus = null;
+      }
+    },
+
+    isLogbookModalOpen(): boolean {
+      return !logbookModalEl.hidden;
     },
 
     reset(): void {

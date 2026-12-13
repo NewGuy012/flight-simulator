@@ -9,7 +9,7 @@ import {
   stepCarrier,
 } from '../src/carrier';
 import { createInitialState } from '../src/physics';
-import { AIRFIELDS, findRunwayAt, getTerrainHeight } from '../src/terrain';
+import { AIRFIELDS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS } from '../src/terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -698,5 +698,29 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.ammoRemaining).toBe(5);
     rearmWeapons(weapons, 'jet');
     expect([weapons.ammoRemaining, weapons.gunAmmoRemaining, weapons.flaresRemaining]).toEqual([6, 180, 12]);
+  });
+
+  test('missiles deflect off Area 52 Monolith and trigger Mt. Pyre volcanic eruption impact', () => {
+    const jet = airborneJet(MONOLITH_POS.x, MONOLITH_POS.y + 4, MONOLITH_POS.z + 240, -220);
+    const weapons = createWeaponState('jet');
+    disableTargets(weapons);
+
+    const mMono = fireMissile(weapons, jet)!;
+    expect(mMono).not.toBeNull();
+    mMono.age = 0.2;
+    mMono.position.set(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z + 10);
+    mMono.velocity.set(0, 0, -400);
+    const monoEvents = stepWeapons(weapons, jet, 0.05);
+    expect(monoEvents.some((e) => e.type === 'impact' && e.kind === 'intercept' && e.special === 'monolith')).toBe(true);
+
+    stepWeapons(weapons, jet, MISSILE_COOLDOWN_SEC + 0.05);
+    jet.position.set(MT_PYRE_POS.x, 450, MT_PYRE_POS.z);
+    const mVolc = fireMissile(weapons, jet)!;
+    mVolc.age = 0.2;
+    const craterY = getTerrainHeight(MT_PYRE_POS.x, MT_PYRE_POS.z);
+    mVolc.position.set(MT_PYRE_POS.x, craterY + 2, MT_PYRE_POS.z);
+    mVolc.velocity.set(0, -180, 0);
+    const volcEvents = stepWeapons(weapons, jet, 0.05);
+    expect(volcEvents.some((e) => e.type === 'impact' && e.kind === 'ground' && e.special === 'volcano')).toBe(true);
   });
 });

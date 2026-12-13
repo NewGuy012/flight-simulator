@@ -11,10 +11,14 @@ import {
   getTowerPosition,
   isOnArea52Strip,
   isOnOuterIsland,
+  MONOLITH_POS,
+  MT_PYRE_POS,
   VLY_HANGARS,
 } from './terrain';
+import type { TargetEntity } from './weapons';
+import { sampleMagneticAnomaly } from './weather';
 
-type StuntKind =
+export type StuntKind =
   | 'tower-buzz'
   | 'barrel-roll'
   | 'full-loop'
@@ -29,17 +33,36 @@ type StuntKind =
   | 'secret-base'
   | 'island-hopper'
   | 'carrier-buzz'
-  | 'hangar-park';
+  | 'hangar-park'
+  | 'volcano-diver'
+  | 'volcano-steam'
+  | 'volcano-eruption'
+  | 'polaroid'
+  | 'c172-trap'
+  | 'window-wash'
+  | 'triangle-survivor'
+  | 'monolith-contact'
+  | 'bridge-thread'
+  | 'arch-thread'
+  | 'hangar-thread'
+  | 'whale-watcher';
 
 export interface StuntEvent {
   readonly kind: StuntKind;
   readonly title: string;
   readonly detail: string;
   readonly points: number;
+  readonly combo?: number;
+  readonly basePoints?: number;
 }
 
-interface StuntTracker {
+export interface StuntTracker {
   score: number;
+  comboCount: number;
+  comboTimerSec: number;
+  towerBuzzCount: number;
+  towerAlertTimerSec: number;
+  bermudaPeakFrac: number;
   rollAccumRad: number;
   pitchAccumRad: number;
   rollWindowSec: number;
@@ -54,10 +77,16 @@ interface StuntTracker {
 const TOWER_POS = new Vector3(...getTowerPosition(AIRFIELDS[0]));
 const FULL_TURN_RAD = 330 * DEG2RAD;
 const TOWER_BUZZ_DIST_M = 95;
+const COMBO_WINDOW_SEC = 15;
 
 export function createStuntTracker(): StuntTracker {
   return {
     score: 0,
+    comboCount: 0,
+    comboTimerSec: 0,
+    towerBuzzCount: 0,
+    towerAlertTimerSec: 0,
+    bermudaPeakFrac: 0,
     rollAccumRad: 0,
     pitchAccumRad: 0,
     rollWindowSec: 0,
@@ -72,6 +101,11 @@ export function createStuntTracker(): StuntTracker {
 
 export function resetStuntTracker(tracker: StuntTracker): void {
   tracker.score = 0;
+  tracker.comboCount = 0;
+  tracker.comboTimerSec = 0;
+  tracker.towerBuzzCount = 0;
+  tracker.towerAlertTimerSec = 0;
+  tracker.bermudaPeakFrac = 0;
   tracker.rollAccumRad = 0;
   tracker.pitchAccumRad = 0;
   tracker.rollWindowSec = 0;
@@ -88,13 +122,34 @@ function emitStunt(
   kind: StuntKind,
   title: string,
   detail: string,
-  points: number,
+  basePoints: number,
   cooldownSec: number,
   outEvents?: StuntEvent[],
 ): void {
+  tracker.comboCount = tracker.comboTimerSec > 0 ? Math.min(5, tracker.comboCount + 1) : 1;
+  tracker.comboTimerSec = COMBO_WINDOW_SEC;
+  const points = basePoints * tracker.comboCount;
   tracker.score += points;
   tracker.cooldowns.set(kind, cooldownSec);
-  outEvents?.push({ kind, title, detail, points });
+  if (kind === 'tower-buzz') {
+    tracker.towerBuzzCount++;
+    if (tracker.towerBuzzCount >= 3) tracker.towerAlertTimerSec = 12;
+  }
+  outEvents?.push({ kind, title, detail, points, combo: tracker.comboCount, basePoints });
+}
+
+export function awardCustomStunt(
+  tracker: StuntTracker,
+  kind: StuntKind,
+  title: string,
+  detail: string,
+  basePoints: number,
+  cooldownSec: number,
+  outEvents?: StuntEvent[],
+): boolean {
+  if (tracker.cooldowns.has(kind)) return false;
+  emitStunt(tracker, kind, title, detail, basePoints, cooldownSec, outEvents);
+  return true;
 }
 
 function stepSpinAccum(
@@ -139,6 +194,8 @@ function stepSpinAccum(
 interface StuntStepExtras {
   readonly carrier?: CarrierState;
   readonly storm?: StormCellState;
+  readonly isNight?: boolean;
+  readonly targets?: readonly TargetEntity[];
 }
 
 export function stepStunts(
@@ -155,6 +212,13 @@ export function stepStunts(
     if (remaining <= dt) tracker.cooldowns.delete(key);
     else tracker.cooldowns.set(key, remaining - dt);
   }
+  if (tracker.comboTimerSec > 0) {
+    tracker.comboTimerSec = Math.max(0, tracker.comboTimerSec - dt);
+    if (tracker.comboTimerSec === 0) tracker.comboCount = 0;
+  }
+  if (tracker.towerAlertTimerSec > 0) {
+    tracker.towerAlertTimerSec = Math.max(0, tracker.towerAlertTimerSec - dt);
+  }
   if (tracker.rollWindowSec > 0) {
     tracker.rollWindowSec = Math.max(0, tracker.rollWindowSec - dt);
     if (tracker.rollWindowSec === 0) tracker.rollStreak = 0;
@@ -167,6 +231,19 @@ export function stepStunts(
     tracker.skimSec = 0;
     tracker.formationStreakSec = 0;
     tracker.wasSubsonic = true;
+
+    if (
+      !state.crashed &&
+      state.onCarrier &&
+      state.aircraftId === 'prop' &&
+      !tracker.cooldowns.has('c172-trap') &&
+      (state.arrestingWire !== null ||
+        (state.groundspeedKnots < 4 &&
+          state.lastTouchdown?.airfieldId === 'CVN-71' &&
+          state.lastTouchdown.grade !== 'BOLTER'))
+    ) {
+      emitStunt(tracker, 'c172-trap', 'IMPOSSIBLE TRAP', 'C172 ON CVN-71', 600, 60, outEvents);
+    }
 
     if (!state.crashed && state.groundspeedKnots < 4) {
       const px = state.position.x;
@@ -187,6 +264,13 @@ export function stepStunts(
             break;
           }
         }
+      }
+      if (
+        extras?.isNight &&
+        !tracker.cooldowns.has('monolith-contact') &&
+        Math.hypot(px - MONOLITH_POS.x, pz - MONOLITH_POS.z) <= 55
+      ) {
+        emitStunt(tracker, 'monolith-contact', 'FULL OF STARS', 'MONOLITH', 600, 60, outEvents);
       }
     }
     return;
@@ -293,23 +377,92 @@ export function stepStunts(
   } else {
     tracker.formationStreakSec = 0;
   }
+
+  if (
+    !tracker.cooldowns.has('volcano-diver') &&
+    Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z) <= MT_PYRE_POS.craterRadius * 0.9 &&
+    state.position.y <= 340
+  ) {
+    emitStunt(tracker, 'volcano-diver', 'CRATER DIVER', 'MT. PYRE', 350, 30, outEvents);
+  }
+
+  if (!tracker.cooldowns.has('polaroid') && Math.abs(state.rollDeg) >= 140) {
+    let photoLabel: string | null = null;
+    if (ambient?.enabled) {
+      const viper = ambient.traffic.find((t) => t.alive && t.callsign === 'VIPER-2');
+      if (viper && state.position.y > viper.position.y - 8 && state.position.distanceTo(viper.position) <= 65) {
+        photoLabel = 'VIPER-2';
+      }
+    }
+    if (!photoLabel && extras?.targets) {
+      for (const t of extras.targets) {
+        if (t.alive && t.kind === 'bandit' && state.position.y > t.position.y - 8 && state.position.distanceTo(t.position) <= 65) {
+          photoLabel = 'BANDIT';
+          break;
+        }
+      }
+    }
+    if (photoLabel) {
+      emitStunt(tracker, 'polaroid', 'FOREIGN RELATIONS', photoLabel, 450, 30, outEvents);
+    }
+  }
+
+  const bermudaFrac = sampleMagneticAnomaly(state.position.x, state.position.z);
+  if (bermudaFrac > tracker.bermudaPeakFrac) {
+    tracker.bermudaPeakFrac = bermudaFrac;
+  } else if (tracker.bermudaPeakFrac >= 0.75 && bermudaFrac < 0.08) {
+    tracker.bermudaPeakFrac = 0;
+    if (!tracker.cooldowns.has('triangle-survivor')) {
+      emitStunt(tracker, 'triangle-survivor', 'SIGNAL SURVIVOR', 'BERMUDA EXIT', 450, 60, outEvents);
+    }
+  }
 }
 
 export function recordChuteLandingStunt(
   tracker: StuntTracker,
   surface: ChuteLandingSurface,
   outEvents?: StuntEvent[],
+  landingPos?: Vector3,
+  targets?: readonly TargetEntity[],
 ): void {
-  if (surface !== 'carrier' && surface !== 'runway') return;
   if (tracker.cooldowns.has('chute-bullseye')) return;
-  const isCarrier = surface === 'carrier';
-  emitStunt(
-    tracker,
-    'chute-bullseye',
-    'CHUTE BULLSEYE',
-    isCarrier ? 'CVN-71 DECK' : 'RUNWAY',
-    isCarrier ? 300 : 200,
-    8,
-    outEvents,
-  );
+  let detail: string | null = null;
+  let points = 200;
+
+  if (
+    landingPos &&
+    Math.hypot(landingPos.x - TOWER_POS.x, landingPos.z - TOWER_POS.z) <= 12 &&
+    landingPos.y >= AIRFIELDS[0].elevation + 24
+  ) {
+    detail = 'TOWER ROOF';
+    points = 400;
+  } else if (
+    landingPos &&
+    targets?.some(
+      (t) =>
+        t.kind === 'frigate' &&
+        t.alive &&
+        Math.hypot(landingPos.x - t.position.x, landingPos.z - t.position.z) <= 26,
+    )
+  ) {
+    detail = 'FRIGATE DECK';
+    points = 450;
+  } else if (landingPos) {
+    const pyreR = Math.hypot(landingPos.x - MT_PYRE_POS.x, landingPos.z - MT_PYRE_POS.z);
+    if (pyreR >= 160 && pyreR <= 255 && getTerrainHeight(landingPos.x, landingPos.z) >= 360) {
+      detail = 'VOLCANO RIM';
+      points = 450;
+    }
+  }
+
+  if (!detail && surface === 'carrier') {
+    detail = 'CVN-71 DECK';
+    points = 300;
+  } else if (!detail && surface === 'runway') {
+    detail = 'RUNWAY';
+    points = 200;
+  }
+
+  if (!detail) return;
+  emitStunt(tracker, 'chute-bullseye', 'CHUTE BULLSEYE', detail, points, 8, outEvents);
 }

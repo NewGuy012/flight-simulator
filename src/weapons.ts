@@ -16,7 +16,7 @@ import {
 } from './carrier';
 import { clamp, compactActive, DEG2RAD, distPointToSegmentSq, GRAVITY, moveToward, wrapAngleRad } from './math';
 import { crashAircraft, type FlightState } from './physics';
-import { getTerrainHeight } from './terrain';
+import { getTerrainHeight, MONOLITH_POS, MT_PYRE_POS } from './terrain';
 
 export const MAX_ACTIVE_MISSILES = 48;
 export const MISSILE_COOLDOWN_SEC = 0.35;
@@ -196,6 +196,7 @@ export type WeaponEvent =
       destroyed?: boolean;
       hpRemaining?: number;
       maxHp?: number;
+      special?: 'volcano' | 'monolith';
     };
 
 export interface WeaponSystemState {
@@ -2015,6 +2016,33 @@ export function stepWeapons(
       continue;
     }
 
+    // 2B. Area 52 Monolith deflection shield
+    if (
+      m.age > 0.06 &&
+      distPointToSegmentSq(
+        MONOLITH_POS.x,
+        MONOLITH_POS.y,
+        MONOLITH_POS.z,
+        _prevPos.x,
+        _prevPos.y,
+        _prevPos.z,
+        m.position.x,
+        m.position.y,
+        m.position.z,
+      ) <=
+        18 * 18
+    ) {
+      m.active = false;
+      noteTrackedMissileImpact(weapons, m.id, m.position);
+      events.push({
+        type: 'impact',
+        position: new Vector3(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z),
+        kind: 'intercept',
+        special: 'monolith',
+      });
+      continue;
+    }
+
     // 3. Terrain / ocean surface collision (short clearance guard right off ground launch)
     const terrainY = getTerrainHeight(m.position.x, m.position.z);
     const surfaceY = Math.max(0, terrainY);
@@ -2022,10 +2050,13 @@ export function stepWeapons(
       m.position.y = surfaceY;
       m.active = false;
       noteTrackedMissileImpact(weapons, m.id, m.position);
+      const hitVolcano =
+        Math.hypot(m.position.x - MT_PYRE_POS.x, m.position.z - MT_PYRE_POS.z) <= MT_PYRE_POS.craterRadius;
       events.push({
         type: 'impact',
         position: m.position.clone(),
         kind: terrainY <= 0 ? 'water' : 'ground',
+        special: hitVolcano ? 'volcano' : undefined,
       });
     }
   }

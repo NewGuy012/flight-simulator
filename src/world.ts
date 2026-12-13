@@ -64,13 +64,13 @@ import { createRefuelVisuals } from './refuelVisuals';
 import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
-  AREA_52_POS,
   getAirfieldAirportId,
   getAimOffset,
   getLocalRunwayCoords,
   getNearestAirfield,
   getTerrainHeight,
   getTowerPosition,
+  MONOLITH_POS,
   MT_PYRE_POS,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
@@ -166,6 +166,10 @@ interface WorldUpdateOptions {
   missionObjective?: MissionObjectiveView | null;
   nowMs?: number;
   renderLagSec?: number;
+  volcanoErupting?: boolean;
+  monolithAwake?: boolean;
+  squawkEmergency?: boolean;
+  towerAlert?: boolean;
 }
 
 interface WorldView {
@@ -2725,15 +2729,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     10,
     0.8,
     monolithMat,
-    AREA_52_POS.x + 26,
-    AREA_52_POS.elevation + 5,
-    AREA_52_POS.z - 80,
+    MONOLITH_POS.x,
+    MONOLITH_POS.y,
+    MONOLITH_POS.z,
     true,
     true,
   );
   const monolithGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
-  addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
+  const monolithOrb = addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
 
   // Mission 3D checkpoint gate rings (active + next preview)
   const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
@@ -3209,12 +3213,41 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           av.towerGroup.visible = towerTarget?.airfieldId !== getAirfieldAirportId(av.def);
         }
         if (av.beaconGroup) {
-          av.beaconGroup.rotation.y = elapsedVisualTime * 2.4;
+          av.beaconGroup.rotation.y = elapsedVisualTime * (updateOpts?.towerAlert ? 9.5 : 2.4);
+          av.beaconGroup.scale.setScalar(updateOpts?.towerAlert && Math.sin(elapsedVisualTime * 16) > 0 ? 1.75 : 1);
         }
         const localWindAngle = windDirRad + av.def.headingDeg * DEG2RAD;
         av.windsockPivot.rotation.y = windSpeed > 0.3 ? localWindAngle : 0;
         const droop = clamp(1 - windSpeed / 9, 0.1, 0.85);
         av.windsockCone.rotation.x = -droop + Math.sin(elapsedVisualTime * (4 + windSpeed)) * 0.08;
+      }
+
+      if (updateOpts?.squawkEmergency) {
+        const flash = Math.sin(elapsedVisualTime * 18) > 0 ? 1 : 0.15;
+        const eBoost = (1 + todPreset.runwayGlowBoost) * (1.2 + 2.8 * flash);
+        edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(eBoost);
+        edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(eBoost);
+        edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(eBoost);
+        haloMaterials.white.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
+        haloMaterials.green.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
+        haloMaterials.red.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
+      } else {
+        const gBoost = 1 + todPreset.runwayGlowBoost;
+        edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(gBoost);
+        edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(gBoost);
+        edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(gBoost);
+        haloMaterials.white.opacity = todPreset.haloOpacity;
+        haloMaterials.green.opacity = todPreset.haloOpacity;
+        haloMaterials.red.opacity = todPreset.haloOpacity;
+      }
+
+      if (updateOpts?.monolithAwake) {
+        const pulse = 1 + 0.55 * Math.sin(elapsedVisualTime * 7);
+        monolithGlowMat.color.setRGB(1.8 * pulse * 2.2, 3.2 * pulse * 2.2, 3.6 * pulse * 2.2);
+        monolithOrb.scale.setScalar(1.4 + 0.45 * Math.sin(elapsedVisualTime * 7));
+      } else {
+        monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
+        monolithOrb.scale.setScalar(1);
       }
 
       updatePapiLights(state, acDef.gearHeight);
@@ -3274,6 +3307,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             smokePalette: updateOpts.smokePalette,
             stormIntensity: storm?.intensityAtPlayer ?? 0,
             showThermals: updateOpts.showThermals,
+            volcanoErupting: updateOpts.volcanoErupting,
           },
           updateOpts.ambient,
           updateOpts.carrier,

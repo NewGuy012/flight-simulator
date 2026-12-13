@@ -1,6 +1,6 @@
 import { Vector3, Quaternion } from 'three';
 import { AIRCRAFT, getAircraftDef, isArmedAircraft } from './aircraft';
-import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
+import { createAmbientState, resetAmbient, stepAmbient, triggerUfoFlyby, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
 import { SMOKE_PALETTES } from './effects';
 import {
@@ -56,6 +56,7 @@ import {
   type GhostTrack,
 } from './ghost';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
+import { loadLogbook, recordDiscovery, saveLogbook } from './logbook';
 import { clamp, computeBearingDeg, NM_TO_METERS } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
@@ -73,7 +74,7 @@ import {
   type MissionRuntime,
 } from './missions';
 import { createInitialState, stepPhysics, syncTelemetry } from './physics';
-import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from './radio';
+import { createRadioState, getActiveRadioLine, pushRadioCall, queueRadioSequence, resetRadio, stepRadioQueue } from './radio';
 import {
   createRefuelState,
   resetRefuel,
@@ -100,7 +101,7 @@ import {
   stepStormCell,
   type StormEvent,
 } from './storm';
-import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
+import { awardCustomStunt, createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
 import { AIRFIELDS, getActiveRunwayEnd, getAirfieldAirportId } from './terrain';
 import {
   clearTargetDesignation,
@@ -156,6 +157,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'PageDown',
   'Tab',
   'F1',
+  'F2',
 ]);
 
 const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
@@ -247,6 +249,12 @@ function main(): void {
   let activeMission: MissionRuntime | null = null;
   const missionRecords = loadMissionRecords();
   const missionGhosts = loadMissionGhosts();
+  const logbook = loadLogbook();
+  let squawkCode = '1200';
+  let squawkEntry = '1200';
+  let squawkPanelOpen = false;
+  let volcanoEruptTimerSec = 0;
+  let monolithAwakeTimerSec = 0;
   let snapNextCamera = true;
   let prevPadMask = 0;
   let rafId = 0;
@@ -294,12 +302,54 @@ function main(): void {
     if (open === hud.isMissionModalOpen()) return;
     if (open && replay.active) exitReplay(false);
     if (open) {
-      pausedBeforeModal = paused;
+      if (hud.isLogbookModalOpen()) hud.setLogbookModalOpen(false, logbook);
+      else pausedBeforeModal = paused;
       paused = true;
       hud.setMissionModalOpen(true, activeMission?.mission.id ?? null, missionRecords);
     } else {
       hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
       paused = pausedBeforeModal;
+    }
+  }
+
+  function setLogbookModal(open: boolean): void {
+    if (open === hud.isLogbookModalOpen()) return;
+    if (open && replay.active) exitReplay(false);
+    if (open) {
+      if (hud.isMissionModalOpen()) hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
+      else pausedBeforeModal = paused;
+      paused = true;
+      hud.setLogbookModalOpen(true, logbook);
+    } else {
+      hud.setLogbookModalOpen(false, logbook);
+      paused = pausedBeforeModal;
+    }
+  }
+
+  function applySquawk(code: string): void {
+    squawkCode = code;
+    squawkEntry = code;
+    radio.commsLost = code === '7600';
+    const now = performance.now();
+    const saySquawk = (sender: string, text: string, cat = 'sqk') => {
+      if (pushRadioCall(radio, cat, sender, text, now, 1200)) audio.playRadioSquelch();
+    };
+    if (code === '7700') {
+      audio.playCautionChime();
+      saySquawk('VLY APP', 'Squawk 7700 acknowledged — priority vector cleared, runway lights full strobe!');
+    } else if (code === '7600') {
+      saySquawk('SQUAWK', 'Transponder 7600 NORDO — radio lost, watch Valley Tower Aldis light gun!');
+    } else if (code === '0051') {
+      audio.playMonolithHum();
+      triggerUfoFlyby(ambient, state);
+      saySquawk('AREA 52', 'Clearance 0051 verified — anomalous traffic overhead.');
+    } else if (code === '1986') {
+      const sunsetIdx = TIME_MODES.indexOf('sunset');
+      if (sunsetIdx >= 0) timeIdx = sunsetIdx;
+      deployFlares(weapons, state, pendingWeaponEvents);
+      saySquawk('VIPER-2', 'Talk to me, Goose.');
+    } else {
+      saySquawk('VLY APP', `Squawk ${code} radar contact.`);
     }
   }
 
@@ -326,6 +376,11 @@ function main(): void {
     prevFrameOnCarrier = state.onCarrier;
     prevCatapultTimer = 0;
     pendingFireworksOrigin = null;
+    volcanoEruptTimerSec = 0;
+    monolithAwakeTimerSec = 0;
+    squawkPanelOpen = false;
+    squawkCode = '1200';
+    squawkEntry = '1200';
     compassGlitchTimerSec = 0;
     glitchElapsedSec = 0;
     announcedCessnaHigh = false;
@@ -475,7 +530,7 @@ function main(): void {
       toggleReplayPause(replay);
       return;
     }
-    if (hud.isMissionModalOpen()) return;
+    if (hud.isMissionModalOpen() || hud.isLogbookModalOpen()) return;
     paused = !paused;
   }
 
@@ -553,6 +608,14 @@ function main(): void {
   for (const [id, onClick] of [
     ['hud-aircraft', () => { audio.unlock(); cycleAircraft(); }],
     ['hud-mission', () => setMissionModal(!hud.isMissionModalOpen())],
+    ['hud-logbook', () => setLogbookModal(!hud.isLogbookModalOpen())],
+    ['hud-logbook-close', () => setLogbookModal(false)],
+    ['hud-squawk', () => {
+      audio.unlock();
+      squawkPanelOpen = !squawkPanelOpen;
+      if (squawkPanelOpen) squawkEntry = '';
+    }],
+    ['hud-squawk-close', () => { squawkPanelOpen = false; }],
     ['hud-mission-close', () => setMissionModal(false)],
     ['hud-mission-free', exitToFreeFlight],
     ['hud-mission-retry', resetFlight],
@@ -626,6 +689,33 @@ function main(): void {
   ] as readonly [string, (e: MouseEvent) => void][]) {
     bindHudButton(id, onClick);
   }
+
+  document.getElementById('hud-squawk-keys')?.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      audio.unlock();
+      const preset = btn.dataset.sqkPreset;
+      const digit = btn.dataset.sqkDigit;
+      const action = btn.dataset.sqkAction;
+      if (preset) {
+        applySquawk(preset);
+        squawkPanelOpen = false;
+      } else if (action === 'clr') {
+        squawkEntry = '';
+      } else if (digit && digit.length === 1) {
+        squawkEntry = (squawkEntry + digit).slice(0, 4);
+        audio.playMorsePing();
+        if (squawkEntry.length === 4) {
+          applySquawk(squawkEntry);
+          squawkPanelOpen = false;
+        }
+      }
+      btn.blur();
+    },
+    { signal: ac.signal },
+  );
 
   function cleanup(): void {
     if (disposed) return;
@@ -799,6 +889,9 @@ function main(): void {
         case 'F1':
           cleanView = !cleanView;
           break;
+        case 'F2':
+          setLogbookModal(!hud.isLogbookModalOpen());
+          break;
         case 'KeyM':
           audio.toggleMute();
           break;
@@ -811,7 +904,7 @@ function main(): void {
         case 'KeyI':
           if (replay.active) {
             exitReplay(true);
-          } else if (!hud.isMissionModalOpen() && startReplay(replay)) {
+          } else if (!hud.isMissionModalOpen() && !hud.isLogbookModalOpen() && startReplay(replay)) {
             preReplayCamIdx = cameraIdx;
             cameraIdx = 2; // Start replay in cinematic Flyby/Tower view
             snapNextCamera = true;
@@ -826,6 +919,12 @@ function main(): void {
         case 'Escape':
           if (replay.active) {
             exitReplay(true);
+          } else if (hud.isLogbookModalOpen()) {
+            setLogbookModal(false);
+          } else if (hud.isMissionModalOpen()) {
+            setMissionModal(false);
+          } else if (squawkPanelOpen) {
+            squawkPanelOpen = false;
           } else if (emergPanelOpen) {
             emergPanelOpen = false;
           } else if (hud.isHelpOpen()) {
@@ -938,6 +1037,8 @@ function main(): void {
         storm.offshoreActive = true;
         stepStormCell(storm, state.position, FIXED_DT, pendingStormEvents);
         compassGlitchTimerSec = Math.max(0, compassGlitchTimerSec - FIXED_DT);
+        volcanoEruptTimerSec = Math.max(0, volcanoEruptTimerSec - FIXED_DT);
+        monolithAwakeTimerSec = Math.max(0, monolithAwakeTimerSec - FIXED_DT);
         glitchElapsedSec += FIXED_DT;
         lastThermalStrength = sampleLocalWind(
           weatherPreset,
@@ -947,6 +1048,7 @@ function main(): void {
           localWind,
           firefighting,
           storm,
+          volcanoEruptTimerSec > 0,
         );
         controller.step(state, keys, FIXED_DT, padInput);
         stepPhysics(state, controller.input, FIXED_DT, {
@@ -958,7 +1060,7 @@ function main(): void {
           failures,
         });
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
-        stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents);
+        stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents, carrier);
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
         stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
@@ -983,7 +1085,12 @@ function main(): void {
         }
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
         if (!sortieFailed && !state.pilotless) {
-          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, { carrier, storm });
+          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, {
+            carrier,
+            storm,
+            isNight: TIME_MODES[timeIdx] === 'night',
+            targets: weapons.targets,
+          });
         }
         if (activeMission && !activeMission.completed && !activeMission.failed) {
           const mRes = stepMission(
@@ -1023,6 +1130,9 @@ function main(): void {
         audio.playRadioSquelch();
       }
     };
+    if (stepRadioQueue(radio, now)) {
+      audio.playRadioSquelch();
+    }
 
     for (const ev of pendingWeaponEvents) {
       if (ev.type === 'launch') {
@@ -1035,6 +1145,17 @@ function main(): void {
       } else if (ev.type === 'flare-deploy') {
         audio.playFlarePop();
       } else if (ev.type === 'impact') {
+        if (ev.special === 'monolith') {
+          monolithAwakeTimerSec = 10;
+          audio.playMonolithHum();
+          sayRadio('monolith', 'AREA 52', 'Unknown electromagnetic shield absorbed missile impact — pull clear!', 8000);
+          continue;
+        }
+        if (ev.special === 'volcano') {
+          volcanoEruptTimerSec = 60;
+          awardCustomStunt(stunts, 'volcano-eruption', 'WAKE THE GIANT', 'MT. PYRE ERUPTION', 500, 60, pendingStuntEvents);
+          sayRadio('volcano', 'SEISMIC OPS', 'Mt. Pyre caldera eruption triggered — extreme thermal updrafts active!', 12000);
+        }
         if (ev.kind !== 'bullet-hit' || ev.destroyed) {
           audio.playExplosion(ev.position.distanceTo(state.position), ev.kind === 'water');
         }
@@ -1158,6 +1279,18 @@ function main(): void {
         } else if (ev.type === 'fire-extinguished') {
           audio.playFireExtinguished();
           sayRadio('fire-out', 'VLY OPS', `${ev.fireLabel ?? 'Wildfire'} extinguished!`, 3000);
+        } else if (ev.type === 'volcano-steam') {
+          audio.playWaterDrop();
+          awardCustomStunt(stunts, 'volcano-steam', 'GEOTHERMAL STEAM', 'MT. PYRE CRATER', 300, 15, pendingStuntEvents);
+          sayRadio('vsteam', 'VLY OPS', 'Well... you made an awful lot of steam in that crater!', 8000);
+        } else if (ev.type === 'tower-wash') {
+          audio.playWaterDrop();
+          awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'VLY TOWER', 350, 15, pendingStuntEvents);
+          sayRadio('twash', 'VLY TWR', 'Thanks for washing the windows... we did not ask for this.', 8000);
+        } else if (ev.type === 'carrier-wash') {
+          audio.playWaterDrop();
+          awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'CVN-71 PRI-FLY', 350, 15, pendingStuntEvents);
+          sayRadio('cwash', 'AIR BOSS', 'Who just dumped seawater on Pri-Fly?! I have my eyes on you!', 8000);
         }
       }
     }
@@ -1212,9 +1345,7 @@ function main(): void {
           audio.playChuteOpen();
           sayRadio('chute', 'AIR BOSS', 'Good chute! Steer with A/D, flare with S!', 3000);
         } else if (ev.type === 'pilot-landed' && ev.surface) {
-          if (ev.surface === 'carrier' || ev.surface === 'runway') {
-            recordChuteLandingStunt(stunts, ev.surface, pendingStuntEvents);
-          }
+          recordChuteLandingStunt(stunts, ev.surface, pendingStuntEvents, ev.position, weapons.targets);
           const sarLine =
             ev.surface === 'carrier'
               ? 'Pilot safe on CVN-71 deck!'
@@ -1229,10 +1360,19 @@ function main(): void {
       pendingEjectionEvents.length = 0;
     }
     if (pendingStuntEvents.length > 0) {
+      let logbookChanged = false;
       for (const ev of pendingStuntEvents) {
+        const res = recordDiscovery(logbook, ev.kind, ev.points, ev.combo ?? 1);
+        if (res.unlockedNew || ev.points > 0) logbookChanged = true;
         hud.showStunt(ev, now);
         if (ev.kind === 'mach-boom') {
           audio.playSonicBoom();
+        } else if (ev.kind === 'polaroid') {
+          audio.playCameraShutter();
+        } else if (ev.kind === 'monolith-contact') {
+          audio.playMonolithHum();
+          monolithAwakeTimerSec = 10;
+          triggerUfoFlyby(ambient, state, true);
         } else {
           audio.playStuntChime();
         }
@@ -1241,7 +1381,13 @@ function main(): void {
         } else if (ev.kind === 'barrel-roll' && ev.detail === 'TRIPLE!') {
           sayRadio('roll3', 'VIPER-2', 'Do a barrel roll!', 12000);
         } else if (ev.kind === 'tower-buzz') {
-          sayRadio('buzz', 'VLY TWR', 'Negative Ghost Rider, the pattern is full!', 10000);
+          const buzzText =
+            stunts.towerBuzzCount >= 3
+              ? 'Possible pilot deviation — advise ready to copy phone number 555-0199!'
+              : stunts.towerBuzzCount === 2
+                ? 'Second low pass — I have a number for you to copy when you land!'
+                : 'Negative Ghost Rider, the pattern is full!';
+          sayRadio('buzz', 'VLY TWR', buzzText, 6000);
         } else if (ev.kind === 'carrier-buzz') {
           sayRadio('cbuzz', 'AIR BOSS', 'Somebody just spilled my coffee in Pri-Fly!', 10000);
         } else if (ev.kind === 'secret-base') {
@@ -1254,8 +1400,19 @@ function main(): void {
           sayRadio('space', 'SPACE CTR', 'Above 10,000 ft — entering high-altitude jet stream!', 18000);
         } else if (ev.kind === 'off-the-chart') {
           sayRadio('chart', 'AWACS', 'You flew off the chart — oceanic squall line ahead!', 18000);
+        } else if (ev.kind === 'volcano-diver') {
+          sayRadio('vdiver', 'SEISMIC OPS', 'Caldera temperatures climbing — watch your paintwork down there!', 12000);
+        } else if (ev.kind === 'polaroid') {
+          sayRadio('polaroid', 'VIPER-2', 'Communicating! You kept up foreign relations!', 12000);
+        } else if (ev.kind === 'c172-trap') {
+          sayRadio('c172trap', 'AIR BOSS', 'Wait... did a Skyhawk just catch the 3-wire?! Drinks are on me!', 15000);
+        } else if (ev.kind === 'triangle-survivor') {
+          sayRadio('bermuda-ok', 'VLY APP', 'Radar skin-paint restored — welcome back from the Triangle!', 12000);
+        } else if (ev.kind === 'monolith-contact') {
+          sayRadio('monolith', 'MONOLITH', 'My God... it is full of stars.', 15000);
         }
       }
+      if (logbookChanged) saveLogbook(logbook);
       pendingStuntEvents.length = 0;
     }
 
@@ -1268,6 +1425,8 @@ function main(): void {
       if (prevFrameOnGround && !state.onGround) {
         if (prevFrameOnCarrier) {
           sayRadio('takeoff', 'AIR BOSS', 'Good cat shot — clear the bow!', 6000);
+        } else if (new Date().getHours() < 4) {
+          sayRadio('takeoff', 'VLY TWR', 'Burning the midnight oil — cleared into the quiet dark.', 8000);
         } else {
           sayRadio('takeoff', 'VLY TWR', `Airborne — winds ${weatherPreset.label}, fly safe`, 8000);
         }
@@ -1312,7 +1471,21 @@ function main(): void {
         }
         if (!announcedSpeedCheck && state.mach >= 1.15 && state.altitudeFeet >= 7500) {
           announcedSpeedCheck = true;
-          sayRadio('spdchk', 'LA CTR', 'Viper-1, groundspeed checks Mach 1.15+ — everything looks good up there.', 25000);
+          const seq =
+            state.mach >= 2.8
+              ? [
+                  { sender: 'PACIFIC 412', text: 'LA Center, verify our groundspeed across the strait?', delayMs: 0, durationMs: 3200 },
+                  { sender: 'LA CTR', text: 'Pacific 412, showing 462 kt over the deck.', delayMs: 3200, durationMs: 3000 },
+                  { sender: 'LA CTR', text: `VIPER-1, I show you at Mach ${state.mach.toFixed(2)} — you win the frequency.`, delayMs: 6400, durationMs: 4400 },
+                ]
+              : [
+                  { sender: 'N172V', text: 'LA Center, Cessna 172 request groundspeed check?', delayMs: 0, durationMs: 3200 },
+                  { sender: 'LA CTR', text: 'November 172V, I show you at 92 knots across the water.', delayMs: 3200, durationMs: 3000 },
+                  { sender: 'LA CTR', text: `Viper-1, groundspeed checks Mach ${state.mach.toFixed(2)} — everything looks great up there.`, delayMs: 6400, durationMs: 4200 },
+                ];
+          if (queueRadioSequence(radio, 'spdchk', seq, now, 30000)) {
+            audio.playRadioSquelch();
+          }
         }
         if (!announcedCycloneWall && storm.inCycloneWall) {
           announcedCycloneWall = true;
@@ -1327,11 +1500,11 @@ function main(): void {
           sayRadio('bermuda', 'UNIDENTIFIED', '4... 8... 15... 16... 23... 42... magnetic anomaly detected.', 25000);
         }
       }
+    } else {
+      prevCatapultTimer = 0;
     }
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
-    prevCatapultTimer = 0;
-    pendingFireworksOrigin = null;
 
     const missionObjective = activeMission
       ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier, firefighting)
@@ -1468,6 +1641,10 @@ function main(): void {
       missionObjective,
       nowMs: now,
       renderLagSec,
+      volcanoErupting: volcanoEruptTimerSec > 0,
+      monolithAwake: monolithAwakeTimerSec > 0,
+      squawkEmergency: squawkCode === '7700',
+      towerAlert: stunts.towerAlertTimerSec > 0,
       waypoint: {
         label: wpLabel,
         x: waypointWorldPos.x,
@@ -1572,7 +1749,7 @@ function main(): void {
           }
         : null,
       radioText: replay.active ? null : getActiveRadioLine(radio, now),
-      radioStaticActive: glitchActive,
+      radioStaticActive: glitchActive || radio.commsLost,
       compassJitterDeg,
       replayInfo,
       targetCue: cueToPass,
@@ -1584,6 +1761,10 @@ function main(): void {
       minimapOrient,
       cleanView,
       nowMs: now,
+      logbookCount: logbook.unlockedIds.size,
+      squawkCode,
+      squawkEntry,
+      squawkPanelOpen: !replay.active && squawkPanelOpen,
     });
 
     rafId = requestAnimationFrame(frame);

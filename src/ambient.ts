@@ -1734,6 +1734,32 @@ export function isInFormationWith(state: FlightState, traffic: TrafficAircraftBa
   return hdgDiff <= TRAFFIC_FORMATION_HDG_DEG;
 }
 
+export function triggerUfoFlyby(ambient: AmbientState, state: FlightState, verticalFromMonolith = false): void {
+  const ufo = ambient.ufo;
+  if (verticalFromMonolith) {
+    ufo.active = true;
+    ufo.timerSec = 3.2;
+    ufo.cooldownSec = 120;
+    ufo.position.set(state.position.x + 15, state.position.y + 45, state.position.z - 15);
+    ufo.velocity.set(220, 720, -180);
+    return;
+  }
+  const hdg = state.headingDeg * DEG2RAD;
+  const fwdX = Math.sin(hdg);
+  const fwdZ = -Math.cos(hdg);
+  const rightX = Math.cos(hdg);
+  const rightZ = Math.sin(hdg);
+  ufo.active = true;
+  ufo.timerSec = 2.6;
+  ufo.cooldownSec = 120;
+  ufo.position.set(
+    state.position.x + fwdX * 1200 + rightX * 1550,
+    Math.max(120, state.position.y + 85),
+    state.position.z + fwdZ * 1200 + rightZ * 1550,
+  );
+  ufo.velocity.set(-rightX * 1350 - fwdX * 180, 35, -rightZ * 1350 - fwdZ * 180);
+}
+
 export function stepAmbient(
   ambient: AmbientState,
   state: FlightState,
@@ -1854,20 +1880,7 @@ export function stepAmbient(
     !state.onGround &&
     (state.altitudeFeet >= 7500 || Math.hypot(state.position.x, state.position.z) >= 4800)
   ) {
-    const hdg = state.headingDeg * DEG2RAD;
-    const fwdX = Math.sin(hdg);
-    const fwdZ = -Math.cos(hdg);
-    const rightX = Math.cos(hdg);
-    const rightZ = Math.sin(hdg);
-    ufo.active = true;
-    ufo.timerSec = 2.6;
-    ufo.cooldownSec = 120;
-    ufo.position.set(
-      state.position.x + fwdX * 1200 + rightX * 1550,
-      state.position.y + 85,
-      state.position.z + fwdZ * 1200 + rightZ * 1550,
-    );
-    ufo.velocity.set(-rightX * 1350 - fwdX * 180, 35, -rightZ * 1350 - fwdZ * 180);
+    triggerUfoFlyby(ambient, state);
     outEvents?.push({ type: 'ufo-sighting' });
   }
 }

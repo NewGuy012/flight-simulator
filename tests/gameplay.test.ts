@@ -30,6 +30,7 @@ import {
   type FailureEvent,
 } from '../src/failures';
 import { parseBestScore } from '../src/hud';
+import { DISCOVERY_CATALOG, parseLogbookJson, recordDiscovery } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -65,7 +66,7 @@ import {
   TRAIL_MAX_POINTS,
 } from '../src/ghost';
 import { createInitialState, stepPhysics } from '../src/physics';
-import { createRadioState, getActiveRadioLine, pushRadioCall, resetRadio } from '../src/radio';
+import { createRadioState, getActiveRadioLine, pushRadioCall, queueRadioSequence, resetRadio, stepRadioQueue } from '../src/radio';
 import {
   createRefuelState,
   GROUND_REARM_DELAY_SEC,
@@ -98,8 +99,9 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MT_PYRE_POS, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
+import { BERMUDA_CENTER, sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
@@ -1192,5 +1194,141 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const sampled = createInitialState(VLY, 'jet');
     sampleReplayState(rec, rec.durationSec * 0.5, sampled);
     expect(sampled.fuel).toBeCloseTo(0.6, 2);
+  });
+});
+
+describe('logbook, combos & easter eggs', () => {
+  test('validates logbook JSON, scales stunt combos, triggers secret stunts & radio sequences', () => {
+    expect(DISCOVERY_CATALOG.length).toBe(27);
+    const bad = parseLogbookJson('{"unlockedIds":["bogus",123],"bestCombo":-5,"totalScore":"x"}');
+    expect(bad.unlockedIds.size).toBe(0);
+    expect(bad.bestCombo).toBe(0);
+    expect(bad.totalScore).toBe(0);
+
+    const parsed = parseLogbookJson(
+      JSON.stringify({ unlockedIds: ['barrel-roll', 'secret-base', 'invalid'], bestCombo: 4, totalScore: 1500 }),
+    );
+    expect([...parsed.unlockedIds]).toEqual(['barrel-roll', 'secret-base']);
+    expect(parsed.area52Unlocked).toBe(true);
+    expect(recordDiscovery(parsed, 'polaroid', 450, 3).unlockedNew).toBe(true);
+    expect(parsed.totalScore).toBe(1950);
+
+    // Chained stunts multiply points (x1 -> x2), tower buzz 3x lights alert timer
+    const tracker = createStuntTracker();
+    const ambient = createAmbientState();
+    const carrier = createCarrierState();
+    const jet = createInitialState(VLY, 'jet');
+    const events: StuntEvent[] = [];
+    jet.onGround = false;
+    for (let i = 0; i < 3; i++) {
+      jet.position.set(VLY.cx + TOWER_LOCAL_X, VLY.elevation + 32, VLY.cz + TOWER_LOCAL_Z);
+      jet.airspeedKnots = 320;
+      stepStunts(tracker, jet, ambient, 0.05, events);
+      // Fly away and age cooldown cleanly
+      jet.position.set(0, 600, -800);
+      for (let t = 0; t < 11; t++) stepStunts(tracker, jet, ambient, 1.0);
+    }
+    expect(tracker.towerBuzzCount).toBe(3);
+    expect(tracker.towerAlertTimerSec).toBeGreaterThan(0);
+
+    // Volcano crater dive + inverted polaroid within 15s combo window (x1 -> x2)
+    resetStuntTracker(tracker);
+    events.length = 0;
+    jet.position.set(MT_PYRE_POS.x, 260, MT_PYRE_POS.z);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+    const viper = ambient.traffic.find((t) => t.callsign === 'VIPER-2')!;
+    jet.position.set(viper.position.x, viper.position.y + 18, viper.position.z);
+    jet.rollDeg = 175;
+    stepStunts(tracker, jet, ambient, 0.05, events);
+    const polaroidEv = events.find((e) => e.kind === 'polaroid');
+    expect(polaroidEv?.combo).toBe(2);
+    expect(polaroidEv?.points).toBe(900);
+
+    jet.rollDeg = 0;
+    jet.position.set(BERMUDA_CENTER.x, 400, BERMUDA_CENTER.z);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+    jet.position.set(0, 400, 0);
+    stepStunts(tracker, jet, ambient, 0.05, events);
+
+    const c172 = createInitialState(VLY, 'prop');
+    c172.onGround = true;
+    c172.onCarrier = true;
+    c172.arrestingWire = 3;
+    c172.groundspeedKnots = 2;
+    stepStunts(tracker, c172, ambient, 0.05, events);
+
+    c172.onCarrier = false;
+    c172.position.set(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z);
+    stepStunts(tracker, c172, ambient, 0.05, events, { carrier, isNight: true });
+
+    const kinds = new Set(events.map((e) => e.kind));
+    for (const k of ['volcano-diver', 'polaroid', 'triangle-survivor', 'c172-trap', 'monolith-contact'] as const) {
+      expect(kinds.has(k)).toBe(true);
+    }
+
+    // Precision parachute bullseye spots & radio sequences / 7600 static
+    const chuteEvents: StuntEvent[] = [];
+    tracker.cooldowns.clear();
+    recordChuteLandingStunt(
+      tracker,
+      'land',
+      chuteEvents,
+      new Vector3(VLY.cx + TOWER_LOCAL_X, VLY.elevation + 26.8, VLY.cz + TOWER_LOCAL_Z),
+    );
+    expect(chuteEvents[0]?.detail).toBe('TOWER ROOF');
+
+    const radio = createRadioState();
+    expect(
+      queueRadioSequence(
+        radio,
+        'spdchk',
+        [
+          { sender: 'N172V', text: '92 kt?', delayMs: 0 },
+          { sender: 'LA CTR', text: 'Checks M1.4.', delayMs: 2000 },
+        ],
+        1000,
+      ),
+    ).toBe(true);
+    stepRadioQueue(radio, 1000);
+    expect(getActiveRadioLine(radio, 1200)).toContain('92 kt');
+    stepRadioQueue(radio, 3100);
+    expect(getActiveRadioLine(radio, 3200)).toContain('Checks M1.4');
+    radio.commsLost = true;
+    expect(getActiveRadioLine(radio, 3300)).toContain('SQK 7600');
+    resetRadio(radio);
+    expect(radio.commsLost).toBe(false);
+  });
+
+  test('water drops trigger volcano steam and tower wash with crater thermal updrafts', () => {
+    const ff = createFirefightingState(true);
+    const prop = createInitialState(VLY, 'prop');
+    const windOut = new Vector3();
+    const pyrePos = new Vector3(MT_PYRE_POS.x, 300, MT_PYRE_POS.z);
+    sampleLocalWind(WEATHER_PRESETS[0], 0, pyrePos, undefined, windOut, ff, undefined, false);
+    const calmUpdraft = windOut.y;
+    sampleLocalWind(WEATHER_PRESETS[0], 0, pyrePos, undefined, windOut, ff, undefined, true);
+    expect(calmUpdraft).toBeGreaterThan(5);
+    expect(windOut.y).toBeGreaterThan(calmUpdraft * 1.5);
+
+    const fireEvents: FirefightingEvent[] = [];
+    ff.drops.push({
+      position: new Vector3(VLY.cx + TOWER_LOCAL_X, VLY.elevation + 27, VLY.cz + TOWER_LOCAL_Z),
+      velocity: new Vector3(0, -1, 0),
+      age: 0.2,
+      active: true,
+    });
+    stepFirefighting(ff, prop, 0.05, new Vector3(), fireEvents);
+    expect(fireEvents.some((e) => e.type === 'tower-wash')).toBe(true);
+
+    ff.specialEventCooldownSec = 0;
+    fireEvents.length = 0;
+    ff.drops.push({
+      position: new Vector3(MT_PYRE_POS.x, getTerrainHeight(MT_PYRE_POS.x, MT_PYRE_POS.z) + 0.1, MT_PYRE_POS.z),
+      velocity: new Vector3(0, -12, 0),
+      age: 0.2,
+      active: true,
+    });
+    stepFirefighting(ff, prop, 0.05, new Vector3(), fireEvents);
+    expect(fireEvents.some((e) => e.type === 'volcano-steam')).toBe(true);
   });
 });

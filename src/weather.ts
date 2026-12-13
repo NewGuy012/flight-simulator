@@ -3,6 +3,7 @@ import type { AmbientState } from './ambient';
 import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
 import { clamp, smoothstep } from './math';
 import { sampleStormWindAndFog, type StormCellState } from './storm';
+import { MT_PYRE_POS } from './terrain';
 
 interface WeatherPreset {
   readonly id: string;
@@ -91,6 +92,7 @@ export function sampleLocalWind(
   outWind: Vector3,
   firefighting?: FirefightingState,
   storm?: StormCellState,
+  erupting = false,
 ): number {
   outWind.copy(preset.baseWind);
 
@@ -124,6 +126,19 @@ export function sampleLocalWind(
     outWind.y += fireUpdraft * 5.5;
   }
 
+  const pyreDist = Math.hypot(pos.x - MT_PYRE_POS.x, pos.z - MT_PYRE_POS.z);
+  let volcanoUpdraft = 0;
+  if (pyreDist < MT_PYRE_POS.craterRadius * 1.15 && pos.y >= 150 && pos.y <= 1500) {
+    const radial = 1 - smoothstep(0, MT_PYRE_POS.craterRadius * 1.15, pyreDist);
+    const altFrac = 1 - smoothstep(460, 1500, pos.y);
+    volcanoUpdraft = radial * altFrac;
+    outWind.y += volcanoUpdraft * (erupting ? 28.0 : 14.0);
+    if (erupting) {
+      outWind.x += Math.sin(elapsedSec * 5.2 + pos.z * 0.03) * 4.5 * volcanoUpdraft;
+      outWind.z += Math.cos(elapsedSec * 4.7 + pos.x * 0.03) * 4.5 * volcanoUpdraft;
+    }
+  }
+
   // High-altitude Jet Stream river & Clear-Air Turbulence (present across all presets)
   if (pos.y > JET_STREAM_MIN_M) {
     const jetFrac = smoothstep(JET_STREAM_MIN_M, 2600, pos.y) * (1 - smoothstep(5400, 8200, pos.y));
@@ -138,5 +153,5 @@ export function sampleLocalWind(
     sampleStormWindAndFog(storm, pos, elapsedSec, outWind);
   }
 
-  return Math.max(thermalStrength, fireUpdraft);
+  return Math.max(thermalStrength, fireUpdraft, volcanoUpdraft);
 }
