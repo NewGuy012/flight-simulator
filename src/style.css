@@ -232,19 +232,24 @@ body.gfx-advanced .panel {
   opacity: 0.78;
 }
 
+.hud-compass,
+#hud-compass-canvas {
+  width: 148px;
+  height: 148px;
+}
+
 .hud-compass {
   position: absolute;
   top: 14px;
   left: 16px;
-  width: 148px;
-  height: 148px;
   pointer-events: none;
 }
 
-#hud-compass-canvas {
+#hud-compass-canvas,
+#hud-minimap-canvas,
+#hud-gauges-left-canvas,
+#hud-gauges-right-canvas {
   display: block;
-  width: 148px;
-  height: 148px;
 }
 
 .gauge-cluster-left {
@@ -318,13 +323,11 @@ body.gfx-advanced .panel {
 }
 
 #hud-gauges-left-canvas {
-  display: block;
   width: 276px;
   height: 136px;
 }
 
 #hud-gauges-right-canvas {
-  display: block;
   width: 252px;
   height: 136px;
 }
@@ -580,14 +583,25 @@ body.gfx-advanced .panel {
   letter-spacing: 0.14em;
 }
 
-.hud-banner {
-  position: absolute;
-  bottom: 126px;
+.hud-banner,
+.hud-help {
   left: 0;
   right: 0;
   margin: 0 auto;
   width: fit-content;
   max-width: calc(100vw - 24px);
+}
+
+.hud-help,
+.mission-modal {
+  background: #0b121c;
+  border: 1px solid rgba(103, 232, 249, 0.35);
+  border-radius: 10px;
+}
+
+.hud-banner {
+  position: absolute;
+  bottom: 126px;
   padding: 9px 18px;
   border-radius: 8px;
   font-size: 13px;
@@ -659,15 +673,7 @@ body.gfx-advanced .panel {
 .hud-help {
   position: absolute;
   bottom: 14px;
-  left: 0;
-  right: 0;
-  margin: 0 auto;
-  width: fit-content;
-  max-width: calc(100vw - 24px);
   padding: 8px 11px;
-  background: #0b121c;
-  border: 1px solid rgba(103, 232, 249, 0.35);
-  border-radius: 10px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
   font-size: 11px;
   color: var(--text);
@@ -757,7 +763,6 @@ body.gfx-advanced .panel {
 }
 
 #hud-minimap-canvas {
-  display: block;
   width: 124px;
   height: 124px;
   border-radius: 50%;
@@ -851,9 +856,6 @@ body.gfx-advanced .panel {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background: #0b121c;
-  border: 1px solid rgba(103, 232, 249, 0.35);
-  border-radius: 10px;
 }
 
 .mission-modal-header {
@@ -978,15 +980,14 @@ body.gfx-advanced .panel {
     top: 54px;
     max-width: calc(100vw - 290px);
   }
-  .hud-compass {
-    top: 56px;
-    left: 12px;
-    width: 120px;
-    height: 120px;
-  }
+  .hud-compass,
   #hud-compass-canvas {
     width: 120px;
     height: 120px;
+  }
+  .hud-compass {
+    top: 56px;
+    left: 12px;
   }
   .hud-mission-card {
     top: 184px;
@@ -1057,15 +1058,14 @@ body.gfx-advanced .panel {
   #hud-mission {
     max-width: 88px;
   }
-  .hud-compass {
-    top: 52px;
-    left: 10px;
-    width: 98px;
-    height: 98px;
-  }
+  .hud-compass,
   #hud-compass-canvas {
     width: 98px;
     height: 98px;
+  }
+  .hud-compass {
+    top: 52px;
+    left: 10px;
   }
   .hud-mission-card {
     top: 156px;
@@ -1095,11 +1095,9 @@ body.gfx-advanced .panel {
   .hud-left-group,
   .hud-alerts {
     width: 215px;
-    max-width: 215px;
   }
   .hud-right-group {
     width: 196px;
-    max-width: 196px;
   }
   .emerg-panel {
     left: 8px;

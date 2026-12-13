@@ -71,9 +71,7 @@ interface TouchdownReport {
   airfieldId: string | null;
   onRunway: boolean;
   centerlineErrorM: number;
-  zoneErrorM: number;
   score: number;
-  carrierWire?: number | null;
   grade:
     | 'BUTTER'
     | 'GREAT'
@@ -168,7 +166,41 @@ function getSpeedOfSound(altitudeM: number): number {
   return 340.3 - 0.004 * clamp(altitudeM, 0, 11000);
 }
 
-/** Returns true when roll or pitch exceeds safe ground-contact attitude limits. */
+function findWorldObstacleOrTrafficHit(
+  prevX: number,
+  prevY: number,
+  prevZ: number,
+  state: FlightState,
+  padXZ: number,
+  padY: number,
+  gearHeight: number,
+  ambient: AmbientState | undefined,
+  includeAmbient: boolean,
+): { hitY: number; reason: string } | null {
+  const structureHit = getAirfieldStructureCollision(
+    prevX,
+    prevY,
+    prevZ,
+    state.position.x,
+    state.position.y,
+    state.position.z,
+    { padXZ, padY, gearHeight },
+  );
+  if (structureHit) return structureHit;
+  if (!includeAmbient || !ambient?.enabled) return null;
+  return getAmbientTrafficCollision(
+    prevX,
+    prevY,
+    prevZ,
+    state.position.x,
+    state.position.y,
+    state.position.z,
+    ambient,
+    gearHeight + 1.0,
+  );
+}
+
+/** Tests whether roll or pitch exceeds safe ground-contact attitude limits. */
 function isUnsafeAttitude(q: Quaternion): boolean {
   setBodyAxes(q);
   const pitchDeg = getPitchRad() * RAD2DEG;
@@ -229,19 +261,13 @@ function buildTouchdownReport(
 ): TouchdownReport {
   const af = findRunwayAt(x, z);
   if (!af) {
+    const baseScore = isBellySafe || isVtolLanding ? 72 : 50;
     return {
       fpm,
       airfieldId: null,
       onRunway: false,
       centerlineErrorM: 0,
-      zoneErrorM: 0,
-      score: Math.round(
-        clamp(
-          (isBellySafe || isVtolLanding ? 72 : 50) - Math.max(0, fpm - 100) * 0.08,
-          0,
-          isBellySafe || isVtolLanding ? 82 : 50,
-        ),
-      ),
+      score: Math.round(Math.max(0, baseScore - Math.max(0, fpm - 100) * 0.08)),
       grade: isBellySafe ? 'BELLY SAFE' : isVtolLanding ? 'VTOL OK' : 'OFF-RUNWAY',
     };
   }
@@ -263,7 +289,7 @@ function buildTouchdownReport(
   else if (score >= 75) grade = 'GREAT';
   else if (fpm < 450) grade = 'GOOD';
 
-  return { fpm, airfieldId: getAirfieldAirportId(af), onRunway: true, centerlineErrorM, zoneErrorM, score, grade };
+  return { fpm, airfieldId: getAirfieldAirportId(af), onRunway: true, centerlineErrorM, score, grade };
 }
 
 function buildCarrierTouchdownReport(
@@ -275,7 +301,6 @@ function buildCarrierTouchdownReport(
   isBellySafe = false,
 ): TouchdownReport {
   const centerlineErrorM = Math.abs(lateral);
-  const zoneErrorM = isVtolLanding || isBellySafe ? 0 : Math.abs(along + 58);
   const fpmPenalty = Math.max(0, fpm - 500) * 0.03;
   const clPenalty = centerlineErrorM * 1.8;
 
@@ -286,39 +311,33 @@ function buildCarrierTouchdownReport(
       airfieldId: CARRIER_ID,
       onRunway: true,
       centerlineErrorM,
-      zoneErrorM: 0,
       score,
-      carrierWire: null,
       grade: 'BELLY SAFE',
     };
   }
 
   if (isVtolLanding) {
-    const score = Math.round(clamp(100 - fpmPenalty - clPenalty * 0.5, 65, 100));
+    const score = Math.round(Math.max(65, 100 - fpmPenalty - clPenalty * 0.5));
     return {
       fpm,
       airfieldId: CARRIER_ID,
       onRunway: true,
       centerlineErrorM,
-      zoneErrorM: 0,
       score,
-      carrierWire: null,
       grade: 'VTOL TRAP',
     };
   }
 
   if (wire !== null) {
     const wirePenalty = Math.abs(wire - 3) * 5;
-    const score = Math.round(clamp(100 - fpmPenalty - clPenalty - wirePenalty, 0, 100));
+    const score = Math.round(Math.max(0, 100 - fpmPenalty - clPenalty - wirePenalty));
     const grade = `WIRE ${wire}` as TouchdownReport['grade'];
     return {
       fpm,
       airfieldId: CARRIER_ID,
       onRunway: true,
       centerlineErrorM,
-      zoneErrorM,
       score,
-      carrierWire: wire,
       grade,
     };
   }
@@ -330,9 +349,7 @@ function buildCarrierTouchdownReport(
     airfieldId: CARRIER_ID,
     onRunway: true,
     centerlineErrorM,
-    zoneErrorM,
     score,
-    carrierWire: null,
     grade: bolter ? 'BOLTER' : 'GOOD',
   };
 }
@@ -441,7 +458,7 @@ export function createInitialState(
   const spawn = getAirfieldSpawn(airfield);
   const quaternion = new Quaternion();
   if (spawn.headingRad !== 0) {
-    quaternion.setFromAxisAngle(_up.set(0, 1, 0), -spawn.headingRad);
+    quaternion.setFromAxisAngle(WORLD_UP, -spawn.headingRad);
   }
   const state: FlightState = {
     aircraftId: ac.id,
@@ -523,14 +540,16 @@ export function stepPhysics(
           return;
         }
       }
-      const structureHit = getAirfieldStructureCollision(
+      const structureHit = findWorldObstacleOrTrafficHit(
         prevX,
         prevY,
         prevZ,
-        state.position.x,
-        state.position.y,
-        state.position.z,
-        { padXZ: 0.8, padY: 0.3, gearHeight: aircraft.gearHeight },
+        state,
+        0.8,
+        0.3,
+        aircraft.gearHeight,
+        undefined,
+        false,
       );
       if (structureHit) {
         crashAircraft(state, structureHit.hitY);
@@ -709,8 +728,7 @@ export function stepPhysics(
   if (state.onGround) {
     state.gForce = 1;
   } else {
-    const feltNormal = _force.x * _up.x + (_force.y + weight) * _up.y + _force.z * _up.z;
-    state.gForce = feltNormal / weight;
+    state.gForce = (_force.dot(_up) + weight * _up.y) / weight;
   }
 
   // Rotational torques in local aircraft frame
@@ -872,7 +890,7 @@ export function stepPhysics(
     const stillOnDeck = onDeck && isOnCarrierDeck(state.position.x, state.position.z, carrier);
     const nextTerrainY = onDeck ? CARRIER_DECK_Y : getTerrainHeight(state.position.x, state.position.z);
     const nextMinY = (onDeck ? CARRIER_DECK_Y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
-    const obstacleHit = onDeck
+    const deckObstacleHit = onDeck
       ? getCarrierHitboxCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, carrier, {
           padXZ: 0.6,
           gearHeight: aircraft.gearHeight,
@@ -880,31 +898,25 @@ export function stepPhysics(
           includeDeck: false,
           includeHull: false,
         })
-      : getAirfieldStructureCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, {
-          padXZ: 1.2,
-          padY: 0.3,
-          gearHeight: aircraft.gearHeight,
-        });
+      : null;
+    const worldHit = deckObstacleHit
+      ? null
+      : findWorldObstacleOrTrafficHit(
+          prevX,
+          prevY,
+          prevZ,
+          state,
+          1.2,
+          0.3,
+          aircraft.gearHeight,
+          env?.ambient,
+          !onDeck,
+        );
 
-    const ambientHit =
-      !obstacleHit && env?.ambient?.enabled
-        ? getAmbientTrafficCollision(
-            prevX,
-            prevY,
-            prevZ,
-            state.position.x,
-            state.position.y,
-            state.position.z,
-            env.ambient,
-            aircraft.gearHeight + 1.0,
-          )
-        : null;
-
-    if (obstacleHit) {
-      const reason = 'reason' in obstacleHit ? obstacleHit.reason : 'CRASHED INTO CVN-71';
-      crashAircraft(state, state.position.y, reason);
-    } else if (ambientHit) {
-      crashAircraft(state, ambientHit.hitY, ambientHit.reason);
+    if (deckObstacleHit) {
+      crashAircraft(state, state.position.y, 'CRASHED INTO CVN-71');
+    } else if (worldHit) {
+      crashAircraft(state, state.position.y, worldHit.reason);
     } else if (isUnsafeAttitude(state.quaternion)) {
       crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null);
     } else if ((state.onCarrier && !onDeck) || (onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
@@ -990,50 +1002,36 @@ export function stepPhysics(
       if (shipHit) {
         crashAircraft(state, shipHit.hitY, 'CRASHED INTO CVN-71');
       } else {
-        const structureHit = getAirfieldStructureCollision(
+        const worldHit = findWorldObstacleOrTrafficHit(
           prevX,
           prevY,
           prevZ,
-          state.position.x,
-          state.position.y,
-          state.position.z,
-          { padXZ: 1.35, padY: 0.35, gearHeight: aircraft.gearHeight },
+          state,
+          1.35,
+          0.35,
+          aircraft.gearHeight,
+          env?.ambient,
+          true,
         );
-        if (structureHit) {
-          crashAircraft(state, structureHit.hitY, structureHit.reason);
+        if (worldHit) {
+          crashAircraft(state, worldHit.hitY, worldHit.reason);
         } else {
-          const ambientHit = env?.ambient?.enabled
-            ? getAmbientTrafficCollision(
-                prevX,
-                prevY,
-                prevZ,
-                state.position.x,
-                state.position.y,
-                state.position.z,
-                env.ambient,
-                aircraft.gearHeight + 1.0,
-              )
-            : null;
-          if (ambientHit) {
-            crashAircraft(state, ambientHit.hitY, ambientHit.reason);
-          } else {
-            const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
-            const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+          const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+          const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
-            if (state.position.y <= nextMinY) {
-              const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
-              resolveSurfaceTouchdown(
-                state,
-                aircraft,
-                nextMinY,
-                rollRad,
-                failures,
-                onPavedRunway,
-                nextTerrainY < 0,
-                aircraft.maxSafeDescentMps,
-                failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
-              );
-            }
+          if (state.position.y <= nextMinY) {
+            const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
+            resolveSurfaceTouchdown(
+              state,
+              aircraft,
+              nextMinY,
+              rollRad,
+              failures,
+              onPavedRunway,
+              nextTerrainY < 0,
+              aircraft.maxSafeDescentMps,
+              failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
+            );
           }
         }
       }

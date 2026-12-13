@@ -40,7 +40,6 @@ export interface StuntEvent {
 
 interface StuntTracker {
   score: number;
-  count: number;
   rollAccumRad: number;
   pitchAccumRad: number;
   rollWindowSec: number;
@@ -59,7 +58,6 @@ const TOWER_BUZZ_DIST_M = 95;
 export function createStuntTracker(): StuntTracker {
   return {
     score: 0,
-    count: 0,
     rollAccumRad: 0,
     pitchAccumRad: 0,
     rollWindowSec: 0,
@@ -74,7 +72,6 @@ export function createStuntTracker(): StuntTracker {
 
 export function resetStuntTracker(tracker: StuntTracker): void {
   tracker.score = 0;
-  tracker.count = 0;
   tracker.rollAccumRad = 0;
   tracker.pitchAccumRad = 0;
   tracker.rollWindowSec = 0;
@@ -96,7 +93,6 @@ function emitStunt(
   outEvents?: StuntEvent[],
 ): void {
   tracker.score += points;
-  tracker.count++;
   tracker.cooldowns.set(kind, cooldownSec);
   outEvents?.push({ kind, title, detail, points });
 }
@@ -140,7 +136,7 @@ function stepSpinAccum(
   }
 }
 
-export interface StuntStepExtras {
+interface StuntStepExtras {
   readonly carrier?: CarrierState;
   readonly storm?: StormCellState;
 }

@@ -45,7 +45,14 @@ import {
   wrapCoord,
   wrapDeltaDeg,
 } from './math';
-import { addBox, addMesh, createExtrudedShape, disposeObjectTree } from './meshUtils';
+import {
+  addBox,
+  addMesh,
+  createExtrudedShape,
+  createNavLightMaterials,
+  disposeObjectTree,
+  makeHaloMat,
+} from './meshUtils';
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import { createRefuelVisuals } from './refuelVisuals';
@@ -1102,14 +1109,7 @@ function createAirfieldGroup(
       addMesh(group, papiGeo, mat, px, 0.55, zPos);
       mats.push(mat);
 
-      const hMat = new THREE.SpriteMaterial({
-        map: textures.glowHalo,
-        color: initColor,
-        transparent: true,
-        opacity: 0.75,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
+      const hMat = makeHaloMat(textures.glowHalo, initColor, 0.75);
       const halo = new THREE.Sprite(hMat);
       halo.position.set(px, 0.7, zPos);
       halo.scale.setScalar(5.5);
@@ -1288,8 +1288,8 @@ function mountSidewinders(
   bodyMat: THREE.Material,
   darkMat: THREE.Material,
   accentMat: THREE.Material,
+  geos: ReturnType<typeof createSidewinderGeometries>,
 ): THREE.Group[] {
-  const geos = createSidewinderGeometries();
   return hardpoints.map((hp) => {
     const slot = createSidewinderVisual(bodyMat, darkMat, accentMat, geos);
     slot.position.set(hp.offset[0], hp.offset[1], hp.offset[2]);
@@ -1473,18 +1473,14 @@ function addWingtipNavLights(
   xOffset: number,
   y: number,
   z: number,
+  navMats: ReturnType<typeof createNavLightMaterials>,
 ): void {
   const navGeo = new THREE.SphereGeometry(0.08, 8, 8);
-  const redNavMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  redNavMat.color.setRGB(2.5, 0.25, 0.2);
-  const greenNavMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-  greenNavMat.color.setRGB(0.25, 2.4, 0.6);
-  addMesh(root, navGeo, redNavMat, -xOffset, y, z);
-  addMesh(root, navGeo, greenNavMat, xOffset, y, z);
+  addMesh(root, navGeo, navMats.redNavMat, -xOffset, y, z);
+  addMesh(root, navGeo, navMats.greenNavMat, xOffset, y, z);
 }
 
 interface AircraftTurretVisual {
-  group: THREE.Group;
   yawPivot: THREE.Group;
   pitchPivot: THREE.Group;
   muzzleFlash: THREE.Group;
@@ -1536,7 +1532,7 @@ function createAircraftTurretVisual(
   addMesh(muzzleFlash, flashConeGeo, flashMat, -0.045, 0, -0.1, false, false);
   addMesh(muzzleFlash, flashConeGeo, flashMat, 0.045, 0, -0.1, false, false);
 
-  return { group, yawPivot, pitchPivot, muzzleFlash };
+  return { yawPivot, pitchPivot, muzzleFlash };
 }
 
 function updateAircraftTurretVisual(
@@ -1557,7 +1553,10 @@ function updateAircraftTurretVisual(
   }
 }
 
-function createPropModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
+function createPropModel(
+  textures: ReturnType<typeof createProceduralTextures>,
+  navMats: ReturnType<typeof createNavLightMaterials>,
+): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
 
@@ -1603,10 +1602,8 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   const leftAileron = createHingedBox(root, 2.1, 0.08, 0.3, -3.9, 0.66, 0.42, surfaceMat);
   const rightAileron = createHingedBox(root, 2.1, 0.08, 0.3, 3.9, 0.66, 0.42, surfaceMat);
 
-  addWingtipNavLights(root, 5.2, 0.68, -0.4);
-  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  strobeMat.color.setRGB(3.5, 3.5, 3.5);
-  const tailStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 1.34, 3.15);
+  addWingtipNavLights(root, 5.2, 0.68, -0.4, navMats);
+  const tailStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), navMats.strobeMat, 0, 1.34, 3.15);
 
   addBox(root, 0.1, 1.25, 0.72, accent, 0, 0.68, 2.75, true, true);
   const rudder = new THREE.Group();
@@ -1662,7 +1659,11 @@ function createPropModel(textures: ReturnType<typeof createProceduralTextures>):
   };
 }
 
-function createJetModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
+function createJetModel(
+  textures: ReturnType<typeof createProceduralTextures>,
+  navMats: ReturnType<typeof createNavLightMaterials>,
+  sidewinderGeos: ReturnType<typeof createSidewinderGeometries>,
+): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
   const jetDef = getAircraftDef('jet');
@@ -1775,18 +1776,16 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   const leftAileron = createHingedBox(root, 1.98, 0.08, 0.36, -3.65, 0.02, 1.95, bodyLight);
   const rightAileron = createHingedBox(root, 1.98, 0.08, 0.36, 3.65, 0.02, 1.95, bodyLight);
 
-  addWingtipNavLights(root, 5.08, 0.11, 0.85);
-  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  strobeMat.color.setRGB(3.6, 3.6, 3.6);
+  addWingtipNavLights(root, 5.08, 0.11, 0.85, navMats);
 
   for (const side of [-1, 1] as const) {
     addBox(root, 0.08, 0.12, 1.85, darkMetal, side * 4.98, 0.02, 1.38, true, true);
     addBox(root, 0.08, 0.24, 1.35, bodyMid, side * 3.35, -0.09, 1.0, true, true);
     addBox(root, 0.08, 0.26, 1.55, bodyMid, side * 2.25, -0.1, 0.72, true, true);
   }
-  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 3.28, 4.18);
+  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), navMats.strobeMat, 0, 3.28, 4.18);
 
-  const missileSlots = mountSidewinders(root, jetDef.missileHardpoints, missileMat, darkMetal, accentMat);
+  const missileSlots = mountSidewinders(root, jetDef.missileHardpoints, missileMat, darkMetal, accentMat, sidewinderGeos);
 
   const elevator = new THREE.Group();
   elevator.position.set(0, -0.04, 3.85);
@@ -1986,7 +1985,11 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
   };
 }
 
-function createVtolModel(textures: ReturnType<typeof createProceduralTextures>): AircraftVisual {
+function createVtolModel(
+  textures: ReturnType<typeof createProceduralTextures>,
+  navMats: ReturnType<typeof createNavLightMaterials>,
+  sidewinderGeos: ReturnType<typeof createSidewinderGeometries>,
+): AircraftVisual {
   const root = new THREE.Group();
   const cabinHideable: THREE.Object3D[] = [];
   const vtolDef = getAircraftDef('vtol');
@@ -2086,12 +2089,10 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
   const leftAileron = createHingedBox(root, 1.85, 0.08, 0.36, -3.75, 0.02, 1.96, stealthBody);
   const rightAileron = createHingedBox(root, 1.85, 0.08, 0.36, 3.75, 0.02, 1.96, stealthBody);
 
-  addWingtipNavLights(root, 5.1, 0.06, 1.0);
-  const strobeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  strobeMat.color.setRGB(3.5, 3.5, 3.5);
-  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), strobeMat, 0, 0.56, 2.4);
+  addWingtipNavLights(root, 5.1, 0.06, 1.0, navMats);
+  const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), navMats.strobeMat, 0, 0.56, 2.4);
 
-  const missileSlots = mountSidewinders(root, vtolDef.missileHardpoints, missileMat, darkMetal, accentMat);
+  const missileSlots = mountSidewinders(root, vtolDef.missileHardpoints, missileMat, darkMetal, accentMat, sidewinderGeos);
 
   // Twin canted outward stealth V-tails + stabilators
   const elevator = new THREE.Group();
@@ -2387,7 +2388,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   renderer.setPixelRatio(initCfg.pixelRatio);
   renderer.setSize(viewportW, viewportH);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = initCfg.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -2401,7 +2401,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active)
   interface AdvancedPipeline {
-    renderTarget: THREE.WebGLRenderTarget;
     composer: EffectComposer;
     bloomPass: UnrealBloomPass;
     outputPass: OutputPass;
@@ -2442,7 +2441,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     pmremScene.add(pmremSky);
 
     adv = {
-      renderTarget,
       composer,
       bloomPass,
       outputPass,
@@ -2467,7 +2465,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       adv.envCache[key]?.dispose();
     }
     adv.composer.dispose();
-    adv.renderTarget.dispose();
     adv.bloomPass.dispose();
     adv.outputPass.dispose();
     adv = null;
@@ -2524,19 +2521,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
-  const makeHaloMat = (color: number) =>
-    new THREE.SpriteMaterial({
-      map: textures.glowHalo,
-      color,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
   const haloMaterials = {
-    white: makeHaloMat(0xffe4b5),
-    green: makeHaloMat(0x22c55e),
-    red: makeHaloMat(0xef4444),
+    white: makeHaloMat(textures.glowHalo, 0xffe4b5, 0.16),
+    green: makeHaloMat(textures.glowHalo, 0x22c55e, 0.16),
+    red: makeHaloMat(textures.glowHalo, 0xef4444, 0.16),
   };
 
   const airfieldVisuals: AirfieldVisual[] = [];
@@ -2550,16 +2538,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const clouds = createClouds(textures.cloudPuff);
   scene.add(clouds.group);
 
+  const navMats = createNavLightMaterials(3.5);
+  const sidewinderGeos = createSidewinderGeometries();
   const aircraftModels: Record<AircraftId, AircraftVisual> = {
-    prop: createPropModel(textures),
-    jet: createJetModel(textures),
-    vtol: createVtolModel(textures),
+    prop: createPropModel(textures, navMats),
+    jet: createJetModel(textures, navMats, sidewinderGeos),
+    vtol: createVtolModel(textures, navMats, sidewinderGeos),
   };
   aircraftModels.jet.root.visible = false;
   aircraftModels.vtol.root.visible = false;
   scene.add(aircraftModels.prop.root, aircraftModels.jet.root, aircraftModels.vtol.root);
 
-  const effects = createEffectsManager(scene, textures);
+  const effects = createEffectsManager(scene, textures, sidewinderGeos);
   const ambientVisuals = createAmbientVisuals(scene, textures);
   const carrierVisuals = createCarrierVisuals(scene);
   const refuelVisuals = createRefuelVisuals(scene, textures);
@@ -2780,7 +2770,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   };
 
   let initializedCam = false;
-  let activeTod: TimeOfDay | null = null;
+  let activeTod: TimeOfDay = 'day';
   let activeAircraftId: AircraftId = 'prop';
   let activeCamMode: CameraMode = 'chase';
   let activePointerId: number | null = null;
@@ -2909,7 +2899,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       pipeline.bloomPass.enabled = cfg.bloom;
     }
 
-    applyTimeOfDay(activeTod ?? 'day', true);
+    applyTimeOfDay(activeTod, true);
   }
 
   function releaseActivePointer(): void {
@@ -3010,14 +3000,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         }
         scene.environment = null;
       }
-      applyTimeOfDay(activeTod ?? 'day', true);
+      applyTimeOfDay(activeTod, true);
     },
     opts,
   );
   syncCanvasCursor();
 
   function updatePapiLights(state: FlightState, gearHeight: number): void {
-    const p = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
+    const p = TIME_PRESETS[activeTod];
     const boost = 1 + p.runwayGlowBoost;
     const haloOp = Math.min(0.85, p.haloOpacity + 0.14);
     const updateBar = (
@@ -3106,7 +3096,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         terrain.recenterIfNeeded(focusPos.x, focusPos.z);
         ocean.position.set(focusPos.x, 0, focusPos.z);
       }
-      const todPreset = activeTod ? TIME_PRESETS[activeTod] : TIME_PRESETS.day;
+      const todPreset = TIME_PRESETS[activeTod];
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
       clouds.group.position.y = -(updateOpts?.cloudDropM ?? 0);
@@ -3115,7 +3105,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const flash = storm ? storm.lightningFlash : 0;
       const stormMood = storm?.active ? 1 : clamp(Math.max(storm?.intensityAtPlayer ?? 0, storm?.squallFactor ?? 0), 0, 1);
       const overcastDim = 1 - stormMood * (activeTod === 'day' ? 0.36 : 0.22);
-      const simpleSpecNow = SIMPLE_SKY_COLORS[activeTod ?? 'day'];
+      const simpleSpecNow = SIMPLE_SKY_COLORS[activeTod];
       const simpleHemiBoost = isSimple ? simpleSpecNow.hemiBoost : 0;
       const baseHemi = todPreset.hemiIntensity + simpleHemiBoost;
       const baseSun = isSimple ? todPreset.sunIntensity + simpleSpecNow.sunBoost : todPreset.sunIntensity;
@@ -3503,25 +3493,24 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       // Keep sky dome and stars centered on camera, transitioning into stratosphere sky above 1,900 m
-      const tod = activeTod ?? 'day';
       const spaceFrac = smoothstep(1900, 4200, camera.position.y);
       const dayStarOpacity = spaceFrac * 0.88 * (1 - stormMood * 0.55);
-      nightSky.setMode(tod, lightDirVec, dayStarOpacity);
-      nightSky.step(dt, tod === 'night' || spaceFrac > 0.25);
+      nightSky.setMode(activeTod, lightDirVec, dayStarOpacity);
+      nightSky.step(dt, activeTod === 'night' || spaceFrac > 0.25);
 
       const skyQuant =
         Math.round(spaceFrac * 40) * 100 +
         Math.round(stormMood * 25) +
-        (tod === 'day' ? 0 : tod === 'sunset' ? 10000 : 20000);
+        (activeTod === 'day' ? 0 : activeTod === 'sunset' ? 10000 : 20000);
       if (skyQuant !== lastSkyQuant) {
         lastSkyQuant = skyQuant;
         if (isSimple) {
-          const sSpec = SIMPLE_SKY_COLORS[tod];
+          const sSpec = SIMPLE_SKY_COLORS[activeTod];
           skyZenithCol.setHex(sSpec.zenith);
           skyHorizonCol.setHex(sSpec.horizon);
           skyNadirCol.setHex(sSpec.nadir);
           if (stormMood > 0.01) {
-            const sMix = stormMood * (tod === 'day' ? 0.68 : 0.42);
+            const sMix = stormMood * (activeTod === 'day' ? 0.68 : 0.42);
             skyZenithCol.lerp(stormZenithCol, sMix);
             skyHorizonCol.lerp(stormHorizonCol, sMix);
             skyNadirCol.lerp(stormNadirCol, sMix);

@@ -75,7 +75,7 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
 
 const THERMAL_RADIUS_M = 340;
 const THERMAL_CEILING_M = 820;
-export const JET_STREAM_MIN_M = 1800;
+const JET_STREAM_MIN_M = 1800;
 export const BERMUDA_CENTER = { x: -5200, z: -4800, radiusM: 1100 } as const;
 
 export function sampleMagneticAnomaly(x: number, z: number): number {

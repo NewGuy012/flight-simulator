@@ -18,7 +18,6 @@ export interface FailureEvent {
     | 'fire-extinguished'
     | 'fire-seized'
     | 'belly-landing';
-  readonly failure?: FailureKind;
   readonly message: string;
 }
 
@@ -41,7 +40,7 @@ const BIRD_STRIKE_RADIUS_M = 22;
 const BIRD_STRIKE_RADIUS_SQ = BIRD_STRIKE_RADIUS_M * BIRD_STRIKE_RADIUS_M;
 const BIRD_STRIKE_MIN_SPEED_KT = 55;
 const BIRD_STRIKE_COOLDOWN_SEC = 18;
-const FIRE_CUT_THROTTLE_MAX = 0.15;
+export const FIRE_CUT_THROTTLE_MAX = 0.15;
 
 export function createFailureState(randomEnabled = false): FailureState {
   return {
@@ -124,7 +123,6 @@ export function triggerFailure(
 
   outEvents?.push({
     type: next ? 'triggered' : 'cleared',
-    failure: kind,
     message: next ? FAILURE_TRIGGER_MESSAGES[kind] : `${kind.toUpperCase()} cleared.`,
   });
   return next;
@@ -140,7 +138,6 @@ export function dischargeFireBottle(
   if (!Number.isFinite(throttle) || throttle > FIRE_CUT_THROTTLE_MAX) {
     outEvents?.push({
       type: 'triggered',
-      failure: 'engineFire',
       message: 'FIRE BOTTLE BLOCKED — Cut throttle below 15% (hold Z) before discharging!',
     });
     return 'throttle-high';
@@ -151,7 +148,6 @@ export function dischargeFireBottle(
   fs.fireBurnSec = 0;
   outEvents?.push({
     type: 'fire-extinguished',
-    failure: 'engineFire',
     message: 'Halon Fire Bottle discharged — engine fire extinguished!',
   });
   return 'extinguished';
@@ -180,7 +176,6 @@ export function stepFailures(
       fs.hydraulicsDegraded = true;
       outEvents?.push({
         type: 'fire-seized',
-        failure: 'engineOut',
         message: 'ENGINE SEIZED — Sustained fire destroyed engine & degraded hydraulics!',
       });
     }
@@ -223,7 +218,6 @@ export function stepFailures(
         if (failure === 'engineFire') fs.fireBurnSec = 0;
         outEvents?.push({
           type: 'bird-strike',
-          failure,
           message: isJet
             ? 'MAYDAY! Bird ingestion caused ENGINE FIRE — cut throttle & pull Fire Bottle!'
             : 'MAYDAY! Bird strike caused ENGINE FAILURE — pitch for best glide!',
@@ -240,7 +234,6 @@ export function stepFailures(
     fs.wasBellySliding = true;
     outEvents?.push({
       type: 'belly-landing',
-      failure: 'gearJam',
       message: 'GEAR-UP BELLY LANDING — Fuselage sliding safely down runway!',
     });
   } else if (!state.onGround) {

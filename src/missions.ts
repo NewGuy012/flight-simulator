@@ -46,7 +46,6 @@ type MissionObjectiveDef =
       readonly kind: 'kills';
       readonly targetKind: TargetKind;
       readonly count: number;
-      readonly label: string;
     }
   | {
       readonly kind: 'altitude';
@@ -62,7 +61,6 @@ type MissionObjectiveDef =
   | {
       readonly kind: 'extinguish';
       readonly count: number;
-      readonly label: string;
     }
   | {
       readonly kind: 'clear-fire';
@@ -90,7 +88,7 @@ interface MissionDef {
   readonly badge?: string;
   readonly summary: string;
   readonly timeOfDay: MissionTimeOfDay;
-  readonly windIndex: number; // 0: CALM, 1: 8KT HDW, 2: 15KT XW
+  readonly windIndex: number;
   readonly spawn: MissionSpawn;
   readonly targetAirfieldId: string;
   readonly requireMach?: number;
@@ -281,7 +279,6 @@ export const MISSIONS: readonly MissionDef[] = [
       {
         kind: 'extinguish',
         count: 2,
-        label: 'Extinguish Valley Fires',
       },
       {
         kind: 'land',
@@ -317,7 +314,6 @@ export const MISSIONS: readonly MissionDef[] = [
       {
         kind: 'extinguish',
         count: 3,
-        label: 'Extinguish All 3 Wildfires',
       },
       {
         kind: 'land',
@@ -375,7 +371,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'drone',
         count: 3,
-        label: 'Destroy 3 Aerial Drones',
       },
     ],
   },
@@ -404,7 +399,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'barge',
         count: 3,
-        label: 'Sink 3 Naval Barges',
       },
       {
         kind: 'land',
@@ -489,7 +483,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'drone',
         count: 2,
-        label: 'Destroy 2 Aerial Drones',
       },
     ],
   },
@@ -518,7 +511,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'barge',
         count: 2,
-        label: 'Sink 2 Naval Barges',
       },
       {
         kind: 'land',
@@ -553,13 +545,11 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'radar',
         count: 2,
-        label: 'Destroy 2 Radar Sites',
       },
       {
         kind: 'kills',
         targetKind: 'bandit',
         count: 2,
-        label: 'Shoot Down 2 Aggressor Bandits',
       },
     ],
   },
@@ -588,13 +578,11 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'frigate',
         count: 2,
-        label: 'Sink 2 Patrol Frigates',
       },
       {
         kind: 'kills',
         targetKind: 'carrier',
         count: 1,
-        label: 'Sink Carrier CVN-71',
       },
     ],
   },
@@ -623,7 +611,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'drone',
         count: 2,
-        label: 'Intercept 2 Target Drones',
       },
       {
         kind: 'land',
@@ -684,7 +671,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'drone',
         count: 2,
-        label: 'Shoot Down 2 Target Drones',
       },
       {
         kind: 'land',
@@ -708,7 +694,6 @@ export const MISSIONS: readonly MissionDef[] = [
         kind: 'kills',
         targetKind: 'radar',
         count: 2,
-        label: 'Destroy 2 Coastal Radars',
       },
       {
         kind: 'land',
@@ -775,6 +760,10 @@ export function createMissionRuntime(mission: MissionDef): MissionRuntime {
   };
 }
 
+function getAirfieldById(id: string): AirfieldDef | undefined {
+  return AIRFIELDS.find((a) => a.id === id);
+}
+
 export function spawnMissionFlightState(
   mission: MissionDef,
   carrier?: CarrierState,
@@ -790,11 +779,11 @@ export function spawnMissionFlightState(
   const spawnAf =
     mission.spawn.airfieldId === CARRIER_ID
       ? carrierAf
-      : (AIRFIELDS.find((a) => a.id === mission.spawn.airfieldId) ?? AIRFIELDS[0]);
+      : (getAirfieldById(mission.spawn.airfieldId) ?? AIRFIELDS[0]);
   const targetAirfield =
     mission.targetAirfieldId === CARRIER_ID
       ? carrierAf
-      : (AIRFIELDS.find((a) => a.id === mission.targetAirfieldId) ?? AIRFIELDS[0]);
+      : (getAirfieldById(mission.targetAirfieldId) ?? AIRFIELDS[0]);
   const ac = getAircraftDef(mission.aircraftId);
   const state = createInitialState(spawnAf, ac);
   const initialNozzleDeg =
@@ -1087,7 +1076,7 @@ export function getMissionObjectiveView(
   }
 
   if (step.kind === 'clear-fire') {
-    const af = AIRFIELDS.find((a) => a.id === rt.mission.targetAirfieldId) ?? AIRFIELDS[0];
+    const af = getAirfieldById(rt.mission.targetAirfieldId) ?? AIRFIELDS[0];
     return makeObjective(`FIRE DRILL → ${af.id}`, af.cx, af.elevation + 28, af.cz, state);
   }
 
@@ -1100,7 +1089,7 @@ export function getMissionObjectiveView(
         cand = { label: `TRAP ${CARRIER_ID}`, x: carrier.position.x, y: CARRIER_DECK_Y + 24, z: carrier.position.z };
       }
     } else {
-      const af = AIRFIELDS.find((a) => a.id === afId);
+      const af = getAirfieldById(afId);
       if (af) cand = { label: `LAND ${af.id}`, x: af.cx, y: af.elevation + 28, z: af.cz };
     }
     if (!cand) continue;
@@ -1111,7 +1100,7 @@ export function getMissionObjectiveView(
   if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
     return makeObjective(`TRAP ${CARRIER_ID}`, carrier.position.x, CARRIER_DECK_Y + 24, carrier.position.z, state);
   }
-  const fallbackAf = AIRFIELDS.find((a) => a.id === step.airfieldIds[0]) ?? AIRFIELDS[0];
+  const fallbackAf = getAirfieldById(step.airfieldIds[0]) ?? AIRFIELDS[0];
   return makeObjective(`LAND ${fallbackAf.id}`, fallbackAf.cx, fallbackAf.elevation + 28, fallbackAf.cz, state);
 }
 
@@ -1140,9 +1129,6 @@ export function formatMissionStepText(rt: MissionRuntime): string {
   if (step.kind === 'kills') {
     const noun = TARGET_PLURAL_NOUN[step.targetKind];
     return `${prefix}${noun}: ${rt.stepKills}/${step.count}`;
-  }
-  if (step.kind === 'altitude') {
-    return `${prefix}${step.label}`;
   }
   if (step.kind === 'formation') {
     return `${prefix}${step.label} (${rt.stepFormationSec.toFixed(0)}/${step.durationSec}s)`;

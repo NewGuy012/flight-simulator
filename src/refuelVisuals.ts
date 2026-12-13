@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createExtrudedShape, createNavLightMaterials, disposeObjectTree, setCraftOrientation } from './meshUtils';
+import { createExtrudedShape, createNavLightMaterials, disposeObjectTree, makeHaloMat, setCraftOrientation } from './meshUtils';
 import { TANKER_DROGUE_LOCAL, type RefuelState } from './refuel';
 import type { ProceduralTextures } from './textures';
 
@@ -22,22 +22,8 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const drogueMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   const pdlMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const drogueHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xfbbf24,
-    transparent: true,
-    opacity: 0.65,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const strobeHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xf8fafc,
-    transparent: true,
-    opacity: 0.75,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const drogueHaloMat = makeHaloMat(textures.glowHalo, 0xfbbf24, 0.65);
+  const strobeHaloMat = makeHaloMat(textures.glowHalo, 0xf8fafc, 0.75);
 
   // Heavy tanker fuselage (~36 m long)
   const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.65, 30.0, 14), fuselageMat);
@@ -148,7 +134,7 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
     update(refuel: RefuelState, renderLagSec = 0): void {
       const t = refuel.tanker;
       root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
-      setCraftOrientation(root.quaternion, t.headingRad, t.pitchRad, t.bankRad);
+      setCraftOrientation(root.quaternion, t.headingRad, 0, t.bankRad);
 
       strobeMesh.visible = t.strobeOn;
       strobeHalo.visible = t.strobeOn;

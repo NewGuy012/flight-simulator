@@ -7,7 +7,7 @@ import {
   isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM } from './math';
 import type { FlightState } from './physics';
 import { findRunwayAt, getTerrainHeight } from './terrain';
 
@@ -67,8 +67,6 @@ export interface EjectionState {
 interface EjectionTelemetry {
   readonly aglFeet: number;
   readonly fpm: number;
-  readonly groundspeedKt: number;
-  readonly headingDeg: number;
 }
 
 export function createEjectionState(): EjectionState {
@@ -408,11 +406,8 @@ export function getEjectionTelemetry(
   const surfaceY = onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z));
   const aglMeters = Math.max(0, eject.pilotPos.y - 0.9 - surfaceY);
   const fpm = Math.round(eject.pilotVel.y * MPS_TO_FPM);
-  const groundspeedKt = Math.hypot(eject.pilotVel.x, eject.pilotVel.z) * MPS_TO_KNOTS;
   return {
     aglFeet: aglMeters * M_TO_FEET,
     fpm,
-    groundspeedKt,
-    headingDeg: normalizeDeg(eject.pilotYawRad * RAD2DEG),
   };
 }

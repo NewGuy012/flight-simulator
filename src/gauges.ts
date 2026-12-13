@@ -185,6 +185,65 @@ interface MsfsGaugeController {
   ): void;
 }
 
+function drawScrollingTape(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  x: number,
+  w: number,
+  tapeTop: number,
+  tapeH: number,
+  value: number,
+  major: number,
+  minor: number,
+  pxPerUnit: number,
+  align: 'left' | 'right',
+  clampMinZero: boolean,
+  tickFontPx: number,
+  onClipped: (tapeCy: number) => void,
+): void {
+  const tapeCy = tapeTop + tapeH * 0.5;
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '700 9px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, x + 2, 10);
+
+  ctx.save();
+  roundRectPath(ctx, x, tapeTop, w, tapeH, 4);
+  ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
+  ctx.fill();
+  ctx.clip();
+
+  onClipped(tapeCy);
+
+  const minVal = Math.floor((value - tapeH / (2 * pxPerUnit)) / minor) * minor;
+  const startVal = clampMinZero ? Math.max(0, minVal) : minVal;
+  const maxVal = Math.ceil((value + tapeH / (2 * pxPerUnit)) / minor) * minor;
+  ctx.font = `600 ${tickFontPx}px ui-monospace, monospace`;
+  ctx.textAlign = align;
+  for (let v = startVal; v <= maxVal; v += minor) {
+    const y = tapeCy - (v - value) * pxPerUnit;
+    if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
+    const isMaj = v % major === 0;
+    ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = isMaj ? 1.3 : 1;
+    ctx.beginPath();
+    if (align === 'right') {
+      ctx.moveTo(x + w - (isMaj ? 12 : 7), y);
+      ctx.lineTo(x + w - 4, y);
+    } else {
+      ctx.moveTo(x + 2, y);
+      ctx.lineTo(x + (isMaj ? 11 : 6), y);
+    }
+    ctx.stroke();
+    if (isMaj) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(String(v), align === 'right' ? x + w - 15 : x + 14, y);
+    }
+  }
+  ctx.restore();
+}
+
 export function createMsfsGauges(
   compassCanvas: HTMLCanvasElement,
   leftCanvas: HTMLCanvasElement,
@@ -357,7 +416,7 @@ export function createMsfsGauges(
     const isJet = isJetClass(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
-    // 1. AIRSPEED vertical scrolling tape (left: 6..96)
+    // 1. AIRSPEED vertical scrolling tape
     const spdX = 8;
     const spdW = 84;
     const tapeTop = 20;
@@ -369,48 +428,16 @@ export function createMsfsGauges(
     const gForce = Number.isFinite(state.gForce) ? state.gForce : 1;
     const { major, minor, pxPerKt } = getAirspeedTapeStep(isJet);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('AIRSPEED', spdX + 2, 10);
-
-    ctx.save();
-    roundRectPath(ctx, spdX, tapeTop, spdW, tapeH, 4);
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
-    ctx.fill();
-    ctx.clip();
-
-    // Color-coded speed arc band along right edge of tape
-    const bands = isJet ? JET_SPEED_BANDS : PROP_SPEED_BANDS;
-    for (const b of bands) {
-      const yTop = tapeCy - (b.maxKt - ias) * pxPerKt;
-      const yBot = tapeCy - (b.minKt - ias) * pxPerKt;
-      if (yBot < tapeTop || yTop > tapeTop + tapeH) continue;
-      ctx.fillStyle = b.color;
-      ctx.fillRect(spdX + spdW - 4, yTop, 4, yBot - yTop);
-    }
-
-    const minVisible = Math.max(0, Math.floor((ias - tapeH / (2 * pxPerKt)) / minor) * minor);
-    const maxVisible = Math.ceil((ias + tapeH / (2 * pxPerKt)) / minor) * minor;
-    ctx.font = '600 10.5px ui-monospace, monospace';
-    ctx.textAlign = 'right';
-    for (let k = minVisible; k <= maxVisible; k += minor) {
-      const y = tapeCy - (k - ias) * pxPerKt;
-      if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
-      const isMaj = k % major === 0;
-      ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = isMaj ? 1.3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(spdX + spdW - (isMaj ? 12 : 7), y);
-      ctx.lineTo(spdX + spdW - 4, y);
-      ctx.stroke();
-      if (isMaj) {
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText(String(k), spdX + spdW - 15, y);
+    drawScrollingTape(ctx, 'AIRSPEED', spdX, spdW, tapeTop, tapeH, ias, major, minor, pxPerKt, 'right', true, 10.5, (cy) => {
+      const bands = isJet ? JET_SPEED_BANDS : PROP_SPEED_BANDS;
+      for (const b of bands) {
+        const yTop = cy - (b.maxKt - ias) * pxPerKt;
+        const yBot = cy - (b.minKt - ias) * pxPerKt;
+        if (yBot < tapeTop || yTop > tapeTop + tapeH) continue;
+        ctx.fillStyle = b.color;
+        ctx.fillRect(spdX + spdW - 4, yTop, 4, yBot - yTop);
       }
-    }
-    ctx.restore();
+    });
 
     drawPointerBox(ctx, spdX + 4, tapeCy, 56, 22, 'right', String(Math.round(ias)));
 
@@ -423,7 +450,7 @@ export function createMsfsGauges(
       h - 11,
     );
 
-    // 2. ENGINE circular arc gauge (middle: 102..178)
+    // 2. ENGINE circular arc gauge
     const engCx = 140;
     const engCy = 70;
     const engR = 26;
@@ -484,7 +511,7 @@ export function createMsfsGauges(
     ctx.font = '700 9px ui-monospace, monospace';
     ctx.fillText(fuelOut ? 'NO FUEL' : state.afterburner ? 'AFTERBURNER' : isJet ? 'MIL' : 'THR', engCx, h - 11);
 
-    // 3. AOA slim vertical bar (x: 184..216)
+    // 3. AOA slim vertical bar
     const aoaX = 192;
     const aoaTop = 24;
     const aoaH = 82;
@@ -516,7 +543,7 @@ export function createMsfsGauges(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 4. FUEL vertical bar gauge (x: 224..268)
+    // 4. FUEL vertical bar gauge
     const fuelX = 234;
     const fuelW = 16;
     const fuelFrac = clamp(state.fuel, 0, 1);
@@ -611,7 +638,7 @@ export function createMsfsGauges(
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(trmX - 2, trmY - 2, 14, 4);
 
-    // 3. ALTITUDE vertical scrolling tape (x: 84..186)
+    // 3. ALTITUDE vertical scrolling tape
     const altX = 86;
     const altW = 96;
     const tapeTop = 20;
@@ -621,50 +648,19 @@ export function createMsfsGauges(
     const aglFt = Number.isFinite(state.aglFeet) ? state.aglFeet : 0;
     const { major, minor, pxPerFt } = getAltitudeTapeStep(isJet, altFt);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('ALTITUDE', altX + 2, 10);
-
-    ctx.save();
-    roundRectPath(ctx, altX, tapeTop, altW, tapeH, 4);
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
-    ctx.fill();
-    ctx.clip();
-
-    const minAlt = Math.floor((altFt - tapeH / (2 * pxPerFt)) / minor) * minor;
-    const maxAlt = Math.ceil((altFt + tapeH / (2 * pxPerFt)) / minor) * minor;
-    ctx.font = '600 10px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    for (let a = minAlt; a <= maxAlt; a += minor) {
-      const y = tapeCy - (a - altFt) * pxPerFt;
-      if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
-      const isMaj = a % major === 0;
-      ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = isMaj ? 1.3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(altX + 2, y);
-      ctx.lineTo(altX + (isMaj ? 11 : 6), y);
-      ctx.stroke();
-      if (isMaj) {
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText(String(a), altX + 14, y);
+    drawScrollingTape(ctx, 'ALTITUDE', altX, altW, tapeTop, tapeH, altFt, major, minor, pxPerFt, 'left', false, 10, (cy) => {
+      if (ils.visible && ils.showGlideslope) {
+        const gsY = cy + (ils.gsPx / 38) * (tapeH * 0.42);
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.moveTo(altX + altW - 6, gsY - 4);
+        ctx.lineTo(altX + altW - 2, gsY);
+        ctx.lineTo(altX + altW - 6, gsY + 4);
+        ctx.lineTo(altX + altW - 10, gsY);
+        ctx.closePath();
+        ctx.fill();
       }
-    }
-
-    // Subtle ILS glideslope diamond on altitude tape edge when on approach
-    if (ils.visible && ils.showGlideslope) {
-      const gsY = tapeCy + (ils.gsPx / 38) * (tapeH * 0.42);
-      ctx.fillStyle = '#4ade80';
-      ctx.beginPath();
-      ctx.moveTo(altX + altW - 6, gsY - 4);
-      ctx.lineTo(altX + altW - 2, gsY);
-      ctx.lineTo(altX + altW - 6, gsY + 4);
-      ctx.lineTo(altX + altW - 10, gsY);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
+    });
 
     drawPointerBox(ctx, altX + 28, tapeCy, 66, 22, 'left', String(Math.round(altFt)), '#67e8f9');
 
@@ -674,7 +670,7 @@ export function createMsfsGauges(
     const bestSuffix = bestScore !== null ? ` · B:${bestScore}` : '';
     ctx.fillText(`${Math.round(aglFt)} AGL${bestSuffix}`, altX + 2, h - 11);
 
-    // 4. VS vertical speed gauge (x: 194..244)
+    // 4. VS vertical speed gauge
     const vsX = 196;
     const vsW = 46;
     const vsScaleMax = isJet ? 6000 : 2000;

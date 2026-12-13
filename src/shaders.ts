@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from './math';
+import { makeHaloMat } from './meshUtils';
 
 interface OceanEnvUniforms {
   deepColor: number;
@@ -265,15 +266,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
   const moon = new THREE.Mesh(moonGeo, moonMat);
   moon.frustumCulled = false;
 
-  const moonHaloMat = new THREE.SpriteMaterial({
-    map: glowTexture,
-    color: 0xbae6fd,
-    transparent: true,
-    opacity: 0.35,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    fog: false,
-  });
+  const moonHaloMat = makeHaloMat(glowTexture, 0xbae6fd, 0.35, false);
   const moonHalo = new THREE.Sprite(moonHaloMat);
   moonHalo.scale.setScalar(560);
   moon.add(moonHalo);
@@ -379,7 +372,6 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
 interface MachConeVisual {
   mesh: THREE.Mesh;
   update(mach: number, crashed: boolean, elapsed: number): void;
-  dispose(): void;
 }
 
 export function createMachCone(): MachConeVisual {
@@ -442,10 +434,6 @@ export function createMachCone(): MachConeVisual {
         const s = 0.92 + strength * 0.2;
         mesh.scale.set(s, s, 0.9 + strength * 0.25);
       }
-    },
-    dispose(): void {
-      geo.dispose();
-      mat.dispose();
     },
   };
 }

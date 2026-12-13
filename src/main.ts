@@ -152,6 +152,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'Backspace',
   'PageUp',
   'PageDown',
+  'Tab',
   'F1',
 ]);
 
@@ -636,7 +637,7 @@ function main(): void {
     (e) => {
       if (e.metaKey || e.altKey) return;
       audio.unlock();
-      if (PREVENT_DEFAULT_CODES.has(e.code) || e.code === 'Tab') {
+      if (PREVENT_DEFAULT_CODES.has(e.code)) {
         e.preventDefault();
       }
       keys.add(e.code);
@@ -990,12 +991,12 @@ function main(): void {
           if (mRes.justCompleted && activeMission.completionTimeSec !== null) {
             const mId = activeMission.mission.id;
             const prevBest = missionRecords[mId];
-            if (prevBest === undefined || activeMission.completionTimeSec < prevBest) {
+            const isNewBest = prevBest === undefined || activeMission.completionTimeSec < prevBest;
+            if (isNewBest) {
               missionRecords[mId] = activeMission.completionTimeSec;
               saveMissionRecords(missionRecords);
-              missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
-              saveMissionGhosts(missionGhosts, mId);
-            } else if (!missionGhosts[mId]) {
+            }
+            if (isNewBest || !missionGhosts[mId]) {
               missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
               saveMissionGhosts(missionGhosts, mId);
             }
@@ -1440,7 +1441,6 @@ function main(): void {
         label: wpLabel,
         x: waypointWorldPos.x,
         z: waypointWorldPos.z,
-        bearingDeg: wpBrg,
         distNm: wpDistNm,
       },
     });

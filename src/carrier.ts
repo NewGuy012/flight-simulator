@@ -13,11 +13,7 @@ export const CARRIER_RESPAWN_SEC = 20;
 const CARRIER_ALERT_SEC = 45;
 const CARRIER_INITIAL_PHASE = 1.35;
 
-type CarrierHitPart = 'island' | 'deck' | 'hull';
-
 interface CarrierHitboxCollision {
-  readonly t: number;
-  readonly part: CarrierHitPart;
   readonly hitX: number;
   readonly hitY: number;
   readonly hitZ: number;
@@ -149,8 +145,8 @@ export function provokeCarrier(carrier: CarrierState, durationSec = CARRIER_ALER
   carrier.alertTimer = Math.max(carrier.alertTimer, durationSec);
 }
 
-export function damageCarrier(carrier: CarrierState, amount = 1): { hit: boolean; sunkNow: boolean } {
-  if (carrier.sunk) return { hit: false, sunkNow: false };
+export function damageCarrier(carrier: CarrierState, amount = 1): { sunkNow: boolean } {
+  if (carrier.sunk) return { sunkNow: false };
   const dmg = Number.isFinite(amount) ? Math.max(1, amount) : 1;
   carrier.hp = Math.max(0, carrier.hp - dmg);
   if (carrier.hp <= 0) {
@@ -158,10 +154,10 @@ export function damageCarrier(carrier: CarrierState, amount = 1): { hit: boolean
     carrier.sinkProgress = 0;
     carrier.respawnTimer = CARRIER_RESPAWN_SEC;
     clearCarrierDefenseState(carrier);
-    return { hit: true, sunkNow: true };
+    return { sunkNow: true };
   }
   provokeCarrier(carrier);
-  return { hit: true, sunkNow: false };
+  return { sunkNow: false };
 }
 
 /** Tests world segment (a -> b) against CVN-71 island, deck slab, and hull boxes. */
@@ -196,17 +192,12 @@ export function getCarrierHitboxCollision(
   const bLocal = getCarrierLocalCoords(bx, bz, carrier);
 
   let bestT = Infinity;
-  let bestPart: CarrierHitPart | null = null;
 
-  const consider = (t: number | null, part: CarrierHitPart) => {
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestPart = part;
-    }
+  const consider = (t: number | null) => {
+    if (t !== null && t < bestT) bestT = t;
   };
 
   if (includeIsland) {
-    // Superstructure island & bridge box (local x=19.5, z=-12..+6 along)
     consider(
       segmentIntersectsBox(
         aLocal.along,
@@ -222,7 +213,6 @@ export function getCarrierHitboxCollision(
         14.4 - padXZ,
         24.6 + padXZ,
       ),
-      'island',
     );
     // Mast & rotating radar assembly above island
     consider(
@@ -240,7 +230,6 @@ export function getCarrierHitboxCollision(
         16.3 - padXZ,
         22.7 + padXZ,
       ),
-      'island',
     );
   }
 
@@ -261,7 +250,6 @@ export function getCarrierHitboxCollision(
         -CARRIER_WIDTH / 2 - padXZ,
         CARRIER_WIDTH / 2 + padXZ,
       ),
-      'deck',
     );
   }
 
@@ -282,14 +270,11 @@ export function getCarrierHitboxCollision(
         -17 - padXZ,
         17 + padXZ,
       ),
-      'hull',
     );
   }
 
-  if (bestPart === null) return null;
+  if (!Number.isFinite(bestT)) return null;
   return {
-    t: bestT,
-    part: bestPart,
     hitX: ax + (bx - ax) * bestT,
     hitY: ay + (by - ay) * bestT,
     hitZ: az + (bz - az) * bestT,
@@ -406,7 +391,6 @@ export function computeMeatballOffset(
 export function carrierToAirfieldDef(carrier: CarrierState): MutableAirfieldDef {
   return {
     id: CARRIER_ID,
-    name: 'CVN-71 Carrier',
     cx: carrier.position.x,
     cz: carrier.position.z,
     width: CARRIER_WIDTH,

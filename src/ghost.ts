@@ -22,7 +22,6 @@ interface GhostSample {
   readonly qy: number;
   readonly qz: number;
   readonly qw: number;
-  readonly spdKt: number;
 }
 
 export interface GhostTrack {
@@ -70,7 +69,6 @@ function buildSample(t: number, state: FlightState): GhostSample {
     qy: round3(state.quaternion.y),
     qz: round3(state.quaternion.z),
     qw: round3(state.quaternion.w),
-    spdKt: Math.round(state.airspeedKnots),
   };
 }
 
@@ -194,8 +192,7 @@ function isValidSample(s: unknown, minT: number): s is GhostSample {
     !isFiniteNum(r.x) || Math.abs(r.x) > 1e6 ||
     !isFiniteNum(r.y) || Math.abs(r.y) > 1e6 ||
     !isFiniteNum(r.z) || Math.abs(r.z) > 1e6 ||
-    !isFiniteNum(r.qx) || !isFiniteNum(r.qy) || !isFiniteNum(r.qz) || !isFiniteNum(r.qw) ||
-    !isFiniteNum(r.spdKt) || r.spdKt < 0 || r.spdKt > 5000
+    !isFiniteNum(r.qx) || !isFiniteNum(r.qy) || !isFiniteNum(r.qz) || !isFiniteNum(r.qw)
   ) {
     return false;
   }
@@ -236,7 +233,6 @@ export function parseMissionGhostsJson(raw: string | null): Record<string, Ghost
         validSamples.push({
           t: s.t, x: s.x, y: s.y, z: s.z,
           qx: s.qx, qy: s.qy, qz: s.qz, qw: s.qw,
-          spdKt: s.spdKt,
         });
       }
       if (!allValid || validSamples.length === 0) continue;

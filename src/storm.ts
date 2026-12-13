@@ -13,7 +13,7 @@ export const CYCLONE_OUTER_RADIUS_M = 2800;
 export const CYCLONE_EYEWALL_IN_M = 850;
 export const CYCLONE_EYEWALL_OUT_M = 1850;
 const CYCLONE_CEILING_M = 2400;
-export const SQUALL_START_RADIUS_M = 9000;
+const SQUALL_START_RADIUS_M = 9000;
 export const SQUALL_FULL_RADIUS_M = 12500;
 
 interface ThunderCue {
@@ -38,8 +38,6 @@ export interface StormCellState {
   centerZ: number;
   cycloneX: number;
   cycloneZ: number;
-  velX: number;
-  velZ: number;
   outerRadiusM: number;
   coreRadiusM: number;
   baseAltM: number;
@@ -62,16 +60,11 @@ export interface StormCellState {
 }
 
 function syncStormKinematics(storm: StormCellState): void {
-  const omega = 0.0085;
   const sinP = Math.sin(storm.phase);
-  const cosP = Math.cos(storm.phase);
   const sin2P = Math.sin(2 * storm.phase);
-  const cos2P = Math.cos(2 * storm.phase);
 
   storm.centerX = 450 + 1350 * sinP;
   storm.centerZ = -1350 + 720 * sin2P;
-  storm.velX = 1350 * omega * cosP;
-  storm.velZ = 720 * 2 * omega * cos2P;
 }
 
 export function createStormCellState(active = false, offshoreActive = true): StormCellState {
@@ -83,8 +76,6 @@ export function createStormCellState(active = false, offshoreActive = true): Sto
     centerZ: 0,
     cycloneX: CYCLONE_CENTER_X,
     cycloneZ: CYCLONE_CENTER_Z,
-    velX: 0,
-    velZ: 0,
     outerRadiusM: STORM_OUTER_RADIUS_M,
     coreRadiusM: STORM_CORE_RADIUS_M,
     baseAltM: STORM_BASE_ALT_M,

@@ -35,12 +35,10 @@ const WILDFIRE_SPECS: readonly WildfireSpec[] = [
 ];
 
 interface WildfireZone {
-  readonly id: string;
   readonly label: string;
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  readonly baseRadiusM: number;
   readonly maxRadiusM: number;
   radiusM: number;
   intensity: number;
@@ -63,7 +61,6 @@ export interface FirefightingEvent {
 export interface FirefightingState {
   active: boolean;
   tankLoadFrac: number;
-  tankCapacityKg: number;
   scooping: boolean;
   dropping: boolean;
   dropTimerSec: number;
@@ -79,12 +76,10 @@ export interface FirefightingState {
 function buildFires(fireIds?: readonly string[]): WildfireZone[] {
   const specs = fireIds ? WILDFIRE_SPECS.filter((s) => fireIds.includes(s.id)) : WILDFIRE_SPECS;
   return specs.map((s) => ({
-    id: s.id,
     label: s.label,
     x: s.x,
     y: Math.max(0, getTerrainHeight(s.x, s.z)),
     z: s.z,
-    baseRadiusM: s.baseRadiusM,
     maxRadiusM: s.maxRadiusM,
     radiusM: s.baseRadiusM,
     intensity: 1,
@@ -96,7 +91,6 @@ export function createFirefightingState(active = false): FirefightingState {
   return {
     active,
     tankLoadFrac: 0,
-    tankCapacityKg: WATER_TANK_CAPACITY_KG,
     scooping: false,
     dropping: false,
     dropTimerSec: 0,
@@ -122,7 +116,7 @@ export function resetFirefighting(
   ff.dropping = false;
   ff.dropTimerSec = 0;
   ff.dropEmitAcc = 0;
-  ff.extraMassKg = ff.active ? ff.tankLoadFrac * ff.tankCapacityKg : 0;
+  ff.extraMassKg = ff.active ? ff.tankLoadFrac * WATER_TANK_CAPACITY_KG : 0;
   ff.extraDragN = 0;
   ff.fires = buildFires(opts?.fireIds);
   ff.drops.length = 0;
@@ -289,7 +283,7 @@ export function stepFirefighting(
     }
   }
 
-  ff.extraMassKg = state.aircraftId === 'prop' ? ff.tankLoadFrac * ff.tankCapacityKg : 0;
+  ff.extraMassKg = state.aircraftId === 'prop' ? ff.tankLoadFrac * WATER_TANK_CAPACITY_KG : 0;
 }
 
 export function sampleFireUpdraftMps(ff: FirefightingState | undefined, pos: Vector3): number {

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { DEG2RAD } from './math';
-import { addBox, disposeObjectTree, setCraftOrientation } from './meshUtils';
+import {
+  addBox,
+  buildLandingGearGroup,
+  buildSharedCraftAirframe,
+  createSharedCraftGeometries,
+  disposeObjectTree,
+  makeHaloMat,
+  setCraftOrientation,
+} from './meshUtils';
 import {
   AIRFIELDS,
   heavyRunwayLocalToWorld,
@@ -78,90 +86,11 @@ function addBoxAt(
   return addBox(parent, w, h, d, mat, x, y, z, castShadow, receiveShadow);
 }
 
-function buildStaticParkedCraft(
-  kind: 'ga-prop' | 'airliner' | 'jet',
-  liveryHex: number,
-  accentHex: number,
-  darkMat: THREE.Material,
-  glassMat: THREE.Material,
-): THREE.Group {
-  const g = new THREE.Group();
-  const livMat = new THREE.MeshStandardMaterial({ color: liveryHex, roughness: 0.45, metalness: 0.2 });
-  const accMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.42, metalness: 0.25 });
-
-  if (kind === 'airliner') {
-    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.4, 24, 10), livMat);
-    fuse.rotation.x = Math.PI / 2;
-    fuse.position.y = 2.7;
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.48, 3.4, 10), livMat);
-    nose.rotation.x = -Math.PI / 2;
-    nose.position.set(0, 2.65, -13.7);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.2, 10), livMat);
-    tail.rotation.x = Math.PI / 2;
-    tail.position.set(0, 2.8, 14.1);
-    const visor = addBoxAt(g, 1.65, 0.44, 1.3, glassMat, 0, 3.35, -12.0, false, false);
-    visor.castShadow = false;
-    addBoxAt(g, 30, 0.28, 3.6, livMat, 0, 2.35, 0.5);
-    addBoxAt(g, 9.2, 0.2, 2.0, livMat, 0, 3.3, 11.8);
-    const vTail = addBoxAt(g, 0.28, 5.0, 3.6, accMat, 0, 5.6, 11.2);
-    vTail.rotation.x = 0.24;
-    for (const sx of [-5.2, 5.2] as const) {
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.6, 3.2, 8), accMat);
-      pod.rotation.x = Math.PI / 2;
-      pod.position.set(sx, 1.65, -0.4);
-      g.add(pod);
-    }
-    for (const [gx, gz] of [
-      [0, -10.5],
-      [-3.1, 1.2],
-      [3.1, 1.2],
-    ] as const) {
-      addBoxAt(g, 0.22, 1.3, 0.22, darkMat, gx, 0.65, gz, false, false);
-      addBoxAt(g, 0.35, 0.55, 0.55, darkMat, gx, 0.28, gz, false, false);
-    }
-    g.add(fuse, nose, tail);
-  } else if (kind === 'jet') {
-    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), livMat);
-    fuse.rotation.x = Math.PI / 2;
-    fuse.position.y = 1.55;
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.8, 10), darkMat);
-    nose.rotation.x = -Math.PI / 2;
-    nose.position.set(0, 1.52, -6.7);
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.54, 8, 6), glassMat);
-    canopy.scale.set(0.9, 0.75, 2.5);
-    canopy.position.set(0, 2.08, -2.4);
-    addBoxAt(g, 9.6, 0.14, 2.6, livMat, 0, 1.55, 0.8);
-    addBoxAt(g, 4.8, 0.1, 1.2, livMat, 0, 1.55, 4.4);
-    addBoxAt(g, 0.14, 2.3, 1.8, accMat, 0, 2.85, 4.1);
-    for (const [gx, gz] of [
-      [0, -3.2],
-      [-1.4, 1.1],
-      [1.4, 1.1],
-    ] as const) {
-      addBoxAt(g, 0.12, 0.95, 0.12, darkMat, gx, 0.48, gz, false, false);
-      addBoxAt(g, 0.2, 0.36, 0.36, darkMat, gx, 0.18, gz, false, false);
-    }
-    g.add(fuse, nose, canopy);
-  } else {
-    addBoxAt(g, 1.05, 0.95, 4.4, livMat, 0, 1.35, 0);
-    addBoxAt(g, 0.9, 0.76, 1.5, livMat, 0, 1.31, -2.5);
-    addBoxAt(g, 10.4, 0.16, 1.42, livMat, 0, 2.0, -0.2);
-    addBoxAt(g, 10.44, 0.18, 0.3, accMat, 0, 2.0, -0.65);
-    addBoxAt(g, 3.2, 0.1, 0.65, livMat, 0, 1.5, 3.6);
-    addBoxAt(g, 0.12, 1.35, 1.0, accMat, 0, 2.05, 3.55);
-    addBoxAt(g, 0.92, 0.42, 1.05, glassMat, 0, 1.74, -1.2, false, false);
-    addBoxAt(g, 1.85, 0.12, 0.06, darkMat, 0, 1.33, -3.32, false, false);
-    for (const [gx, gz] of [
-      [0, -2.4],
-      [-1.0, 0.4],
-      [1.0, 0.4],
-    ] as const) {
-      addBoxAt(g, 0.08, 0.85, 0.08, darkMat, gx, 0.45, gz, false, false);
-      addBoxAt(g, 0.16, 0.32, 0.32, darkMat, gx, 0.16, gz, false, false);
-    }
-  }
-  return g;
-}
+const PARKED_GEAR_SPECS: Record<'ga-prop' | 'airliner' | 'jet', readonly [number, number, number, number, number]> = {
+  'ga-prop': [1.35, -2.4, 1.0, 0.4, 0.85],
+  airliner: [2.7, -10.5, 3.1, 1.2, 1.5],
+  jet: [1.55, -3.2, 1.4, 1.1, 0.9],
+};
 
 export function createAirportVisuals(
   scene: THREE.Scene,
@@ -206,24 +135,11 @@ export function createAirportVisuals(
   const lightMetalMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.55, metalness: 0.25 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.18, metalness: 0.5 });
   const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const blueHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.15,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const blueHaloMat = makeHaloMat(textures.glowHalo, 0x38bdf8, 0.15);
   const hangarGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   const floodLampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-  const floodHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xfef3c7,
-    transparent: true,
-    opacity: 0.14,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const floodHaloMat = makeHaloMat(textures.glowHalo, 0xfef3c7, 0.14);
+  const sharedCraftGeos = createSharedCraftGeometries();
   const radarBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   radarBeaconMat.color.setRGB(3.2, 0.35, 0.2);
 
@@ -416,14 +332,16 @@ export function createAirportVisuals(
   addBoxAt(fuelGroup, 36.2, 0.4, 26.2, yellowLineMat, 0, 0.82, 0, false, false);
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48, metalness: 0.25 });
   const tankRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.15 });
+  const tankGeo = new THREE.CylinderGeometry(2.6, 2.6, 18, 14);
+  tankGeo.rotateZ(Math.PI / 2);
+  const bandGeo = new THREE.CylinderGeometry(2.64, 2.64, 2.2, 14);
+  bandGeo.rotateZ(Math.PI / 2);
   for (const tz of [-7, 0, 7] as const) {
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 18, 14), tankMat);
-    tank.rotation.z = Math.PI / 2;
+    const tank = new THREE.Mesh(tankGeo, tankMat);
     tank.position.set(0, 3.6, tz);
     tank.castShadow = true;
     fuelGroup.add(tank);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(2.64, 2.64, 2.2, 14), tankRedMat);
-    band.rotation.z = Math.PI / 2;
+    const band = new THREE.Mesh(bandGeo, tankRedMat);
     band.position.set(0, 3.6, tz);
     fuelGroup.add(band);
     addBoxAt(fuelGroup, 1.2, 1.5, 4.2, darkMetalMat, -5.5, 1.4, tz);
@@ -434,13 +352,14 @@ export function createAirportVisuals(
   const radarGroup = new THREE.Group();
   radarGroup.position.set(VLY_RADAR_POS.cx, VLY_ELEV, VLY_RADAR_POS.cz);
   addBoxAt(radarGroup, 8, 3.2, 8, lightMetalMat, 0, 1.6, 0);
+  const radarLegGeo = new THREE.CylinderGeometry(0.22, 0.32, 16, 6);
   for (const [lx, lz] of [
     [-2.4, -2.4],
     [2.4, -2.4],
     [-2.4, 2.4],
     [2.4, 2.4],
   ] as const) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 16, 6), darkMetalMat);
+    const leg = new THREE.Mesh(radarLegGeo, darkMetalMat);
     leg.position.set(lx * 0.8, 11, lz * 0.8);
     leg.castShadow = true;
     radarGroup.add(leg);
@@ -462,8 +381,9 @@ export function createAirportVisuals(
   root.add(radarGroup);
 
   // 7. Apron Floodlight Masts
+  const floodPoleGeo = new THREE.CylinderGeometry(0.18, 0.28, 18, 6);
   const addFloodMast = (wx: number, wz: number): void => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 18, 6), darkMetalMat);
+    const pole = new THREE.Mesh(floodPoleGeo, darkMetalMat);
     pole.position.set(wx, VLY_ELEV + 9, wz);
     pole.castShadow = true;
     addBoxAt(root, 2.4, 0.6, 0.9, floodLampMat, wx, VLY_ELEV + 18.1, wz, false, false);
@@ -494,8 +414,19 @@ export function createAirportVisuals(
     z: number,
     headingDeg: number,
   ): void => {
-    const craft = buildStaticParkedCraft(kind, liveryHex, accentHex, darkMetalMat, glassMat);
-    craft.position.set(x, y, z);
+    const craft = new THREE.Group();
+    const livMat = new THREE.MeshStandardMaterial({ color: liveryHex, roughness: 0.45, metalness: 0.2 });
+    const accMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.42, metalness: 0.25 });
+    buildSharedCraftAirframe(
+      craft,
+      kind === 'jet' ? 'patrol-jet' : kind,
+      { livery: livMat, accent: accMat, dark: darkMetalMat, glass: glassMat },
+      sharedCraftGeos,
+      true,
+    );
+    const [gearH, noseZ, mainX, mainZ, tireScale] = PARKED_GEAR_SPECS[kind];
+    craft.add(buildLandingGearGroup(sharedCraftGeos, darkMetalMat, gearH, noseZ, mainX, mainZ, tireScale));
+    craft.position.set(x, y + gearH, z);
     setCraftOrientation(craft.quaternion, headingDeg * DEG2RAD, 0, 0);
     parent.add(craft);
   };
@@ -525,13 +456,14 @@ export function createAirportVisuals(
   rdgRoof.castShadow = true;
   rdgGroup.add(rdgRoof);
   addBoxAt(rdgGroup, 6.5, 3.4, 0.35, darkMetalMat, shedX, 1.7, shedZ - 6.05);
+  const drumGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8);
   for (const [dx, dz] of [
     [-2.0, -7.8],
     [-1.0, -7.8],
     [-1.5, -8.8],
     [-0.5, -8.8],
   ] as const) {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8), drumMat);
+    const drum = new THREE.Mesh(drumGeo, drumMat);
     drum.position.set(shedX + dx, 0.525, shedZ + dz);
     drum.castShadow = true;
     rdgGroup.add(drum);
@@ -554,6 +486,7 @@ export function createAirportVisuals(
     dispose(): void {
       scene.remove(root);
       disposeObjectTree(root, new Set([windowMat]));
+      sharedCraftGeos.widebodyWing.dispose();
     },
   };
 }

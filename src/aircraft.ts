@@ -9,7 +9,6 @@ interface WeaponHardpoint {
 
 export interface AircraftDef {
   readonly id: AircraftId;
-  readonly name: string;
   readonly hudLabel: string;
   readonly defaultAirfieldId?: string;
   readonly vtolMaxNozzleDeg: number;
@@ -90,7 +89,6 @@ export interface AircraftDef {
 export const AIRCRAFT: readonly AircraftDef[] = [
   {
     id: 'prop',
-    name: 'Skyhawk 172',
     hudLabel: 'C172 PROP',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,
@@ -168,7 +166,6 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'jet',
-    name: 'Viper F-16',
     hudLabel: 'F-16 JET',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,
@@ -256,7 +253,6 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'vtol',
-    name: 'Lightning F-35B',
     hudLabel: 'F-35B VTOL',
     defaultAirfieldId: 'CVN',
     vtolMaxNozzleDeg: 90,

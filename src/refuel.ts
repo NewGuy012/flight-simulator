@@ -7,7 +7,6 @@ import type { FlightState } from './physics';
 import { findServicePadAt } from './terrain';
 import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapons';
 
-const TANKER_CALLSIGN = 'TEXACO-1';
 export const TANKER_ALT_M = 1450;
 const TANKER_SPEED_MPS = 105;
 const TANKER_CENTER_X = 400;
@@ -37,13 +36,11 @@ export const LOW_FUEL_WARN_FRAC = 0.2;
 export type RefuelMode = 'none' | 'aerial' | 'ground';
 
 interface TankerState {
-  readonly callsign: string;
   readonly position: Vector3;
   readonly velocity: Vector3;
   readonly droguePos: Vector3;
   headingRad: number;
   headingDeg: number;
-  pitchRad: number;
   bankRad: number;
   arcS: number;
   elapsedSec: number;
@@ -70,9 +67,7 @@ export interface RefuelState {
   drogueDistM: number;
   relLateralM: number;
   relVerticalM: number;
-  relAftM: number;
   groundRearmTimerSec: number;
-  groundPadId: string | null;
   lowFuelWarned: boolean;
   emptyFuelWarned: boolean;
   approachNotified: boolean;
@@ -151,10 +146,9 @@ function syncTankerKinematics(tanker: TankerState): void {
   tanker.velocity.set(dirX * TANKER_SPEED_MPS, 0, dirZ * TANKER_SPEED_MPS);
   tanker.headingRad = Math.atan2(dirX, -dirZ);
   tanker.headingDeg = normalizeDeg(tanker.headingRad * RAD2DEG);
-  tanker.pitchRad = 0;
   tanker.bankRad = bankRad;
 
-  setCraftOrientation(_tankerQuat, tanker.headingRad, tanker.pitchRad, tanker.bankRad);
+  setCraftOrientation(_tankerQuat, tanker.headingRad, 0, tanker.bankRad);
 
   tanker.droguePos
     .set(TANKER_DROGUE_LOCAL[0], TANKER_DROGUE_LOCAL[1], TANKER_DROGUE_LOCAL[2])
@@ -168,13 +162,11 @@ function syncTankerKinematics(tanker: TankerState): void {
 
 export function createRefuelState(): RefuelState {
   const tanker: TankerState = {
-    callsign: TANKER_CALLSIGN,
     position: new Vector3(),
     velocity: new Vector3(),
     droguePos: new Vector3(),
     headingRad: 0,
     headingDeg: 0,
-    pitchRad: 0,
     bankRad: 0,
     arcS: 400,
     elapsedSec: 0,
@@ -190,9 +182,7 @@ export function createRefuelState(): RefuelState {
     drogueDistM: Infinity,
     relLateralM: 0,
     relVerticalM: 0,
-    relAftM: 0,
     groundRearmTimerSec: 0,
-    groundPadId: null,
     lowFuelWarned: false,
     emptyFuelWarned: false,
     approachNotified: false,
@@ -209,9 +199,7 @@ export function resetRefuel(refuel: RefuelState): void {
   refuel.drogueDistM = Infinity;
   refuel.relLateralM = 0;
   refuel.relVerticalM = 0;
-  refuel.relAftM = 0;
   refuel.groundRearmTimerSec = 0;
-  refuel.groundPadId = null;
   refuel.lowFuelWarned = false;
   refuel.emptyFuelWarned = false;
   refuel.approachNotified = false;
@@ -260,7 +248,6 @@ export function triggerManualService(
   }
   refuel.mode = 'none';
   refuel.groundRearmTimerSec = 0;
-  refuel.groundPadId = padId;
   refuel.lowFuelWarned = false;
   refuel.emptyFuelWarned = false;
   events?.push({ type: 'ground-service-complete', padId });
@@ -313,7 +300,6 @@ export function stepRefuel(
         events?.push({ type: 'ground-service-start', padId });
       }
       refuel.mode = 'ground';
-      refuel.groundPadId = padId;
       state.fuel = clamp(state.fuel + GROUND_REFUEL_RATE_PER_SEC * dt, 0, 1);
 
       if (needsAmmo) {
@@ -344,7 +330,6 @@ export function stepRefuel(
   }
 
   refuel.groundRearmTimerSec = 0;
-  refuel.groundPadId = null;
   if (refuel.mode === 'ground') {
     refuel.mode = 'none';
   }
@@ -376,7 +361,6 @@ export function stepRefuel(
   const dist = _delta.length();
 
   refuel.drogueDistM = dist;
-  refuel.relAftM = relAft;
   refuel.relLateralM = relLat;
   refuel.relVerticalM = relVert;
 

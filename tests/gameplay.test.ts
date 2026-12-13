@@ -172,7 +172,7 @@ describe('missions', () => {
     fState.onGround = true;
     fState.position.set(VLY.cx, VLY.elevation + 1.35, VLY.cz);
     fState.groundspeedKnots = 5;
-    fState.lastTouchdown = { fpm: 180, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, zoneErrorM: 10, score: 35, grade: 'GREAT' };
+    fState.lastTouchdown = { fpm: 180, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, score: 35, grade: 'GREAT' };
     stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []);
     expect(rtFinal.completed).toBe(false);
     fState.lastTouchdown.score = 88;
@@ -190,7 +190,7 @@ describe('missions', () => {
     fhState.onGround = true;
     fhState.position.set(VLY_HEAVY.cx, VLY_HEAVY.elevation + 1.35, VLY_HEAVY.cz);
     fhState.groundspeedKnots = 4;
-    fhState.lastTouchdown = { fpm: 160, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 1.5, zoneErrorM: 8, score: 90, grade: 'GREAT' };
+    fhState.lastTouchdown = { fpm: 160, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 1.5, score: 90, grade: 'GREAT' };
     expect(stepMission(rtHeavy, fhState, fhState.position.x, fhState.position.y, fhState.position.z, 0.2, []).justCompleted).toBe(true);
 
     // Kills + Mach gate
@@ -238,7 +238,7 @@ describe('missions', () => {
     trapState.onCarrier = true;
     trapState.position.set(carrier.position.x, CARRIER_DECK_Y + 1.55, carrier.position.z);
     trapState.velocity.copy(carrier.velocity);
-    trapState.lastTouchdown = { fpm: 320, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1.5, zoneErrorM: 4, score: 94, carrierWire: 3, grade: 'WIRE 3' };
+    trapState.lastTouchdown = { fpm: 320, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1.5, score: 94, grade: 'WIRE 3' };
     expect(stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.2, [], ambient, carrier).justCompleted).toBe(true);
 
     // New SEAD/Bandit & Carrier Strike missions (non-lethal carrier hit doesn't complete sink step)
@@ -344,8 +344,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(ambient.nearestTraffic?.clockPos).toBe(3);
 
     resetAmbient(ambient);
-    expect(ambient.formationTimeSec).toBe(0);
-    expect(ambient.flocksStartled).toBe(0);
+    expect(ambient.nearestTraffic).toBeNull();
   });
 
   test('aerobatics stunt detector tracks all 7 maneuvers and respects cooldowns', () => {
@@ -542,7 +541,6 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(sawHoldShort).toBe(true);
     expect(skyhawk74.airportPhase).toBe('hold-short');
     expect(sawGoAround).toBe(true);
-    expect(islander5.goAroundCount).toBeGreaterThanOrEqual(1);
     expect(sawTouchdown).toBe(true);
     expect(vehicleOnRunway).toBe(false);
     expect(pacific412.airportPhase === 'taxi-in' || pacific412.airportPhase === 'parked').toBe(true);

@@ -9,11 +9,8 @@ declare module 'three' {
   export const HalfFloatType: number;
 
   export class Vector2 {
-    x: number;
-    y: number;
     constructor(x?: number, y?: number);
     set(x: number, y: number): this;
-    copy(v: Vector2): this;
   }
 
   export class Vector3 {
@@ -70,7 +67,6 @@ declare module 'three' {
     copy(c: Color): this;
     lerp(c: Color, alpha: number): this;
     multiplyScalar(s: number): this;
-    clone(): Color;
   }
 
   export class Matrix4 {}
@@ -78,7 +74,6 @@ declare module 'three' {
   export class Texture {
     wrapS: number;
     wrapT: number;
-    repeat: Vector2;
     colorSpace: string;
     anisotropy: number;
     needsUpdate: boolean;
@@ -96,7 +91,6 @@ declare module 'three' {
       x: number;
       y: number;
       z: number;
-      order?: string;
       set(x: number, y: number, z: number, order?: string): unknown;
     };
     scale: Vector3;
@@ -143,7 +137,6 @@ declare module 'three' {
     translate(x: number, y: number, z: number): this;
     setAttribute(name: string, attribute: BufferAttribute): this;
     setDrawRange(start: number, count: number): void;
-    computeVertexNormals(): void;
     dispose(): void;
   }
 
@@ -187,11 +180,6 @@ declare module 'three' {
 
   export class Material {
     opacity: number;
-    transparent: boolean;
-    toneMapped: boolean;
-    polygonOffset?: boolean;
-    polygonOffsetFactor?: number;
-    polygonOffsetUnits?: number;
     dispose(): void;
   }
 
@@ -206,7 +194,6 @@ declare module 'three' {
       side?: number;
       map?: Texture;
       fog?: boolean;
-      toneMapped?: boolean;
       vertexColors?: boolean;
       wireframe?: boolean;
       polygonOffset?: boolean;
@@ -218,31 +205,17 @@ declare module 'three' {
     color: Color;
     constructor(params?: {
       color?: number;
-      emissive?: number;
-      emissiveIntensity?: number;
       vertexColors?: boolean;
       flatShading?: boolean;
-      transparent?: boolean;
-      opacity?: number;
-      side?: number;
-      polygonOffset?: boolean;
-      polygonOffsetFactor?: number;
-      polygonOffsetUnits?: number;
     });
   }
   export interface ShaderCompileObject {
     vertexShader: string;
     fragmentShader: string;
-    uniforms: Record<string, { value: unknown }>;
   }
 
   export class MeshStandardMaterial extends Material {
-    color: Color;
-    emissive: Color;
     emissiveIntensity: number;
-    roughness: number;
-    metalness: number;
-    envMapIntensity: number;
     onBeforeCompile: (shader: ShaderCompileObject) => void;
     customProgramCacheKey: () => string;
     constructor(params?: {
@@ -256,11 +229,7 @@ declare module 'three' {
       bumpScale?: number;
       roughnessMap?: Texture;
       vertexColors?: boolean;
-      flatShading?: boolean;
-      transparent?: boolean;
-      opacity?: number;
       side?: number;
-      depthWrite?: boolean;
       envMapIntensity?: number;
       polygonOffset?: boolean;
       polygonOffsetFactor?: number;
@@ -269,22 +238,16 @@ declare module 'three' {
   }
 
   export class MeshPhysicalMaterial extends MeshStandardMaterial {
-    clearcoat: number;
-    clearcoatRoughness: number;
     constructor(params?: {
       color?: number;
       emissive?: number;
-      emissiveIntensity?: number;
       roughness?: number;
       metalness?: number;
       clearcoat?: number;
       clearcoatRoughness?: number;
-      ior?: number;
       reflectivity?: number;
       transparent?: boolean;
       opacity?: number;
-      side?: number;
-      envMapIntensity?: number;
     });
   }
 
@@ -296,39 +259,29 @@ declare module 'three' {
       fragmentShader: string;
       transparent?: boolean;
       depthWrite?: boolean;
-      blending?: number;
       side?: number;
-      toneMapped?: boolean;
-      fog?: boolean;
     });
   }
 
   export class PointsMaterial extends Material {
-    color: Color;
-    size: number;
     constructor(params?: {
-      color?: number;
       size?: number;
       sizeAttenuation?: boolean;
       vertexColors?: boolean;
       transparent?: boolean;
       opacity?: number;
       depthWrite?: boolean;
-      blending?: number;
-      map?: Texture;
       fog?: boolean;
       toneMapped?: boolean;
     });
   }
 
   export class Points extends Object3D {
-    material: Material;
     constructor(geometry?: BufferGeometry, material?: Material);
   }
 
   export class SpriteMaterial extends Material {
     color: Color;
-    rotation: number;
     constructor(params?: {
       map?: Texture;
       color?: number;
@@ -337,13 +290,10 @@ declare module 'three' {
       depthWrite?: boolean;
       blending?: number;
       fog?: boolean;
-      rotation?: number;
-      toneMapped?: boolean;
     });
   }
 
   export class Sprite extends Object3D {
-    material: SpriteMaterial;
     constructor(material?: SpriteMaterial);
   }
 
@@ -362,8 +312,6 @@ declare module 'three' {
   }
 
   export class Line extends Object3D {
-    geometry: BufferGeometry;
-    material: Material;
     constructor(geometry?: BufferGeometry, material?: Material);
   }
 
@@ -371,7 +319,6 @@ declare module 'three' {
 
   export class Mesh extends Object3D {
     material: Material;
-    geometry: BufferGeometry;
     constructor(geometry?: BufferGeometry, material?: Material);
   }
 
@@ -391,7 +338,6 @@ declare module 'three' {
   }
 
   export class Scene extends Object3D {
-    background: Color | Texture | null;
     environment: Texture | null;
     environmentIntensity: number;
     fog: FogExp2 | null;
@@ -405,17 +351,14 @@ declare module 'three' {
     near: number;
     far: number;
     constructor(left?: number, right?: number, top?: number, bottom?: number, near?: number, far?: number);
-    updateProjectionMatrix(): void;
   }
 
   export class PerspectiveCamera extends Object3D {
     fov: number;
     aspect: number;
     near: number;
-    far: number;
     up: Vector3;
     constructor(fov?: number, aspect?: number, near?: number, far?: number);
-    lookAt(target: Vector3): void;
     updateProjectionMatrix(): void;
   }
 
@@ -456,31 +399,19 @@ declare module 'three' {
     );
   }
   export class PointLight extends Object3D {
-    color: Color;
     intensity: number;
-    distance: number;
-    decay: number;
     constructor(color?: number, intensity?: number, distance?: number, decay?: number);
   }
 
   export class WebGLRenderTarget {
     texture: Texture;
-    width: number;
-    height: number;
     constructor(width?: number, height?: number, options?: { type?: number; samples?: number });
-    setSize(width: number, height: number): void;
     dispose(): void;
   }
 
   export class PMREMGenerator {
     constructor(renderer: WebGLRenderer);
-    fromScene(
-      scene: Scene,
-      sigma?: number,
-      near?: number,
-      far?: number,
-      options?: { size?: number; position?: Vector3 },
-    ): WebGLRenderTarget;
+    fromScene(scene: Scene, sigma?: number, near?: number, far?: number): WebGLRenderTarget;
     dispose(): void;
   }
 
@@ -492,7 +423,6 @@ declare module 'three' {
     capabilities: { getMaxAnisotropy(): number };
     constructor(params?: { canvas?: HTMLCanvasElement; antialias?: boolean; powerPreference?: string });
     setPixelRatio(value: number): void;
-    getPixelRatio(): number;
     setSize(width: number, height: number): void;
     render(scene: Scene, camera: PerspectiveCamera): void;
     dispose(): void;
@@ -522,7 +452,6 @@ declare module 'three/addons/postprocessing/EffectComposer.js' {
 declare module 'three/addons/postprocessing/RenderPass.js' {
   import type { PerspectiveCamera, Scene } from 'three';
   export class RenderPass {
-    enabled: boolean;
     constructor(scene: Scene, camera: PerspectiveCamera);
   }
 }
@@ -531,18 +460,13 @@ declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
   import type { Vector2 } from 'three';
   export class UnrealBloomPass {
     enabled: boolean;
-    strength: number;
-    radius: number;
-    threshold: number;
     constructor(resolution?: Vector2, strength?: number, radius?: number, threshold?: number);
-    setSize(width: number, height: number): void;
     dispose(): void;
   }
 }
 
 declare module 'three/addons/postprocessing/OutputPass.js' {
   export class OutputPass {
-    enabled: boolean;
     constructor();
     dispose(): void;
   }

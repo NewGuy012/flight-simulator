@@ -72,29 +72,29 @@ describe('F-16 weapons & missile system', () => {
     const jet = airborneJet(0, 4000, 0, -180);
     jet.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 0.7);
     jet.velocity.set(0, 180, -180);
-    const unlimited = createWeaponState('jet', true);
-    disableTargets(unlimited);
+    const w = createWeaponState('jet');
+    disableTargets(w);
     const events: WeaponEvent[] = [];
-    const first = fireMissile(unlimited, jet, events);
+    const first = fireMissile(w, jet, events);
     expect(first?.stationIndex).toBe(0);
-    expect(fireMissile(unlimited, jet, events)).toBeNull();
+    expect(fireMissile(w, jet, events)).toBeNull();
 
     for (let i = 1; i < MAX_ACTIVE_MISSILES + 1; i++) {
-      stepWeapons(unlimited, jet, MISSILE_COOLDOWN_SEC + 0.02);
-      const fired = fireMissile(unlimited, jet, events);
+      if (w.ammoRemaining === 0) rearmWeapons(w, 'jet');
+      stepWeapons(w, jet, MISSILE_COOLDOWN_SEC + 0.02);
+      const fired = fireMissile(w, jet, events);
       if (i < MAX_ACTIVE_MISSILES) {
         expect(fired?.stationIndex).toBe(i % 6);
       } else {
         expect(fired).toBeNull();
       }
     }
-    expect(unlimited.missiles.length).toBe(MAX_ACTIVE_MISSILES);
+    expect(w.missiles.length).toBe(MAX_ACTIVE_MISSILES);
 
-    stepWeapons(unlimited, jet, MISSILE_COOLDOWN_SEC + 0.02);
-    expect(fireMissile(unlimited, jet, events)).not.toBeNull();
+    stepWeapons(w, jet, MISSILE_COOLDOWN_SEC + 0.02);
+    expect(fireMissile(w, jet, events)).not.toBeNull();
 
     const finite = createWeaponState('jet');
-    expect(finite.unlimitedAmmo).toBe(false);
     expect([finite.maxAmmo, finite.maxGunAmmo]).toEqual([6, 180]);
     const vtolWeapons = createWeaponState('vtol');
     expect([vtolWeapons.maxAmmo, vtolWeapons.maxGunAmmo]).toEqual([4, 150]);

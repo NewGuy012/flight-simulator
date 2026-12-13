@@ -3,7 +3,7 @@ import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
-import { getActiveFailureLabels, hasActiveFailure, type FailureState } from './failures';
+import { FIRE_CUT_THROTTLE_MAX, getActiveFailureLabels, hasActiveFailure, type FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack } from './ghost';
@@ -29,6 +29,13 @@ import { getActiveRunwayEnd, getAirfieldAirportId, type AirfieldDef } from './te
 import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
+
+function setToggleBtn(el: HTMLElement, on: boolean, label?: string): void {
+  if (label !== undefined) el.textContent = label;
+  el.classList.toggle('on', on);
+  el.classList.toggle('muted', !on);
+  el.setAttribute('aria-pressed', String(on));
+}
 
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
@@ -179,18 +186,11 @@ function updateAmmoPill(
   el: HTMLElement,
   label: string,
   remaining: number,
-  unlimited: boolean,
   safed: boolean,
   safedText: string,
 ): void {
-  const empty = safed || (!unlimited && remaining <= 0);
-  el.textContent = safed
-    ? safedText
-    : unlimited
-      ? `${label} × ∞`
-      : empty
-        ? `${label} EMPTY`
-        : `${label} × ${remaining}`;
+  const empty = safed || remaining <= 0;
+  el.textContent = safed ? safedText : empty ? `${label} EMPTY` : `${label} × ${remaining}`;
   el.classList.toggle('armed', !empty);
   el.classList.toggle('empty', empty);
 }
@@ -417,20 +417,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
 
       const trafficOn = ambient?.enabled ?? false;
-      trafficBtnEl.textContent = trafficOn ? 'TFC: ON' : 'TFC: OFF';
-      trafficBtnEl.classList.toggle('on', trafficOn);
-      trafficBtnEl.classList.toggle('muted', !trafficOn);
-      trafficBtnEl.setAttribute('aria-pressed', String(trafficOn));
-
-      smokeBtnEl.classList.toggle('on', smokeEnabled);
-      smokeBtnEl.classList.toggle('muted', !smokeEnabled);
-      smokeBtnEl.setAttribute('aria-pressed', String(smokeEnabled));
-
-      const hasGhostTrack = Boolean(ghostMinimap?.track);
-      ghostBtnEl.textContent = hasGhostTrack ? 'GHOST' : 'TRAIL';
-      ghostBtnEl.classList.toggle('on', ghostEnabled);
-      ghostBtnEl.classList.toggle('muted', !ghostEnabled);
-      ghostBtnEl.setAttribute('aria-pressed', String(ghostEnabled));
+      setToggleBtn(trafficBtnEl, trafficOn, trafficOn ? 'TFC: ON' : 'TFC: OFF');
+      setToggleBtn(smokeBtnEl, smokeEnabled);
+      setToggleBtn(ghostBtnEl, ghostEnabled, ghostMinimap?.track ? 'GHOST' : 'TRAIL');
 
       mcamBtnEl.hidden = !isJet;
       mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
@@ -492,7 +481,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         if (failures.fireBottlesRemaining <= 0) {
           fireBottleBtnEl.textContent = 'BOTTLE EMPTY';
           fireBottleBtnEl.className = 'hud-btn compact muted';
-        } else if (state.throttle > 0.15) {
+        } else if (state.throttle > FIRE_CUT_THROTTLE_MAX) {
           fireBottleBtnEl.textContent = 'BOTTLE (CUT THR)';
           fireBottleBtnEl.className = 'hud-btn compact jet';
         } else {
@@ -562,8 +551,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       pipperEl.setAttribute('visibility', isJet && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
       if (weapons && isJet) {
         const weaponsSafed = weapons.friendlyFirePenalty !== null;
-        updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weapons.unlimitedAmmo, weaponsSafed, 'SAFED');
-        updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weapons.unlimitedAmmo, weaponsSafed, 'GUN SAFED');
+        updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
+        updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
 
         const flaresEmpty = weapons.flaresRemaining <= 0;
         const flaresUrgent = !flaresEmpty && weapons.missileWarning;
@@ -724,7 +713,6 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         const rh = Math.max(240, Math.round(window.innerHeight));
         const rCtx = ensureCanvasSize(rainCanvasEl, rw, rh);
         if (rCtx) {
-          rCtx.clearRect(0, 0, rw, rh);
           const count = Math.max(8, Math.round(rainDrops.length * clamp(storm.intensityAtPlayer, 0.2, 1)));
           const dtRain = lastRainMs >= 0 && !isPaused ? clamp((nowMs - lastRainMs) * 0.001, 0, 0.05) : 0;
           lastRainMs = nowMs;
@@ -758,10 +746,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
       gfxEl.classList.toggle('on', quality === 'advanced');
       document.body.classList.toggle('gfx-advanced', quality === 'advanced');
-      sfxEl.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
-      sfxEl.classList.toggle('muted', muted);
-      sfxEl.classList.toggle('on', !muted);
-      sfxEl.setAttribute('aria-pressed', String(!muted));
+      setToggleBtn(sfxEl, !muted, muted ? 'SOUND: OFF' : 'SOUND: ON');
       pauseEl.textContent = isPaused ? 'RESUME' : 'PAUSE';
       pauseEl.classList.toggle('jet', isPaused);
       pauseEl.setAttribute('aria-pressed', String(isPaused));

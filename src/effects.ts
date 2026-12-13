@@ -6,7 +6,7 @@ import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
 import { clamp } from './math';
-import { disposeObjectTree } from './meshUtils';
+import { disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import type { StormEvent } from './storm';
@@ -16,7 +16,6 @@ import {
   MAX_ACTIVE_MISSILES,
   type MissileState,
   type TargetEntity,
-  type TargetKind,
   type TracerRound,
   type WeaponEvent,
   type WeaponSystemState,
@@ -99,12 +98,9 @@ interface ExplosionSlot {
 interface MissileVisualSlot {
   root: THREE.Group;
   plume: THREE.Group;
-  halo: THREE.Sprite;
 }
 
 interface TargetVisualSlot {
-  id: string;
-  kind: Exclude<TargetKind, 'carrier'>;
   root: THREE.Group;
   spinner?: THREE.Object3D;
   smokeAcc: number;
@@ -142,7 +138,7 @@ interface EffectsManager {
   dispose(): void;
 }
 
-export interface SidewinderGeometries {
+interface SidewinderGeometries {
   body: THREE.BufferGeometry;
   nose: THREE.BufferGeometry;
   band: THREE.BufferGeometry;
@@ -174,7 +170,7 @@ export function createSidewinderVisual(
   bodyMat: THREE.Material,
   darkMat: THREE.Material,
   bandMat: THREE.Material,
-  geos: SidewinderGeometries = createSidewinderGeometries(),
+  geos: SidewinderGeometries,
 ): THREE.Group {
   const group = new THREE.Group();
 
@@ -204,7 +200,11 @@ export function createSidewinderVisual(
   return group;
 }
 
-export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTextures): EffectsManager {
+export function createEffectsManager(
+  scene: THREE.Scene,
+  textures: ProceduralTextures,
+  sidewinderGeos: SidewinderGeometries,
+): EffectsManager {
   const root = new THREE.Group();
   scene.add(root);
 
@@ -237,18 +237,10 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   });
   plumeInnerMat.color.setRGB(7.6, 6.5, 4.4);
 
-  const haloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xffaa44,
-    transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const haloMat = makeHaloMat(textures.glowHalo, 0xffaa44, 0.85);
   haloMat.color.setRGB(4.5, 2.4, 0.7);
 
   const samBandMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45, metalness: 0.25 });
-  const sidewinderGeos = createSidewinderGeometries();
 
   function createMissileSlotPool(count: number, bandMat: THREE.Material, scale = 1): MissileVisualSlot[] {
     const slots: MissileVisualSlot[] = [];
@@ -264,7 +256,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       mGroup.add(plume);
       mGroup.visible = false;
       root.add(mGroup);
-      slots.push({ root: mGroup, plume, halo });
+      slots.push({ root: mGroup, plume });
     }
     return slots;
   }
@@ -296,14 +288,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
   flareCoreMesh.count = 0;
   root.add(flareCoreMesh);
 
-  const flareHaloMat = new THREE.SpriteMaterial({
-    map: textures.glowHalo,
-    color: 0xffd166,
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const flareHaloMat = makeHaloMat(textures.glowHalo, 0xffd166, 0.9);
   flareHaloMat.color.setRGB(4.5, 3.2, 1.1);
   const flareHalos: THREE.Sprite[] = [];
   for (let i = 0; i < MAX_ACTIVE_FLARES; i++) {
@@ -659,7 +644,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       group.add(fuse, nose, wing, tipStripeL, tipStripeR, vTail, hTail, beacon, prop);
       root.add(group);
-      return { id: t.id, kind: t.kind, root: group, spinner: prop, smokeAcc: 0 };
+      return { root: group, spinner: prop, smokeAcc: 0 };
     }
 
     if (t.kind === 'bandit') {
@@ -688,7 +673,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       group.add(fuse, nose, wing, canopy, tailL, tailR, burner);
       root.add(group);
-      return { id: t.id, kind: t.kind, root: group, smokeAcc: 0 };
+      return { root: group, smokeAcc: 0 };
     }
 
     if (t.kind === 'frigate') {
@@ -735,7 +720,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       group.add(hull, bow, deck, bridge, mast, radarBar, turret, barrel, wake);
       root.add(group);
-      return { id: t.id, kind: t.kind, root: group, spinner: radarBar, smokeAcc: 0 };
+      return { root: group, spinner: radarBar, smokeAcc: 0 };
     }
 
     if (t.kind === 'radar') {
@@ -760,7 +745,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
       group.add(pad, shelter, tower, dishPivot);
       root.add(group);
-      return { id: t.id, kind: t.kind, root: group, spinner: dishPivot, smokeAcc: 0 };
+      return { root: group, spinner: dishPivot, smokeAcc: 0 };
     }
 
     const hull = new THREE.Mesh(bargeHullGeo, bargeHullMat);
@@ -789,7 +774,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
     group.add(hull, deck, tower);
     root.add(group);
-    return { id: t.id, kind: 'barge', root: group, smokeAcc: 0 };
+    return { root: group, smokeAcc: 0 };
   }
 
   let shakeIntensity = 0;

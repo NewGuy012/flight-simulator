@@ -169,6 +169,7 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
 
   const fwdCiws = buildCiwsMount(CARRIER_CIWS_FWD_LOCAL);
   const aftCiws = buildCiwsMount(CARRIER_CIWS_AFT_LOCAL);
+  const ciwsMounts = [fwdCiws, aftCiws];
 
   const samSponson = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, 5.2), hullMat);
   samSponson.position.set(CARRIER_SAM_LOCAL.lateral, CARRIER_SAM_LOCAL.y - 1.6, -CARRIER_SAM_LOCAL.along);
@@ -201,7 +202,7 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
 
       const firing = carrier.ciwsFiring && !carrier.sunk;
       const flicker = Math.sin(carrier.radarAngle * 38) > 0;
-      for (const mount of [fwdCiws, aftCiws]) {
+      for (const mount of ciwsMounts) {
         mount.turret.rotation.y = firing ? -carrier.ciwsAimYaw : 0;
         mount.gunPivot.rotation.x = firing ? carrier.ciwsAimPitch : 0.15;
         mount.muzzle.visible = firing && flicker;

@@ -24,10 +24,10 @@ import {
   type AirfieldDef,
 } from './terrain';
 
-export type TrafficKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
+type TrafficKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
 type BirdKind = 'gull' | 'hawk';
 
-export type AirportTrafficPhase =
+type AirportTrafficPhase =
   | 'parked'
   | 'taxi-out'
   | 'hold-short'
@@ -41,7 +41,7 @@ export type AirportTrafficPhase =
   | 'rollout'
   | 'taxi-in';
 
-export type GroundVehicleKind = 'fuel-truck' | 'ops-van' | 'baggage-tug';
+type GroundVehicleKind = 'fuel-truck' | 'ops-van' | 'baggage-tug';
 
 const BIRD_SCATTER_RADIUS_M = 175;
 const BIRD_EXPLOSION_SCATTER_RADIUS_M = 450;
@@ -74,7 +74,7 @@ export interface TrafficAircraftBase {
   alive: boolean;
 }
 
-export interface TrafficAircraft extends TrafficAircraftBase {
+interface TrafficAircraft extends TrafficAircraftBase {
   phase: number;
   readonly basePhase: number;
   readonly trackType: 'ellipse' | 'figure8';
@@ -98,14 +98,11 @@ export interface AirportTrafficAircraft extends TrafficAircraftBase {
   patternIdx: number;
   holdShortEntered: boolean;
   approachCleared: boolean;
-  goAroundCount: number;
-  holdReason: string | null;
 }
 
 export interface GroundVehicle {
   readonly id: string;
   readonly kind: GroundVehicleKind;
-  readonly label: string;
   readonly position: Vector3;
   readonly velocity: Vector3;
   headingRad: number;
@@ -119,7 +116,6 @@ export interface GroundVehicle {
 }
 
 export interface BirdEntity {
-  readonly flockId: string;
   readonly index: number;
   readonly kind: BirdKind;
   readonly position: Vector3;
@@ -139,7 +135,6 @@ export interface BirdEntity {
 }
 
 interface BirdFlock {
-  readonly id: string;
   readonly kind: BirdKind;
   readonly center: Vector3;
   readonly baseX: number;
@@ -167,8 +162,6 @@ interface TrafficProximity {
 export type AmbientEvent =
   | {
       readonly type: 'flock-scatter';
-      readonly position: Vector3;
-      readonly kind: BirdKind;
     }
   | {
       readonly type: 'ai-touchdown';
@@ -184,10 +177,9 @@ export type AmbientEvent =
     }
   | {
       readonly type: 'ufo-sighting';
-      readonly position: Vector3;
     };
 
-export interface UfoFlybyState {
+interface UfoFlybyState {
   active: boolean;
   readonly position: Vector3;
   readonly velocity: Vector3;
@@ -203,8 +195,6 @@ export interface AmbientState {
   groundVehicles: GroundVehicle[];
   flocks: BirdFlock[];
   nearestTraffic: TrafficProximity | null;
-  formationTimeSec: number;
-  flocksStartled: number;
   ufo: UfoFlybyState;
 }
 
@@ -363,7 +353,6 @@ interface AirportTrafficSpec {
 }
 
 const PATTERN_36_WAYPOINTS: readonly (readonly [number, number])[] = [
-  [0, -1050],
   [-750, -1050],
   [-750, 300],
   [-750, 1650],
@@ -371,7 +360,6 @@ const PATTERN_36_WAYPOINTS: readonly (readonly [number, number])[] = [
 ];
 
 const PATTERN_06_WAYPOINTS: readonly (readonly [number, number])[] = [
-  heavyRunwayLocalToWorld(1550, 0),
   heavyRunwayLocalToWorld(1550, -1050),
   heavyRunwayLocalToWorld(-600, -1050),
   heavyRunwayLocalToWorld(-2750, -1050),
@@ -562,14 +550,13 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     initialHeadingDeg: 90,
     initialSpeed: 54,
     initialRouteIndex: 0,
-    initialPatternIdx: 4,
+    initialPatternIdx: 3,
   },
 ];
 
 interface GroundVehicleSpec {
   readonly id: string;
   readonly kind: GroundVehicleKind;
-  readonly label: string;
   readonly maxSpeedMps: number;
   readonly hitRadius: number;
   readonly route: readonly (readonly [number, number])[];
@@ -580,7 +567,6 @@ const GROUND_VEHICLE_SPECS: readonly GroundVehicleSpec[] = [
   {
     id: 'gnd-fuel-truck',
     kind: 'fuel-truck',
-    label: 'Fuel Truck',
     maxSpeedMps: 7.2,
     hitRadius: 3.4,
     route: [
@@ -596,7 +582,6 @@ const GROUND_VEHICLE_SPECS: readonly GroundVehicleSpec[] = [
   {
     id: 'gnd-baggage-tug',
     kind: 'baggage-tug',
-    label: 'Baggage Tug',
     maxSpeedMps: 6.4,
     hitRadius: 3.0,
     route: [
@@ -610,7 +595,6 @@ const GROUND_VEHICLE_SPECS: readonly GroundVehicleSpec[] = [
   {
     id: 'gnd-ops-van',
     kind: 'ops-van',
-    label: 'Ops Follow-Me Van',
     maxSpeedMps: 8.4,
     hitRadius: 3.0,
     route: [
@@ -764,6 +748,26 @@ function evalTrafficTrack(
 const _tmpAcc = new Vector3();
 const _tmpBirdPrev = new Vector3();
 
+function syncBeaconAndStrobe(
+  target: { strobeOn: boolean; beaconPulse: number },
+  elapsedSec: number,
+  strobePhase: number,
+  beaconPhase: number,
+): void {
+  const strobeCycle = (elapsedSec + strobePhase) % 1.4;
+  target.strobeOn = strobeCycle < 0.07 || (strobeCycle > 0.16 && strobeCycle < 0.23);
+  target.beaconPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.4 + beaconPhase);
+}
+
+function stepTurnToward(currentHdg: number, targetHdg: number, maxStepRad: number): number {
+  return wrapAngleRad(currentHdg + clamp(wrapAngleRad(targetHdg - currentHdg), -maxStepRad, maxStepRad));
+}
+
+function advanceHorizontalPos(pos: Vector3, headingRad: number, dist: number): void {
+  pos.x += Math.sin(headingRad) * dist;
+  pos.z -= Math.cos(headingRad) * dist;
+}
+
 function syncTrafficKinematics(t: TrafficAircraft, elapsedSec: number): void {
   evalTrafficTrack(t, t.phase, t.position, t.velocity, _tmpAcc);
   const floorAlt = Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 85;
@@ -780,13 +784,15 @@ function syncTrafficKinematics(t: TrafficAircraft, elapsedSec: number): void {
   const latAccel = horizSq > 1 ? (t.velocity.x * _tmpAcc.z - t.velocity.z * _tmpAcc.x) / horizSpeed : 0;
   t.bankRad = clamp(Math.atan(latAccel / GRAVITY), -0.68, 0.68);
 
-  const strobeCycle = (elapsedSec + t.basePhase * 0.21) % 1.4;
-  t.strobeOn = strobeCycle < 0.07 || (strobeCycle > 0.16 && strobeCycle < 0.23);
-  t.beaconPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.4 + t.basePhase);
+  syncBeaconAndStrobe(t, elapsedSec, t.basePhase * 0.21, t.basePhase);
 }
 
 function getRunwayById(id: 'VLY' | 'VLY-H'): AirfieldDef {
   return id === 'VLY-H' ? AIRFIELDS[2] : AIRFIELDS[0];
+}
+
+function isActiveRunwayPhase(phase: AirportTrafficPhase | null): boolean {
+  return phase === 'lineup' || phase === 'takeoff-roll' || phase === 'flare' || phase === 'rollout';
 }
 
 function isAirportGroundPhase(phase: AirportTrafficPhase): boolean {
@@ -846,13 +852,7 @@ function isRunwayOrIntersectionBusy(
     if (isCraftOccupantOnRunway(x, y, z, speedMps, ownRw, approachLookM)) {
       return true;
     }
-    if (
-      assignedRwy === runwayId &&
-      (activePhase === 'lineup' ||
-        activePhase === 'takeoff-roll' ||
-        activePhase === 'flare' ||
-        activePhase === 'rollout')
-    ) {
+    if (assignedRwy === runwayId && isActiveRunwayPhase(activePhase)) {
       return true;
     }
     const onOtherRw = isCraftOccupantOnRunway(x, y, z, speedMps, otherRw, 800);
@@ -864,7 +864,7 @@ function isRunwayOrIntersectionBusy(
       return true;
     }
     // Moving or actively landing/taking off on the intersecting runway creates a crossing conflict
-    if (onOtherRw && (speedMps > 5 || activePhase === 'lineup' || activePhase === 'takeoff-roll' || activePhase === 'flare' || activePhase === 'rollout')) {
+    if (onOtherRw && (speedMps > 5 || isActiveRunwayPhase(activePhase))) {
       return true;
     }
     return false;
@@ -900,7 +900,7 @@ function isCrossing36Busy(
   }
   for (const t of airportTraffic) {
     if (!t.alive || t.id === excludeId || t.airportPhase === 'parked') continue;
-    if (t.runwayId === 'VLY' && (t.airportPhase === 'lineup' || t.airportPhase === 'takeoff-roll' || t.airportPhase === 'flare' || t.airportPhase === 'rollout')) {
+    if (t.runwayId === 'VLY' && isActiveRunwayPhase(t.airportPhase)) {
       return true;
     }
     if (isCraftOccupantOnRunway(t.position.x, t.position.y, t.position.z, t.speedMps, vly, 750)) {
@@ -973,8 +973,6 @@ function initAirportAircraft(t: AirportTrafficAircraft, spec: AirportTrafficSpec
   t.patternIdx = spec.initialPatternIdx;
   t.holdShortEntered = false;
   t.approachCleared = false;
-  t.goAroundCount = 0;
-  t.holdReason = null;
   t.bulletHits = 0;
   t.alive = true;
   t.strobeOn = false;
@@ -997,9 +995,7 @@ function stepAirportAircraft(
   const rwyNum = getRunwayNumber(rw.headingDeg);
   const groundY = AIRPORT_ELEV + spec.gearHeight;
 
-  const strobeCycle = (ambient.elapsedSec + t.specIndex * 0.31) % 1.4;
-  t.strobeOn = strobeCycle < 0.07 || (strobeCycle > 0.16 && strobeCycle < 0.23);
-  t.beaconPulse = 0.5 + 0.5 * Math.sin(ambient.elapsedSec * 4.4 + t.specIndex * 1.3);
+  syncBeaconAndStrobe(t, ambient.elapsedSec, t.specIndex * 0.31, t.specIndex * 1.3);
   if (t.kind === 'ga-prop' || t.kind === 'twin-prop') {
     const propRate = t.airportPhase === 'parked' ? 8 : t.speedMps < 15 ? 20 : 38;
     t.propAngle += propRate * dt;
@@ -1021,7 +1017,6 @@ function stepAirportAircraft(
       t.phaseTimerSec = 0;
       t.routeIndex = 0;
       t.holdShortEntered = false;
-      t.holdReason = null;
     }
     return;
   }
@@ -1033,9 +1028,7 @@ function stepAirportAircraft(
     const dz = wp[1] - t.position.z;
     const dist = Math.hypot(dx, dz);
     const desiredHdg = dist > 0.5 ? Math.atan2(dx, -dz) : t.headingRad;
-    const turnErr = wrapAngleRad(desiredHdg - t.headingRad);
-    const turnRate = clamp(turnErr / Math.max(dt, 0.05), -1.4, 1.4);
-    t.headingRad = wrapAngleRad(t.headingRad + turnRate * dt);
+    t.headingRad = stepTurnToward(t.headingRad, desiredHdg, 1.4 * dt);
     t.pitchRad = 0;
     t.bankRad = 0;
     t.gearDeploy = 1;
@@ -1060,21 +1053,15 @@ function stepAirportAircraft(
       if (Math.abs(local36.lateral) >= 30 && Math.abs(local36.lateral) <= 52 && Math.abs(local36.along) <= 220 && movingToward36) {
         if (isCrossing36Busy(t.id, player, ambient.airportTraffic)) {
           mustHold = true;
-          t.holdReason = 'RWY 36/18 CROSSING';
         }
       }
     }
 
-    if (!mustHold) {
-      t.holdReason = null;
-      t.speedMps = moveToward(t.speedMps, spec.taxiSpeed, 6.0 * dt);
-    } else {
-      t.speedMps = moveToward(t.speedMps, 0, 10.0 * dt);
-    }
+    t.speedMps = mustHold
+      ? moveToward(t.speedMps, 0, 10.0 * dt)
+      : moveToward(t.speedMps, spec.taxiSpeed, 6.0 * dt);
 
-    const step = Math.min(dist, t.speedMps * dt);
-    t.position.x += Math.sin(t.headingRad) * step;
-    t.position.z -= Math.cos(t.headingRad) * step;
+    advanceHorizontalPos(t.position, t.headingRad, Math.min(dist, t.speedMps * dt));
     t.position.y = groundY;
     syncAirportVelocity(t);
 
@@ -1082,13 +1069,8 @@ function stepAirportAircraft(
     if (dist <= arrivalDist) {
       if (t.routeIndex < route.length - 1) {
         t.routeIndex++;
-      } else if (t.airportPhase === 'taxi-out') {
-        t.airportPhase = 'hold-short';
-        t.phaseTimerSec = 0;
-        t.speedMps = 0;
-        t.velocity.set(0, 0, 0);
       } else {
-        t.airportPhase = 'parked';
+        t.airportPhase = t.airportPhase === 'taxi-out' ? 'hold-short' : 'parked';
         t.phaseTimerSec = 0;
         t.speedMps = 0;
         t.velocity.set(0, 0, 0);
@@ -1108,7 +1090,6 @@ function stepAirportAircraft(
 
     const busy = isRunwayOrIntersectionBusy(spec.runwayId, t.id, player, ambient.airportTraffic, false);
     if (busy) {
-      t.holdReason = `RWY ${rwyNum} TRAFFIC`;
       if (!t.holdShortEntered) {
         t.holdShortEntered = true;
         outEvents?.push({
@@ -1118,7 +1099,6 @@ function stepAirportAircraft(
         });
       }
     } else {
-      t.holdReason = null;
       t.airportPhase = 'lineup';
       t.phaseTimerSec = 0;
       t.landingLightsOn = true;
@@ -1143,13 +1123,9 @@ function stepAirportAircraft(
       // Turn smoothly onto runway heading and converge onto centerline instead of orbiting lineupPoint.
       targetHdg = wrapAngleRad(rwyHeading - clamp(local.lateral * 0.14, -0.9, 0.9));
     }
-    const turnErr = wrapAngleRad(targetHdg - t.headingRad);
-    const maxTurnStep = 1.25 * dt;
-    t.headingRad = wrapAngleRad(t.headingRad + clamp(turnErr, -maxTurnStep, maxTurnStep));
+    t.headingRad = stepTurnToward(t.headingRad, targetHdg, 1.25 * dt);
     t.speedMps = moveToward(t.speedMps, 7.5, 5.5 * dt);
-    const step = t.speedMps * dt;
-    t.position.x += Math.sin(t.headingRad) * step;
-    t.position.z -= Math.cos(t.headingRad) * step;
+    advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
     t.position.y = groundY;
     t.gearDeploy = 1;
     t.landingLightsOn = true;
@@ -1174,8 +1150,7 @@ function stepAirportAircraft(
     t.speedMps = moveToward(t.speedMps, spec.takeoffSpeed + 5, spec.accelMps2 * dt);
     const rotFrac = clamp((t.speedMps - spec.takeoffSpeed * 0.78) / (spec.takeoffSpeed * 0.22), 0, 1);
     t.pitchRad = rotFrac * 0.14;
-    t.position.x += Math.sin(rwyHeading) * t.speedMps * dt;
-    t.position.z -= Math.cos(rwyHeading) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, rwyHeading, t.speedMps * dt);
     t.position.y = groundY;
     syncAirportVelocity(t);
 
@@ -1195,8 +1170,7 @@ function stepAirportAircraft(
     t.gearDeploy = moveToward(t.gearDeploy, 0, 0.45 * dt);
     t.landingLightsOn = t.position.y < AIRPORT_ELEV + 250;
 
-    t.position.x += Math.sin(rwyHeading) * t.speedMps * dt;
-    t.position.z -= Math.cos(rwyHeading) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, rwyHeading, t.speedMps * dt);
     t.position.y += spec.climbRateMps * dt;
     syncAirportVelocity(t, spec.climbRateMps);
 
@@ -1204,7 +1178,7 @@ function stepAirportAircraft(
     if (local.along >= rw.length * 0.5 + 420 && t.position.y >= AIRPORT_ELEV + 135) {
       t.airportPhase = 'pattern';
       t.phaseTimerSec = 0;
-      t.patternIdx = 1;
+      t.patternIdx = 0;
     }
     return;
   }
@@ -1231,8 +1205,7 @@ function stepAirportAircraft(
     );
     const altErr = targetAlt - t.position.y;
     const climbRate = clamp(altErr * 0.45, -8.5, spec.climbRateMps);
-    t.position.x += Math.sin(t.headingRad) * t.speedMps * dt;
-    t.position.z -= Math.cos(t.headingRad) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
     t.position.y = Math.max(groundFloor - 20, t.position.y + climbRate * dt);
     t.pitchRad = clamp(Math.atan2(climbRate, Math.max(10, t.speedMps)), -0.2, 0.2);
 
@@ -1254,16 +1227,14 @@ function stepAirportAircraft(
 
   if (t.airportPhase === 'go-around') {
     const rwyHeading = rw.headingDeg * DEG2RAD;
-    const turnErr = wrapAngleRad(rwyHeading - t.headingRad);
-    t.headingRad = wrapAngleRad(t.headingRad + clamp(turnErr, -spec.maxTurnRate * dt, spec.maxTurnRate * dt));
+    t.headingRad = stepTurnToward(t.headingRad, rwyHeading, spec.maxTurnRate * dt);
     t.bankRad = moveToward(t.bankRad, 0, 1.2 * dt);
     t.speedMps = moveToward(t.speedMps, spec.climbSpeed, spec.accelMps2 * 0.85 * dt);
     t.pitchRad = moveToward(t.pitchRad, 0.16, 0.35 * dt);
     t.gearDeploy = moveToward(t.gearDeploy, 0, 0.55 * dt);
     t.landingLightsOn = t.position.y < AIRPORT_ELEV + 250;
 
-    t.position.x += Math.sin(t.headingRad) * t.speedMps * dt;
-    t.position.z -= Math.cos(t.headingRad) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
     t.position.y += spec.climbRateMps * dt;
     syncAirportVelocity(t, spec.climbRateMps);
 
@@ -1271,7 +1242,7 @@ function stepAirportAircraft(
     if (t.phaseTimerSec >= 7 && t.position.y >= AIRPORT_ELEV + 155 && local.along >= rw.length * 0.5 + 250) {
       t.airportPhase = 'pattern';
       t.phaseTimerSec = 0;
-      t.patternIdx = 1;
+      t.patternIdx = 0;
     }
     return;
   }
@@ -1286,7 +1257,6 @@ function stepAirportAircraft(
       if (isRunwayOrIntersectionBusy(spec.runwayId, t.id, player, ambient.airportTraffic, true)) {
         t.airportPhase = 'go-around';
         t.phaseTimerSec = 0;
-        t.goAroundCount++;
         outEvents?.push({
           type: 'atc-chatter',
           sender: 'VLY TWR',
@@ -1321,8 +1291,7 @@ function stepAirportAircraft(
 
     const targetY = groundY + Math.max(0, distToAim) * Math.tan(3 * DEG2RAD);
     const sinkRate = clamp((targetY - t.position.y) * 1.4, -7.5, 2.5);
-    t.position.x += Math.sin(t.headingRad) * t.speedMps * dt;
-    t.position.z -= Math.cos(t.headingRad) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
     t.position.y = Math.max(groundY, t.position.y + sinkRate * dt);
     t.pitchRad = clamp(Math.atan2(sinkRate, Math.max(10, t.speedMps)), -0.12, 0.08);
     syncAirportVelocity(t, sinkRate);
@@ -1336,7 +1305,7 @@ function stepAirportAircraft(
 
   if (t.airportPhase === 'flare') {
     const rwyH = rw.headingDeg * DEG2RAD;
-    t.headingRad = wrapAngleRad(t.headingRad + clamp(wrapAngleRad(rwyH - t.headingRad), -0.8 * dt, 0.8 * dt));
+    t.headingRad = stepTurnToward(t.headingRad, rwyH, 0.8 * dt);
     t.bankRad = moveToward(t.bankRad, 0, 1.5 * dt);
     t.pitchRad = moveToward(t.pitchRad, 0.055, 0.25 * dt);
     t.speedMps = moveToward(t.speedMps, spec.approachSpeed * 0.86, 4.0 * dt);
@@ -1344,8 +1313,7 @@ function stepAirportAircraft(
     t.landingLightsOn = true;
 
     const descentRate = -1.6;
-    t.position.x += Math.sin(t.headingRad) * t.speedMps * dt;
-    t.position.z -= Math.cos(t.headingRad) * t.speedMps * dt;
+    advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
     t.position.y = Math.max(groundY, t.position.y + descentRate * dt);
     syncAirportVelocity(t, descentRate);
 
@@ -1384,8 +1352,7 @@ function stepAirportAircraft(
   t.gearDeploy = 1;
   t.landingLightsOn = true;
   t.speedMps = moveToward(t.speedMps, rolloutTargetSpd, rolloutDecel * dt);
-  t.position.x += Math.sin(rwyH) * t.speedMps * dt;
-  t.position.z -= Math.cos(rwyH) * t.speedMps * dt;
+  advanceHorizontalPos(t.position, rwyH, t.speedMps * dt);
   t.position.y = groundY;
   syncAirportVelocity(t);
 
@@ -1427,8 +1394,7 @@ function stepGroundVehicle(
   const dz = wp[1] - v.position.z;
   const dist = Math.hypot(dx, dz);
   const targetHdg = dist > 0.2 ? Math.atan2(dx, -dz) : v.headingRad;
-  const turnErr = wrapAngleRad(targetHdg - v.headingRad);
-  v.headingRad = wrapAngleRad(v.headingRad + clamp(turnErr, -2.4 * dt, 2.4 * dt));
+  v.headingRad = stepTurnToward(v.headingRad, targetHdg, 2.4 * dt);
 
   v.yielding = hasForwardGroundConflict(
     v.position.x,
@@ -1444,9 +1410,7 @@ function stepGroundVehicle(
   const desiredSpeed = v.yielding ? 0 : v.maxSpeedMps;
   v.speedMps = moveToward(v.speedMps, desiredSpeed, (v.yielding ? 14 : 6) * dt);
 
-  const step = Math.min(dist, v.speedMps * dt);
-  v.position.x += Math.sin(v.headingRad) * step;
-  v.position.z -= Math.cos(v.headingRad) * step;
+  advanceHorizontalPos(v.position, v.headingRad, Math.min(dist, v.speedMps * dt));
   v.position.y = AIRPORT_ELEV;
   v.velocity.set(
     Math.sin(v.headingRad) * v.speedMps,
@@ -1596,8 +1560,6 @@ export function createAmbientState(): AmbientState {
       patternIdx: spec.initialPatternIdx,
       holdShortEntered: false,
       approachCleared: false,
-      goAroundCount: 0,
-      holdReason: null,
     };
     initAirportAircraft(apt, spec);
     return apt;
@@ -1607,7 +1569,6 @@ export function createAmbientState(): AmbientState {
     const gv: GroundVehicle = {
       id: spec.id,
       kind: spec.kind,
-      label: spec.label,
       position: new Vector3(),
       velocity: new Vector3(),
       headingRad: 0,
@@ -1623,7 +1584,7 @@ export function createAmbientState(): AmbientState {
     return gv;
   });
 
-  const flocks: BirdFlock[] = FLOCK_SPECS.map(({ count, ...rest }) => {
+  const flocks: BirdFlock[] = FLOCK_SPECS.map(({ count, id: _flockId, ...rest }) => {
     const flock: BirdFlock = {
       ...rest,
       center: new Vector3(),
@@ -1637,7 +1598,6 @@ export function createAmbientState(): AmbientState {
     syncFlockCenter(flock);
     for (let i = 0; i < count; i++) {
       const bird: BirdEntity = {
-        flockId: rest.id,
         index: i,
         kind: rest.kind,
         position: new Vector3(),
@@ -1669,8 +1629,6 @@ export function createAmbientState(): AmbientState {
     groundVehicles,
     flocks,
     nearestTraffic: null,
-    formationTimeSec: 0,
-    flocksStartled: 0,
     ufo: {
       active: false,
       position: new Vector3(),
@@ -1684,8 +1642,6 @@ export function createAmbientState(): AmbientState {
 export function resetAmbient(ambient: AmbientState): void {
   ambient.elapsedSec = 0;
   ambient.nearestTraffic = null;
-  ambient.formationTimeSec = 0;
-  ambient.flocksStartled = 0;
   ambient.ufo.active = false;
   ambient.ufo.timerSec = 0;
   ambient.ufo.cooldownSec = 0;
@@ -1844,10 +1800,6 @@ export function stepAmbient(
     );
     const isFormation = isInFormationWith(state, bestTraffic);
 
-    if (isFormation && safeDt > 0) {
-      ambient.formationTimeSec += safeDt;
-    }
-
     ambient.nearestTraffic = {
       aircraft: bestTraffic,
       distanceM,
@@ -1876,12 +1828,7 @@ export function stepAmbient(
       flock.scatterDurationSec = 2.6;
       flock.scatterCooldown = 6.0;
       flock.scatterOrigin.copy(blastNear && shockwavePos ? shockwavePos : state.position);
-      ambient.flocksStartled++;
-      outEvents?.push({
-        type: 'flock-scatter',
-        position: flock.center.clone(),
-        kind: flock.kind,
-      });
+      outEvents?.push({ type: 'flock-scatter' });
     }
 
     for (const bird of flock.birds) {
@@ -1921,6 +1868,6 @@ export function stepAmbient(
       state.position.z + fwdZ * 1200 + rightZ * 1550,
     );
     ufo.velocity.set(-rightX * 1350 - fwdX * 180, 35, -rightZ * 1350 - fwdZ * 180);
-    outEvents?.push({ type: 'ufo-sighting', position: ufo.position.clone() });
+    outEvents?.push({ type: 'ufo-sighting' });
   }
 }
