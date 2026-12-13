@@ -33,6 +33,7 @@ import {
   RAD2DEG,
 } from './math';
 import type { FailureState } from './failures';
+import { getLandmarkCollision } from './landmarks';
 import {
   AIRFIELDS,
   findRunwayAt,
@@ -189,6 +190,16 @@ function findWorldObstacleOrTrafficHit(
     { padXZ, padY, gearHeight },
   );
   if (structureHit) return structureHit;
+  const landmarkHit = getLandmarkCollision(
+    prevX,
+    prevY,
+    prevZ,
+    state.position.x,
+    state.position.y,
+    state.position.z,
+    { padXZ, padY, gearHeight },
+  );
+  if (landmarkHit) return landmarkHit;
   if (!includeAmbient || !ambient?.enabled) return null;
   return getAmbientTrafficCollision(
     prevX,

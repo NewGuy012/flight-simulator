@@ -259,6 +259,7 @@ declare module 'three' {
       fragmentShader: string;
       transparent?: boolean;
       depthWrite?: boolean;
+      blending?: number;
       side?: number;
     });
   }

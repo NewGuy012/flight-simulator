@@ -61,6 +61,8 @@ import {
 import { GEAR_HEIGHT, getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import { createRefuelVisuals } from './refuelVisuals';
+import type { LandmarkState } from './landmarks';
+import { createLandmarkVisuals } from './landmarkVisuals';
 import { createMachCone, createNightSkyExtras, createOceanShader, enhanceTerrainMaterial } from './shaders';
 import {
   AIRFIELDS,
@@ -83,7 +85,8 @@ import type { StormCellState, StormEvent } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
-export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type StaticTimeOfDay = 'day' | 'sunset' | 'night';
+export type TimeOfDay = StaticTimeOfDay | 'live';
 export type GraphicsQuality = 'simple' | 'advanced';
 
 export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
@@ -129,6 +132,8 @@ export interface ProjectedScreenPoint {
 interface WorldUpdateOptions {
   input?: ControlInput;
   timeOfDay?: TimeOfDay;
+  solarPhase?: number;
+  landmarks?: LandmarkState;
   snapCamera?: boolean;
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
@@ -462,7 +467,7 @@ interface TimePreset {
   haloOpacity: number;
 }
 
-const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
+const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
   day: {
     skySunDir: [0.52, 0.72, 0.38],
     lightDir: [0.52, 0.72, 0.38],
@@ -563,6 +568,39 @@ const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     haloOpacity: 0.78,
   },
 };
+
+const _blendA = new THREE.Color();
+const _blendB = new THREE.Color();
+
+function blendColorHex(a: number, b: number, t: number): number {
+  return _blendA.setHex(a).lerp(_blendB.setHex(b), t).getHex();
+}
+
+function resolveSolarSpan(phase: number): {
+  a: StaticTimeOfDay;
+  b: StaticTimeOfDay;
+  t: number;
+  dominant: StaticTimeOfDay;
+  duskNightFrac: number;
+} {
+  const p = ((phase % 1) + 1) % 1;
+  if (p < 0.34) return { a: 'day', b: 'day', t: 0, dominant: 'day', duskNightFrac: 0 };
+  if (p < 0.50) {
+    const t = (p - 0.34) / 0.16;
+    return { a: 'day', b: 'sunset', t, dominant: t < 0.5 ? 'day' : 'sunset', duskNightFrac: t * 0.65 };
+  }
+  if (p < 0.60) {
+    const t = (p - 0.50) / 0.10;
+    return { a: 'sunset', b: 'night', t, dominant: t < 0.5 ? 'sunset' : 'night', duskNightFrac: 0.65 + t * 0.35 };
+  }
+  if (p < 0.84) return { a: 'night', b: 'night', t: 0, dominant: 'night', duskNightFrac: 1 };
+  if (p < 0.93) {
+    const t = (p - 0.84) / 0.09;
+    return { a: 'night', b: 'sunset', t, dominant: t < 0.5 ? 'night' : 'sunset', duskNightFrac: 1 - t * 0.35 };
+  }
+  const t = (p - 0.93) / 0.07;
+  return { a: 'sunset', b: 'day', t, dominant: t < 0.5 ? 'sunset' : 'day', duskNightFrac: 0.65 * (1 - t) };
+}
 
 function setElevationColor(y: number, x: number, z: number, color: THREE.Color): void {
   const pyreDist = Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z);
@@ -2421,7 +2459,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     pmremGenerator: THREE.PMREMGenerator;
     pmremScene: THREE.Scene;
     pmremSky: Sky;
-    envCache: Partial<Record<TimeOfDay, THREE.WebGLRenderTarget>>;
+    envCache: Partial<Record<StaticTimeOfDay, THREE.WebGLRenderTarget>>;
   }
   let adv: AdvancedPipeline | null = null;
 
@@ -2474,7 +2512,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     disposeObjectTree(adv.sky);
     disposeObjectTree(adv.pmremScene);
     adv.pmremGenerator.dispose();
-    for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
+    for (const key of Object.keys(adv.envCache) as StaticTimeOfDay[]) {
       adv.envCache[key]?.dispose();
     }
     adv.composer.dispose();
@@ -2567,6 +2605,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const carrierVisuals = createCarrierVisuals(scene);
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
+  const landmarkVisuals = createLandmarkVisuals(scene, textures.glowHalo);
 
   // Ghost Racer wireframe silhouette & 3D speed-colored flight path ribbon
   const ghostMat = new THREE.MeshBasicMaterial({
@@ -2776,7 +2815,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
-  const SIMPLE_SKY_COLORS: Record<TimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiBoost: number; sunBoost: number }> = {
+  const SIMPLE_SKY_COLORS: Record<StaticTimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiBoost: number; sunBoost: number }> = {
     day: { zenith: 0x2f74c0, horizon: 0xa9d2ee, nadir: 0x3b5870, ocean: 0x105b84, exposure: 0.96, hemiBoost: 0.34, sunBoost: 0.25 },
     sunset: { zenith: 0x323b66, horizon: 0xd87a4a, nadir: 0x3b2a30, ocean: 0x1b405a, exposure: 1.04, hemiBoost: 0.28, sunBoost: 0.25 },
     night: { zenith: 0x040914, horizon: 0x0f1c34, nadir: 0x050a14, ocean: 0x07182c, exposure: 1.15, hemiBoost: 0.22, sunBoost: 0.1 },
@@ -2784,6 +2823,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   let initializedCam = false;
   let activeTod: TimeOfDay = 'day';
+  let activeSolarBucket: StaticTimeOfDay = 'day';
+  let activeDuskNightFrac = 0;
+  let lastSolarBucketQuant = -1;
+  const activeSolarPreset: TimePreset = {
+    ...TIME_PRESETS.day,
+    skySunDir: [...TIME_PRESETS.day.skySunDir],
+    lightDir: [...TIME_PRESETS.day.lightDir],
+  };
+  const activeSimpleSpec = { ...SIMPLE_SKY_COLORS.day };
   let activeAircraftId: AircraftId = 'prop';
   let activeCamMode: CameraMode = 'chase';
   let activePointerId: number | null = null;
@@ -2809,17 +2857,90 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     (u.sunPosition.value as THREE.Vector3).copy(skySunVec);
   }
 
-  function applyTimeOfDay(tod: TimeOfDay, force = false): void {
-    if (tod === activeTod && !force) return;
+  function syncSolarState(tod: TimeOfDay, solarPhase: number): StaticTimeOfDay {
+    if (tod !== 'live') {
+      const p = TIME_PRESETS[tod];
+      const s = SIMPLE_SKY_COLORS[tod];
+      Object.assign(activeSolarPreset, p);
+      activeSolarPreset.skySunDir[0] = p.skySunDir[0];
+      activeSolarPreset.skySunDir[1] = p.skySunDir[1];
+      activeSolarPreset.skySunDir[2] = p.skySunDir[2];
+      activeSolarPreset.lightDir[0] = p.lightDir[0];
+      activeSolarPreset.lightDir[1] = p.lightDir[1];
+      activeSolarPreset.lightDir[2] = p.lightDir[2];
+      Object.assign(activeSimpleSpec, s);
+      activeDuskNightFrac = tod === 'night' ? 1 : tod === 'sunset' ? 0.65 : 0;
+      activeSolarBucket = tod;
+      return tod;
+    }
+    const span = resolveSolarSpan(solarPhase);
+    const pa = TIME_PRESETS[span.a];
+    const pb = TIME_PRESETS[span.b];
+    const sa = SIMPLE_SKY_COLORS[span.a];
+    const sb = SIMPLE_SKY_COLORS[span.b];
+    const t = span.t;
+    for (let i = 0; i < 3; i++) {
+      activeSolarPreset.skySunDir[i] = lerp(pa.skySunDir[i], pb.skySunDir[i], t);
+      activeSolarPreset.lightDir[i] = lerp(pa.lightDir[i], pb.lightDir[i], t);
+    }
+    activeSolarPreset.exposure = lerp(pa.exposure, pb.exposure, t);
+    activeSolarPreset.turbidity = lerp(pa.turbidity, pb.turbidity, t);
+    activeSolarPreset.rayleigh = lerp(pa.rayleigh, pb.rayleigh, t);
+    activeSolarPreset.mieCoefficient = lerp(pa.mieCoefficient, pb.mieCoefficient, t);
+    activeSolarPreset.mieDirectionalG = lerp(pa.mieDirectionalG, pb.mieDirectionalG, t);
+    activeSolarPreset.cloudCoverage = lerp(pa.cloudCoverage, pb.cloudCoverage, t);
+    activeSolarPreset.cloudDensity = lerp(pa.cloudDensity, pb.cloudDensity, t);
+    activeSolarPreset.showSunDisc = lerp(pa.showSunDisc, pb.showSunDisc, t);
+    activeSolarPreset.fog = blendColorHex(pa.fog, pb.fog, t);
+    activeSolarPreset.fogDensity = lerp(pa.fogDensity, pb.fogDensity, t);
+    activeSolarPreset.hemiSky = blendColorHex(pa.hemiSky, pb.hemiSky, t);
+    activeSolarPreset.hemiGround = blendColorHex(pa.hemiGround, pb.hemiGround, t);
+    activeSolarPreset.hemiIntensity = lerp(pa.hemiIntensity, pb.hemiIntensity, t);
+    activeSolarPreset.sunColor = blendColorHex(pa.sunColor, pb.sunColor, t);
+    activeSolarPreset.sunIntensity = lerp(pa.sunIntensity, pb.sunIntensity, t);
+    activeSolarPreset.envIntensity = lerp(pa.envIntensity, pb.envIntensity, t);
+    activeSolarPreset.oceanDeep = blendColorHex(pa.oceanDeep, pb.oceanDeep, t);
+    activeSolarPreset.oceanShallow = blendColorHex(pa.oceanShallow, pb.oceanShallow, t);
+    activeSolarPreset.oceanSky = blendColorHex(pa.oceanSky, pb.oceanSky, t);
+    activeSolarPreset.oceanHorizon = blendColorHex(pa.oceanHorizon, pb.oceanHorizon, t);
+    activeSolarPreset.oceanGlitter = lerp(pa.oceanGlitter, pb.oceanGlitter, t);
+    activeSolarPreset.cloudTop = blendColorHex(pa.cloudTop, pb.cloudTop, t);
+    activeSolarPreset.cloudMid = blendColorHex(pa.cloudMid, pb.cloudMid, t);
+    activeSolarPreset.cloudBase = blendColorHex(pa.cloudBase, pb.cloudBase, t);
+    activeSolarPreset.cloudOpacity = lerp(pa.cloudOpacity, pb.cloudOpacity, t);
+    activeSolarPreset.landingLight = lerp(pa.landingLight, pb.landingLight, t);
+    activeSolarPreset.windowGlow = lerp(pa.windowGlow, pb.windowGlow, t);
+    activeSolarPreset.runwayGlowBoost = lerp(pa.runwayGlowBoost, pb.runwayGlowBoost, t);
+    activeSolarPreset.haloOpacity = lerp(pa.haloOpacity, pb.haloOpacity, t);
+
+    activeSimpleSpec.zenith = blendColorHex(sa.zenith, sb.zenith, t);
+    activeSimpleSpec.horizon = blendColorHex(sa.horizon, sb.horizon, t);
+    activeSimpleSpec.nadir = blendColorHex(sa.nadir, sb.nadir, t);
+    activeSimpleSpec.ocean = blendColorHex(sa.ocean, sb.ocean, t);
+    activeSimpleSpec.exposure = lerp(sa.exposure, sb.exposure, t);
+    activeSimpleSpec.hemiBoost = lerp(sa.hemiBoost, sb.hemiBoost, t);
+    activeSimpleSpec.sunBoost = lerp(sa.sunBoost, sb.sunBoost, t);
+
+    activeDuskNightFrac = span.duskNightFrac;
+    activeSolarBucket = span.dominant;
+    return span.dominant;
+  }
+
+  function applyTimeOfDay(tod: TimeOfDay, force = false, solarPhase = 0): void {
+    const bucketChanged = tod === 'live';
+    const quant = tod === 'live' ? Math.round(((solarPhase % 1) + 1) % 1 * 240) : -1;
+    if (tod === activeTod && !force && (!bucketChanged || quant === lastSolarBucketQuant)) return;
     activeTod = tod;
+    lastSolarBucketQuant = quant;
     lastSkyQuant = -1;
-    const p = TIME_PRESETS[tod];
+    const bucket = syncSolarState(tod, solarPhase);
+    const p = activeSolarPreset;
     const isSimple = activeQuality === 'simple';
-    const simpleSpec = SIMPLE_SKY_COLORS[tod];
+    const simpleSpec = activeSimpleSpec;
 
     renderer.toneMappingExposure = isSimple ? simpleSpec.exposure : p.exposure;
     lightDirVec.set(...p.lightDir).normalize();
-    nightSky.setMode(tod, lightDirVec);
+    nightSky.setMode(bucket, lightDirVec);
 
     simpleSky.mesh.visible = isSimple;
     if (isSimple) {
@@ -2833,11 +2954,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       pipeline.sky.visible = true;
       configureSkyUniforms(pipeline.sky, p, p.showSunDisc);
 
-      let envRT = pipeline.envCache[tod];
+      let envRT = pipeline.envCache[bucket];
       if (!envRT) {
-        configureSkyUniforms(pipeline.pmremSky, p, 0);
+        const bp = TIME_PRESETS[bucket];
+        configureSkyUniforms(pipeline.pmremSky, bp, 0);
         envRT = pipeline.pmremGenerator.fromScene(pipeline.pmremScene, 0.04, 0.1, 100);
-        pipeline.envCache[tod] = envRT;
+        pipeline.envCache[bucket] = envRT;
       }
       scene.environment = envRT.texture;
       scene.environmentIntensity = p.envIntensity;
@@ -3007,7 +3129,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     () => {
       contextLost = false;
       if (adv) {
-        for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
+        for (const key of Object.keys(adv.envCache) as StaticTimeOfDay[]) {
           adv.envCache[key]?.dispose();
           delete adv.envCache[key];
         }
@@ -3020,7 +3142,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   syncCanvasCursor();
 
   function updatePapiLights(state: FlightState, gearHeight: number): void {
-    const p = TIME_PRESETS[activeTod];
+    const p = activeSolarPreset;
     const boost = 1 + p.runwayGlowBoost;
     const haloOp = Math.min(0.85, p.haloOpacity + 0.14);
     const updateBar = (
@@ -3072,7 +3194,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         applyQuality(updateOpts.quality);
       }
       if (updateOpts?.timeOfDay) {
-        applyTimeOfDay(updateOpts.timeOfDay);
+        applyTimeOfDay(updateOpts.timeOfDay, false, updateOpts.solarPhase ?? 0);
       }
 
       elapsedVisualTime += dt;
@@ -3109,7 +3231,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         terrain.recenterIfNeeded(focusPos.x, focusPos.z);
         ocean.position.set(focusPos.x, 0, focusPos.z);
       }
-      const todPreset = TIME_PRESETS[activeTod];
+      const todPreset = activeSolarPreset;
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
       clouds.group.position.y = -(updateOpts?.cloudDropM ?? 0);
@@ -3117,8 +3239,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const storm = updateOpts?.storm;
       const flash = storm ? storm.lightningFlash : 0;
       const stormMood = storm?.active ? 1 : clamp(Math.max(storm?.intensityAtPlayer ?? 0, storm?.squallFactor ?? 0), 0, 1);
-      const overcastDim = 1 - stormMood * (activeTod === 'day' ? 0.36 : 0.22);
-      const simpleSpecNow = SIMPLE_SKY_COLORS[activeTod];
+      const overcastDim = 1 - stormMood * (activeSolarBucket === 'day' ? 0.36 : 0.22);
+      const simpleSpecNow = activeSimpleSpec;
       const simpleHemiBoost = isSimple ? simpleSpecNow.hemiBoost : 0;
       const baseHemi = todPreset.hemiIntensity + simpleHemiBoost;
       const baseSun = isSimple ? todPreset.sunIntensity + simpleSpecNow.sunBoost : todPreset.sunIntensity;
@@ -3252,6 +3374,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       updatePapiLights(state, acDef.gearHeight);
       airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity);
+      if (updateOpts?.landmarks) {
+        landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, (updateOpts.fogScale ?? 1) > 1.5);
+      }
 
       const mObj = updateOpts?.missionObjective;
       if (mObj && mObj.isGate) {
@@ -3542,22 +3667,23 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       // Keep sky dome and stars centered on camera, transitioning into stratosphere sky above 1,900 m
       const spaceFrac = smoothstep(1900, 4200, camera.position.y);
       const dayStarOpacity = spaceFrac * 0.88 * (1 - stormMood * 0.55);
-      nightSky.setMode(activeTod, lightDirVec, dayStarOpacity);
-      nightSky.step(dt, activeTod === 'night' || spaceFrac > 0.25);
+      nightSky.setMode(activeSolarBucket, lightDirVec, dayStarOpacity);
+      nightSky.step(dt, activeSolarBucket === 'night' || spaceFrac > 0.25);
 
       const skyQuant =
+        Math.max(0, lastSolarBucketQuant) * 100000 +
         Math.round(spaceFrac * 40) * 100 +
         Math.round(stormMood * 25) +
-        (activeTod === 'day' ? 0 : activeTod === 'sunset' ? 10000 : 20000);
+        (activeSolarBucket === 'day' ? 0 : activeSolarBucket === 'sunset' ? 10000 : 20000);
       if (skyQuant !== lastSkyQuant) {
         lastSkyQuant = skyQuant;
         if (isSimple) {
-          const sSpec = SIMPLE_SKY_COLORS[activeTod];
+          const sSpec = activeSimpleSpec;
           skyZenithCol.setHex(sSpec.zenith);
           skyHorizonCol.setHex(sSpec.horizon);
           skyNadirCol.setHex(sSpec.nadir);
           if (stormMood > 0.01) {
-            const sMix = stormMood * (activeTod === 'day' ? 0.68 : 0.42);
+            const sMix = stormMood * (activeSolarBucket === 'day' ? 0.68 : 0.42);
             skyZenithCol.lerp(stormZenithCol, sMix);
             skyHorizonCol.lerp(stormHorizonCol, sMix);
             skyNadirCol.lerp(stormNadirCol, sMix);
@@ -3692,6 +3818,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       ambientVisuals.dispose();
       carrierVisuals.dispose();
       refuelVisuals.dispose();
+      landmarkVisuals.dispose();
       disposeAdvancedPipeline();
       sun.dispose();
       disposeObjectTree(scene);

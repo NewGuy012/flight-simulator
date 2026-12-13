@@ -56,6 +56,7 @@ import {
   type GhostTrack,
 } from './ghost';
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
+import { computeLiveSolarPhase, createLandmarkState, resetLandmarkState, stepLandmarksAndThreads } from './landmarks';
 import { loadLogbook, recordDiscovery, saveLogbook } from './logbook';
 import { clamp, computeBearingDeg, NM_TO_METERS } from './math';
 import {
@@ -143,7 +144,7 @@ const FIXED_DT = 1 / 120;
 const MAX_FRAME_DT = 0.05;
 
 const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cockpit', 'tower'];
-const TIME_MODES: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
+const TIME_MODES: readonly TimeOfDay[] = ['day', 'sunset', 'night', 'live'];
 
 const PREVENT_DEFAULT_CODES = new Set([
   'ArrowUp',
@@ -250,6 +251,8 @@ function main(): void {
   const missionRecords = loadMissionRecords();
   const missionGhosts = loadMissionGhosts();
   const logbook = loadLogbook();
+  const landmarks = createLandmarkState();
+  let solarOffsetPhase = 0;
   let squawkCode = '1200';
   let squawkEntry = '1200';
   let squawkPanelOpen = false;
@@ -366,6 +369,7 @@ function main(): void {
     resetRadio(radio);
     resetEjection(eject);
     resetRefuel(refuel);
+    resetLandmarkState(landmarks);
     resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell), true);
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
@@ -626,7 +630,20 @@ function main(): void {
     ['hud-fail-retry', resetFlight],
     ['hud-fail-to-free', exitToFreeFlight],
     ['hud-cam', cycleCamera],
-    ['hud-tod', () => { timeIdx = (timeIdx + 1) % TIME_MODES.length; }],
+    ['hud-tod', (e: MouseEvent) => {
+      if (e.shiftKey) {
+        const prev = TIME_MODES[timeIdx];
+        solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+        timeIdx = TIME_MODES.indexOf('live');
+      } else {
+        const nextIdx = (timeIdx + 1) % TIME_MODES.length;
+        if (TIME_MODES[nextIdx] === 'live') {
+          const prev = TIME_MODES[timeIdx];
+          solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+        }
+        timeIdx = nextIdx;
+      }
+    }],
     ['hud-storm', toggleStormMode],
     ['hud-sfx', () => audio.toggleMute()],
     ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
@@ -850,9 +867,26 @@ function main(): void {
         case 'KeyJ':
           cycleAircraft();
           break;
-        case 'KeyT':
-          timeIdx = (timeIdx + 1) % TIME_MODES.length;
+        case 'KeyT': {
+          if (e.shiftKey) {
+            const liveIdx = TIME_MODES.indexOf('live');
+            if (timeIdx === liveIdx) {
+              timeIdx = 0;
+            } else {
+              const prev = TIME_MODES[timeIdx];
+              solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+              timeIdx = liveIdx;
+            }
+          } else {
+            const nextIdx = (timeIdx + 1) % TIME_MODES.length;
+            if (TIME_MODES[nextIdx] === 'live') {
+              const prev = TIME_MODES[timeIdx];
+              solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+            }
+            timeIdx = nextIdx;
+          }
           break;
+        }
         case 'KeyV': {
           windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
           if (WEATHER_PRESETS[windIdx]?.hasStormCell) {
@@ -1083,12 +1117,21 @@ function main(): void {
           pendingWeaponEvents.push(ev);
           if (ev.type === 'impact') stepBlastPos = ev.position;
         }
+        const livePhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
+        const isNightNow = timeOfDay === 'night' || (timeOfDay === 'live' && livePhaseNow >= 0.54 && livePhaseNow <= 0.88);
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
+        stepLandmarksAndThreads(landmarks, state, FIXED_DT, {
+          squawkCode,
+          fogActive: weatherPreset.fogScale > 1.5,
+          stunts: !sortieFailed && !state.pilotless ? stunts : undefined,
+          stuntEvents: pendingStuntEvents,
+          onFoghorn: () => audio.playFoghorn(),
+        });
         if (!sortieFailed && !state.pilotless) {
           stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, {
             carrier,
             storm,
-            isNight: TIME_MODES[timeIdx] === 'night',
+            isNight: isNightNow,
             targets: weapons.targets,
           });
         }
@@ -1410,6 +1453,12 @@ function main(): void {
           sayRadio('bermuda-ok', 'VLY APP', 'Radar skin-paint restored — welcome back from the Triangle!', 12000);
         } else if (ev.kind === 'monolith-contact') {
           sayRadio('monolith', 'MONOLITH', 'My God... it is full of stars.', 15000);
+        } else if (ev.kind === 'bridge-thread') {
+          sayRadio('bthread', 'VLY TWR', 'Traffic cleared under East Strait Bridge span — showoff!', 12000);
+        } else if (ev.kind === 'arch-thread') {
+          sayRadio('athread', 'RDG OPS', 'Clean needle-thread through the Ridge Sea Arch!', 12000);
+        } else if (ev.kind === 'hangar-thread') {
+          sayRadio('hthread', 'OUTPOST', 'Barnstorming the abandoned dirigible bay — wild pass!', 12000);
         }
       }
       if (logbookChanged) saveLogbook(logbook);
@@ -1606,11 +1655,15 @@ function main(): void {
       pendingFireworksOrigin = null;
     }
 
+    const solarPhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
+    const liveIsNight = solarPhaseNow >= 0.54 && solarPhaseNow <= 0.88;
     const activeDt = paused ? 0 : frameDt;
     const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec);
     world.update(renderState, cameraMode, activeDt, {
       input: replay.active ? undefined : controller.input,
       timeOfDay,
+      solarPhase: solarPhaseNow,
+      landmarks,
       snapCamera: snapNextCamera,
       weapons,
       weaponEvents: pendingWeaponEvents,
@@ -1765,6 +1818,7 @@ function main(): void {
       squawkCode,
       squawkEntry,
       squawkPanelOpen: !replay.active && squawkPanelOpen,
+      liveIsNight,
     });
 
     rafId = requestAnimationFrame(frame);

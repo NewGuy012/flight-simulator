@@ -4,6 +4,7 @@ import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from 
 import type { FirefightingState } from './firefighting';
 import { ensureCanvasSize } from './gauges';
 import type { GhostTrack } from './ghost';
+import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SEA_ARCH_SPEC } from './landmarks';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -517,6 +518,36 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         } else if (isSelected) {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
         }
+      }
+
+      // Coastal landmarks (Bridge span, Lighthouse, Sea Arch, Blimp Hangar)
+      const brA = project(BRIDGE_SPEC.startX, BRIDGE_SPEC.startZ, 6);
+      const brB = project(BRIDGE_SPEC.endX, BRIDGE_SPEC.endZ, 6);
+      if (brA.inRange || brB.inRange) {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(brA.x, brA.y);
+        ctx.lineTo(brB.x, brB.y);
+        ctx.stroke();
+      }
+      const lhPt = project(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.cz, 6);
+      if (lhPt.inRange) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(lhPt.x, lhPt.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const archPt = project(SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.cz, 6);
+      if (archPt.inRange) {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(archPt.x - 2.5, archPt.y - 2.5, 5, 5);
+      }
+      const bhPt = project(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.cz, 6);
+      if (bhPt.inRange) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(bhPt.x - 2.5, bhPt.y - 2.5, 5, 5);
       }
 
       if (weapons) {

@@ -288,12 +288,57 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
   meteorLine.frustumCulled = false;
   meteorLine.visible = false;
 
+  const auroraGeo = new THREE.CylinderGeometry(3500, 3500, 950, 48, 8, true, Math.PI * 0.65, Math.PI * 0.7);
+  const auroraMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+        float wave = sin(uv.x * 16.0 + uTime * 0.35) * 95.0 + cos(uv.x * 9.0 - uTime * 0.22) * 55.0;
+        pos.z += wave;
+        pos.x += sin(uv.x * 11.0 + uTime * 0.28) * 65.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float edgeX = sin(vUv.x * 3.14159265);
+        float vertFade = pow(clamp(vUv.y, 0.0, 1.0), 0.75) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+        float fold1 = 0.5 + 0.5 * sin(vUv.x * 26.0 + uTime * 0.6 + sin(vUv.x * 8.0) * 2.0);
+        float fold2 = 0.5 + 0.5 * cos(vUv.x * 41.0 - uTime * 0.45);
+        float ray = smoothstep(0.15, 0.92, fold1 * 0.65 + fold2 * 0.35);
+        vec3 lowCol = vec3(0.14, 0.95, 0.58);
+        vec3 highCol = vec3(0.42, 0.34, 0.96);
+        vec3 col = mix(lowCol, highCol, smoothstep(0.2, 0.88, vUv.y));
+        float alpha = edgeX * vertFade * ray * uOpacity * 0.36;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(col * 1.4, alpha);
+      }
+    `,
+  });
+  const auroraCurtain = new THREE.Mesh(auroraGeo, auroraMat);
+  auroraCurtain.position.set(0, 1480, 0);
+  auroraCurtain.frustumCulled = false;
+
   let meteorAge = -1;
   let meteorCooldown = 4.5;
   const meteorStart = new THREE.Vector3();
   const meteorDir = new THREE.Vector3();
 
-  group.add(stars, moon, meteorLine);
+  group.add(stars, moon, auroraCurtain, meteorLine);
   group.visible = false;
 
   return {
@@ -305,6 +350,9 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
           : mode === 'sunset'
             ? Math.max(0.18, Math.min(0.92, dayStarOpacity))
             : Math.min(0.88, Math.max(0, dayStarOpacity));
+      const auroraTarget = mode === 'night' ? 1.0 : Math.max(0, (dayStarOpacity - 0.32) / 0.56);
+      (auroraMat.uniforms.uOpacity.value as number) = auroraTarget;
+      auroraCurtain.visible = auroraTarget > 0.02;
       if (mode === 'day' && targetStarOpacity <= 0.02) {
         group.visible = false;
         meteorLine.visible = false;
@@ -319,6 +367,9 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       }
     },
     step(dt, showMeteors): void {
+      if (auroraCurtain.visible && dt > 0) {
+        (auroraMat.uniforms.uTime.value as number) += dt;
+      }
       if (!showMeteors || dt <= 0) {
         meteorLine.visible = false;
         return;
@@ -365,6 +416,8 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       moonHaloMat.dispose();
       meteorGeo.dispose();
       meteorMat.dispose();
+      auroraGeo.dispose();
+      auroraMat.dispose();
     },
   };
 }

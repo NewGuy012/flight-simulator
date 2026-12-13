@@ -21,6 +21,13 @@ import {
   WATER_TANK_CAPACITY_KG,
 } from '../src/firefighting';
 import { createFailureState, resetFailures } from '../src/failures';
+import {
+  BLIMP_HANGAR_SPEC,
+  BRIDGE_SPEC,
+  getLandmarkCollision,
+  LIGHTHOUSE_SPEC,
+  SEA_ARCH_SPEC,
+} from '../src/landmarks';
 import { wrapDeltaDeg } from '../src/math';
 import {
   crashAircraft,
@@ -849,5 +856,23 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const neg = airborne(2200, -260, 0, 0, 'jet');
     stepSeconds(neg, 2.0, () => neutralInput({ throttle: 0.85, pitch: -1 }));
     expect(neg.gStrain).toBeLessThan(-0.15);
+  });
+
+  test('coastal landmarks detect crashes cleanly while clearing fly-unders and fly-throughs', () => {
+    const opts = { padXZ: 2.2, padY: 0.4, gearHeight: GEAR_HEIGHT };
+    // Clear under bridge midspan, crash into deck
+    expect(getLandmarkCollision(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, opts)).toBeNull();
+    expect(getLandmarkCollision(BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, opts)?.reason).toBe('CRASHED INTO STRAIT BRIDGE');
+
+    // Clear through sea arch opening, crash into crown
+    expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, opts)).toBeNull();
+    expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, opts)?.reason).toBe('CRASHED INTO SEA ARCH');
+
+    // Lighthouse tower hit
+    expect(getLandmarkCollision(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz + 12, LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz, opts)?.reason).toBe('CRASHED INTO LIGHTHOUSE');
+
+    // Clear through open-ended Blimp Hangar interior, crash into roof
+    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz - 30, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz + 30, opts)).toBeNull();
+    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
   });
 });

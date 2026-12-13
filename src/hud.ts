@@ -112,6 +112,7 @@ interface HudViewState {
   squawkCode?: string;
   squawkEntry?: string;
   squawkPanelOpen?: boolean;
+  liveIsNight?: boolean;
 }
 
 export interface IlsGuidance {
@@ -441,6 +442,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         squawkCode = '1200',
         squawkEntry = '1200',
         squawkPanelOpen = false,
+        liveIsNight = false,
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
       hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
@@ -800,7 +802,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       camEl.textContent = `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`;
       camEl.classList.toggle('on', cameraMode === 'cockpit');
-      todEl.textContent = timeOfDay.toUpperCase();
+      todEl.textContent = timeOfDay === 'live' ? (liveIsNight ? 'LIVE ☾' : 'LIVE ☀') : timeOfDay.toUpperCase();
+      todEl.classList.toggle('on', timeOfDay === 'live');
       const stormOn = Boolean(storm?.active);
       stormBtnEl.textContent = stormOn ? 'STORM: ON' : 'STORM';
       stormBtnEl.className = stormOn ? 'hud-btn compact jet' : 'hud-btn compact muted';

@@ -30,6 +30,15 @@ import {
   type FailureEvent,
 } from '../src/failures';
 import { parseBestScore } from '../src/hud';
+import {
+  BLIMP_HANGAR_SPEC,
+  BRIDGE_SPEC,
+  computeLiveSolarPhase,
+  createLandmarkState,
+  LIGHTHOUSE_SPEC,
+  SEA_ARCH_SPEC,
+  stepLandmarksAndThreads,
+} from '../src/landmarks';
 import { DISCOVERY_CATALOG, parseLogbookJson, recordDiscovery } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
@@ -1330,5 +1339,46 @@ describe('logbook, combos & easter eggs', () => {
     });
     stepFirefighting(ff, prop, 0.05, new Vector3(), fireEvents);
     expect(fireEvents.some((e) => e.type === 'volcano-steam')).toBe(true);
+  });
+
+  test('landmark threads, lighthouse foghorn, Aldis lamp, Bermuda ghost, and LIVE solar cycle work cleanly', () => {
+    const lm = createLandmarkState();
+    const tracker = createStuntTracker();
+    const events: StuntEvent[] = [];
+    const jet = createInitialState(VLY, 'jet');
+    jet.onGround = false;
+
+    let foghornPlayed = false;
+    jet.position.set(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz + 200);
+    stepLandmarksAndThreads(lm, jet, 0.1, {
+      squawkCode: '7600',
+      fogActive: true,
+      stunts: tracker,
+      stuntEvents: events,
+      onFoghorn: () => { foghornPlayed = true; },
+    });
+    expect(foghornPlayed).toBe(true);
+    expect(lm.aldisColor).toBe('red');
+
+    jet.position.set(0, 120, -400);
+    stepLandmarksAndThreads(lm, jet, 0.1, { squawkCode: '7600', fogActive: false });
+    expect(lm.aldisColor).toBe('green');
+
+    jet.position.set(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ);
+    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+    jet.position.set(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz);
+    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+    jet.position.set(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz);
+    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+
+    const unlocked = new Set(events.map((e) => e.kind));
+    expect(unlocked.has('bridge-thread')).toBe(true);
+    expect(unlocked.has('arch-thread')).toBe(true);
+    expect(unlocked.has('hangar-thread')).toBe(true);
+
+    jet.position.set(BERMUDA_CENTER.x, 200, BERMUDA_CENTER.z);
+    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false });
+    expect(lm.inBermuda).toBe(true);
+    expect(computeLiveSolarPhase(240)).toBeCloseTo(0.5, 4);
   });
 });
