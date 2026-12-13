@@ -67,7 +67,7 @@ function stepKeyboardAxis(current: number, target: number, rampInRate: number, d
   return moveToward(current, target, rate * dt);
 }
 
-function applySoftLimit(
+export function applySoftLimit(
   cmd: number,
   angle: number,
   angleRate: number,

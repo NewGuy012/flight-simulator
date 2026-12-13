@@ -1145,3 +1145,20 @@ export function formatDuration(seconds: number): string {
   const secs = s % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+export function parseMissionRecordsJson(raw: string | null): Record<string, number> {
+  const out = Object.create(null) as Record<string, number>;
+  if (!raw || raw.length > 16_384) return out;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (getMissionById(k) !== null && typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 86_400) {
+        out[k] = v;
+      }
+    }
+  } catch {
+    // Ignore invalid storage payloads
+  }
+  return out;
+}

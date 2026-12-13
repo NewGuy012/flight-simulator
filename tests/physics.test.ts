@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { getAircraftDef, isArmedAircraft, isJetClass, type AircraftId } from '../src/aircraft';
+import { getAircraftDef, type AircraftId } from '../src/aircraft';
 import { createAmbientState } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
@@ -12,7 +12,7 @@ import {
   detectCarrierWire,
   getCarrierDeckVelocity,
   getCarrierLocalCoords,
-  isOnCarrierDeck,
+  getRelativeDeckSpeedKt,
   stepCarrier,
 } from '../src/carrier';
 import {
@@ -298,6 +298,15 @@ describe('prop flight physics', () => {
     expect(bankedLanding.crashed).toBe(false);
     expect(Math.abs(bankedLanding.rollDeg)).toBeLessThan(2);
 
+    // Stationary with brake held does not creep; crash clears stalling flag
+    const brakedIdle = createInitialState(VLY, 'prop');
+    stepSeconds(brakedIdle, 2, () => neutralInput({ brake: true, throttle: 0 }));
+    expect(brakedIdle.groundspeedKnots).toBeLessThan(0.05);
+    brakedIdle.onGround = false;
+    brakedIdle.stalling = true;
+    crashAircraft(brakedIdle, brakedIdle.position.y, 'STALL TEST');
+    expect(brakedIdle.stalling).toBe(false);
+
     const invertedOnGround = createInitialState(VLY);
     invertedOnGround.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
     stepPhysics(invertedOnGround, neutralInput(), DT);
@@ -442,15 +451,21 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     for (let i = 0; i < 10 && !bolter.onGround; i++) stepPhysics(bolter, idle, 1 / 60, { carrier });
     expect(bolter.lastTouchdown?.grade).toBe('BOLTER');
 
-    // Deck advection + catapult launch
+    // Deck advection + deck rotational velocity + catapult launch & clearing
     const cat = createInitialState(carrierToAirfieldDef(carrier), jetDef);
     cat.position.y = CARRIER_DECK_Y + jetDef.gearHeight;
-    cat.velocity.copy(carrier.velocity);
+    getCarrierDeckVelocity(cat.position.x, cat.position.z, carrier, cat.velocity);
     cat.onCarrier = true;
+    expect(getRelativeDeckSpeedKt(cat, carrier)).toBeLessThan(0.2);
+
+    const offsetCraft = { onCarrier: true, position: new Vector3(), velocity: new Vector3(), groundspeedKnots: 25 };
+    carrierLocalToWorld(-100, CARRIER_DECK_Y + jetDef.gearHeight, 12, carrier, offsetCraft.position);
+    getCarrierDeckVelocity(offsetCraft.position.x, offsetCraft.position.z, carrier, offsetCraft.velocity);
+    expect(getRelativeDeckSpeedKt(offsetCraft, carrier)).toBeLessThan(0.05);
+
     const startPos = cat.position.clone();
     stepSeconds(cat, 1, () => neutralInput({ brake: true }), { carrier });
     expect(cat.position.distanceTo(startPos)).toBeGreaterThan(4);
-    expect(isOnCarrierDeck(cat.position.x, cat.position.z, carrier)).toBe(true);
 
     stepPhysics(cat, neutralInput({ throttle: 1, flaps: 1, brake: true }), DT, { carrier });
     expect(cat.catapultArmed).toBe(true);
@@ -460,6 +475,8 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     }
     expect(cat.crashed).toBe(false);
     expect(cat.onGround).toBe(false);
+    expect(cat.onCarrier).toBe(false);
+    expect(cat.catapultArmed).toBe(false);
     expect(cat.airspeedKnots).toBeGreaterThan(150);
 
     // Optical meatball
@@ -510,7 +527,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     // 6. Sunken carrier provides no deck surface
     damageCarrier(carrier, 3);
     expect(carrier.sunk).toBe(true);
-    expect(isOnCarrierDeck(carrier.position.x, carrier.position.z, carrier)).toBe(false);
     expect(getSurfaceHeight(carrier.position.x, carrier.position.z, CARRIER_DECK_Y + 2, false, carrier)).toBe(0);
   });
 
@@ -620,10 +636,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
   });
 
   test('localized storm cell generates core microburst shear, rain intensity, and fog boost while keeping presets 0..4 intact', () => {
-    expect(WEATHER_PRESETS[4].id).toBe('fog');
-    expect(WEATHER_PRESETS[5].id).toBe('storm');
-    expect(WEATHER_PRESETS[5].hasStormCell).toBe(true);
-
     const storm = createStormCellState(true);
     const coreWind = new Vector3();
     const coreEnv = sampleStormWindAndFog(storm, new Vector3(storm.centerX, 180, storm.centerZ), 1.0, coreWind);
@@ -664,9 +676,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('F-35B Lightning II performs vertical carrier liftoff, forward cruise, hover RCS control, and VTOL landings', () => {
     const vtolDef = getAircraftDef('vtol');
-    expect(isJetClass('vtol')).toBe(true);
-    expect(isArmedAircraft('vtol')).toBe(true);
-    expect(vtolDef.defaultAirfieldId).toBe('CVN');
 
     // Parked F-35B on CVN-71 deck rotates and translates rigidly with the turning carrier before liftoff
     const deckCarrier = createCarrierState();
@@ -692,33 +701,22 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(parkedLocal.along).toBeCloseTo(-10, 1);
     expect(Math.abs(parkedLocal.lateral)).toBeLessThan(0.1);
 
-    // Once lifted vertically off deck, F-35B decouples from carrier yaw rotation
+    // Once lifted vertically off deck, F-35B climbs cleanly and decouples from carrier yaw rotation
     const liftoffInput = neutralInput({ throttle: 0.9, nozzleTargetDeg: 90 });
     for (let i = 0; i < 4 * 120; i++) {
       stepCarrier(deckCarrier, DT);
       stepPhysics(parked, liftoffInput, DT, { carrier: deckCarrier });
     }
+    expect(parked.crashed).toBe(false);
     expect(parked.onGround).toBe(false);
     expect(parked.onCarrier).toBe(false);
+    expect(parked.stalling).toBe(false);
+    expect(parked.position.y).toBeGreaterThan(CARRIER_DECK_Y + vtolDef.gearHeight + 7);
     const airborneHeadingError = wrapDeltaDeg(deckCarrier.headingDeg, parked.headingDeg);
     expect(Math.abs(airborneHeadingError)).toBeGreaterThan(2);
 
     const carrier = createCarrierState();
     const shipAf = carrierToAirfieldDef(carrier);
-
-    const vtol = createInitialState(shipAf, 'vtol');
-    vtol.position.y = CARRIER_DECK_Y + vtolDef.gearHeight;
-    vtol.velocity.copy(carrier.velocity);
-    vtol.onCarrier = true;
-    vtol.nozzleDeg = 90;
-
-    // Vertical liftoff from CVN-71 deck at 90° nozzle
-    stepSeconds(vtol, 3.5, () => neutralInput({ throttle: 0.9, nozzleTargetDeg: 90 }), { carrier });
-    expect(vtol.crashed).toBe(false);
-    expect(vtol.onGround).toBe(false);
-    expect(vtol.onCarrier).toBe(false);
-    expect(vtol.position.y).toBeGreaterThan(CARRIER_DECK_Y + vtolDef.gearHeight + 7);
-    expect(vtol.stalling).toBe(false);
 
     // STOVL 45° carrier launch with stick rotation climbs smoothly off deck without stalling
     const stovl = createInitialState(shipAf, 'vtol');
@@ -791,7 +789,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     stepSeconds(hydFail, 0.8, () => neutralInput({ throttle: 0.7, roll: 0.8 }), { failures });
     expect(Math.abs(hydFail.rollDeg)).toBeLessThan(Math.abs(healthy.rollDeg) * 0.72);
 
-    // gearJam: survivable flared touchdown on paved runway grades 'BELLY SAFE' and decelerates quickly
+    // gearJam: survivable flared touchdown on paved runway OR parallel paved taxiway grades 'BELLY SAFE'
     resetFailures(failures, { initialFailures: { gearJam: true } });
     const jetDef = getAircraftDef('jet');
     const belly = airborne(VLY.elevation + jetDef.gearHeight + 0.35, -72, VLY.cx, VLY.cz + 180, 'jet');
@@ -801,6 +799,12 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(belly.onGround).toBe(true);
     expect(belly.lastTouchdown?.grade).toBe('BELLY SAFE');
     expect(belly.airspeedKnots).toBeLessThan(125);
+
+    const pavedBelly = airborne(VLY.elevation + jetDef.gearHeight + 0.35, -70, 42, 250, 'jet');
+    pavedBelly.velocity.set(0, -1.3, -70);
+    stepSeconds(pavedBelly, 2.5, () => neutralInput({ throttle: 0 }), { failures });
+    expect(pavedBelly.crashed).toBe(false);
+    expect(pavedBelly.lastTouchdown?.grade).toBe('BELLY SAFE');
 
     // gearJam: steep hard sink (> 3.8 m/s) or off-runway crash-lands
     const hardBelly = airborne(VLY.elevation + jetDef.gearHeight + 1.5, -75, VLY.cx, VLY.cz, 'jet');

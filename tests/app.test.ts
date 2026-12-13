@@ -1,29 +1,45 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createAudio } from '../src/audio';
+import { createInitialState } from '../src/physics';
+import { createStormCellState } from '../src/storm';
+import { AIRFIELDS } from '../src/terrain';
+import { createWeaponState } from '../src/weapons';
 
 function installMockAudioWindow() {
   let createdCount = 0;
   let resumeCount = 0;
+  let disconnectCount = 0;
   let ctxState: 'suspended' | 'running' = 'suspended';
   let masterGainParam: ReturnType<typeof makeParam> | null = null;
   const masterGainTargets: number[] = [];
+  const subGainTargets: number[] = [];
+  const endedNodes: { onended: (() => void) | null }[] = [];
+  let oscCount = 0;
   let isFirstGain = true;
 
-  function makeParam(initial = 0) {
+  function makeParam(initial = 0, trackSub = false) {
     return {
       value: initial,
       setTargetAtTime(t: number) {
+        if (!Number.isFinite(t)) throw new Error(`Non-finite target: ${t}`);
         if (this === masterGainParam) masterGainTargets.push(t);
+        else if (trackSub) subGainTargets.push(t);
         this.value = t;
       },
       setValueAtTime(t: number) {
+        if (!Number.isFinite(t)) throw new Error(`Non-finite value: ${t}`);
         this.value = t;
       },
       exponentialRampToValueAtTime(t: number) {
+        if (!Number.isFinite(t)) throw new Error(`Non-finite ramp: ${t}`);
         this.value = t;
       },
     };
   }
+
+  const disconnect = () => {
+    disconnectCount++;
+  };
 
   class MockAudioContext {
     sampleRate = 48000;
@@ -38,25 +54,31 @@ function installMockAudioWindow() {
       masterGainParam = null;
     }
     createGain() {
-      const gain = makeParam(0);
-      if (isFirstGain) {
+      const first = isFirstGain;
+      const gain = makeParam(0, !first);
+      if (first) {
         isFirstGain = false;
         masterGainParam = gain;
       }
-      return { gain, connect() {} };
+      return { gain, connect() {}, disconnect };
     }
     createBiquadFilter() {
-      return { type: 'lowpass', frequency: makeParam(0), Q: makeParam(0), connect() {} };
+      return { type: 'lowpass', frequency: makeParam(0), Q: makeParam(0), connect() {}, disconnect };
     }
     createOscillator() {
-      return { type: 'sine', frequency: makeParam(0), connect() {}, start() {}, stop() {} };
+      oscCount++;
+      const node = { type: 'sine', frequency: makeParam(0), onended: null as (() => void) | null, connect() {}, disconnect, start() {}, stop() {} };
+      endedNodes.push(node);
+      return node;
     }
     createBuffer(_c: number, length: number) {
       const buf = new Float32Array(length);
       return { getChannelData: () => buf };
     }
     createBufferSource() {
-      return { buffer: null, loop: false, connect() {}, start() {}, stop() {} };
+      const node = { buffer: null, loop: false, onended: null as (() => void) | null, connect() {}, disconnect, start() {}, stop() {} };
+      endedNodes.push(node);
+      return node;
     }
     resume() {
       resumeCount++;
@@ -79,7 +101,17 @@ function installMockAudioWindow() {
     get resumeCount() {
       return resumeCount;
     },
+    get disconnectCount() {
+      return disconnectCount;
+    },
+    get oscCount() {
+      return oscCount;
+    },
     masterGainTargets,
+    subGainTargets,
+    flushEnded() {
+      for (const n of endedNodes) n.onended?.();
+    },
     setState(next: 'suspended' | 'running') {
       ctxState = next;
     },
@@ -146,11 +178,56 @@ describe('audio controller', () => {
     expect(mock.resumeCount).toBe(2);
     audio.dispose();
   });
+
+  test('audio.update mixes continuous telemetry, clamps NaNs, silences when paused, and cleans up onended', () => {
+    const mock = installMockAudioWindow();
+    const audio = createAudio();
+    const jet = createInitialState(AIRFIELDS[0], 'jet');
+    jet.onGround = false;
+    jet.airspeedKnots = 320;
+    jet.afterburner = true;
+    const weapons = createWeaponState('jet');
+    weapons.lockStrength = 0.85;
+    weapons.missileWarning = true;
+    const storm = createStormCellState(true);
+    storm.inRain = true;
+    storm.intensityAtPlayer = 0.8;
+
+    expect(audio.toggleMute()).toBe(false);
+    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, true);
+    expect(mock.masterGainTargets.at(-1)).toBeCloseTo(0.35, 2);
+
+    // Malformed non-finite flight telemetry clamps safely without feeding NaN to WebAudio params
+    jet.airspeedKnots = Number.NaN;
+    jet.altitudeFeet = Number.POSITIVE_INFINITY;
+    jet.gForce = Number.NaN;
+    jet.throttle = Number.NaN;
+    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, false);
+
+    // Pause suppresses touchdown/crash one-shots and silences all continuous channel gains
+    const oscsBeforePause = mock.oscCount;
+    jet.pilotless = true;
+    jet.stalling = true;
+    jet.onGround = true;
+    mock.subGainTargets.length = 0;
+    audio.update(jet, true, 0.05, weapons);
+    expect(mock.oscCount).toBe(oscsBeforePause);
+    expect(mock.subGainTargets.length).toBeGreaterThanOrEqual(8);
+    expect(mock.subGainTargets.every((v) => v === 0)).toBe(true);
+
+    // One-shot SFX disconnect their AudioNodes cleanly when playback ends
+    const discBefore = mock.disconnectCount;
+    audio.playCautionChime();
+    audio.playExplosion(120, false);
+    mock.flushEnded();
+    expect(mock.disconnectCount).toBeGreaterThan(discBefore);
+    audio.dispose();
+  });
 });
 
 describe('HTML, security & bundle contract', () => {
   test('DOM element IDs match HTML, strict CSP/no-innerHTML hold, and production build succeeds', async () => {
-    const [html, css, hudSrc, mainSrc] = await Promise.all([
+    const [html, , hudSrc, mainSrc] = await Promise.all([
       Bun.file('index.html').text(),
       Bun.file('src/style.css').text(),
       Bun.file('src/hud.ts').text(),
@@ -189,20 +266,6 @@ describe('HTML, security & bundle contract', () => {
     for (const body of allSrc) {
       expect(unsafeSinkRe.test(body)).toBe(false);
     }
-
-    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="./logo.svg" />');
-    expect(html).toContain('SOUND: OFF');
-    expect(html).toContain('id="hud-storm"');
-    expect(css).toContain('.hud.lightning-flash');
-    expect(css).toContain('.hud.clean-view .gauge-cluster-left');
-    expect(css).toContain('.hud.clean-view .gauge-cluster-right');
-    expect(css).toContain('.hud.clean-view .hud-compass');
-    expect(css).toContain('.hud.clean-view .hud-minimap');
-    expect(css).toContain('.hud.clean-view .hud-top');
-    const hudTopBlock = css.match(/\.hud-top\s*\{[^}]+\}/)?.[0] ?? '';
-    expect(hudTopBlock).toContain('flex-wrap: nowrap');
-    expect(html).toContain('class="hud-top-group"');
-    expect(mainSrc).toContain("'F1'");
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);

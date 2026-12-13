@@ -156,12 +156,16 @@ export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuid
   return { visible: true, showGlideslope, runwayNumber: active.runwayNumber, locPx, gsPx };
 }
 
+export function parseBestScore(raw: string | null | undefined): number | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
+}
+
 function loadBestScore(): number | null {
   try {
-    const raw = localStorage.getItem(BEST_SCORE_KEY)?.trim();
-    if (!raw) return null;
-    const parsed = Number(raw);
-    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
+    return parseBestScore(localStorage.getItem(BEST_SCORE_KEY));
   } catch {
     return null;
   }

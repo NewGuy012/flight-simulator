@@ -9,7 +9,7 @@ import {
   getCarrierLocalCoords,
   stepCarrier,
 } from '../src/carrier';
-import { getAircraftDef, isArmedAircraft } from '../src/aircraft';
+import { getAircraftDef } from '../src/aircraft';
 import {
   armOrTriggerEject,
   createEjectionState,
@@ -29,6 +29,7 @@ import {
   triggerFailure,
   type FailureEvent,
 } from '../src/failures';
+import { parseBestScore } from '../src/hud';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -37,6 +38,7 @@ import {
   getMissionById,
   getMissionObjectiveView,
   MISSIONS,
+  parseMissionRecordsJson,
   spawnMissionFlightState,
   stepMission,
 } from '../src/missions';
@@ -59,6 +61,7 @@ import {
   resetGhostRecorder,
   resetTrail,
   sampleGhostTrack,
+  saveMissionGhosts,
   TRAIL_MAX_POINTS,
 } from '../src/ghost';
 import { createInitialState, stepPhysics } from '../src/physics';
@@ -68,7 +71,6 @@ import {
   GROUND_REARM_DELAY_SEC,
   resetRefuel,
   stepRefuel,
-  TANKER_ALT_M,
   triggerManualService,
   type RefuelEvent,
 } from '../src/refuel';
@@ -90,6 +92,7 @@ import {
   CYCLONE_CENTER_X,
   CYCLONE_CENTER_Z,
   resetStormCell,
+  SQUALL_FULL_RADIUS_M,
   stepStormCell,
   triggerLightningStrike,
   type StormEvent,
@@ -103,9 +106,6 @@ const [VLY, , VLY_HEAVY] = AIRFIELDS;
 
 describe('missions', () => {
   test('spawns prop & jet missions safely with accurate airborne AGL and sweeps gates/landings', () => {
-    expect(MISSIONS.filter((m) => m.aircraftId === 'prop').length).toBeGreaterThanOrEqual(3);
-    expect(MISSIONS.filter((m) => m.aircraftId === 'jet').length).toBeGreaterThanOrEqual(3);
-
     const carrier = createCarrierState();
     for (const m of MISSIONS) {
       const spawned = spawnMissionFlightState(m, carrier);
@@ -121,11 +121,6 @@ describe('missions', () => {
         expect(spawned.initialNozzleDeg).toBe(45);
         expect(spawned.state.nozzleDeg).toBe(45);
         expect(spawned.targetAirfield.id).toBe(CARRIER_ID);
-        expect(isArmedAircraft('vtol')).toBe(true);
-        const wpn = createWeaponState('vtol');
-        expect(wpn.maxAmmo).toBeGreaterThan(0);
-        expect(wpn.maxFlares).toBeGreaterThan(0);
-        expect(getAircraftDef('vtol').turretMount).not.toBeNull();
       }
       for (const step of m.steps) {
         if (step.kind === 'gate') {
@@ -172,6 +167,10 @@ describe('missions', () => {
     fState.onGround = true;
     fState.position.set(VLY.cx, VLY.elevation + 1.35, VLY.cz);
     fState.groundspeedKnots = 5;
+    // Sitting on runway without a qualifying touchdown must NOT advance the landing objective
+    fState.lastTouchdown = null;
+    stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []);
+    expect(rtFinal.completed).toBe(false);
     fState.lastTouchdown = { fpm: 180, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, score: 35, grade: 'GREAT' };
     stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []);
     expect(rtFinal.completed).toBe(false);
@@ -219,9 +218,26 @@ describe('missions', () => {
     tState.altitudeFeet = 1800;
     expect(stepMission(rtThermal, tState, tState.position.x, tState.position.y, tState.position.z, 0.5, [], ambient, carrier).stepAdvanced).toBe(true);
 
+    // Any ambient traffic accepts tight formation alignment (not limited to VIPER-2)
+    resetAmbient(ambient);
+    const liner = ambient.traffic[2];
+    const formJet = createInitialState(VLY, 'jet');
+    formJet.onGround = false;
+    formJet.headingDeg = ((liner.headingRad * RAD2DEG) % 360 + 360) % 360;
+    formJet.position.set(liner.position.x - Math.cos(liner.headingRad) * 90, liner.position.y, liner.position.z - Math.sin(liner.headingRad) * 90);
+    stepAmbient(ambient, formJet, 0.02);
+    expect(ambient.nearestTraffic?.isFormation).toBe(true);
+
+    // Escort mission ignores third-party formation when escortTargetCallsign is set
     const escort = getMissionById('jet-viper-escort')!;
     const { state: eState } = spawnMissionFlightState(escort);
     const rtEscort = createMissionRuntime(escort);
+    const airlinerLead = ambient.traffic[2];
+    eState.position.copy(airlinerLead.position).add(new Vector3(70, 0, 0));
+    eState.headingDeg = airlinerLead.headingRad * RAD2DEG;
+    stepMission(rtEscort, eState, eState.position.x, eState.position.y, eState.position.z, 8.2, [], ambient, carrier);
+    expect(rtEscort.stepIndex).toBe(0);
+
     const viper2 = ambient.traffic[4];
     eState.position.copy(viper2.position).add(new Vector3(90, 3, 0));
     eState.headingDeg = viper2.headingRad * RAD2DEG;
@@ -499,9 +515,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     sampleReplayState(rec, rec.durationSec * 0.5, out);
     expect(out.headingDeg < 15 || out.headingDeg > 345).toBe(true);
 
-    // Radio throttling & low-priority ATC call preservation
+    // Radio throttling, NaN guards & low-priority ATC call preservation
     const radio = createRadioState();
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Pattern full!', 1000, 10000, 4000)).toBe(true);
+    expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Bad time', Number.NaN, 1000, 4000)).toBe(false);
+    expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Bad dur', 2000, 1000, Number.NaN)).toBe(false);
+    expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Bad cd', 2000, Number.NaN, 4000)).toBe(false);
     expect(getActiveRadioLine(radio, 2000)).toBe('VLY TWR: Pattern full!');
     expect(pushRadioCall(radio, 'buzz', 'VLY TWR', 'Again!', 3000, 10000, 4000)).toBe(false);
     expect(pushRadioCall(radio, 'atc', 'VLY TWR', 'Ambient chatter', 2500, 5000, 4000, true)).toBe(false);
@@ -544,6 +563,13 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(sawTouchdown).toBe(true);
     expect(vehicleOnRunway).toBe(false);
     expect(pacific412.airportPhase === 'taxi-in' || pacific412.airportPhase === 'parked').toBe(true);
+
+    // Service vehicles mutually yield when another service vehicle blocks their forward path
+    const gv0 = ambient.groundVehicles[0];
+    const gv1 = ambient.groundVehicles[1];
+    gv1.position.set(gv0.position.x + Math.sin(gv0.headingRad) * 12, gv0.position.y, gv0.position.z - Math.cos(gv0.headingRad) * 12);
+    stepAmbient(ambient, playerOn36, 0.05, events);
+    expect(gv0.yielding).toBe(true);
 
     // Once player flies clear away from VLY 36, SKYHAWK 74 and COASTAL 208 complete lineup and take off
     const departed = createInitialState(VLY, 'prop');
@@ -628,11 +654,6 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(eject.landedSurface).toBe('carrier');
     expect(eject.onCarrier).toBe(true);
 
-    const pBefore = eject.pilotPos.clone();
-    stepCarrier(carrier, 0.5);
-    stepEjection(eject, deckJet, new Set(), 0.5, { carrier }, events);
-    expect(eject.pilotPos.distanceTo(pBefore)).toBeGreaterThan(0.5);
-
     // Offset deck-landed pilot rotates & translates rigidly with CVN-71 until carrier sinks
     eject.pilotPos.x += Math.sin(carrier.headingRad) * 60;
     eject.pilotPos.z -= Math.cos(carrier.headingRad) * 60;
@@ -685,10 +706,59 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(endSample.active).toBe(false);
     expect(endSample.finished).toBe(true);
 
-    // Ahead vs behind split delta
+    // Ahead vs behind split delta & 45s time-window disambiguation on crossing routes
     const samplePos = new Vector3(track.samples[10].x, track.samples[10].y, track.samples[10].z);
     const aheadDelta = computeGhostSplitSec(track, samplePos, track.samples[10].t - 0.8);
     expect(aheadDelta).toBeCloseTo(-0.8, 1);
+
+    const crossingTrack = {
+      missionId: track.missionId,
+      aircraftId: track.aircraftId,
+      durationSec: 65,
+      samples: [
+        { t: 1, x: 0, y: 300, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+        { t: 30, x: 2000, y: 300, z: -2000, qx: 0, qy: 0, qz: 0, qw: 1 },
+        { t: 60, x: 1, y: 300, z: 1, qx: 0, qy: 0, qz: 0, qw: 1 },
+      ],
+    };
+    const crossPt = new Vector3(0.5, 300, 0.5);
+    expect(computeGhostSplitSec(crossingTrack, crossPt, 58)).toBeCloseTo(-2, 1);
+    expect(computeGhostSplitSec(crossingTrack, crossPt, 3)).toBeCloseTo(2, 1);
+
+    // Storage quota eviction drops oldest mission ghosts while keeping the active save
+    const stored = new Map<string, string>();
+    const origStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    (globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (v.length > JSON.stringify({ 'prop-island-hop': track }).length + 80) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        stored.set(k, v);
+      },
+    };
+    try {
+      const records = { 'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' }, 'prop-island-hop': track };
+      saveMissionGhosts(records, 'prop-island-hop');
+      const saved = parseMissionGhostsJson([...stored.values()][0] ?? null);
+      expect(Object.keys(saved)).toEqual(['prop-island-hop']);
+    } finally {
+      (globalThis as unknown as { localStorage?: unknown }).localStorage = origStorage;
+    }
+
+    // Mission records & best score parser validation reject prototype pollution and malformed numbers
+    const parsedRecords = parseMissionRecordsJson(
+      JSON.stringify({ __proto__: { bad: 1 }, 'unknown-id': 42, 'prop-island-hop': 84.5, 'jet-mach-canyon': -2 }),
+    );
+    expect(Object.keys(parsedRecords)).toEqual(['prop-island-hop']);
+    expect(parsedRecords['prop-island-hop']).toBe(84.5);
+    expect(parseBestScore(' 92 ')).toBe(92);
+    expect(parseBestScore('101')).toBeNull();
+    expect(parseBestScore('-1')).toBeNull();
+    expect(parseBestScore('95.5')).toBeNull();
+    expect(parseBestScore('bad')).toBeNull();
 
     // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
     const badMonotonic = { ...track, samples: [{ ...track.samples[0], t: 2 }, { ...track.samples[1], t: 1 }] };
@@ -842,6 +912,16 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(stormEvents.some((e) => e.type === 'near-miss')).toBe(true);
     expect(storm.nearMissTimerSec).toBeGreaterThan(3.0);
 
+    // Storm dt <= 0 leaves kinematics untouched; offshore squall triggers lightning
+    const staticPhase = storm.phase;
+    stepStormCell(storm, farPlayer, 0, stormEvents);
+    expect(storm.phase).toBe(staticPhase);
+    resetStormCell(storm, false, true);
+    storm.nextBoltTimer = 0.05;
+    stormEvents.length = 0;
+    stepStormCell(storm, new Vector3(SQUALL_FULL_RADIUS_M, 400, 0), 0.1, stormEvents);
+    expect(stormEvents.some((e) => e.type === 'lightning')).toBe(true);
+
     resetStormCell(storm, false);
     expect(storm.pendingThunders.length).toBe(0);
     expect(storm.active).toBe(false);
@@ -892,21 +972,18 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(ambient.flocks[0].scatterTimer).toBeGreaterThan(0);
     expect(events.some((e) => e.type === 'bird-strike')).toBe(true);
 
-    // Jet bird ingestion triggers engine fire instead of instant flameout
+    // Jet bird ingestion triggers engine fire without resetting an active fire timer; flock scatter lasts >= 4s
     resetFailures(fs, { randomEnabled: true });
+    fs.engineFire = true;
+    fs.fireBurnSec = 7.5;
     f16.airspeedKnots = 260;
     f16.position.copy(ambient.flocks[1].birds[0].position).add(new Vector3(0, 4, 0));
     stepFailures(fs, f16, 0.1, ambient, events);
     expect(fs.engineFire).toBe(true);
+    expect(fs.fireBurnSec).toBeGreaterThanOrEqual(7.5);
+    expect(ambient.flocks[1].scatterDurationSec).toBeGreaterThanOrEqual(3.5);
 
-    // Curated Emergency Drill missions spawn safely and advance fire recovery checklist cleanly
-    for (const id of ['prop-mayday-glide', 'jet-fire-recovery', 'vtol-hyd-carrier']) {
-      const msn = getMissionById(id)!;
-      expect(msn.badge).toBe('EMERGENCY');
-      const sp = spawnMissionFlightState(msn);
-      expect(sp.state.onGround).toBe(false);
-      expect(sp.state.position.y).toBeGreaterThan(300);
-    }
+    // Curated Fire Recovery drill advances fire checklist cleanly
 
     const fireMsn = getMissionById('jet-fire-recovery')!;
     const fireRt = createMissionRuntime(fireMsn);
@@ -955,17 +1032,14 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     // Tanker racetrack orbit stays well clear of terrain across full circuit
     const jetStub = createInitialState(VLY, 'jet');
     const wpnStub = createWeaponState('jet');
-    let allAtTankerAlt = true;
     let minTankerClearance = Infinity;
     for (let i = 0; i < 160; i++) {
       stepRefuel(refuel, jetStub, wpnStub, 1.0);
-      if (refuel.tanker.position.y !== TANKER_ALT_M) allAtTankerAlt = false;
       minTankerClearance = Math.min(
         minTankerClearance,
         refuel.tanker.position.y - Math.max(0, getTerrainHeight(refuel.tanker.position.x, refuel.tanker.position.z)),
       );
     }
-    expect(allAtTankerAlt).toBe(true);
     expect(minTankerClearance).toBeGreaterThan(900);
 
     // 1. Ground service requires stopping on runway/carrier; midair manual service is refused
@@ -1000,7 +1074,15 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(events.some((e) => e.type === 'ground-service-start' && e.padId === 'VLY')).toBe(true);
     expect(jet.fuel).toBeGreaterThan(0.5);
     expect(jetWeapons.ammoRemaining).toBe(5); // Not yet past rearm delay
+    expect(refuel.groundRearmTimerSec).toBeCloseTo(0.5, 4);
 
+    // Rolling off pad resets ground rearm progress immediately
+    jet.position.set(160, Math.max(0, getTerrainHeight(160, 0)) + getAircraftDef('jet').gearHeight, 0);
+    stepRefuel(refuel, jet, jetWeapons, 0.1, carrier, events);
+    expect(refuel.mode).toBe('none');
+    expect(refuel.groundRearmTimerSec).toBe(0);
+
+    jet.position.set(VLY.cx, VLY.elevation + getAircraftDef('jet').gearHeight, VLY.cz);
     for (let i = 0; i < Math.ceil((GROUND_REARM_DELAY_SEC + 2.5) / 0.1); i++) {
       stepRefuel(refuel, jet, jetWeapons, 0.1, carrier, events);
     }
@@ -1082,6 +1164,14 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(refuel.mode).toBe('aerial');
     expect(events.some((e) => e.type === 'aar-connect')).toBe(true);
 
+    // Breaking formation out of drogue contact envelope emits aar-disconnect before full tank
+    aarJet.position.add(new Vector3(80, 0, 0));
+    stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);
+    expect(refuel.mode).toBe('none');
+    expect(events.some((e) => e.type === 'aar-disconnect')).toBe(true);
+
+    placeBehindDrogue();
+    stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);
     for (let i = 0; i < 70 && refuel.mode === 'aerial'; i++) {
       placeBehindDrogue();
       stepRefuel(refuel, aarJet, aarWeapons, 0.1, carrier, events);

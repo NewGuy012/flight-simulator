@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { createFlightController, shapeKeyboardAxis } from '../src/controls';
+import { Vector3 } from 'three';
+import { applySoftLimit, createFlightController, deadzone, shapeKeyboardAxis } from '../src/controls';
 import { createInitialState, stepPhysics } from '../src/physics';
 import { AIRFIELDS } from '../src/terrain';
 
@@ -146,5 +147,39 @@ describe('flight controller', () => {
     ctrl.reset({ nozzleTargetDeg: 90, throttle: 0.7 });
     ctrl.step(vtol, new Set(['KeyS']), 0.2);
     expect(ctrl.input.pitch).toBeGreaterThan(0.3);
+  });
+
+  test('applies monotonic soft limit, symmetric deadzone, flaps/trim, and inverted assist guard', () => {
+    expect(deadzone(0.05)).toBe(0);
+    expect(deadzone(Number.NaN)).toBe(0);
+    expect(deadzone(-0.5)).toBeCloseTo(-deadzone(0.5), 6);
+    expect(deadzone(1)).toBeCloseTo(1, 6);
+
+    let prev = applySoftLimit(1, 0.45, 0, 0.5, 0.8, 1.5);
+    for (const angle of [0.55, 0.75, 0.8, 0.9, 1.05]) {
+      const next = applySoftLimit(1, angle, 0, 0.5, 0.8, 1.5);
+      expect(next).toBeLessThanOrEqual(prev + 1e-6);
+      prev = next;
+    }
+    expect(prev).toBeLessThan(0);
+
+    const ctrl = createFlightController();
+    const state = airborneState(600, -54, 'prop');
+    ctrl.toggleFlaps();
+    ctrl.step(state, new Set(['BracketRight']), 0.5);
+    expect(ctrl.input.flaps).toBeGreaterThan(0.6);
+    expect(ctrl.input.trim).toBeGreaterThan(0.1);
+    ctrl.toggleFlaps();
+    ctrl.resetTrim();
+    ctrl.step(state, new Set(), 0.5);
+    expect(ctrl.input.flaps).toBeLessThan(ctrl.input.throttle + 0.05);
+    expect(ctrl.input.trim).toBe(0);
+
+    // Deeply inverted craft disables assist attitude hold so pitch damps instead of pulling down
+    state.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
+    state.rollDeg = 175;
+    state.angularVel.set(0.4, 0, 0);
+    ctrl.step(state, new Set(), DT);
+    expect(ctrl.input.pitch).toBeLessThan(0);
   });
 });

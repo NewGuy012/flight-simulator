@@ -66,6 +66,7 @@ import {
   getMissionById,
   getMissionObjectiveView,
   MISSIONS,
+  parseMissionRecordsJson,
   spawnMissionFlightState,
   stepMission,
   type MissionRuntime,
@@ -163,21 +164,11 @@ const IS_MAC_PLATFORM =
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 function loadMissionRecords(): Record<string, number> {
-  const out = Object.create(null) as Record<string, number>;
   try {
-    const raw = localStorage.getItem(MISSION_RECORDS_KEY);
-    if (!raw || raw.length > 16_384) return out;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
-    for (const [k, v] of Object.entries(parsed)) {
-      if (getMissionById(k) !== null && typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 86_400) {
-        out[k] = v;
-      }
-    }
+    return parseMissionRecordsJson(localStorage.getItem(MISSION_RECORDS_KEY));
   } catch {
-    // Ignore invalid storage payloads
+    return Object.create(null) as Record<string, number>;
   }
-  return out;
 }
 
 function saveMissionRecords(records: Record<string, number>): void {

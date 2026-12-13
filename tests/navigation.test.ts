@@ -23,7 +23,6 @@ import {
   computeTowerFov,
   createCameraLookState,
   createPoseSnapshot,
-  DEFAULT_GRAPHICS_QUALITY,
   getQualityRenderConfig,
   interpolateFlightPose,
   recenterFreeLook,
@@ -60,6 +59,11 @@ describe('math, headings, bearings & runway formatting', () => {
     expect(wrapAngleRad(Math.PI * 3)).toBeCloseTo(-Math.PI, 6);
     expect(wrapCoord(50, 10_000, 3800)).toBeGreaterThanOrEqual(10_000 - 1900);
     expect(wrapCoord(50, 10_000, 3800)).toBeLessThan(10_000 + 1900);
+    expect(wrapCoord(Number.NaN, 120, 400)).toBe(120);
+    expect(Object.is(normalizeDeg(-0), 0)).toBe(true);
+    expect(normalizeDeg(Number.NaN)).toBe(0);
+    expect(formatHeadingDeg(-0.2)).toBe('360');
+    expect(formatHeadingDeg(Number.NaN)).toBe('360');
     expect(distPointToSegmentSq(3, 4, 0, 0, 0, 0, 10, 0, 0)).toBeCloseTo(16, 6);
   });
 });
@@ -246,7 +250,6 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(getAirspeedTapeStep(false).pxPerKt).toBeGreaterThan(getAirspeedTapeStep(true).pxPerKt);
     expect(getAltitudeTapeStep(false, 8000).major).toBeGreaterThan(getAltitudeTapeStep(false, 1200).major);
 
-    expect(DEFAULT_GRAPHICS_QUALITY).toBe('simple');
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
   });
