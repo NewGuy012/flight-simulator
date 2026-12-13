@@ -14,6 +14,8 @@ import {
   wrapDeltaDeg,
 } from './math';
 import type { FlightState } from './physics';
+import type { RefuelState } from './refuel';
+import type { TargetEntity } from './weapons';
 import {
   AIRFIELDS,
   getLocalRunwayCoords,
@@ -196,6 +198,11 @@ export interface AmbientState {
   flocks: BirdFlock[];
   nearestTraffic: TrafficProximity | null;
   ufo: UfoFlybyState;
+  viperMode: 'orbit' | 'wingman' | 'engaging';
+  viperRejoinSec: number;
+  viperSmokeOn: boolean;
+  viperTargetId: string | null;
+  viperEngageTimerSec: number;
 }
 
 interface TrafficSpec {
@@ -1636,6 +1643,11 @@ export function createAmbientState(): AmbientState {
       timerSec: 0,
       cooldownSec: 0,
     },
+    viperMode: 'orbit',
+    viperRejoinSec: 0,
+    viperSmokeOn: false,
+    viperTargetId: null,
+    viperEngageTimerSec: 0,
   };
 }
 
@@ -1645,6 +1657,11 @@ export function resetAmbient(ambient: AmbientState): void {
   ambient.ufo.active = false;
   ambient.ufo.timerSec = 0;
   ambient.ufo.cooldownSec = 0;
+  ambient.viperMode = 'orbit';
+  ambient.viperRejoinSec = 0;
+  ambient.viperSmokeOn = false;
+  ambient.viperTargetId = null;
+  ambient.viperEngageTimerSec = 0;
 
   for (const t of ambient.traffic) {
     t.phase = t.basePhase;
@@ -1760,15 +1777,120 @@ export function triggerUfoFlyby(ambient: AmbientState, state: FlightState, verti
   ufo.velocity.set(-rightX * 1350 - fwdX * 180, 35, -rightZ * 1350 - fwdZ * 180);
 }
 
+const _viperGoal = new Vector3();
+const _viperDelta = new Vector3();
+
+export function commandViperWingman(
+  ambient: AmbientState,
+  state: FlightState,
+  targets?: readonly TargetEntity[],
+  outEvents?: AmbientEvent[],
+): boolean {
+  if (!ambient.enabled) return false;
+  const viper = ambient.traffic.find((t) => t.callsign === 'VIPER-2' && t.alive);
+  if (!viper) return false;
+
+  if (ambient.viperMode === 'wingman') {
+    let bestBandit: TargetEntity | null = null;
+    let bestDistSq = 2500 * 2500;
+    if (targets) {
+      for (const t of targets) {
+        if (!t.alive || (t.kind !== 'drone' && t.kind !== 'bandit')) continue;
+        const dSq = t.position.distanceToSquared(state.position);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestBandit = t;
+        }
+      }
+    }
+    if (bestBandit) {
+      ambient.viperMode = 'engaging';
+      ambient.viperTargetId = bestBandit.id;
+      ambient.viperEngageTimerSec = 10;
+      ambient.viperSmokeOn = false;
+      outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: `Engaging ${bestBandit.kind.toUpperCase()} — Fox-2!`, urgent: true });
+      return true;
+    }
+    ambient.viperMode = 'orbit';
+    ambient.viperSmokeOn = false;
+    ambient.viperRejoinSec = 0;
+    outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Roger, breaking off wing back to CAP orbit.' });
+    return true;
+  }
+
+  if (ambient.viperMode === 'engaging') {
+    ambient.viperMode = 'wingman';
+    ambient.viperTargetId = null;
+    outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Aborting intercept — rejoining on your wing.' });
+    return true;
+  }
+
+  if (!state.onGround && !state.crashed && !state.pilotless) {
+    ambient.viperMode = 'wingman';
+    ambient.viperRejoinSec = 0;
+    outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Copy lead — sliding in on your right wing!', urgent: true });
+    return true;
+  }
+  return false;
+}
+
+export function sampleWakeTurbulence(
+  ambient: AmbientState | undefined,
+  refuel: RefuelState | undefined,
+  playerPos: Vector3,
+): { intensity: number; rollTorque: number; senderCallsign: string | null } {
+  let maxInt = 0;
+  let bestTorque = 0;
+  let senderCallsign: string | null = null;
+
+  const checkEmitter = (pos: Vector3, hdgRad: number, callsign: string, minAftM: number) => {
+    const fwdX = Math.sin(hdgRad);
+    const fwdZ = -Math.cos(hdgRad);
+    const rightX = Math.cos(hdgRad);
+    const rightZ = Math.sin(hdgRad);
+    const dx = playerPos.x - pos.x;
+    const dz = playerPos.z - pos.z;
+    const aftAlong = -(dx * fwdX + dz * fwdZ);
+    if (aftAlong < minAftM || aftAlong > 450) return;
+    const lat = dx * rightX + dz * rightZ;
+    if (Math.abs(lat) > 28) return;
+    const dy = playerPos.y - pos.y;
+    if (dy < -18 || dy > 8) return;
+    const alongFrac = (aftAlong - minAftM) / (450 - minAftM);
+    const latFrac = 1 - Math.abs(lat) / 28;
+    const intensity = (1 - alongFrac * 0.72) * latFrac;
+    if (intensity > maxInt) {
+      maxInt = intensity;
+      bestTorque = (lat >= 0 ? 1 : -1) * intensity * 1.45;
+      senderCallsign = callsign;
+    }
+  };
+
+  if (ambient?.enabled) {
+    for (const apt of ambient.airportTraffic) {
+      if (!apt.alive || (apt.kind !== 'airliner' && apt.kind !== 'widebody-airliner')) continue;
+      if (isAirportGroundPhase(apt.airportPhase) || apt.airportPhase === 'parked') continue;
+      checkEmitter(apt.position, apt.headingRad, apt.callsign, 45);
+    }
+  }
+  if (refuel?.tanker) {
+    checkEmitter(refuel.tanker.position, refuel.tanker.headingRad, 'TEXACO-1', 58);
+  }
+  return { intensity: maxInt, rollTorque: bestTorque, senderCallsign };
+}
+
 export function stepAmbient(
   ambient: AmbientState,
   state: FlightState,
   dt: number,
   outEvents?: AmbientEvent[],
   shockwavePos?: Vector3 | null,
+  smokeEnabled = false,
+  targets?: readonly TargetEntity[],
 ): void {
   if (!ambient.enabled) {
     ambient.nearestTraffic = null;
+    ambient.viperSmokeOn = false;
     return;
   }
   if (!Number.isFinite(dt) || dt <= 0) {
@@ -1785,7 +1907,78 @@ export function stepAmbient(
     if (!t.alive) continue;
     t.phase += t.angularSpeed * safeDt;
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * safeDt;
-    syncTrafficKinematics(t, ambient.elapsedSec);
+
+    if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
+      if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
+        ambient.viperMode = 'orbit';
+        ambient.viperSmokeOn = false;
+        ambient.viperTargetId = null;
+        outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Lead maneuvering hard — breaking back to patrol orbit!' });
+        syncTrafficKinematics(t, ambient.elapsedSec);
+      } else if (ambient.viperMode === 'engaging') {
+        ambient.viperEngageTimerSec -= safeDt;
+        const tgt = targets?.find((tgtItem) => tgtItem.id === ambient.viperTargetId && tgtItem.alive);
+        if (!tgt || ambient.viperEngageTimerSec <= 0) {
+          ambient.viperMode = 'wingman';
+          ambient.viperTargetId = null;
+          outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Rejoining your right wing.' });
+        } else {
+          _viperDelta.copy(tgt.position).sub(t.position);
+          const dist = _viperDelta.length();
+          if (dist <= 135) {
+            tgt.alive = false;
+            tgt.hp = 0;
+            tgt.respawnTimer = 45;
+            ambient.viperMode = 'wingman';
+            ambient.viperTargetId = null;
+            outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Fox-2 splash! Target destroyed — rejoining wing!', urgent: true });
+          } else {
+            _viperDelta.divideScalar(dist);
+            t.velocity.copy(_viperDelta).multiplyScalar(320);
+            t.position.addScaledVector(t.velocity, safeDt);
+            t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
+            t.pitchRad = clamp(Math.asin(clamp(_viperDelta.y, -1, 1)), -0.6, 0.6);
+            t.bankRad = clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85);
+            t.speedMps = 320;
+          }
+        }
+      } else {
+        // Wingman slot: 28 m right, 18 m aft, +1 m alt in player's heading frame
+        const hdg = state.headingDeg * DEG2RAD;
+        const fwdX = Math.sin(hdg);
+        const fwdZ = -Math.cos(hdg);
+        const rightX = Math.cos(hdg);
+        const rightZ = Math.sin(hdg);
+        _viperGoal.set(
+          state.position.x + rightX * 28 - fwdX * 18,
+          Math.max(30, state.position.y + 1),
+          state.position.z + rightZ * 28 - fwdZ * 18,
+        );
+        const followAlpha = 1 - Math.exp(-3.8 * safeDt);
+        t.position.lerp(_viperGoal, followAlpha);
+        t.velocity.lerp(state.velocity, followAlpha);
+        t.headingRad = hdg;
+        t.pitchRad = state.pitchDeg * DEG2RAD;
+        t.bankRad += (-state.rollDeg * DEG2RAD - t.bankRad) * followAlpha;
+        t.speedMps = Math.max(90, state.velocity.length());
+        ambient.viperSmokeOn = smokeEnabled;
+      }
+    } else {
+      syncTrafficKinematics(t, ambient.elapsedSec);
+      if (t.callsign === 'VIPER-2') {
+        ambient.viperSmokeOn = false;
+        if (!state.onGround && !state.crashed && !state.pilotless && isInFormationWith(state, t)) {
+          ambient.viperRejoinSec += safeDt;
+          if (ambient.viperRejoinSec >= 3.0) {
+            ambient.viperRejoinSec = 0;
+            ambient.viperMode = 'wingman';
+            outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Rejoined on your right wing — lead, you have the flight!', urgent: true });
+          }
+        } else {
+          ambient.viperRejoinSec = Math.max(0, ambient.viperRejoinSec - safeDt * 0.5);
+        }
+      }
+    }
 
     const dSq = t.position.distanceToSquared(state.position);
     if (dSq < bestDistSq) {

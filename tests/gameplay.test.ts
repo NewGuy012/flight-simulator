@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Quaternion, Vector3 } from 'three';
-import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
+import { commandViperWingman, createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -1445,5 +1445,35 @@ describe('logbook, combos & easter eggs', () => {
     stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false }, lifeOut);
     expect(wl.dispatch).toBeNull();
     expect(lifeOut.some((e) => e.type === 'dispatch-completed')).toBe(true);
+  });
+
+  test('VIPER-2 rejoins wingman on formation hold, mirrors smoke, and engages targets via Shift+U command', () => {
+    const ambient = createAmbientState();
+    const weapons = createWeaponState('jet');
+    const jet = createInitialState(VLY, 'jet');
+    jet.onGround = false;
+    const events: AmbientEvent[] = [];
+
+    const viper = ambient.traffic.find((t) => t.callsign === 'VIPER-2')!;
+    for (let i = 0; i < 34; i++) {
+      jet.position.copy(viper.position).add(new Vector3(40, 0, 0));
+      jet.headingDeg = (viper.headingRad * RAD2DEG + 360) % 360;
+      jet.airspeedKnots = 260;
+      stepAmbient(ambient, jet, 0.1, events, null, true, weapons.targets);
+    }
+    expect(ambient.viperMode).toBe('wingman');
+    expect(ambient.viperSmokeOn).toBe(true);
+
+    // Command VIPER-2 to engage nearby target drone
+    const drone = weapons.targets.find((t) => t.kind === 'drone')!;
+    drone.alive = true;
+    drone.position.copy(jet.position).add(new Vector3(0, 0, -900));
+    expect(commandViperWingman(ambient, jet, weapons.targets, events)).toBe(true);
+    expect(ambient.viperMode).toBe('engaging');
+    for (let i = 0; i < 60 && ambient.viperMode === 'engaging'; i++) {
+      stepAmbient(ambient, jet, 0.1, events, null, true, weapons.targets);
+    }
+    expect(drone.alive).toBe(false);
+    expect(ambient.viperMode).toBe('wingman');
   });
 });

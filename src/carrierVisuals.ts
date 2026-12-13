@@ -124,6 +124,34 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   wake.position.set(0, 0.14, CARRIER_LENGTH / 2 + 72);
   root.add(wake);
 
+  // Hinged Jet Blast Deflector (JBD) behind bow catapult spot + 3 parked starboard deck jets
+  const jbdPivot = new THREE.Group();
+  jbdPivot.position.set(-2, CARRIER_DECK_Y + 0.05, -28);
+  const jbdMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.5 });
+  const jbdPanel = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.25, 3.4), jbdMat);
+  jbdPanel.position.set(0, 0.12, -1.7);
+  const jbdStripe = new THREE.Mesh(new THREE.BoxGeometry(6.82, 0.28, 0.45), foulMat);
+  jbdStripe.position.set(0, 0.14, -3.15);
+  jbdPivot.add(jbdPanel, jbdStripe);
+  root.add(jbdPivot);
+
+  const deckJetBodyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.35 });
+  const deckJetDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.5 });
+  for (const pz of [-46, 48, 72]) {
+    const parked = new THREE.Group();
+    parked.position.set(19.0, CARRIER_DECK_Y + 0.65, pz);
+    parked.rotation.y = 0.42;
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 8.2), deckJetBodyMat);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.14, 2.2), deckJetBodyMat);
+    wing.position.set(0, -0.05, 0.4);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 2.1), deckJetDarkMat);
+    canopy.position.set(0, 0.52, -1.6);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 1.4), deckJetBodyMat);
+    tail.position.set(0, 0.9, 3.4);
+    parked.add(fuse, wing, canopy, tail);
+    root.add(parked);
+  }
+
   // Phalanx CIWS turrets (port bow & starboard stern sponsons) + Sea Sparrow SAM launcher
   const ciwsWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.15 });
   const ciwsGunMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
@@ -199,6 +227,7 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
       radar.visible = showIsland;
       radar.rotation.y = carrier.radarAngle;
       wake.visible = !carrier.sunk;
+      jbdPivot.rotation.x = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? -0.58 : 0;
 
       const firing = carrier.ciwsFiring && !carrier.sunk;
       const flicker = Math.sin(carrier.radarAngle * 38) > 0;

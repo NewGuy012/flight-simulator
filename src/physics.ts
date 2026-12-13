@@ -65,6 +65,8 @@ export interface PhysicsEnv {
   extraMassKg?: number;
   extraDragN?: number;
   failures?: FailureState;
+  wakeRollTorque?: number;
+  wakeIntensity?: number;
 }
 
 interface TouchdownReport {
@@ -822,7 +824,13 @@ export function stepPhysics(
       aircraft.rollDamp * state.angularVel.z * damp +
       hoverBlend * (-effRoll * aircraft.vtolRcsRollAuth * rcsHydScale + 0.55 * Math.sin(rollRad) - 3.8 * state.angularVel.z) +
       (failures?.hydraulicsDegraded ? 0.085 * airFactor : 0) +
+      (env?.wakeRollTorque ?? 0) * airFactor +
       (pilotOut ? 0.28 * airFactor : 0);
+
+    const wakeInt = env?.wakeIntensity ?? 0;
+    if (wakeInt > 0) {
+      state.velocity.y -= wakeInt * 3.8 * dt;
+    }
 
     const yawTorque =
       -effYaw * aircraft.yawAuth * ctrlAuth -

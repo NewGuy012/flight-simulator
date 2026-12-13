@@ -870,7 +870,8 @@ export function createEffectsManager(
   const ACC_ENGINE_FIRE = 11;
   const ACC_BELLY_SPARK = 12;
   const ACC_VOLCANO = 13;
-  const acc = new Float32Array(14);
+  const ACC_CAT_STEAM = 14;
+  const acc = new Float32Array(15);
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
@@ -1727,6 +1728,61 @@ export function createEffectsManager(
             c1,
             drag: 1.5,
             buoyancy: 0.22,
+          });
+        }
+        if (ambient?.enabled && ambient.viperSmokeOn) {
+          const viper = ambient.traffic.find((t) => t.callsign === 'VIPER-2' && t.alive);
+          if (viper) {
+            const c0: [number, number, number] = palette === 'cyan' ? [0.25, 0.92, 1.08] : palette === 'tricolor' ? [0.22, 0.56, 1.1] : [0.98, 0.99, 1.0];
+            const c1: [number, number, number] = palette === 'cyan' ? [0.55, 0.92, 0.98] : palette === 'tricolor' ? [0.45, 0.72, 0.98] : [0.85, 0.89, 0.94];
+            const rightX = Math.cos(viper.headingRad);
+            const rightZ = Math.sin(viper.headingRad);
+            for (const side of [-1, 1]) {
+              spawnPuff({
+                x: viper.position.x + rightX * side * 4.9,
+                y: viper.position.y,
+                z: viper.position.z + rightZ * side * 4.9,
+                vx: (Math.random() - 0.5) * 0.9,
+                vy: 0.25,
+                vz: (Math.random() - 0.5) * 0.9,
+                life: 3.8,
+                startScale: 0.55,
+                endScale: 4.2,
+                startAlpha: 0.62,
+                c0,
+                c1,
+                drag: 1.5,
+                buoyancy: 0.22,
+              });
+            }
+          }
+        }
+      }
+
+      if (
+        stepDt > 0 &&
+        carrier &&
+        !carrier.sunk &&
+        state.onCarrier &&
+        (state.catapultArmed || state.catapultTimer > 0) &&
+        consumeCadence(ACC_CAT_STEAM, stepDt, simple ? 0.08 : 0.038)
+      ) {
+        for (let k = 0; k < 2; k++) {
+          spawnPuff({
+            x: state.position.x + (Math.random() - 0.5) * 4,
+            y: CARRIER_DECK_Y + 0.4,
+            z: state.position.z + (Math.random() - 0.5) * 4,
+            vx: (Math.random() - 0.5) * 6,
+            vy: 3.5 + Math.random() * 4.5,
+            vz: (Math.random() - 0.5) * 6,
+            life: 1.2 + Math.random() * 0.6,
+            startScale: 0.9,
+            endScale: 4.5,
+            startAlpha: 0.68,
+            c0: [0.96, 0.98, 1.0],
+            c1: [0.82, 0.88, 0.94],
+            drag: 2.0,
+            buoyancy: 1.5,
           });
         }
       }

@@ -1,6 +1,14 @@
 import { Vector3, Quaternion } from 'three';
 import { AIRCRAFT, getAircraftDef, isArmedAircraft } from './aircraft';
-import { createAmbientState, resetAmbient, stepAmbient, triggerUfoFlyby, type AmbientEvent } from './ambient';
+import {
+  commandViperWingman,
+  createAmbientState,
+  resetAmbient,
+  sampleWakeTurbulence,
+  stepAmbient,
+  triggerUfoFlyby,
+  type AmbientEvent,
+} from './ambient';
 import { createAudio } from './audio';
 import { SMOKE_PALETTES } from './effects';
 import {
@@ -260,6 +268,7 @@ function main(): void {
   let squawkPanelOpen = false;
   let volcanoEruptTimerSec = 0;
   let monolithAwakeTimerSec = 0;
+  let pendingWakeCallsign: string | null = null;
   let snapNextCamera = true;
   let prevPadMask = 0;
   let rafId = 0;
@@ -387,6 +396,7 @@ function main(): void {
     pendingFireworksOrigin = null;
     volcanoEruptTimerSec = 0;
     monolithAwakeTimerSec = 0;
+    pendingWakeCallsign = null;
     squawkPanelOpen = false;
     squawkCode = '1200';
     squawkEntry = '1200';
@@ -905,7 +915,11 @@ function main(): void {
           break;
         }
         case 'KeyU':
-          ambient.enabled = !ambient.enabled;
+          if (e.shiftKey) {
+            commandViperWingman(ambient, state, weapons.targets, pendingAmbientEvents);
+          } else {
+            ambient.enabled = !ambient.enabled;
+          }
           break;
         case 'KeyY':
           if (e.shiftKey) {
@@ -1092,6 +1106,11 @@ function main(): void {
           volcanoEruptTimerSec > 0,
         );
         controller.step(state, keys, FIXED_DT, padInput);
+        const wake =
+          !state.onGround && !state.crashed && !state.pilotless
+            ? sampleWakeTurbulence(ambient, refuel, state.position)
+            : null;
+        if (wake?.senderCallsign) pendingWakeCallsign = wake.senderCallsign;
         stepPhysics(state, controller.input, FIXED_DT, {
           wind: localWind,
           carrier,
@@ -1099,6 +1118,8 @@ function main(): void {
           extraMassKg: firefighting.extraMassKg,
           extraDragN: firefighting.extraDragN,
           failures,
+          wakeRollTorque: wake?.rollTorque,
+          wakeIntensity: wake?.intensity,
         });
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents, carrier);
@@ -1126,7 +1147,7 @@ function main(): void {
         }
         const livePhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
         const isNightNow = timeOfDay === 'night' || (timeOfDay === 'live' && livePhaseNow >= 0.54 && livePhaseNow <= 0.88);
-        stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos);
+        stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos, smokeEnabled, weapons.targets);
         stepLandmarksAndThreads(landmarks, state, FIXED_DT, {
           squawkCode,
           fogActive: weatherPreset.fogScale > 1.5,
@@ -1226,7 +1247,12 @@ function main(): void {
         if (ev.kind === 'intercept') {
           sayRadio('intercept', 'AWACS', 'CVN-71 Phalanx CIWS intercepted inbound missile!', 4000);
         } else if (ev.kind === 'decoy') {
-          sayRadio('decoy', 'AWACS', 'Flares out — hostile SAM decoyed!', 3500);
+          sayRadio(
+            'decoy',
+            'AWACS',
+            ev.enemyDecoy ? 'Bandit popped flares — AIM-9 decoyed!' : 'Flares out — hostile SAM decoyed!',
+            3500,
+          );
         } else if (ev.kind === 'player') {
           sayRadio('mayday', 'AWACS', 'Mayday! Aircraft hit by CVN-71 air defenses!', 4000);
         } else if (ev.kind === 'traffic') {
@@ -1256,6 +1282,10 @@ function main(): void {
           }
         }
       }
+    }
+    if (pendingWakeCallsign) {
+      sayRadio('wake', 'VLY APP', `Caution wake turbulence — heavy ${pendingWakeCallsign} ahead!`, 12000);
+      pendingWakeCallsign = null;
     }
     if (pendingAmbientEvents.length > 0) {
       const nearVly = Math.hypot(state.position.x, state.position.z) <= 5556;

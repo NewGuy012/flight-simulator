@@ -723,4 +723,23 @@ describe('F-16 weapons & missile system', () => {
     const volcEvents = stepWeapons(weapons, jet, 0.05);
     expect(volcEvents.some((e) => e.type === 'impact' && e.kind === 'ground' && e.special === 'volcano')).toBe(true);
   });
+
+  test('evasive bandits deploy decoy flares and initiate defensive break when AIM-9 closes < 1,400 m', () => {
+    const weapons = createWeaponState('jet');
+    const bandit = weapons.targets.find((t) => t.kind === 'bandit')!;
+    disableTargets(weapons, bandit.id);
+    expect(bandit.flaresLeft).toBe(2);
+
+    const jet = airborneJet(bandit.position.x, bandit.position.y, bandit.position.z + 900, -260);
+    const m = fireMissile(weapons, jet)!;
+    expect(m).not.toBeNull();
+    m.targetId = bandit.id;
+    m.position.set(bandit.position.x, bandit.position.y, bandit.position.z + 800);
+    m.velocity.set(0, 0, -450);
+
+    const evs = stepWeapons(weapons, jet, 0.05);
+    expect(evs.some((e) => e.type === 'flare-deploy')).toBe(true);
+    expect(bandit.flaresLeft).toBe(1);
+    expect(bandit.evadeTimerSec).toBeGreaterThan(4.0);
+  });
 });

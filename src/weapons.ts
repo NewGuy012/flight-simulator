@@ -137,6 +137,10 @@ export interface TargetEntity {
   readonly radiusZ: number;
   readonly angularSpeed: number;
   phase: number;
+  evadeTimerSec?: number;
+  flaresLeft?: number;
+  evadeDir?: -1 | 1;
+  evadePhaseOffset?: number;
 }
 
 export interface MissileState {
@@ -167,6 +171,7 @@ interface FlareEntity {
   age: number;
   readonly life: number;
   active: boolean;
+  decoyTargetId?: string | null;
 }
 
 export type WeaponEvent =
@@ -197,6 +202,7 @@ export type WeaponEvent =
       hpRemaining?: number;
       maxHp?: number;
       special?: 'volcano' | 'monolith';
+      enemyDecoy?: boolean;
     };
 
 export interface WeaponSystemState {
@@ -407,11 +413,21 @@ function syncTargetKinematics(t: TargetEntity): void {
   const vx = -t.radiusX * t.angularSpeed * s;
   const vz = t.radiusZ * t.angularSpeed * (fig8 ? 2 * Math.cos(t.phase * 2) : c);
   const isAir = t.kind === 'drone' || t.kind === 'bandit';
-  const y = isAir ? t.baseY + t.altAmp * Math.sin(t.phase * 2) : t.baseY;
-  const vy = isAir ? 2 * t.altAmp * t.angularSpeed * Math.cos(t.phase * 2) : 0;
+  const yBase = isAir ? t.baseY + t.altAmp * Math.sin(t.phase * 2) : t.baseY;
+  const vyBase = isAir ? 2 * t.altAmp * t.angularSpeed * Math.cos(t.phase * 2) : 0;
+  const evade = t.evadeTimerSec ?? 0;
+  if (t.kind === 'bandit' && evade > 0) {
+    const dir = t.evadeDir ?? 1;
+    const ePhase = (4.5 - evade) * 3.2;
+    const jink = Math.sin(ePhase) * 65 * dir;
+    t.position.set(x + jink, yBase + Math.sin(ePhase * 1.4) * 32, z - jink * 0.6);
+    t.velocity.set(vx + dir * 45, vyBase + 18, vz);
+    t.headingRad = Math.atan2(t.velocity.x, -t.velocity.z);
+    return;
+  }
 
-  t.position.set(x, y, z);
-  t.velocity.set(vx, vy, vz);
+  t.position.set(x, yBase, z);
+  t.velocity.set(vx, vyBase, vz);
   t.headingRad = Math.atan2(vx, -vz);
 }
 
@@ -441,6 +457,9 @@ export function createInitialTargets(): TargetEntity[] {
       headingRad: 0,
       alive: true,
       respawnTimer: 0,
+      evadeTimerSec: 0,
+      flaresLeft: spec.kind === 'bandit' ? 2 : 0,
+      evadeDir: 1,
     };
     syncTargetKinematics(entity);
     return entity;
@@ -1901,6 +1920,32 @@ export function stepWeapons(
   for (const t of weapons.targets) {
     if (t.kind === 'carrier') continue;
     if (t.alive) {
+      if ((t.evadeTimerSec ?? 0) > 0) {
+        t.evadeTimerSec = Math.max(0, (t.evadeTimerSec ?? 0) - dt);
+      }
+      if (t.kind === 'bandit' && (t.evadeTimerSec ?? 0) <= 0 && (t.flaresLeft ?? 0) > 0) {
+        for (const m of weapons.missiles) {
+          if (!m.active || m.targetId !== t.id) continue;
+          if (m.position.distanceToSquared(t.position) <= 1400 * 1400) {
+            t.flaresLeft = (t.flaresLeft ?? 1) - 1;
+            t.evadeTimerSec = 4.5;
+            t.evadeDir = t.flaresLeft % 2 === 0 ? 1 : -1;
+            for (const side of [-1, 0, 1]) {
+              weapons.flares.push({
+                id: weapons.nextMissileId++,
+                position: t.position.clone(),
+                velocity: t.velocity.clone().add(new Vector3(side * 22, -12, (side === 0 ? 1 : -1) * 16)),
+                age: 0,
+                life: 3.2,
+                active: true,
+                decoyTargetId: t.id,
+              });
+            }
+            events.push({ type: 'flare-deploy', position: t.position.clone() });
+            break;
+          }
+        }
+      }
       t.phase += t.angularSpeed * dt;
       syncTargetKinematics(t);
     } else {
@@ -1910,6 +1955,8 @@ export function stepWeapons(
         t.hp = t.maxHp;
         t.bulletHits = 0;
         t.respawnTimer = 0;
+        t.evadeTimerSec = 0;
+        t.flaresLeft = t.kind === 'bandit' ? 2 : 0;
         t.phase += 1.6;
         syncTargetKinematics(t);
       }
@@ -1973,7 +2020,19 @@ export function stepWeapons(
           }
         }
       } else {
-        guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+        const spoofFlare =
+          target.kind === 'bandit' && m.id % 5 < 2
+            ? weapons.flares.find(
+                (f) => f.active && f.decoyTargetId === target.id && m.position.distanceTo(target.position) > 220,
+              )
+            : undefined;
+        if (spoofFlare) {
+          m.targetId = null;
+          guideMissileToward(m, spoofFlare.position, spoofFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+          events.push({ type: 'impact', kind: 'decoy', position: spoofFlare.position.clone(), enemyDecoy: true });
+        } else {
+          guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+        }
       }
     }
 

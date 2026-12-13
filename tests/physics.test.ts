@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from '../src/aircraft';
-import { createAmbientState } from '../src/ambient';
+import { createAmbientState, sampleWakeTurbulence } from '../src/ambient';
+import { createRefuelState } from '../src/refuel';
 import {
   CARRIER_DECK_Y,
   carrierLocalToWorld,
@@ -874,5 +875,30 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     // Clear through open-ended Blimp Hangar interior, crash into roof
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz - 30, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz + 30, opts)).toBeNull();
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
+  });
+
+  test('wake turbulence trails behind TEXACO-1 outside AAR envelope and imparts roll torque', () => {
+    const ambient = createAmbientState();
+    const refuel = createRefuelState();
+    const t = refuel.tanker;
+    const h = t.headingRad;
+    const fwdX = Math.sin(h);
+    const fwdZ = -Math.cos(h);
+    const rightX = Math.cos(h);
+    const rightZ = Math.sin(h);
+
+    // Close boom contact box (< 35m aft) is wake-free
+    const aarPos = t.position.clone().add(new Vector3(-fwdX * 20, -2, -fwdZ * 20));
+    expect(sampleWakeTurbulence(ambient, refuel, aarPos).intensity).toBe(0);
+
+    // 180m aft & 8m right is strongly turbulent and induces roll torque in stepPhysics
+    const wakePos = t.position.clone().add(new Vector3(-fwdX * 180 + rightX * 8, -3, -fwdZ * 180 + rightZ * 8));
+    const wake = sampleWakeTurbulence(ambient, refuel, wakePos);
+    expect(wake.intensity).toBeGreaterThan(0.3);
+    expect(Math.abs(wake.rollTorque)).toBeGreaterThan(0.2);
+
+    const jet = airborne(1500, -200, 0, 0, 'jet');
+    stepPhysics(jet, neutralInput({ throttle: 0.7 }), 0.2, { wakeRollTorque: wake.rollTorque, wakeIntensity: wake.intensity });
+    expect(Math.abs(jet.angularVel.z)).toBeGreaterThan(0.05);
   });
 });
