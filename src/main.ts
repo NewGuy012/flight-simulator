@@ -2,6 +2,7 @@ import { Vector3, Quaternion } from 'three';
 import { AIRCRAFT, getAircraftDef, isArmedAircraft } from './aircraft';
 import { createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from './ambient';
 import { createAudio } from './audio';
+import { SMOKE_PALETTES } from './effects';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -213,12 +214,15 @@ function main(): void {
   let accumulator = 0;
   let preReplayCamIdx = 0;
   const localWind = new Vector3();
+  const camPosBuf = new Vector3();
+  const toCamBuf = new Vector3();
   const ghostPos = new Vector3();
   const ghostQuat = new Quaternion();
   const missileCamBuf = { camPos: new Vector3(), lookAt: new Vector3() };
   let simElapsedSec = 0;
   let lastThermalStrength = 0;
   let smokeEnabled = false;
+  let smokePaletteIdx = 0;
   let emergPanelOpen = false;
   let ghostEnabled = false;
   let missileCamEnabled = false;
@@ -226,6 +230,8 @@ function main(): void {
   let lastBirdAudioMs = 0;
   let prevFrameOnGround = true;
   let prevFrameOnCarrier = false;
+  let prevCatapultTimer = 0;
+  let pendingFireworksOrigin: Vector3 | null = null;
   let cameraIdx = 0;
   let timeIdx = 0;
   let windIdx = 0;
@@ -318,6 +324,8 @@ function main(): void {
     wasMissileCamActive = false;
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
+    prevCatapultTimer = 0;
+    pendingFireworksOrigin = null;
     compassGlitchTimerSec = 0;
     glitchElapsedSec = 0;
     announcedCessnaHigh = false;
@@ -560,7 +568,14 @@ function main(): void {
     ['hud-sfx', () => audio.toggleMute()],
     ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
     ['hud-traffic', () => { ambient.enabled = !ambient.enabled; }],
-    ['hud-smoke', () => { smokeEnabled = !smokeEnabled; }],
+    ['hud-smoke', (e: MouseEvent) => {
+      if (e.shiftKey) {
+        smokePaletteIdx = (smokePaletteIdx + 1) % SMOKE_PALETTES.length;
+        smokeEnabled = true;
+      } else {
+        smokeEnabled = !smokeEnabled;
+      }
+    }],
     ['hud-water', () => { audio.unlock(); toggleOrTriggerWaterOps(); }],
     ['hud-nozzle', () => {
       if (!paused && !replay.active && !state.crashed && !state.pilotless) {
@@ -762,7 +777,12 @@ function main(): void {
           ambient.enabled = !ambient.enabled;
           break;
         case 'KeyY':
-          smokeEnabled = !smokeEnabled;
+          if (e.shiftKey) {
+            smokePaletteIdx = (smokePaletteIdx + 1) % SMOKE_PALETTES.length;
+            smokeEnabled = true;
+          } else {
+            smokeEnabled = !smokeEnabled;
+          }
           break;
         case 'KeyN': {
           const cycle = [0, 2, 1, AIRFIELDS.length] as const;
@@ -991,6 +1011,7 @@ function main(): void {
               missionGhosts[mId] = finalizeGhostTrack(ghostRec, mId, state, activeMission.completionTimeSec);
               saveMissionGhosts(missionGhosts, mId);
             }
+            pendingFireworksOrigin = state.onCarrier ? carrier.position.clone() : new Vector3(targetAirfield.cx, targetAirfield.elevation, targetAirfield.cz);
           }
         }
         accumulator -= FIXED_DT;
@@ -1240,6 +1261,10 @@ function main(): void {
 
     const bermudaFrac = sampleMagneticAnomaly(state.position.x, state.position.z);
     if (!paused && !replay.active && !state.crashed && !state.pilotless) {
+      if (state.catapultTimer > 0 && prevCatapultTimer <= 0) {
+        audio.playCatapultLaunch();
+      }
+      prevCatapultTimer = state.catapultTimer;
       if (prevFrameOnGround && !state.onGround) {
         if (prevFrameOnCarrier) {
           sayRadio('takeoff', 'AIR BOSS', 'Good cat shot — clear the bow!', 6000);
@@ -1253,6 +1278,7 @@ function main(): void {
             sayRadio('trap', 'LSO', 'Bolter, bolter! Full power, go around!', 5000);
           } else if (td.score >= 98) {
             sayRadio('trap', 'LSO', `${td.grade} (${td.score}/100) — textbook pass, frame that HUD!`, 5000);
+            if (!pendingFireworksOrigin) pendingFireworksOrigin = carrier.position.clone();
           } else {
             sayRadio('trap', 'LSO', `${td.grade}! Nice trap (${td.score}/100)`, 5000);
           }
@@ -1263,6 +1289,9 @@ function main(): void {
             td.score >= 98 ? `Butter (${td.score}/100), ${td.fpm} FPM — pure aviation poetry!` : `Touchdown ${td.grade}, ${td.fpm} FPM`,
             6000,
           );
+          if (td.score >= 98 && !pendingFireworksOrigin) {
+            pendingFireworksOrigin = state.position.clone();
+          }
         }
       }
       if (!state.onGround) {
@@ -1301,6 +1330,8 @@ function main(): void {
     }
     prevFrameOnGround = state.onGround;
     prevFrameOnCarrier = state.onCarrier;
+    prevCatapultTimer = 0;
+    pendingFireworksOrigin = null;
 
     const missionObjective = activeMission
       ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier, firefighting)
@@ -1394,6 +1425,14 @@ function main(): void {
       ghostSplitSec = computeGhostSplitSec(activeGhostTrack, state.position, activeMission.elapsedSec);
     }
 
+    if (pendingFireworksOrigin) {
+      world.triggerFireworks(pendingFireworksOrigin, 5);
+      for (let i = 0; i < 5; i++) {
+        audio.playFireworkPop(1.05 + i * 0.19);
+      }
+      pendingFireworksOrigin = null;
+    }
+
     const activeDt = paused ? 0 : frameDt;
     const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec);
     world.update(renderState, cameraMode, activeDt, {
@@ -1413,6 +1452,7 @@ function main(): void {
       stormEvents: replay.active ? undefined : pendingWorldStormEvents,
       failures: replay.active ? undefined : failures,
       smokeEnabled: renderSmoke,
+      smokePalette: SMOKE_PALETTES[smokePaletteIdx],
       fogScale: weatherPreset.fogScale * (replay.active ? 1 : stormEnv.fogBoost),
       cloudDropM: weatherPreset.cloudDropM,
       showThermals: weatherPreset.thermalPeakMps > 0,
@@ -1462,6 +1502,17 @@ function main(): void {
     waypointCue.distNm = wpDistNm;
     waypointCue.bearingDeg = wpBrg;
 
+    let dopplerFactor = 1.0;
+    if (cameraMode === 'tower' && !paused) {
+      world.getCameraPosition(camPosBuf);
+      toCamBuf.copy(camPosBuf).sub(renderState.position);
+      const camDist = toCamBuf.length();
+      if (camDist > 5) {
+        const radialVel = renderState.velocity.dot(toCamBuf) / camDist;
+        dopplerFactor = clamp(343 / Math.max(120, 343 - radialVel), 0.58, 1.5);
+      }
+    }
+
     audio.update(
       renderState,
       paused || replay.active,
@@ -1472,6 +1523,7 @@ function main(): void {
       replay.active ? undefined : storm,
       cameraMode === 'cockpit' && eject.phase === 'none',
       replay.active ? undefined : failures,
+      dopplerFactor,
     );
     const glitchActive = !replay.active && compassGlitchTimerSec > 0;
     const compassJitterDeg = replay.active
@@ -1506,6 +1558,7 @@ function main(): void {
       failures: replay.active ? undefined : failures,
       emergPanelOpen: !replay.active && emergPanelOpen,
       smokeEnabled: renderSmoke,
+      smokePalette: SMOKE_PALETTES[smokePaletteIdx],
       ghostEnabled,
       missileCamEnabled,
       missileCamActive,

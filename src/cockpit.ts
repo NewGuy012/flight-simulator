@@ -61,6 +61,62 @@ function makePanelCanvas(width: number, height: number): {
   return { ctx, texture };
 }
 
+function buildDashboardDuck(parent: THREE.Object3D, x: number, y: number, z: number): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, y, z);
+  const yellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const orangeMat = new THREE.MeshLambertMaterial({ color: 0xf97316 });
+  const eyeMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const body = addPart(pivot, new THREE.SphereGeometry(0.022, 10, 8), yellowMat, 0, 0.018, 0);
+  body.scale.set(0.95, 0.82, 1.2);
+  addPart(pivot, new THREE.SphereGeometry(0.015, 10, 8), yellowMat, 0, 0.04, -0.012);
+  addPart(pivot, new THREE.ConeGeometry(0.007, 0.014, 6), orangeMat, 0, 0.039, -0.029, -Math.PI / 2, 0, 0);
+  addPart(pivot, new THREE.SphereGeometry(0.0025, 6, 6), eyeMat, -0.009, 0.044, -0.022);
+  addPart(pivot, new THREE.SphereGeometry(0.0025, 6, 6), eyeMat, 0.009, 0.044, -0.022);
+  parent.add(pivot);
+  return pivot;
+}
+
+function buildCanopyCharm(
+  parent: THREE.Object3D,
+  cordMat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  accentHex = 0xf59e0b,
+): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, y, z);
+  const tagMat = new THREE.MeshLambertMaterial({ color: accentHex });
+  addPart(pivot, new THREE.CylinderGeometry(0.0015, 0.0015, 0.055, 6), cordMat, 0, -0.027, 0);
+  addPart(pivot, new THREE.BoxGeometry(0.022, 0.014, 0.004), tagMat, 0, -0.058, 0);
+  addPart(pivot, new THREE.BoxGeometry(0.034, 0.006, 0.004), cordMat, 0, -0.058, 0.001);
+  parent.add(pivot);
+  return pivot;
+}
+
+function updateCockpitCharmMotion(
+  charm: THREE.Object3D,
+  state: FlightState,
+  input: ControlInput | undefined,
+  nowMs: number,
+  isHanging: boolean,
+): void {
+  const gBob = clamp((state.gForce - 1) * 0.0035, -0.008, 0.012);
+  const vib = (state.throttle > 0.1 || state.stalling ? 0.012 : 0.002) * Math.sin(nowMs * 0.028);
+  const rollAngle = clamp(-state.rollDeg * DEG2RAD * 0.45 + (input?.yaw ?? 0) * 0.25, -0.55, 0.55);
+  const pitchAngle = clamp((state.pitchDeg * DEG2RAD * 0.35) + (state.gForce - 1) * 0.06, -0.4, 0.45);
+  if (isHanging) {
+    charm.rotation.z = rollAngle + vib * 1.8;
+    charm.rotation.x = -pitchAngle + gBob * 8;
+  } else {
+    charm.rotation.z = -rollAngle * 0.5 + vib;
+    charm.rotation.x = pitchAngle * 0.65;
+    const squash = clamp(1 - (state.gForce - 1) * 0.04, 0.72, 1.15);
+    charm.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+  }
+}
+
 function addPart(
   parent: THREE.Object3D,
   geo: THREE.BufferGeometry,
@@ -448,6 +504,8 @@ export function createPropCockpit(): CockpitInterior {
   addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), cabinCreamMat, 0, 0.058, 0);
   group.add(flapsLever);
 
+  const dashDuck = buildDashboardDuck(group, 0.24, 0.308, -0.96);
+
   return {
     group,
     update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
@@ -461,6 +519,7 @@ export function createPropCockpit(): CockpitInterior {
       rightYoke.wheel.rotation.z = -rollIn * 0.68;
       throttleRod.position.z = -0.92 - state.throttle * 0.065;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
+      updateCockpitCharmMotion(dashDuck, state, input, nowMs, false);
 
       const ctx = panelCanvas.ctx;
       if (!ctx) return;
@@ -752,6 +811,7 @@ export function createJetCockpit(): CockpitInterior {
   addPart(group, new THREE.PlaneGeometry(0.145, 0.095), icpMat, 0, 0.575, -3.298, -0.14, 0, 0);
   addMfdWithBezel(group, leftMfdMat, titaniumMat, osbButtonMat, -0.225, 0.46, -3.32, -0.1, 0.15);
   addMfdWithBezel(group, rightMfdMat, titaniumMat, osbButtonMat, 0.225, 0.46, -3.32, -0.1, -0.15);
+  const jetCharm = buildCanopyCharm(group, titaniumMat, 0.155, 0.87, -3.22, 0xf59e0b);
 
   return {
     group,
@@ -763,6 +823,7 @@ export function createJetCockpit(): CockpitInterior {
       stickPivot.rotation.x = pitchIn * 0.25;
       stickPivot.rotation.z = -rollIn * 0.3;
       throttlePivot.position.z = -2.94 - state.throttle * 0.10;
+      updateCockpitCharmMotion(jetCharm, state, input, nowMs, true);
 
       const threatActive = Boolean(weapons && (weapons.missileWarning || weapons.ciwsWarning));
       if (threatActive) {
@@ -1053,12 +1114,14 @@ export function createVtolCockpit(): CockpitInterior {
   });
   addPart(group, new THREE.PlaneGeometry(0.32, 0.24), hmdGlassMat, 0, 0.78, -3.26, -0.18, 0, 0);
   addPart(group, new THREE.PlaneGeometry(0.28, 0.21), hudMat, 0, 0.78, -3.255, -0.18, 0, 0);
+  const vtolCharm = buildCanopyCharm(group, titaniumMat, 0.155, 0.89, -3.18, 0x38bdf8);
 
   return {
     group,
     update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
       if (!group.visible) return;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
+      updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
 
       const nozDeg = Math.round(state.nozzleDeg ?? 0);
       const inHoverMode = nozDeg >= 25;

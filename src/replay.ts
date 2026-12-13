@@ -34,6 +34,7 @@ interface ReplayFrame {
   rollDeg: number;
   aoaDeg: number;
   gForce: number;
+  gStrain: number;
   mach: number;
   smokeEnabled: boolean;
   carrierPhase: number;
@@ -79,6 +80,7 @@ function createEmptyFrame(): ReplayFrame {
     rollDeg: 0,
     aoaDeg: 0,
     gForce: 1,
+    gStrain: 0,
     mach: 0,
     smokeEnabled: false,
     carrierPhase: 0.4,
@@ -157,6 +159,7 @@ export function recordReplayFrame(
   slot.rollDeg = state.rollDeg;
   slot.aoaDeg = state.aoaDeg;
   slot.gForce = state.gForce;
+  slot.gStrain = state.gStrain ?? 0;
   slot.mach = state.mach;
   slot.smokeEnabled = smokeEnabled;
   slot.carrierPhase = carrierPhase;
@@ -275,6 +278,7 @@ export function sampleReplayState(
   outState.rollDeg = lerp(a.rollDeg, b.rollDeg, alpha);
   outState.aoaDeg = lerp(a.aoaDeg, b.aoaDeg, alpha);
   outState.gForce = lerp(a.gForce, b.gForce, alpha);
+  outState.gStrain = lerp(a.gStrain, b.gStrain, alpha);
   outState.mach = lerp(a.mach, b.mach, alpha);
 
   return {

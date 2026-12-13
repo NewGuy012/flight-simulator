@@ -837,4 +837,17 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     stepSeconds(prop, 2.5, () => neutralInput({ throttle: 1.0 }));
     expect(prop.fuel).toBe(0);
   });
+
+  test('gStrain ramps under sustained high/+G and negative/-G and recovers smoothly', () => {
+    const jet = airborne(2200, -280, 0, 0, 'jet');
+    stepSeconds(jet, 2.5, () => neutralInput({ throttle: 0.9, pitch: 1 }));
+    expect(jet.gStrain).toBeGreaterThan(0.25);
+
+    stepSeconds(jet, 3.0, () => neutralInput({ throttle: 0.65, pitch: 0 }));
+    expect(jet.gStrain).toBeLessThan(0.15);
+
+    const neg = airborne(2200, -260, 0, 0, 'jet');
+    stepSeconds(neg, 2.0, () => neutralInput({ throttle: 0.85, pitch: -1 }));
+    expect(neg.gStrain).toBeLessThan(-0.15);
+  });
 });

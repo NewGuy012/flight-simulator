@@ -168,6 +168,14 @@ describe('audio controller', () => {
     audio.playBellyScrape();
     audio.playRefuelConnect();
     audio.playRefuelComplete();
+    audio.playCatapultLaunch();
+    audio.playFireworkPop(0.2);
+    audio.playFireworkPop(Number.NaN);
+    audio.playCameraShutter();
+    audio.playFoghorn();
+    audio.playWhaleSong();
+    audio.playMonolithHum();
+    audio.playMorsePing();
 
     expect(audio.toggleMute()).toBe(true);
     expect(mock.masterGainTargets.at(-1)).toBe(0);
@@ -194,15 +202,20 @@ describe('audio controller', () => {
     storm.intensityAtPlayer = 0.8;
 
     expect(audio.toggleMute()).toBe(false);
-    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, true);
+    jet.gStrain = 0.75;
+    jet.aglFeet = 60;
+    jet.vsiFpm = -2000;
+    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, true, undefined, 1.25);
     expect(mock.masterGainTargets.at(-1)).toBeCloseTo(0.35, 2);
 
     // Malformed non-finite flight telemetry clamps safely without feeding NaN to WebAudio params
     jet.airspeedKnots = Number.NaN;
     jet.altitudeFeet = Number.POSITIVE_INFINITY;
     jet.gForce = Number.NaN;
+    jet.gStrain = Number.NaN;
     jet.throttle = Number.NaN;
-    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, false);
+    jet.aglFeet = 15;
+    audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, false, undefined, Number.NaN);
 
     // Pause suppresses touchdown/crash one-shots and silences all continuous channel gains
     const oscsBeforePause = mock.oscCount;

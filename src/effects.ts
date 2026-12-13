@@ -21,11 +21,52 @@ import {
   type WeaponSystemState,
 } from './weapons';
 
-const MAX_PUFFS = 960;
+const MAX_PUFFS = 1280;
 const MAX_EXPLOSIONS = 12;
 const MAX_ENEMY_MISSILES = 8;
 const MAX_CIWS_TRACERS = 96;
 const MAX_PLAYER_BULLETS = 96;
+const MAX_FIREWORKS = 8;
+
+export type SmokePalette = 'default' | 'tricolor' | 'cyan' | 'rainbow';
+export const SMOKE_PALETTES: readonly SmokePalette[] = ['default', 'tricolor', 'cyan', 'rainbow'];
+export const SMOKE_PALETTE_LABELS: Record<SmokePalette, string> = {
+  default: 'SMK',
+  tricolor: 'SMK: TRI',
+  cyan: 'SMK: CYN',
+  rainbow: 'SMK: RNB',
+};
+
+function rainbowRgb(phase: number, out: [number, number, number], boost = 1): [number, number, number] {
+  const h = (((phase % 1) + 1) % 1) * 6;
+  const x = 1 - Math.abs((h % 2) - 1);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 1) {
+    r = 1;
+    g = x;
+  } else if (h < 2) {
+    r = x;
+    g = 1;
+  } else if (h < 3) {
+    g = 1;
+    b = x;
+  } else if (h < 4) {
+    g = x;
+    b = 1;
+  } else if (h < 5) {
+    r = x;
+    b = 1;
+  } else {
+    r = 1;
+    b = x;
+  }
+  out[0] = (0.2 + 0.8 * r) * boost;
+  out[1] = (0.2 + 0.8 * g) * boost;
+  out[2] = (0.2 + 0.8 * b) * boost;
+  return out;
+}
 const _tmpVec = new THREE.Vector3();
 const _primaryFlarePos = new THREE.Vector3();
 const _tracerDir = new THREE.Vector3();
@@ -112,6 +153,8 @@ interface EffectsEnvParams {
   fogDensity: number;
   simpleGraphics?: boolean;
   smokeEnabled?: boolean;
+  smokePalette?: SmokePalette;
+  stormIntensity?: number;
   showThermals?: boolean;
 }
 
@@ -120,6 +163,7 @@ interface EffectsManager {
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
   handleStormEvents(events: readonly StormEvent[]): void;
+  triggerFireworks(origin: THREE.Vector3, count?: number): void;
   update(
     weapons: WeaponSystemState,
     state: FlightState,
@@ -778,10 +822,37 @@ export function createEffectsManager(
   }
 
   let shakeIntensity = 0;
+  let continuousShake = 0;
   let shakeTime = 0;
   let wasOnGround = true;
   let wasCrashed = false;
   let wasPilotLanded = false;
+  const _rainbowBuf: [number, number, number] = [1, 1, 1];
+  const fireworks: Array<{
+    active: boolean;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    age: number;
+    fuse: number;
+    trailAcc: number;
+    hue: number;
+  }> = Array.from({ length: MAX_FIREWORKS }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    age: 0,
+    fuse: 1,
+    trailAcc: 0,
+    hue: 0,
+  }));
   const ACC_CONTRAIL = 0;
   const ACC_AIRSHOW = 1;
   const ACC_THERMAL = 2;
@@ -1072,6 +1143,29 @@ export function createEffectsManager(
         if (ev.type === 'near-miss') {
           shakeIntensity = Math.max(shakeIntensity, 0.95);
         }
+      }
+    },
+
+    triggerFireworks(origin, count = 5): void {
+      const n = clamp(Math.round(count), 1, MAX_FIREWORKS);
+      let spawned = 0;
+      for (const fw of fireworks) {
+        if (fw.active) continue;
+        const ang = (spawned / n) * Math.PI * 2 + Math.random() * 0.45;
+        const spread = 12 + Math.random() * 22;
+        fw.active = true;
+        fw.x = origin.x + Math.cos(ang) * spread;
+        fw.y = origin.y + 8;
+        fw.z = origin.z + Math.sin(ang) * spread;
+        fw.vx = Math.cos(ang) * (8 + Math.random() * 10);
+        fw.vy = 56 + Math.random() * 24;
+        fw.vz = Math.sin(ang) * (8 + Math.random() * 10);
+        fw.age = 0;
+        fw.fuse = 1.05 + spawned * 0.16 + Math.random() * 0.2;
+        fw.trailAcc = 0;
+        fw.hue = (spawned / n + Math.random() * 0.12) % 1;
+        spawned++;
+        if (spawned >= n) break;
       }
     },
 
@@ -1505,13 +1599,39 @@ export function createEffectsManager(
 
       if (env?.smokeEnabled && !state.crashed && stepDt > 0 && consumeCadence(ACC_AIRSHOW, stepDt, simple ? 0.08 : 0.032)) {
         const isJet = isJetClass(state.aircraftId);
-        const nozzles: readonly (readonly [number, number, number])[] = isJet
-          ? [
-              [-4.95, 0.02, 1.85],
-              [4.95, 0.02, 1.85],
-            ]
-          : [[0, 0.05, 3.3]];
-        for (const [nx, ny, nz] of nozzles) {
+        const palette = env.smokePalette ?? 'default';
+        const nozzles: readonly (readonly [number, number, number])[] =
+          isJet && palette === 'tricolor'
+            ? [
+                [-4.95, 0.02, 1.85],
+                [0, 0.04, 5.6],
+                [4.95, 0.02, 1.85],
+              ]
+            : isJet
+              ? [
+                  [-4.95, 0.02, 1.85],
+                  [4.95, 0.02, 1.85],
+                ]
+              : [[0, 0.05, 3.3]];
+        for (let ni = 0; ni < nozzles.length; ni++) {
+          const [nx, ny, nz] = nozzles[ni];
+          let c0: [number, number, number];
+          let c1: [number, number, number];
+          if (palette === 'tricolor') {
+            const idx = nozzles.length === 3 ? ni : Math.floor(elapsed * 2.5) % 3;
+            c0 = idx === 0 ? [1.1, 0.22, 0.22] : idx === 1 ? [0.98, 0.99, 1.0] : [0.22, 0.56, 1.1];
+            c1 = idx === 0 ? [0.95, 0.45, 0.45] : idx === 1 ? [0.88, 0.91, 0.95] : [0.45, 0.72, 0.98];
+          } else if (palette === 'cyan') {
+            c0 = [0.25, 0.92, 1.08];
+            c1 = [0.55, 0.92, 0.98];
+          } else if (palette === 'rainbow') {
+            const [r, g, b] = rainbowRgb(elapsed * 0.28 + ni * 0.25, _rainbowBuf, 1.05);
+            c0 = [r, g, b];
+            c1 = [r * 0.85, g * 0.85, b * 0.85];
+          } else {
+            c0 = isJet ? [1.0, 0.52, 0.14] : [0.98, 0.99, 1.0];
+            c1 = isJet ? [0.92, 0.72, 0.45] : [0.85, 0.89, 0.94];
+          }
           _tmpVec.set(nx, ny, nz).applyQuaternion(state.quaternion).add(state.position);
           spawnPuff({
             x: _tmpVec.x,
@@ -1524,11 +1644,86 @@ export function createEffectsManager(
             startScale: isJet ? 0.55 : 0.45,
             endScale: isJet ? 4.4 : 3.2,
             startAlpha: 0.62,
-            c0: isJet ? [1.0, 0.52, 0.14] : [0.98, 0.99, 1.0],
-            c1: isJet ? [0.92, 0.72, 0.45] : [0.85, 0.89, 0.94],
+            c0,
+            c1,
             drag: 1.5,
             buoyancy: 0.22,
           });
+        }
+      }
+
+      // Continuous tactile airframe shake (stall buffet, rough turf, afterburner, catapult, storm)
+      if (stepDt > 0 && !state.crashed) {
+        let cont = 0;
+        if (state.stalling) cont = Math.max(cont, 0.085);
+        if (state.onGround && !state.onCarrier && state.onPaved === false && state.groundspeedKnots > 8) {
+          cont = Math.max(cont, clamp((state.groundspeedKnots - 8) / 48, 0.02, 0.095));
+        }
+        if (state.afterburner) cont = Math.max(cont, 0.026);
+        if (state.catapultTimer > 0) cont = Math.max(cont, 0.16);
+        if ((env?.stormIntensity ?? 0) > 0.25) {
+          cont = Math.max(cont, clamp((env!.stormIntensity! - 0.25) * 0.11, 0, 0.08));
+        }
+        continuousShake = cont;
+      } else {
+        continuousShake = 0;
+      }
+
+      // Celebratory fireworks shells & starburst peonies
+      if (stepDt > 0) {
+        for (const fw of fireworks) {
+          if (!fw.active) continue;
+          fw.age += stepDt;
+          fw.vy -= 14 * stepDt;
+          fw.x += fw.vx * stepDt;
+          fw.y += fw.vy * stepDt;
+          fw.z += fw.vz * stepDt;
+          fw.trailAcc += stepDt;
+          if (fw.trailAcc >= (simple ? 0.07 : 0.032)) {
+            fw.trailAcc = 0;
+            spawnPuff({
+              x: fw.x,
+              y: fw.y,
+              z: fw.z,
+              vx: (Math.random() - 0.5) * 2,
+              vy: -3,
+              vz: (Math.random() - 0.5) * 2,
+              life: 0.48,
+              startScale: 0.85,
+              endScale: 0.2,
+              startAlpha: 0.9,
+              c0: [4.2, 2.8, 1.2],
+              c1: [0.8, 0.75, 0.72],
+              drag: 1.5,
+              buoyancy: 0,
+            });
+          }
+          if (fw.age >= fw.fuse) {
+            fw.active = false;
+            const [hr, hg, hb] = rainbowRgb(fw.hue, _rainbowBuf, 4.8);
+            const burstCount = simple ? 12 : 20;
+            for (let k = 0; k < burstCount; k++) {
+              const theta = Math.random() * Math.PI * 2;
+              const phi = Math.acos(2 * Math.random() - 1);
+              const spd = 22 + Math.random() * 18;
+              spawnPuff({
+                x: fw.x,
+                y: fw.y,
+                z: fw.z,
+                vx: Math.sin(phi) * Math.cos(theta) * spd,
+                vy: Math.cos(phi) * spd,
+                vz: Math.sin(phi) * Math.sin(theta) * spd,
+                life: 1.35 + Math.random() * 0.65,
+                startScale: 1.8,
+                endScale: 0.4,
+                startAlpha: 0.96,
+                c0: [hr, hg, hb],
+                c1: [hr * 0.25, hg * 0.25, hb * 0.3],
+                drag: 2.1,
+                buoyancy: -4.2,
+              });
+            }
+          }
         }
       }
 
@@ -1751,21 +1946,18 @@ export function createEffectsManager(
     },
 
     getCameraShakeOffset(dt, out): void {
-      if (shakeIntensity <= 0.002) {
+      const activeShake = Math.max(shakeIntensity, continuousShake);
+      if (activeShake <= 0.002 || dt <= 0) {
         out.set(0, 0, 0);
-        shakeIntensity = 0;
-        return;
-      }
-      if (dt <= 0) {
-        out.set(0, 0, 0);
+        if (shakeIntensity <= 0.002) shakeIntensity = 0;
         return;
       }
       shakeTime += dt;
-      shakeIntensity *= Math.exp(-5.5 * dt);
+      shakeIntensity = shakeIntensity > 0.002 ? shakeIntensity * Math.exp(-5.5 * dt) : 0;
       out.set(
-        Math.sin(shakeTime * 57) * shakeIntensity,
-        Math.cos(shakeTime * 71) * shakeIntensity * 0.85,
-        Math.sin(shakeTime * 43) * shakeIntensity * 0.5,
+        Math.sin(shakeTime * 57) * activeShake,
+        Math.cos(shakeTime * 71) * activeShake * 0.85,
+        Math.sin(shakeTime * 43) * activeShake * 0.5,
       );
     },
 
@@ -1778,7 +1970,9 @@ export function createEffectsManager(
       playerBulletMesh.count = 0;
       flareCoreMesh.count = 0;
       for (const sp of flareHalos) sp.visible = false;
+      for (const fw of fireworks) fw.active = false;
       shakeIntensity = 0;
+      continuousShake = 0;
       wasOnGround = true;
       wasCrashed = false;
       wasPilotLanded = false;

@@ -3,6 +3,7 @@ import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
+import { SMOKE_PALETTE_LABELS, type SmokePalette } from './effects';
 import { FIRE_CUT_THROTTLE_MAX, getActiveFailureLabels, hasActiveFailure, type FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
@@ -87,6 +88,7 @@ interface HudViewState {
   failures?: FailureState;
   emergPanelOpen?: boolean;
   smokeEnabled?: boolean;
+  smokePalette?: SmokePalette;
   ghostEnabled?: boolean;
   missileCamEnabled?: boolean;
   missileCamActive?: boolean;
@@ -279,6 +281,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const helpBtnEl = getEl('hud-help-btn');
   const helpEl = getEl('hud-help');
   const rainCanvasEl = getEl<HTMLCanvasElement>('hud-rain-canvas');
+  const gVignetteEl = getEl('hud-g-vignette');
 
   const hudRand = createRng(909);
   const rainDrops = Array.from({ length: 44 }, (_, i) => ({
@@ -376,6 +379,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         failures,
         emergPanelOpen = false,
         smokeEnabled = false,
+        smokePalette = 'default',
         ghostEnabled = false,
         missileCamEnabled = false,
         missileCamActive = false,
@@ -422,7 +426,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
       const trafficOn = ambient?.enabled ?? false;
       setToggleBtn(trafficBtnEl, trafficOn, trafficOn ? 'TFC: ON' : 'TFC: OFF');
-      setToggleBtn(smokeBtnEl, smokeEnabled);
+      setToggleBtn(smokeBtnEl, smokeEnabled, SMOKE_PALETTE_LABELS[smokePalette]);
       setToggleBtn(ghostBtnEl, ghostEnabled, ghostMinimap?.track ? 'GHOST' : 'TRAIL');
 
       mcamBtnEl.hidden = !isJet;
@@ -751,6 +755,17 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       gfxEl.classList.toggle('on', quality === 'advanced');
       document.body.classList.toggle('gfx-advanced', quality === 'advanced');
       setToggleBtn(sfxEl, !muted, muted ? 'SOUND: OFF' : 'SOUND: ON');
+      sfxEl.classList.toggle('attn', muted && !pilotOut && (!state.onGround || state.throttle > 0.05));
+
+      const strain = !pilotOut && !state.crashed && Number.isFinite(state.gStrain) ? clamp(state.gStrain!, -1, 1) : 0;
+      const absStrain = Math.abs(strain);
+      if (absStrain > 0.08) {
+        gVignetteEl.hidden = false;
+        gVignetteEl.className = strain >= 0 ? 'hud-g-vignette blackout' : 'hud-g-vignette redout';
+        gVignetteEl.style.opacity = String(clamp((absStrain - 0.08) / 0.92, 0, 0.94).toFixed(2));
+      } else {
+        gVignetteEl.hidden = true;
+      }
       pauseEl.textContent = isPaused ? 'RESUME' : 'PAUSE';
       pauseEl.classList.toggle('jet', isPaused);
       pauseEl.setAttribute('aria-pressed', String(isPaused));

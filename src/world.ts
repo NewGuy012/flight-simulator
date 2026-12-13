@@ -32,7 +32,12 @@ import {
   type CockpitInterior,
   type CockpitWaypointInfo,
 } from './cockpit';
-import { createEffectsManager, createSidewinderGeometries, createSidewinderVisual } from './effects';
+import {
+  createEffectsManager,
+  createSidewinderGeometries,
+  createSidewinderVisual,
+  type SmokePalette,
+} from './effects';
 import {
   clamp,
   createRng,
@@ -138,6 +143,8 @@ interface WorldUpdateOptions {
   stormEvents?: readonly StormEvent[];
   failures?: FailureState;
   smokeEnabled?: boolean;
+  smokePalette?: SmokePalette;
+  stormIntensity?: number;
   fogScale?: number;
   cloudDropM?: number;
   showThermals?: boolean;
@@ -165,6 +172,8 @@ interface WorldView {
   update(state: FlightState, cameraMode: CameraMode, dt: number, opts?: WorldUpdateOptions): void;
   resetCameraLook(immediate?: boolean): void;
   resetEffects(): void;
+  triggerFireworks(origin: THREE.Vector3, count?: number): void;
+  getCameraPosition(out: THREE.Vector3): THREE.Vector3;
   projectToScreen(worldPos: THREE.Vector3, out: ProjectedScreenPoint): void;
   resize(width: number, height: number): void;
   dispose(): void;
@@ -3262,6 +3271,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             fogDensity: effectiveFogDensity,
             simpleGraphics: isSimple,
             smokeEnabled: updateOpts.smokeEnabled,
+            smokePalette: updateOpts.smokePalette,
+            stormIntensity: storm?.intensityAtPlayer ?? 0,
             showThermals: updateOpts.showThermals,
           },
           updateOpts.ambient,
@@ -3452,7 +3463,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const dirX = cosP * Math.sin(cameraLook.yaw);
         const dirY = Math.sin(pitch);
         const dirZ = -cosP * Math.cos(cameraLook.yaw);
-        const [eyeX, eyeY, eyeZ] = acDef.cockpitEye;
+        const [eyeX, rawEyeY, eyeZ] = acDef.cockpitEye;
+        const headSag = clamp((state.gForce - 1) * 0.014, -0.045, 0.085);
+        const eyeY = rawEyeY - headSag;
 
         desiredCamPos.set(eyeX, eyeY, eyeZ).applyQuaternion(state.quaternion).add(state.position);
         desiredLookAt
@@ -3601,6 +3614,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     resetEffects(): void {
       effects.reset();
       for (const v of Object.values(aircraftModels)) v.resetState?.();
+    },
+
+    triggerFireworks(origin: THREE.Vector3, count = 5): void {
+      effects.triggerFireworks(origin, count);
+    },
+
+    getCameraPosition(out: THREE.Vector3): THREE.Vector3 {
+      return out.copy(camera.position);
     },
 
     projectToScreen(worldPos: THREE.Vector3, out: ProjectedScreenPoint): void {

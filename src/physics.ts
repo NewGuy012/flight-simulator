@@ -110,6 +110,8 @@ export interface FlightState {
   pilotless?: boolean;
   afterburner: boolean;
   airbrake: boolean;
+  onPaved?: boolean;
+  gStrain?: number;
   lastTouchdown: TouchdownReport | null;
   airspeedKnots: number;
   groundspeedKnots: number;
@@ -224,6 +226,7 @@ export function crashAircraft(
   state.airbrake = false;
   state.stalling = false;
   state.gForce = 1;
+  state.gStrain = 0;
   state.lastTouchdown = null;
   if (keepAirborne) {
     state.onGround = false;
@@ -440,6 +443,7 @@ export function syncTelemetry(state: FlightState, wind?: Vector3, carrier?: Carr
 
   state.airspeedKnots = airspeed * MPS_TO_KNOTS;
   state.groundspeedKnots = Math.hypot(state.velocity.x, state.velocity.z) * MPS_TO_KNOTS;
+  state.onPaved = state.onGround && (state.onCarrier || isOnPavedSurface(state.position.x, state.position.z));
   state.mach = airspeed / getSpeedOfSound(state.position.y);
   state.altitudeFeet = state.position.y * M_TO_FEET;
   state.aglFeet = Math.max(0, (state.position.y - aircraft.gearHeight - groundY) * M_TO_FEET);
@@ -482,6 +486,8 @@ export function createInitialState(
     pilotless: false,
     afterburner: false,
     airbrake: false,
+    onPaved: true,
+    gStrain: 0,
     lastTouchdown: null,
     airspeedKnots: 0,
     groundspeedKnots: 0,
@@ -724,11 +730,22 @@ export function stepPhysics(
     _force.addScaledVector(_sideDir, -qDyn * aircraft.wingArea * aircraft.sideForceCoeff * beta);
   }
 
-  // Normal load factor (G-force along aircraft body +Y axis)
+  // Normal load factor (G-force along aircraft body +Y axis) & pilot G-strain [-1..+1]
   if (state.onGround) {
     state.gForce = 1;
+    state.gStrain = moveToward(state.gStrain ?? 0, 0, 2.4 * dt);
   } else {
     state.gForce = (_force.dot(_up) + weight * _up.y) / weight;
+    const prevStrain = clampFinite(state.gStrain ?? 0, -1, 1, 0);
+    if (state.gForce > 5.2) {
+      const rate = clamp((state.gForce - 5.2) / 3.8, 0.1, 1.3) * 0.42;
+      state.gStrain = clamp(prevStrain + rate * dt, -1, 1);
+    } else if (state.gForce < -1.8) {
+      const rate = clamp((-1.8 - state.gForce) / 2.2, 0.1, 1.3) * 0.52;
+      state.gStrain = clamp(prevStrain - rate * dt, -1, 1);
+    } else {
+      state.gStrain = moveToward(prevStrain, 0, 0.95 * dt);
+    }
   }
 
   // Rotational torques in local aircraft frame

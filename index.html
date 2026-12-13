@@ -16,6 +16,7 @@
     <canvas id="sim-canvas" aria-label="Flight Simulator 3D Viewport"></canvas>
 
     <div id="hud" class="hud">
+      <div id="hud-g-vignette" class="hud-g-vignette" aria-hidden="true" hidden></div>
       <canvas id="hud-rain-canvas" class="hud-rain-canvas" aria-hidden="true" hidden></canvas>
       <div class="hud-top panel">
         <div class="hud-top-group" role="group" aria-label="Flight">
@@ -115,7 +116,7 @@
           <div class="hud-group-title">VIEW &amp; FX</div>
           <div class="dock-row">
             <button type="button" id="hud-traffic" class="hud-btn compact on" title="Toggle Ambient Air Traffic &amp; Birds (U)">TFC: ON</button>
-            <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y)">SMK</button>
+            <button type="button" id="hud-smoke" class="hud-btn compact muted" title="Toggle Airshow Smoke (Y) · Shift+Y Color Palette">SMK</button>
             <button type="button" id="hud-ghost" class="hud-btn compact muted" title="Toggle Ghost Racer &amp; 3D Trail (7)">TRAIL</button>
             <button type="button" id="hud-mcam" class="hud-btn compact muted" title="Toggle AIM-9 Missile Cam (6)" hidden>M-CAM</button>
           </div>
@@ -248,7 +249,7 @@
             <span class="help-item"><kbd>[</kbd>/<kbd>]</kbd>/<kbd>\</kbd> Trim</span>
             <span class="help-item"><kbd>;</kbd>/<kbd>'</kbd>/<kbd>9</kbd> Nozzle</span>
             <span class="help-item"><kbd>L</kbd> Assist</span>
-            <span class="help-item"><kbd>Y</kbd> Smoke</span>
+            <span class="help-item"><kbd>Y</kbd>/<kbd>Shift+Y</kbd> Smoke</span>
             <span class="help-item"><kbd>8</kbd> Water Toggle/Drop</span>
             <span class="help-item"><kbd>0</kbd>×2 Eject</span>
           </div>

@@ -19,6 +19,7 @@ interface AudioController {
     storm?: StormCellState,
     inCockpit?: boolean,
     failures?: FailureState,
+    dopplerFactor?: number,
   ): void;
   playMissileLaunch(): void;
   playTurretShot(): void;
@@ -39,6 +40,13 @@ interface AudioController {
   playBellyScrape(): void;
   playRefuelConnect(): void;
   playRefuelComplete(): void;
+  playCatapultLaunch(): void;
+  playFireworkPop(delaySec?: number): void;
+  playCameraShutter(): void;
+  playFoghorn(): void;
+  playWhaleSong(): void;
+  playMonolithHum(): void;
+  playMorsePing(): void;
   toggleMute(): boolean;
   isMuted(): boolean;
   reset(): void;
@@ -66,6 +74,8 @@ interface AudioGraph {
   scoopGain: GainNode;
   rainGain: GainNode;
   rainFilter: BiquadFilterNode;
+  strainGain: GainNode;
+  strainFilter: BiquadFilterNode;
   stallGain: GainNode;
   stallOsc: OscillatorNode;
   seekerOsc: OscillatorNode;
@@ -164,6 +174,9 @@ export function createAudio(): AudioController {
   let seekerTimer = 0;
   let rwrTimer = 0;
   let fireBellTimer = 0;
+  let strainTimer = 0;
+  let prevAglFt = 0;
+  let gpwsPullUpCd = 0;
 
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
@@ -218,10 +231,12 @@ export function createAudio(): AudioController {
       const { filter: jetRoarFilter, gain: jetRoarGain } = makeChannel('lowpass', 340, 0.8);
       const { filter: scoopFilter, gain: scoopGain } = makeChannel('bandpass', 920, 0.9);
       const { filter: rainFilter, gain: rainGain } = makeChannel('bandpass', 1550, 0.6);
+      const { filter: strainFilter, gain: strainGain } = makeChannel('bandpass', 420, 1.4);
       noise.connect(windFilter);
       noise.connect(jetRoarFilter);
       noise.connect(scoopFilter);
       noise.connect(rainFilter);
+      noise.connect(strainFilter);
       noise.start();
 
       const { filter: jetWhineFilter, gain: jetWhineGain } = makeChannel('bandpass', 520, 2.0);
@@ -260,6 +275,8 @@ export function createAudio(): AudioController {
         scoopGain,
         rainGain,
         rainFilter,
+        strainGain,
+        strainFilter,
         stallGain,
         stallOsc,
         seekerOsc,
@@ -441,6 +458,57 @@ export function createAudio(): AudioController {
       playTone(g, { type: 'sine', f0: 1046, g0: 0.09, dur: 0.18, delay: 0.09 });
     },
 
+    playCatapultLaunch(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sawtooth', f0: 110, f1: 42, g0: 0.24, dur: 0.35 });
+      playNoise(g, { filterType: 'highpass', f0: 1500, f1: 520, q: 0.8, g0: 0.28, dur: 1.15, stopPad: 0.04 });
+    },
+
+    playFireworkPop(delaySec = 0): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      const d = safePos(delaySec);
+      playTone(g, { type: 'triangle', f0: 260, f1: 68, g0: 0.14, dur: 0.14, delay: d });
+      playNoise(g, { filterType: 'bandpass', f0: 2200, f1: 750, q: 1.1, g0: 0.16, dur: 0.28, delay: d + 0.02, stopPad: 0.02 });
+    },
+
+    playCameraShutter(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playNoise(g, { filterType: 'highpass', f0: 2600, q: 1.8, g0: 0.14, dur: 0.028, stopPad: 0.01 });
+      playNoise(g, { filterType: 'bandpass', f0: 1900, q: 1.5, g0: 0.1, dur: 0.032, delay: 0.045, stopPad: 0.01 });
+    },
+
+    playFoghorn(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sawtooth', f0: 112, f1: 108, g0: 0.11, dur: 1.35 });
+      playTone(g, { type: 'triangle', f0: 140, f1: 136, g0: 0.07, dur: 1.35 });
+    },
+
+    playWhaleSong(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sine', f0: 290, f1: 175, g0: 0.06, dur: 1.1 });
+      playTone(g, { type: 'sine', f0: 215, f1: 310, g0: 0.05, dur: 0.9, delay: 0.6 });
+    },
+
+    playMonolithHum(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sawtooth', f0: 130.8, g0: 0.055, dur: 2.2 });
+      playTone(g, { type: 'triangle', f0: 196.0, g0: 0.055, dur: 2.2, delay: 0.1 });
+      playTone(g, { type: 'sine', f0: 277.2, g0: 0.045, dur: 2.0, delay: 0.2 });
+    },
+
+    playMorsePing(): void {
+      const g = getActiveGraph();
+      if (!g) return;
+      playTone(g, { type: 'sine', f0: 840, g0: 0.045, dur: 0.075, stopPad: 0.01 });
+      playTone(g, { type: 'sine', f0: 840, g0: 0.045, dur: 0.18, delay: 0.14, stopPad: 0.01 });
+    },
+
     update(
       state: FlightState,
       paused: boolean,
@@ -451,28 +519,36 @@ export function createAudio(): AudioController {
       storm?: StormCellState,
       inCockpit = false,
       failures?: FailureState,
+      dopplerFactor = 1.0,
     ): void {
       if (!graph) {
         wasOnGround = state.onGround;
         wasCrashed = state.crashed;
+        prevAglFt = safePos(state.aglFeet);
         return;
       }
 
+      const aglFt = safePos(state.aglFeet);
       if (paused) {
         wasOnGround = state.onGround;
         wasCrashed = state.crashed;
+        prevAglFt = aglFt;
       } else {
         const crashedNow = !wasCrashed && state.crashed;
-        if (crashedNow || (!wasOnGround && state.onGround)) {
+        if (crashedNow) {
           const ag = getActiveGraph();
           if (ag) {
-            playTone(ag, {
-              type: state.crashed ? 'sawtooth' : 'triangle',
-              f0: state.crashed ? 120 : 620,
-              f1: state.crashed ? 38 : 190,
-              g0: state.crashed ? 0.45 : 0.18,
-              dur: state.crashed ? 0.38 : 0.1,
-            });
+            playTone(ag, { type: 'sawtooth', f0: 120, f1: 38, g0: 0.45, dur: 0.38 });
+          }
+        } else if (!wasOnGround && state.onGround) {
+          const ag = getActiveGraph();
+          if (ag) {
+            // Filtered tire chirp + suspension thump (+ wire snap on carrier trap)
+            playNoise(ag, { filterType: 'bandpass', f0: 2350, f1: 1450, q: 1.9, g0: 0.16, dur: 0.09, stopPad: 0.02 });
+            playTone(ag, { type: 'triangle', f0: 145, f1: 44, g0: 0.22, dur: 0.13 });
+            if (state.arrestingWire !== null) {
+              playTone(ag, { type: 'sawtooth', f0: 360, f1: 185, g0: 0.16, dur: 0.22, delay: 0.02 });
+            }
           }
         }
         wasOnGround = state.onGround;
@@ -499,19 +575,33 @@ export function createAudio(): AudioController {
         scoopGain,
         rainGain,
         rainFilter,
+        strainGain,
+        strainFilter,
         stallGain,
         seekerOsc,
         seekerGain,
       } = graph;
       const now = ctx.currentTime;
       const safeDt = safePos(dt);
+      const doppler = Number.isFinite(dopplerFactor) ? clamp(dopplerFactor, 0.55, 1.55) : 1.0;
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       const active = !paused && (!state.crashed || pilotOut) && ctx.state === 'running' && !muted;
 
       if (!active) {
         if (!silencedAll) {
           master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
-          for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, rainGain, stallGain, seekerGain]) {
+          for (const g of [
+            engineGain,
+            jetWhineGain,
+            jetRoarGain,
+            jetAbGain,
+            windGain,
+            scoopGain,
+            rainGain,
+            strainGain,
+            stallGain,
+            seekerGain,
+          ]) {
             g.gain.setTargetAtTime(0, now, 0.04);
           }
           silencedAll = true;
@@ -519,6 +609,9 @@ export function createAudio(): AudioController {
         rwrTimer = 0;
         stallTimer = 0;
         fireBellTimer = 0;
+        strainTimer = 0;
+        prevAglFt = aglFt;
+        gpwsPullUpCd = 0;
         return;
       }
       if (silencedAll) {
@@ -544,26 +637,26 @@ export function createAudio(): AudioController {
         const nozDeg = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
         const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp(nozDeg / 90, 0, 1) * 145 : 0;
 
-        const whineFreq = 360 + dryNorm * 760 + abNorm * 140 + liftFanBoost;
+        const whineFreq = (360 + dryNorm * 760 + abNorm * 140 + liftFanBoost) * doppler;
         jetWhineOsc1.frequency.setTargetAtTime(whineFreq, now, 0.18);
         jetWhineOsc2.frequency.setTargetAtTime(whineFreq * 1.505, now, 0.18);
         jetWhineFilter.frequency.setTargetAtTime(whineFreq * 1.2, now, 0.18);
         jetWhineGain.gain.setTargetAtTime((0.045 + dryNorm * 0.065) * engineAtten, now, 0.12);
 
-        jetRoarFilter.frequency.setTargetAtTime(240 + dryNorm * 420 + abNorm * 480, now, 0.12);
+        jetRoarFilter.frequency.setTargetAtTime((240 + dryNorm * 420 + abNorm * 480) * doppler, now, 0.12);
         jetRoarGain.gain.setTargetAtTime((0.05 + dryNorm * 0.18 + abNorm * 0.22) * engineAtten, now, 0.1);
 
-        jetAbOsc.frequency.setTargetAtTime(62 + abNorm * 24, now, 0.08);
+        jetAbOsc.frequency.setTargetAtTime((62 + abNorm * 24) * doppler, now, 0.08);
         jetAbGain.gain.setTargetAtTime((abNorm > 0 ? 0.14 + abNorm * 0.16 : 0) * engineAtten, now, 0.07);
       } else {
         jetWhineGain.gain.setTargetAtTime(0, now, 0.04);
         jetRoarGain.gain.setTargetAtTime(0, now, 0.04);
         jetAbGain.gain.setTargetAtTime(0, now, 0.04);
 
-        const rpmFreq = 42 + throttle * 74 + Math.min(24, airspeedKt * 0.16);
+        const rpmFreq = (42 + throttle * 74 + Math.min(24, airspeedKt * 0.16)) * doppler;
         engineOsc1.frequency.setTargetAtTime(rpmFreq, now, 0.06);
         engineOsc2.frequency.setTargetAtTime(rpmFreq * 2.01, now, 0.06);
-        engineFilter.frequency.setTargetAtTime(140 + throttle * 340, now, 0.06);
+        engineFilter.frequency.setTargetAtTime((140 + throttle * 340) * doppler, now, 0.06);
         engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
       }
 
@@ -578,14 +671,51 @@ export function createAudio(): AudioController {
         windFilter.frequency.setTargetAtTime(480 + chuteNorm * 420, now, 0.08);
         windGain.gain.setTargetAtTime(eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08);
         scoopGain.gain.setTargetAtTime(0, now, 0.04);
+        strainGain.gain.setTargetAtTime(0, now, 0.04);
         stallGain.gain.setTargetAtTime(0, now, 0.02);
         seekerGain.gain.setTargetAtTime(0, now, 0.03);
         rwrTimer = 0;
         seekerTimer = 0;
         stallTimer = 0;
         fireBellTimer = 0;
+        strainTimer = 0;
+        prevAglFt = aglFt;
+        gpwsPullUpCd = 0;
         return;
       }
+
+      // G-strain rhythmic breathing cue under sustained high/negative G
+      const absStrain = Number.isFinite(state.gStrain) ? clamp(Math.abs(state.gStrain!), 0, 1) : 0;
+      if (absStrain > 0.32 && !state.onGround) {
+        strainTimer += safeDt;
+        const breath = 0.55 + 0.45 * Math.sin(strainTimer * 12.5);
+        strainFilter.frequency.setTargetAtTime(360 + absStrain * 320, now, 0.06);
+        strainGain.gain.setTargetAtTime((absStrain - 0.32) * 0.11 * breath, now, 0.05);
+      } else {
+        strainTimer = 0;
+        strainGain.gain.setTargetAtTime(0, now, 0.05);
+      }
+
+      // Radar Altimeter callout pips (50..10 ft) & GPWS Pull-Up warning
+      gpwsPullUpCd = Math.max(0, gpwsPullUpCd - safeDt);
+      const vsi = Number.isFinite(state.vsiFpm) ? state.vsiFpm : 0;
+      if (!state.onGround && safeDt > 0) {
+        if (vsi < -80 && prevAglFt > aglFt && aglFt <= 55) {
+          for (const th of [50, 40, 30, 20, 10] as const) {
+            if (prevAglFt > th && aglFt <= th) {
+              playTone(graph, { type: 'sine', f0: th === 10 ? 1180 : 880, g0: 0.042, dur: 0.055, stopPad: 0.01 });
+              break;
+            }
+          }
+        }
+        const inHover = acDef.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 35;
+        if (vsi < -1800 && aglFt > 25 && aglFt < 360 && state.flaps < 0.5 && !inHover && gpwsPullUpCd <= 0) {
+          gpwsPullUpCd = 1.65;
+          playTone(graph, { type: 'sawtooth', f0: 440, f1: 880, g0: 0.06, dur: 0.16 });
+          playTone(graph, { type: 'sawtooth', f0: 520, f1: 980, g0: 0.06, dur: 0.18, delay: 0.18 });
+        }
+      }
+      prevAglFt = aglFt;
 
       scoopGain.gain.setTargetAtTime(firefighting?.scooping ? 0.14 : 0, now, 0.05);
 
@@ -679,6 +809,9 @@ export function createAudio(): AudioController {
       seekerTimer = 0;
       rwrTimer = 0;
       fireBellTimer = 0;
+      strainTimer = 0;
+      prevAglFt = 0;
+      gpwsPullUpCd = 0;
     },
 
     dispose(): void {
