@@ -1681,18 +1681,23 @@ export function createEffectsManager(
         const isJet = isJetClass(state.aircraftId);
         const palette = env.smokePalette ?? 'default';
         const nozzles: readonly (readonly [number, number, number])[] =
-          isJet && palette === 'tricolor'
+          state.aircraftId === 'blackbird'
             ? [
-                [-4.95, 0.02, 1.85],
-                [0, 0.04, 5.6],
-                [4.95, 0.02, 1.85],
+                [-2.65, 0.04, 5.1],
+                [2.65, 0.04, 5.1],
               ]
-            : isJet
+            : isJet && palette === 'tricolor'
               ? [
                   [-4.95, 0.02, 1.85],
+                  [0, 0.04, 5.6],
                   [4.95, 0.02, 1.85],
                 ]
-              : [[0, 0.05, 3.3]];
+              : isJet
+                ? [
+                    [-4.95, 0.02, 1.85],
+                    [4.95, 0.02, 1.85],
+                  ]
+                : [[0, 0.05, 3.3]];
         for (let ni = 0; ni < nozzles.length; ni++) {
           const [nx, ny, nz] = nozzles[ni];
           let c0: [number, number, number];
@@ -1756,6 +1761,37 @@ export function createEffectsManager(
               });
             }
           }
+        }
+      }
+
+      if (
+        stepDt > 0 &&
+        getAircraftDef(state.aircraftId).canWaterLand &&
+        state.onGround &&
+        !state.onCarrier &&
+        !state.crashed &&
+        state.groundspeedKnots > 6 &&
+        getTerrainHeight(state.position.x, state.position.z) < 0 &&
+        Math.random() < (simple ? 0.35 : 0.72)
+      ) {
+        for (const side of [-1, 1]) {
+          _tmpVec.set(side * 1.15, -1.55, -2.0).applyQuaternion(state.quaternion).add(state.position);
+          spawnPuff({
+            x: _tmpVec.x,
+            y: 0.45,
+            z: _tmpVec.z,
+            vx: side * (2.5 + Math.random() * 2.5),
+            vy: 2.2 + Math.random() * 2.6,
+            vz: (Math.random() - 0.5) * 2.5,
+            life: 0.85,
+            startScale: 0.75,
+            endScale: 3.2,
+            startAlpha: 0.68,
+            c0: [0.95, 0.99, 1.0],
+            c1: [0.76, 0.89, 0.97],
+            drag: 2.0,
+            buoyancy: -8.0,
+          });
         }
       }
 

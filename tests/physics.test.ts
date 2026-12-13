@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { getAircraftDef, type AircraftId } from '../src/aircraft';
+import { getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable, type AircraftId } from '../src/aircraft';
 import { createAmbientState, sampleWakeTurbulence } from '../src/ambient';
 import { createRefuelState } from '../src/refuel';
 import {
@@ -900,5 +900,45 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const jet = airborne(1500, -200, 0, 0, 'jet');
     stepPhysics(jet, neutralInput({ throttle: 0.7 }), 0.2, { wakeRollTorque: wake.rollTorque, wakeIntensity: wake.intensity });
     expect(Math.abs(jet.angularVel.z)).toBeGreaterThan(0.05);
+  });
+
+  test('BEAVER FLOAT performs amphibious ocean landings, water takeoffs, and supports water bombing', () => {
+    const floatDef = getAircraftDef('float');
+    expect(floatDef.canWaterLand).toBe(true);
+    expect(isWaterBomberCapable('float')).toBe(true);
+    expect(isArmedAircraft('float')).toBe(false);
+    expect(isJetClass('float')).toBe(false);
+
+    // Gentle descent over open strait water sets down cleanly as WATER OK
+    const plane = airborne(floatDef.gearHeight + 2.2, -32, 0, -2000, 'float');
+    plane.velocity.y = -1.6;
+    plane.flaps = 1;
+    stepSeconds(plane, 6, () => neutralInput({ throttle: 0, flaps: 1, pitch: -0.02 }));
+    expect(plane.crashed).toBe(false);
+    expect(plane.onGround).toBe(true);
+    expect(plane.lastTouchdown?.grade).toBe('WATER OK');
+
+    // Step throttle up and lift cleanly back off the strait
+    stepSeconds(plane, 12, (t) => neutralInput({ throttle: 1, flaps: 1, pitch: t > 4 ? 0.42 : 0 }));
+    expect(plane.crashed).toBe(false);
+    expect(plane.onGround).toBe(false);
+    expect(plane.position.y).toBeGreaterThan(15);
+  });
+
+  test('X-52 BLACKBIRD is secret, unarmed, and accelerates past Mach 3.0 at high altitude', () => {
+    const bbDef = getAircraftDef('blackbird');
+    expect(bbDef.secret).toBe(true);
+    expect(isJetClass('blackbird')).toBe(true);
+    expect(isArmedAircraft('blackbird')).toBe(false);
+    expect(isWaterBomberCapable('blackbird')).toBe(false);
+
+    const bb = airborne(12000, -480, 0, 0, 'blackbird');
+    stepSeconds(bb, 55, () => {
+      const targetVy = (12000 - bb.position.y) * 0.25;
+      const pitchCmd = Math.max(-0.35, Math.min(0.35, (targetVy - bb.velocity.y) * 0.03));
+      return neutralInput({ throttle: 1, pitch: pitchCmd });
+    });
+    expect(bb.crashed).toBe(false);
+    expect(bb.mach).toBeGreaterThanOrEqual(3.0);
   });
 });

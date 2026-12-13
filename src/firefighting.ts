@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { getAircraftDef } from './aircraft';
+import { getAircraftDef, isWaterBomberCapable } from './aircraft';
 import { CARRIER_DECK_Y, carrierLocalToWorld, type CarrierState } from './carrier';
 import { clamp, compactActive, GRAVITY } from './math';
 import type { FlightState } from './physics';
@@ -145,7 +145,7 @@ export function triggerWaterDrop(
     !ff.active ||
     state.crashed ||
     state.pilotless ||
-    state.aircraftId !== 'prop' ||
+    !isWaterBomberCapable(state.aircraftId) ||
     ff.dropping ||
     ff.tankLoadFrac <= 0.05
   ) {
@@ -184,7 +184,7 @@ export function stepFirefighting(
   const terrainY = getTerrainHeight(state.position.x, state.position.z);
   const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
   const canScoop =
-    state.aircraftId === 'prop' &&
+    isWaterBomberCapable(state.aircraftId) &&
     !state.crashed &&
     !state.pilotless &&
     !state.onGround &&
@@ -216,7 +216,7 @@ export function stepFirefighting(
 
   // 2. Water drop curtain emission
   if (ff.dropping) {
-    if (state.crashed || state.pilotless || state.aircraftId !== 'prop') {
+    if (state.crashed || state.pilotless || !isWaterBomberCapable(state.aircraftId)) {
       ff.dropping = false;
     } else {
       ff.dropTimerSec -= dt;
@@ -333,7 +333,7 @@ export function stepFirefighting(
     }
   }
 
-  ff.extraMassKg = state.aircraftId === 'prop' ? ff.tankLoadFrac * WATER_TANK_CAPACITY_KG : 0;
+  ff.extraMassKg = isWaterBomberCapable(state.aircraftId) ? ff.tankLoadFrac * WATER_TANK_CAPACITY_KG : 0;
 }
 
 export function sampleFireUpdraftMps(ff: FirefightingState | undefined, pos: Vector3): number {

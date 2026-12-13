@@ -1,4 +1,4 @@
-import { getAircraftDef, isJetClass, type AircraftId } from './aircraft';
+import { getAircraftDef, isJetClass, isWaterBomberCapable, type AircraftId } from './aircraft';
 import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
@@ -488,7 +488,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       mcamBtnEl.setAttribute('aria-pressed', String(missileCamEnabled));
 
       const pilotOut = Boolean(eject && eject.phase !== 'none');
-      waterBtnEl.hidden = state.aircraftId !== 'prop' || pilotOut;
+      waterBtnEl.hidden = !isWaterBomberCapable(state.aircraftId) || pilotOut;
       nozzleBtnEl.hidden = acDef.vtolMaxNozzleDeg <= 0 || pilotOut;
       if (!nozzleBtnEl.hidden) {
         const nozDeg = Math.round(state.nozzleDeg ?? 0);

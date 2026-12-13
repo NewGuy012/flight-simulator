@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { isWaterBomberCapable } from './aircraft';
 import type { EjectionState } from './ejection';
 import { resetFirefighting, type FirefightingState } from './firefighting';
 import { clamp, wrapAngleRad } from './math';
@@ -433,7 +434,7 @@ export function stepWorldLife(
     if (wl.dispatchCooldownSec <= 0) {
       wl.dispatchCooldownSec = 110;
       const roll = Math.abs(Math.sin(wl.elapsedSec * 1.73));
-      if (state.aircraftId === 'prop' && roll < 0.45 && opts.firefighting && !opts.firefighting.active) {
+      if (isWaterBomberCapable(state.aircraftId) && roll < 0.45 && opts.firefighting && !opts.firefighting.active) {
         resetFirefighting(opts.firefighting, { active: true, initialLoadFrac: 1, fireIds: ['fire-vly-south'] });
         const f = opts.firefighting.fires[0];
         wl.dispatch = {

@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { isWaterBomberCapable } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { ChuteLandingSurface } from './ejection';
@@ -235,7 +236,7 @@ export function stepStunts(
     if (
       !state.crashed &&
       state.onCarrier &&
-      state.aircraftId === 'prop' &&
+      isWaterBomberCapable(state.aircraftId) &&
       !tracker.cooldowns.has('c172-trap') &&
       (state.arrestingWire !== null ||
         (state.groundspeedKnots < 4 &&

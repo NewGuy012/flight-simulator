@@ -1,5 +1,5 @@
 import { Vector3, Quaternion } from 'three';
-import { AIRCRAFT, getAircraftDef, isArmedAircraft } from './aircraft';
+import { AIRCRAFT, getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable } from './aircraft';
 import {
   commandViperWingman,
   createAmbientState,
@@ -269,6 +269,7 @@ function main(): void {
   let volcanoEruptTimerSec = 0;
   let monolithAwakeTimerSec = 0;
   let pendingWakeCallsign: string | null = null;
+  let blackbirdPreviewUnlocked = false;
   let snapNextCamera = true;
   let prevPadMask = 0;
   let rafId = 0;
@@ -356,9 +357,10 @@ function main(): void {
     } else if (code === '7600') {
       saySquawk('SQUAWK', 'Transponder 7600 NORDO — radio lost, watch Valley Tower Aldis light gun!');
     } else if (code === '0051') {
+      blackbirdPreviewUnlocked = true;
       audio.playMonolithHum();
       triggerUfoFlyby(ambient, state);
-      saySquawk('AREA 52', 'Clearance 0051 verified — anomalous traffic overhead.');
+      saySquawk('AREA 52', 'Clearance 0051 verified — anomalous traffic overhead & X-52 Blackbird hangar unlocked (J)!');
     } else if (code === '1986') {
       const sunsetIdx = TIME_MODES.indexOf('sunset');
       if (sunsetIdx >= 0) timeIdx = sunsetIdx;
@@ -490,8 +492,8 @@ function main(): void {
     const ac = AIRCRAFT[aircraftIdx];
     resetCarrier(carrier);
     resetFirefighting(firefighting, {
-      active: ac.id === 'prop' && firefighting.active,
-      initialLoadFrac: ac.id === 'prop' && firefighting.active ? 1 : 0,
+      active: isWaterBomberCapable(ac.id) && firefighting.active,
+      initialLoadFrac: isWaterBomberCapable(ac.id) && firefighting.active ? 1 : 0,
     });
     const carrierDeckNozzle = ac.vtolMaxNozzleDeg > 0 && airfieldIdx >= AIRFIELDS.length ? 45 : 0;
     if (airfieldIdx >= AIRFIELDS.length) {
@@ -514,13 +516,24 @@ function main(): void {
     if (snapCamera) snapNextCamera = true;
   }
 
+  function isAircraftUnlocked(idx: number): boolean {
+    const def = AIRCRAFT[idx];
+    return !def.secret || logbook.area52Unlocked || blackbirdPreviewUnlocked;
+  }
+
   function cycleAircraft(): void {
     activeMission = null;
-    aircraftIdx = (aircraftIdx + 1) % AIRCRAFT.length;
+    for (let step = 1; step <= AIRCRAFT.length; step++) {
+      const candidate = (aircraftIdx + step) % AIRCRAFT.length;
+      if (isAircraftUnlocked(candidate)) {
+        aircraftIdx = candidate;
+        break;
+      }
+    }
     const nextAc = AIRCRAFT[aircraftIdx];
     if (nextAc.defaultAirfieldId === CARRIER_ID) {
       airfieldIdx = AIRFIELDS.length;
-    } else if (nextAc.id === 'prop' && airfieldIdx >= AIRFIELDS.length) {
+    } else if (!isJetClass(nextAc.id) && airfieldIdx >= AIRFIELDS.length) {
       airfieldIdx = 0;
     }
     resetFlight();
@@ -557,7 +570,7 @@ function main(): void {
 
   function triggerFireMissile(): void {
     if (paused || replay.active || state.crashed || state.pilotless) return;
-    if (state.aircraftId === 'prop' && firefighting.active) {
+    if (isWaterBomberCapable(state.aircraftId) && firefighting.active) {
       triggerWaterDrop(firefighting, state, pendingFireEvents);
       return;
     }
@@ -565,7 +578,7 @@ function main(): void {
   }
 
   function toggleOrTriggerWaterOps(): void {
-    if (paused || replay.active || state.crashed || state.pilotless || state.aircraftId !== 'prop') return;
+    if (paused || replay.active || state.crashed || state.pilotless || !isWaterBomberCapable(state.aircraftId)) return;
     if (!firefighting.active) {
       resetFirefighting(firefighting, { active: true, initialLoadFrac: 1 });
       if (pushRadioCall(radio, 'fire-ops', 'VLY OPS', 'Wildfires reported! Drop with Space/8, skim ocean to refill!', performance.now(), 2500)) {
@@ -1486,6 +1499,7 @@ function main(): void {
       pendingWorldLifeEvents.length = 0;
     }
     if (pendingStuntEvents.length > 0) {
+      const wasArea52Unlocked = logbook.area52Unlocked;
       let logbookChanged = false;
       for (const ev of pendingStuntEvents) {
         const res = recordDiscovery(logbook, ev.kind, ev.points, ev.combo ?? 1);
@@ -1545,6 +1559,15 @@ function main(): void {
         }
       }
       if (logbookChanged) saveLogbook(logbook);
+      if (!wasArea52Unlocked && logbook.area52Unlocked) {
+        queueRadioSequence(
+          radio,
+          'x52-unlock',
+          [{ sender: 'AREA 52 HANGAR', text: 'Classified X-52 Blackbird unlocked — press J to cycle aircraft!', delayMs: 2800, durationMs: 5500 }],
+          now,
+          15000,
+        );
+      }
       pendingStuntEvents.length = 0;
     }
 
@@ -1573,6 +1596,13 @@ function main(): void {
           } else {
             sayRadio('trap', 'LSO', `${td.grade}! Nice trap (${td.score}/100)`, 5000);
           }
+        } else if (td.grade === 'WATER OK') {
+          sayRadio(
+            'land',
+            'COAST GUARD',
+            td.score >= 92 ? `Clean water touchdown (${td.score}/100), ${td.fpm} FPM!` : `Water landing ${td.fpm} FPM — floats holding!`,
+            6000,
+          );
         } else if (td.onRunway) {
           sayRadio(
             'land',
@@ -1597,9 +1627,16 @@ function main(): void {
           const altTxt = altH === 0 ? 'same altitude' : `${altH > 0 ? '+' : '-'}${Math.abs(altH) * 100} ft`;
           sayRadio('tfc', 'VLY APP', `Traffic ${prox.clockPos} o'clock, ${altTxt}`, 20000);
         }
-        if (!announcedCessnaHigh && state.aircraftId === 'prop' && state.altitudeFeet >= 6500) {
+        if (!announcedCessnaHigh && !isJetClass(state.aircraftId) && state.altitudeFeet >= 6500) {
           announcedCessnaHigh = true;
-          sayRadio('cessna-hi', 'CABIN', 'Unpressurized Cessna above 6,500 ft — oxygen optional, bravery required!', 25000);
+          sayRadio(
+            'cessna-hi',
+            'CABIN',
+            state.aircraftId === 'float'
+              ? 'Unpressurized Beaver above 6,500 ft — bush-pilot heater at max!'
+              : 'Unpressurized Cessna above 6,500 ft — oxygen optional, bravery required!',
+            25000,
+          );
         }
         if (!announcedSpeedCheck && state.mach >= 1.15 && state.altitudeFeet >= 7500) {
           announcedSpeedCheck = true;

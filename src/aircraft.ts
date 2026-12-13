@@ -1,6 +1,6 @@
 import { clamp, DEG2RAD } from './math';
 
-export type AircraftId = 'prop' | 'jet' | 'vtol';
+export type AircraftId = 'prop' | 'float' | 'jet' | 'vtol' | 'blackbird';
 
 interface WeaponHardpoint {
   readonly offset: readonly [number, number, number]; // local meters relative to CG
@@ -84,6 +84,8 @@ export interface AircraftDef {
   readonly fuelBurnMaxDryKgPerSec: number; // kg/s at max dry/mil throttle
   readonly fuelBurnAbKgPerSec: number; // extra kg/s at full afterburner (0 if no AB)
   readonly canAerialRefuel: boolean;
+  readonly canWaterLand?: boolean;
+  readonly secret?: boolean;
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -163,6 +165,84 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnMaxDryKgPerSec: 0.45,
     fuelBurnAbKgPerSec: 0,
     canAerialRefuel: false,
+  },
+  {
+    id: 'float',
+    hudLabel: 'BEAVER FLOAT',
+    vtolMaxNozzleDeg: 0,
+    vtolHoverThrust: 0,
+    vtolRcsPitchAuth: 0,
+    vtolRcsRollAuth: 0,
+    vtolRcsYawAuth: 0,
+    mass: 1650,
+    wingArea: 23.2,
+    groundEffectSpan: 14.6,
+    gearHeight: 1.75,
+    maxThrust: 6100,
+    afterburnerThrust: 0,
+    afterburnerThreshold: 1,
+    thrustSpeedFalloff: 0.5,
+    thrustSpeedRef: 90,
+    thrustFactorMin: 0.2,
+    thrustFactorMax: 1.15,
+    thrustAltitudeExp: 0,
+    cl0: 0.3,
+    clAlpha: 5.5,
+    clFlaps: 0.56,
+    stallAoaRad: 17 * DEG2RAD,
+    stallFalloffRate: 2.2,
+    stallMinFactor: 0.28,
+    stallDragCoeff: 0.36,
+    cd0: 0.048,
+    cdFlaps: 0.05,
+    cdAirbrake: 0,
+    inducedK: 0.05,
+    sideForceCoeff: 0.78,
+    waveDragMachStart: 2,
+    waveDragCoeff: 0,
+    qDynRef: 420,
+    groundElevSpeedStart: 13,
+    groundElevSpeedSpan: 14,
+    groundPitchTorque: 1.85,
+    groundMaxPitchRad: 0.23,
+    alphaTrimBase: 0.024,
+    alphaTrimSpan: 0.09,
+    pitchAuth: 1.9,
+    pitchStab: 2.4,
+    pitchDamp: 3.6,
+    rollAuth: 2.65,
+    dihedral: 0.16,
+    rollDamp: 4.1,
+    yawAuth: 1.25,
+    yawStab: 3.0,
+    bankYawCoupling: 0.32,
+    yawDamp: 3.3,
+    maxG: null,
+    brakeMu: 0.32,
+    maxSafeDescentMps: 8.5,
+    assistSoftBankRad: 28 * DEG2RAD,
+    assistMaxBankRad: 40 * DEG2RAD,
+    assistSoftPitchRad: 13 * DEG2RAD,
+    assistMaxPitchRad: 19 * DEG2RAD,
+    assistAoaProtectDeg: 14,
+    assistAoaProtectSpanDeg: 3,
+    chaseDist: Math.hypot(3.3, 12.2),
+    chaseElev: Math.atan2(3.3, 12.2),
+    cockpitEye: [0, 0.5, -0.52],
+    cockpitBasePitch: -6.5 * DEG2RAD,
+    shadowRadius: 4.4,
+    windAudioRefKt: 115,
+    missileHardpoints: [],
+    turretMount: null,
+    gunCapacity: 0,
+    flareCapacity: 0,
+    flareDispensers: [],
+    fuelCapacityKg: 260,
+    fuelBurnIdleKgPerSec: 0.035,
+    fuelBurnMaxDryKgPerSec: 0.65,
+    fuelBurnAbKgPerSec: 0,
+    canAerialRefuel: false,
+    canWaterLand: true,
   },
   {
     id: 'jet',
@@ -337,14 +417,97 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnAbKgPerSec: 20.0,
     canAerialRefuel: true,
   },
+  {
+    id: 'blackbird',
+    hudLabel: 'X-52 BLACKBIRD',
+    vtolMaxNozzleDeg: 0,
+    vtolHoverThrust: 0,
+    vtolRcsPitchAuth: 0,
+    vtolRcsRollAuth: 0,
+    vtolRcsYawAuth: 0,
+    mass: 24000,
+    wingArea: 95.0,
+    groundEffectSpan: 17.0,
+    gearHeight: 1.85,
+    maxThrust: 148000,
+    afterburnerThrust: 210000,
+    afterburnerThreshold: 0.72,
+    thrustSpeedFalloff: -0.25,
+    thrustSpeedRef: 700,
+    thrustFactorMin: 0.9,
+    thrustFactorMax: 1.55,
+    thrustAltitudeExp: 0.22,
+    cl0: 0.025,
+    clAlpha: 3.1,
+    clFlaps: 0.42,
+    stallAoaRad: 22 * DEG2RAD,
+    stallFalloffRate: 1.8,
+    stallMinFactor: 0.35,
+    stallDragCoeff: 0.36,
+    cd0: 0.011,
+    cdFlaps: 0.055,
+    cdAirbrake: 0.095,
+    inducedK: 0.085,
+    sideForceCoeff: 0.85,
+    waveDragMachStart: 1.12,
+    waveDragCoeff: 0.0042,
+    qDynRef: 2400,
+    groundElevSpeedStart: 42,
+    groundElevSpeedSpan: 28,
+    groundPitchTorque: 2.0,
+    groundMaxPitchRad: 0.2,
+    alphaTrimBase: 0.01,
+    alphaTrimSpan: 0.06,
+    pitchAuth: 2.6,
+    pitchStab: 2.8,
+    pitchDamp: 3.9,
+    rollAuth: 4.5,
+    dihedral: 0.03,
+    rollDamp: 4.8,
+    yawAuth: 1.4,
+    yawStab: 3.6,
+    bankYawCoupling: 0.18,
+    yawDamp: 3.8,
+    maxG: 7.5,
+    brakeMu: 0.56,
+    maxSafeDescentMps: 8.5,
+    assistSoftBankRad: 48 * DEG2RAD,
+    assistMaxBankRad: 64 * DEG2RAD,
+    assistSoftPitchRad: 24 * DEG2RAD,
+    assistMaxPitchRad: 36 * DEG2RAD,
+    assistAoaProtectDeg: 18,
+    assistAoaProtectSpanDeg: 4,
+    chaseDist: Math.hypot(4.2, 18.5),
+    chaseElev: Math.atan2(4.2, 18.5),
+    cockpitEye: [0, 0.92, -3.45],
+    cockpitBasePitch: -3.2 * DEG2RAD,
+    shadowRadius: 7.2,
+    windAudioRefKt: 520,
+    missileHardpoints: [],
+    turretMount: null,
+    gunCapacity: 0,
+    flareCapacity: 16,
+    flareDispensers: [
+      [-1.1, -0.25, 5.2],
+      [1.1, -0.25, 5.2],
+    ],
+    fuelCapacityKg: 9200,
+    fuelBurnIdleKgPerSec: 0.65,
+    fuelBurnMaxDryKgPerSec: 22.0,
+    fuelBurnAbKgPerSec: 34.0,
+    canAerialRefuel: true,
+    secret: true,
+  },
 ];
 
 export const DEFAULT_AIRCRAFT: AircraftDef = AIRCRAFT[0];
 
 const AIRCRAFT_BY_ID: Record<AircraftId, AircraftDef> = {
   prop: AIRCRAFT[0],
-  jet: AIRCRAFT[1],
-  vtol: AIRCRAFT[2],
+  float: AIRCRAFT[1],
+  jet: AIRCRAFT[2],
+  vtol: AIRCRAFT[3],
+  blackbird: AIRCRAFT[4],
 };
 
 export function getAircraftDef(id: AircraftId): AircraftDef {
@@ -352,7 +515,11 @@ export function getAircraftDef(id: AircraftId): AircraftDef {
 }
 
 export function isJetClass(id: AircraftId): boolean {
-  return id === 'jet' || id === 'vtol';
+  return id === 'jet' || id === 'vtol' || id === 'blackbird';
+}
+
+export function isWaterBomberCapable(id: AircraftId): boolean {
+  return id === 'prop' || Boolean(AIRCRAFT_BY_ID[id].canWaterLand);
 }
 
 export function isArmedAircraft(id: AircraftId): boolean {

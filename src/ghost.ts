@@ -177,7 +177,7 @@ export function computeGhostSplitSec(
 }
 
 function isValidAircraftId(v: unknown): v is AircraftId {
-  return v === 'prop' || v === 'jet' || v === 'vtol';
+  return v === 'prop' || v === 'float' || v === 'jet' || v === 'vtol' || v === 'blackbird';
 }
 
 function isFiniteNum(v: unknown): v is number {

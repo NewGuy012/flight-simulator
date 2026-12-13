@@ -88,6 +88,7 @@ interface TouchdownReport {
     | 'BOLTER'
     | 'VTOL TRAP'
     | 'VTOL OK'
+    | 'WATER OK'
     | 'BELLY SAFE';
 }
 
@@ -274,17 +275,18 @@ function buildTouchdownReport(
   fpm: number,
   isVtolLanding = false,
   isBellySafe = false,
+  isWaterLanding = false,
 ): TouchdownReport {
   const af = findRunwayAt(x, z);
   if (!af) {
-    const baseScore = isBellySafe || isVtolLanding ? 72 : 50;
+    const baseScore = isWaterLanding ? 92 : isBellySafe || isVtolLanding ? 72 : 50;
     return {
       fpm,
       airfieldId: null,
       onRunway: false,
       centerlineErrorM: 0,
-      score: Math.round(Math.max(0, baseScore - Math.max(0, fpm - 100) * 0.08)),
-      grade: isBellySafe ? 'BELLY SAFE' : isVtolLanding ? 'VTOL OK' : 'OFF-RUNWAY',
+      score: Math.round(clamp(baseScore - Math.max(0, fpm - 100) * 0.08, 0, 100)),
+      grade: isWaterLanding ? 'WATER OK' : isBellySafe ? 'BELLY SAFE' : isVtolLanding ? 'VTOL OK' : 'OFF-RUNWAY',
     };
   }
 
@@ -422,7 +424,14 @@ function resolveSurfaceTouchdown(
     state.arrestingWire = wire;
     state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding, bellySafe);
   } else {
-    state.lastTouchdown = buildTouchdownReport(state.position.x, state.position.z, fpm, isVtolLanding, bellySafe);
+    state.lastTouchdown = buildTouchdownReport(
+      state.position.x,
+      state.position.z,
+      fpm,
+      isVtolLanding,
+      bellySafe,
+      Boolean(aircraft.canWaterLand && getTerrainHeight(state.position.x, state.position.z) < 0),
+    );
   }
 }
 
@@ -863,9 +872,10 @@ export function stepPhysics(
     let relVz = state.velocity.z - refVz;
     const relSpeed = Math.hypot(relVx, relVz);
 
+    const onWaterNow = !onDeck && Boolean(aircraft.canWaterLand) && getTerrainHeight(state.position.x, state.position.z) < 0;
     const onRunway = onDeck || isOnPavedSurface(state.position.x, state.position.z);
     const bellySlide = Boolean(failures?.gearJam && onRunway);
-    const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
+    const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : onWaterNow ? 0.045 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
     const normalForce = Math.max(0, -_force.y);
     const wireDecel = onDeck && state.arrestingWire !== null ? 28 : 0;
 
@@ -961,7 +971,7 @@ export function stepPhysics(
       state.arrestingWire = null;
       state.catapultArmed = false;
       state.catapultTimer = 0;
-    } else if (!onDeck && nextTerrainY < 0) {
+    } else if (!onDeck && nextTerrainY < 0 && !aircraft.canWaterLand) {
       crashAircraft(state, aircraft.gearHeight);
     } else if (!lifting || state.position.y < nextMinY) {
       state.position.y = nextMinY;
@@ -1056,7 +1066,9 @@ export function stepPhysics(
           const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
           if (state.position.y <= nextMinY) {
-            const onPavedRunway = nextTerrainY >= 0 && isOnPavedSurface(state.position.x, state.position.z);
+            const onWaterTouch = nextTerrainY < 0;
+            const canFloatWater = onWaterTouch && Boolean(aircraft.canWaterLand);
+            const onPavedRunway = !onWaterTouch && isOnPavedSurface(state.position.x, state.position.z);
             resolveSurfaceTouchdown(
               state,
               aircraft,
@@ -1064,9 +1076,9 @@ export function stepPhysics(
               rollRad,
               failures,
               onPavedRunway,
-              nextTerrainY < 0,
-              aircraft.maxSafeDescentMps,
-              failures?.gearJam && nextTerrainY >= 0 ? 'GEAR-UP CRASH LANDING' : null,
+              onWaterTouch && !canFloatWater,
+              canFloatWater ? aircraft.maxSafeDescentMps + 1.0 : aircraft.maxSafeDescentMps,
+              failures?.gearJam && !onWaterTouch ? 'GEAR-UP CRASH LANDING' : null,
             );
           }
         }
