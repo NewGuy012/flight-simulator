@@ -5,6 +5,7 @@ import type { FirefightingState } from './firefighting';
 import { ensureCanvasSize } from './gauges';
 import type { GhostTrack } from './ghost';
 import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SEA_ARCH_SPEC } from './landmarks';
+import type { WorldLifeState } from './worldLife';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -61,6 +62,7 @@ interface MinimapViewState {
   refuel?: RefuelState;
   storm?: StormCellState;
   missionObjective?: MissionObjectiveView | null;
+  worldLife?: WorldLifeState;
   ghost?: {
     active: boolean;
     x: number;
@@ -784,6 +786,41 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.textAlign = 'left';
           ctx.fillText('UNKN', upt.x + 6, upt.y - 2);
           ctx.textAlign = 'center';
+        }
+      }
+
+      if (view.worldLife) {
+        const wl = view.worldLife;
+        for (const v of wl.vessels) {
+          const vpt = project(v.position.x, v.position.z, 2);
+          if (!vpt.inRange) continue;
+          ctx.fillStyle = v.kind === 'sailboat' ? 'rgba(241, 245, 249, 0.72)' : 'rgba(148, 163, 184, 0.8)';
+          ctx.fillRect(vpt.x - 1.5, vpt.y - 1.5, 3, 3);
+        }
+        if (wl.sar.phase !== 'dormant') {
+          const spt = project(wl.sar.position.x, wl.sar.position.z, 3);
+          if (spt.inRange) {
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.arc(spt.x, spt.y, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = '700 7.5px ui-monospace, monospace';
+            ctx.fillText('SAR', spt.x, spt.y + 8);
+          } else {
+            drawRimChevron(ctx, spt.clampedX, spt.clampedY, spt.bearingRad, '#f97316', 4.8);
+          }
+        }
+        if (wl.dispatch) {
+          const dpt = project(wl.dispatch.position.x, wl.dispatch.position.z, 3);
+          if (dpt.inRange) {
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(dpt.x, dpt.y, 5, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            drawRimChevron(ctx, dpt.clampedX, dpt.clampedY, dpt.bearingRad, '#f43f5e', 5.0);
+          }
         }
       }
 

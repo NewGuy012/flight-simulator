@@ -31,6 +31,7 @@ import { getActiveRunwayEnd, getAirfieldAirportId, type AirfieldDef } from './te
 import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
+import type { WorldLifeState } from './worldLife';
 
 function setToggleBtn(el: HTMLElement, on: boolean, label?: string): void {
   if (label !== undefined) el.textContent = label;
@@ -113,6 +114,7 @@ interface HudViewState {
   squawkEntry?: string;
   squawkPanelOpen?: boolean;
   liveIsNight?: boolean;
+  worldLife?: WorldLifeState;
 }
 
 export interface IlsGuidance {
@@ -443,6 +445,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         squawkEntry = '1200',
         squawkPanelOpen = false,
         liveIsNight = false,
+        worldLife,
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
       hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
@@ -763,6 +766,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           refuel,
           storm,
           missionObjective,
+          worldLife,
           ghost: ghostEnabled ? ghostMinimap : null,
         });
       }

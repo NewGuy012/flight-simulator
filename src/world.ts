@@ -83,6 +83,8 @@ import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
 import type { StormCellState, StormEvent } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
+import type { WorldLifeEvent, WorldLifeState } from './worldLife';
+import { createWorldLifeVisuals } from './worldLifeVisuals';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
 export type StaticTimeOfDay = 'day' | 'sunset' | 'night';
@@ -134,6 +136,8 @@ interface WorldUpdateOptions {
   timeOfDay?: TimeOfDay;
   solarPhase?: number;
   landmarks?: LandmarkState;
+  worldLife?: WorldLifeState;
+  worldLifeEvents?: readonly WorldLifeEvent[];
   snapCamera?: boolean;
   weapons?: WeaponSystemState;
   weaponEvents?: readonly WeaponEvent[];
@@ -2606,6 +2610,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
   const landmarkVisuals = createLandmarkVisuals(scene, textures.glowHalo);
+  const worldLifeVisuals = createWorldLifeVisuals(scene);
 
   // Ghost Racer wireframe silhouette & 3D speed-colored flight path ribbon
   const ghostMat = new THREE.MeshBasicMaterial({
@@ -3377,6 +3382,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.landmarks) {
         landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, (updateOpts.fogScale ?? 1) > 1.5);
       }
+      if (updateOpts?.worldLife) {
+        worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac);
+      }
 
       const mObj = updateOpts?.missionObjective;
       if (mObj && mObj.isGate) {
@@ -3416,6 +3424,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.stormEvents && updateOpts.stormEvents.length > 0) {
         effects.handleStormEvents(updateOpts.stormEvents);
+      }
+      if (updateOpts?.worldLifeEvents && updateOpts.worldLifeEvents.length > 0) {
+        effects.handleWorldLifeEvents(updateOpts.worldLifeEvents);
       }
       if (updateOpts?.weapons) {
         effects.update(
@@ -3819,6 +3830,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       carrierVisuals.dispose();
       refuelVisuals.dispose();
       landmarkVisuals.dispose();
+      worldLifeVisuals.dispose();
       disposeAdvancedPipeline();
       sun.dispose();
       disposeObjectTree(scene);

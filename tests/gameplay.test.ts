@@ -111,6 +111,7 @@ import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStu
 import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
+import { createWorldLifeState, stepWorldLife, type WorldLifeEvent } from '../src/worldLife';
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
@@ -1380,5 +1381,69 @@ describe('logbook, combos & easter eggs', () => {
     stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false });
     expect(lm.inBermuda).toBe(true);
     expect(computeLiveSolarPhase(240)).toBeCloseTo(0.5, 4);
+  });
+
+  test('worldLife vessels cruise water, whales breach, SAR helo rescues landed pilot, and December sleigh/dispatches run', () => {
+    const wl = createWorldLifeState();
+    const eject = createEjectionState();
+    const tracker = createStuntTracker();
+    const stuntsOut: StuntEvent[] = [];
+    const lifeOut: WorldLifeEvent[] = [];
+    const prop = createInitialState(VLY, 'prop');
+    prop.onGround = false;
+    prop.airspeedKnots = 95;
+    prop.altitudeFeet = 400;
+    prop.position.set(wl.whales[0].x, 120, wl.whales[0].z);
+
+    // Step 12s: whale 0 breaches, sleigh triggers on Dec night, vessels remain in deep ocean
+    for (let i = 0; i < 60; i++) {
+      stepWorldLife(
+        wl,
+        prop,
+        0.2,
+        {
+          eject,
+          activeMission: false,
+          isNight: true,
+          monthZeroIndexed: 11,
+          stunts: tracker,
+          stuntEvents: stuntsOut,
+        },
+        lifeOut,
+      );
+    }
+    for (const v of wl.vessels) {
+      expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
+    }
+    expect(lifeOut.some((e) => e.type === 'whale-breach')).toBe(true);
+    expect(stuntsOut.some((e) => e.kind === 'whale-watcher')).toBe(true);
+    expect(lifeOut.some((e) => e.type === 'sleigh-cameo')).toBe(true);
+
+    // SAR helo dispatches when pilot lands after ejection, hovers, hoists, and rescues
+    eject.phase = 'landed';
+    eject.pilotPos.set(-1400, 1, 1600);
+    lifeOut.length = 0;
+    for (let i = 0; i < 200 && wl.sar.phase !== 'rescued'; i++) {
+      stepWorldLife(wl, prop, 0.2, { eject, activeMission: false, isNight: false }, lifeOut);
+    }
+    expect(wl.sar.phase).toBe('rescued');
+    expect(lifeOut.some((e) => e.type === 'sar-inbound')).toBe(true);
+    expect(lifeOut.some((e) => e.type === 'sar-hoisting')).toBe(true);
+    expect(lifeOut.some((e) => e.type === 'sar-rescued')).toBe(true);
+
+    // Spontaneous Free-Flight distress dispatch completes on flyby
+    eject.phase = 'none';
+    wl.dispatch = {
+      kind: 'distress-flare',
+      label: 'SAILBOAT DISTRESS',
+      position: wl.vessels[2].position.clone(),
+      timerSec: 60,
+      flareAccSec: 0,
+    };
+    lifeOut.length = 0;
+    prop.position.copy(wl.vessels[2].position).add(new Vector3(0, 120, 0));
+    stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false }, lifeOut);
+    expect(wl.dispatch).toBeNull();
+    expect(lifeOut.some((e) => e.type === 'dispatch-completed')).toBe(true);
   });
 });

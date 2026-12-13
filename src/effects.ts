@@ -11,6 +11,7 @@ import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import type { StormEvent } from './storm';
 import type { ProceduralTextures } from './textures';
+import type { WorldLifeEvent } from './worldLife';
 import {
   MAX_ACTIVE_FLARES,
   MAX_ACTIVE_MISSILES,
@@ -164,6 +165,7 @@ interface EffectsManager {
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
   handleStormEvents(events: readonly StormEvent[]): void;
+  handleWorldLifeEvents(events: readonly WorldLifeEvent[]): void;
   triggerFireworks(origin: THREE.Vector3, count?: number): void;
   update(
     weapons: WeaponSystemState,
@@ -1173,6 +1175,52 @@ export function createEffectsManager(
       for (const ev of events) {
         if (ev.type === 'near-miss') {
           shakeIntensity = Math.max(shakeIntensity, 0.95);
+        }
+      }
+    },
+
+    handleWorldLifeEvents(events): void {
+      for (const ev of events) {
+        if (ev.type === 'whale-breach') {
+          for (let i = 0; i < 18; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 4 + Math.random() * 14;
+            spawnPuff({
+              x: ev.position.x + (Math.random() - 0.5) * 8,
+              y: 1.0,
+              z: ev.position.z + (Math.random() - 0.5) * 8,
+              vx: Math.cos(ang) * spd,
+              vy: 10 + Math.random() * 18,
+              vz: Math.sin(ang) * spd,
+              life: 1.4 + Math.random() * 0.6,
+              startScale: 2.4,
+              endScale: 9.0,
+              startAlpha: 0.78,
+              c0: [0.95, 0.98, 1.0],
+              c1: [0.78, 0.88, 0.96],
+              drag: 1.8,
+              buoyancy: -14,
+            });
+          }
+        } else if (ev.type === 'distress-flare') {
+          for (let i = 0; i < 8; i++) {
+            spawnPuff({
+              x: ev.position.x + (Math.random() - 0.5) * 3,
+              y: 4 + i * 5.5,
+              z: ev.position.z + (Math.random() - 0.5) * 3,
+              vx: (Math.random() - 0.5) * 3,
+              vy: 16 + Math.random() * 14,
+              vz: (Math.random() - 0.5) * 3,
+              life: 3.4,
+              startScale: 1.6,
+              endScale: 5.5,
+              startAlpha: 0.95,
+              c0: [4.5, 0.75, 0.45],
+              c1: [0.95, 0.28, 0.2],
+              drag: 1.2,
+              buoyancy: 3.5,
+            });
+          }
         }
       }
     },

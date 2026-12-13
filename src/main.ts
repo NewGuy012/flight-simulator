@@ -131,6 +131,7 @@ import {
   type ProjectedScreenPoint,
   type TimeOfDay,
 } from './world';
+import { createWorldLifeState, resetWorldLife, stepWorldLife, type WorldLifeEvent } from './worldLife';
 
 const TARGET_KILL_CALLOUTS: Record<Exclude<TargetKind, 'carrier'>, string> = {
   drone: 'Fox-2 splash, target drone down!',
@@ -252,6 +253,7 @@ function main(): void {
   const missionGhosts = loadMissionGhosts();
   const logbook = loadLogbook();
   const landmarks = createLandmarkState();
+  const worldLife = createWorldLifeState();
   let solarOffsetPhase = 0;
   let squawkCode = '1200';
   let squawkEntry = '1200';
@@ -281,6 +283,8 @@ function main(): void {
   const pendingRefuelEvents: RefuelEvent[] = [];
   const pendingStormEvents: StormEvent[] = [];
   const pendingWorldStormEvents: StormEvent[] = [];
+  const pendingWorldLifeEvents: WorldLifeEvent[] = [];
+  const pendingEffectWorldLifeEvents: WorldLifeEvent[] = [];
   const pendingFailureEvents: FailureEvent[] = [];
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
@@ -370,6 +374,7 @@ function main(): void {
     resetEjection(eject);
     resetRefuel(refuel);
     resetLandmarkState(landmarks);
+    resetWorldLife(worldLife);
     resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell), true);
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
@@ -401,6 +406,8 @@ function main(): void {
     pendingRefuelEvents.length = 0;
     pendingStormEvents.length = 0;
     pendingWorldStormEvents.length = 0;
+    pendingWorldLifeEvents.length = 0;
+    pendingEffectWorldLifeEvents.length = 0;
     pendingFailureEvents.length = 0;
     controller.reset({ throttle, flaps, nozzleTargetDeg });
     audio.reset();
@@ -1127,6 +1134,20 @@ function main(): void {
           stuntEvents: pendingStuntEvents,
           onFoghorn: () => audio.playFoghorn(),
         });
+        stepWorldLife(
+          worldLife,
+          state,
+          FIXED_DT,
+          {
+            eject,
+            firefighting,
+            activeMission: Boolean(activeMission),
+            isNight: isNightNow,
+            stunts: !sortieFailed && !state.pilotless ? stunts : undefined,
+            stuntEvents: pendingStuntEvents,
+          },
+          pendingWorldLifeEvents,
+        );
         if (!sortieFailed && !state.pilotless) {
           stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, {
             carrier,
@@ -1402,6 +1423,38 @@ function main(): void {
       }
       pendingEjectionEvents.length = 0;
     }
+    if (pendingWorldLifeEvents.length > 0) {
+      for (const ev of pendingWorldLifeEvents) {
+        if (ev.type === 'whale-breach') {
+          pendingEffectWorldLifeEvents.push(ev);
+          if (ev.nearby) audio.playWhaleSong();
+        } else if (ev.type === 'distress-flare') {
+          pendingEffectWorldLifeEvents.push(ev);
+          audio.playFlarePop();
+        } else if (ev.type === 'dispatch-started') {
+          const msg =
+            ev.kind === 'spot-fire'
+              ? 'Dispatch: Spot brushfire reported SE bay — tank loaded!'
+              : ev.kind === 'distress-flare'
+                ? 'USCG: Sailboat sighting red flares South Bay — fly low to mark!'
+                : 'VLY TWR: Hot-air balloon festival launching East Ridge!';
+          sayRadio('dispatch', 'USCG', msg, 8000);
+        } else if (ev.type === 'dispatch-completed') {
+          audio.playStuntChime();
+          sayRadio('dispatch-done', 'USCG', `Dispatch cleared (${ev.label}) — great assist!`, 5000);
+        } else if (ev.type === 'sar-inbound') {
+          sayRadio('sar-in', 'RESCUE 65', 'Coast Guard 65 inbound on your PLB beacon — hold tight!', 4000);
+        } else if (ev.type === 'sar-hoisting') {
+          sayRadio('sar-hoist', 'RESCUE 65', 'Direct overhead, lowering rescue basket!', 4000);
+        } else if (ev.type === 'sar-rescued') {
+          audio.playStuntChime();
+          sayRadio('sar-ok', 'RESCUE 65', 'Pilot hoisted safely aboard — ready for next sortie (R)!', 8000);
+        } else if (ev.type === 'sleigh-cameo') {
+          sayRadio('sleigh', 'VLY APP', 'Traffic... uh, sleigh at 1,500 ft with a red nose beacon? Happy holidays!', 25000);
+        }
+      }
+      pendingWorldLifeEvents.length = 0;
+    }
     if (pendingStuntEvents.length > 0) {
       let logbookChanged = false;
       for (const ev of pendingStuntEvents) {
@@ -1664,6 +1717,8 @@ function main(): void {
       timeOfDay,
       solarPhase: solarPhaseNow,
       landmarks,
+      worldLife: replay.active ? undefined : worldLife,
+      worldLifeEvents: replay.active ? undefined : pendingEffectWorldLifeEvents,
       snapCamera: snapNextCamera,
       weapons,
       weaponEvents: pendingWeaponEvents,
@@ -1708,6 +1763,8 @@ function main(): void {
     pendingWeaponEvents.length = 0;
     pendingWorldAmbientEvents.length = 0;
     pendingWorldStormEvents.length = 0;
+    pendingWorldLifeEvents.length = 0;
+    pendingEffectWorldLifeEvents.length = 0;
     pendingFireEvents.length = 0;
     snapNextCamera = false;
 
@@ -1819,6 +1876,7 @@ function main(): void {
       squawkEntry,
       squawkPanelOpen: !replay.active && squawkPanelOpen,
       liveIsNight,
+      worldLife: replay.active ? undefined : worldLife,
     });
 
     rafId = requestAnimationFrame(frame);
