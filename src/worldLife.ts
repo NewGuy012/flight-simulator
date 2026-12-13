@@ -121,6 +121,11 @@ const BALLOON_SPECS: readonly [number, number, number, number, boolean][] = [
   [740, -640, 265, 0x4ade80, true],
 ];
 
+export const WHALE_POD_SPOTS: readonly { readonly x: number; readonly z: number; readonly headingRad: number }[] = [
+  { x: -1700, z: -1800, headingRad: 0.65 },
+  { x: 1650, z: 1550, headingRad: -2.1 },
+];
+
 function syncVesselPose(v: VesselState): void {
   const x = v.cx + Math.cos(v.phase) * v.rx;
   const z = v.cz + Math.sin(v.phase) * v.rz;
@@ -170,10 +175,17 @@ export function createWorldLifeState(): WorldLifeState {
     elapsedSec: 0,
     vessels,
     balloons,
-    whales: [
-      { x: -1700, z: -1800, phase: 'submerged', timerSec: 8, breachFrac: 0, breachDurationSec: 3.8, cooldownSec: 32, headingRad: 0.65, breachPeakEmitted: false },
-      { x: 1650, z: 1550, phase: 'submerged', timerSec: 21, breachFrac: 0, breachDurationSec: 3.8, cooldownSec: 38, headingRad: -2.1, breachPeakEmitted: false },
-    ],
+    whales: WHALE_POD_SPOTS.map((spot, i) => ({
+      x: spot.x,
+      z: spot.z,
+      phase: 'submerged' as const,
+      timerSec: i === 0 ? 8 : 21,
+      breachFrac: 0,
+      breachDurationSec: 3.8,
+      cooldownSec: i === 0 ? 32 : 38,
+      headingRad: spot.headingRad,
+      breachPeakEmitted: false,
+    })),
     sar: {
       phase: 'dormant',
       position: new Vector3(),

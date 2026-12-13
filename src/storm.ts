@@ -13,7 +13,7 @@ export const CYCLONE_OUTER_RADIUS_M = 2800;
 export const CYCLONE_EYEWALL_IN_M = 850;
 export const CYCLONE_EYEWALL_OUT_M = 1850;
 const CYCLONE_CEILING_M = 2400;
-const SQUALL_START_RADIUS_M = 9000;
+export const SQUALL_START_RADIUS_M = 9000;
 export const SQUALL_FULL_RADIUS_M = 12500;
 
 interface ThunderCue {

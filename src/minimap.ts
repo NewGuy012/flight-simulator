@@ -178,7 +178,7 @@ function drawRimChevron(
   ctx.restore();
 }
 
-function drawOwnAircraft(
+export function drawOwnAircraft(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,

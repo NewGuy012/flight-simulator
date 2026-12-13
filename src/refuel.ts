@@ -9,10 +9,10 @@ import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapo
 
 export const TANKER_ALT_M = 1450;
 const TANKER_SPEED_MPS = 105;
-const TANKER_CENTER_X = 400;
-const TANKER_CENTER_Z = -1000;
-const TANKER_STRAIGHT_LEN = 1800;
-const TANKER_TURN_RADIUS = 1900;
+export const TANKER_CENTER_X = 400;
+export const TANKER_CENTER_Z = -1000;
+export const TANKER_STRAIGHT_LEN = 1800;
+export const TANKER_TURN_RADIUS = 1900;
 export const TANKER_DROGUE_LOCAL: readonly [number, number, number] = [0, -4.8, 25.0];
 
 const TANKER_ARC_LEN = Math.PI * TANKER_TURN_RADIUS;

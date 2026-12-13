@@ -2,8 +2,19 @@ import { describe, expect, test } from 'bun:test';
 import { Color, PlaneGeometry, Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from '../src/aircraft';
 import { carrierToAirfieldDef, createCarrierState } from '../src/carrier';
+import { createFirefightingState } from '../src/firefighting';
 import { getAirspeedTapeStep, getAltitudeTapeStep } from '../src/gauges';
 import { computeIlsGuidance } from '../src/hud';
+import {
+  chartToWorld,
+  hitTestChartLandmark,
+  MAP_CHART_DEFAULT_HALF_SPAN_M,
+  renderChartTerrainBitmap,
+  resolveLiveLandmarkEntries,
+  STATIC_MAP_LANDMARKS,
+  worldToChart,
+  zoomChartAtPoint,
+} from '../src/mapChart';
 import {
   computeBearingDeg,
   distPointToSegmentSq,
@@ -14,7 +25,9 @@ import {
 } from '../src/math';
 import { CACHE_GRID, CACHE_ROWS_PER_STEP, renderMinimapTerrainRows, worldToMinimap } from '../src/minimap';
 import { createInitialState, GEAR_HEIGHT } from '../src/physics';
-import { AIRFIELDS, getRunwayNumber, getTowerPosition, WORLD_SIZE } from '../src/terrain';
+import { createRefuelState } from '../src/refuel';
+import { createStormCellState } from '../src/storm';
+import { AIRFIELDS, AREA_52_POS, getRunwayNumber, getTowerPosition, MT_PYRE_POS, WORLD_SIZE } from '../src/terrain';
 import {
   applyChaseZoom,
   applyFreeLookDrag,
@@ -361,5 +374,44 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(out.position.x).toBeCloseTo(100, 5);
     expect(out.headingDeg).toBeCloseTo(1, 5);
     expect(out.pitchDeg).toBeCloseTo(6, 5);
+  });
+
+  test('projects full-world study chart coordinates, cursor zoom, landmark hits, and terrain relief', () => {
+    const vp = { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M };
+    const screen = worldToChart(MT_PYRE_POS.x, MT_PYRE_POS.z, vp, 800, 600);
+    const roundTrip = chartToWorld(screen.x, screen.y, vp, 800, 600);
+    expect(roundTrip.x).toBeCloseTo(MT_PYRE_POS.x, 4);
+    expect(roundTrip.z).toBeCloseTo(MT_PYRE_POS.z, 4);
+
+    // Cursor-anchored zoom preserves the world coordinate beneath the anchor pixel
+    const anchorBefore = chartToWorld(520, 190, vp, 800, 600);
+    zoomChartAtPoint(vp, 0.55, 520, 190, 800, 600);
+    const anchorAfter = chartToWorld(520, 190, vp, 800, 600);
+    expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 3);
+    expect(anchorAfter.z).toBeCloseTo(anchorBefore.z, 3);
+
+    // Full atlas includes Area 52, Monolith, Mt. Pyre, and live carrier/tanker/storm/fire entries
+    expect(STATIC_MAP_LANDMARKS.some((l) => l.id === 'area-52' && l.x === AREA_52_POS.x)).toBe(true);
+    const carrier = createCarrierState();
+    const refuel = createRefuelState();
+    const storm = createStormCellState(true);
+    const ff = createFirefightingState(true);
+    const entries = resolveLiveLandmarkEntries({ carrier, refuel, storm, firefighting: ff });
+    const cvn = entries.find((e) => e.id === 'cvn-71');
+    expect(cvn?.x).toBeCloseTo(carrier.position.x, 3);
+    expect(entries.some((e) => e.id === 'texaco-1')).toBe(true);
+    expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
+    expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);
+
+    const hit = hitTestChartLandmark(entries, screen.x + 2, screen.y - 2, { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M }, 800, 600);
+    expect(hit?.id).toBe('mt-pyre');
+
+    const size = 64;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    renderChartTerrainBitmap(pixels, size, 10_000);
+    // Corner pixel (-10km, -10km) is deep ocean (blue > red); center VLY (0, 0) is green land (green > blue)
+    expect(pixels[2]).toBeGreaterThan(pixels[0]);
+    const midIdx = ((size / 2) * size + size / 2) * 4;
+    expect(pixels[midIdx + 1]).toBeGreaterThan(pixels[midIdx + 2]);
   });
 });
