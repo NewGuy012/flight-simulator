@@ -47,7 +47,7 @@ flowchart TB
   subgraph Present["Presentation & Audio"]
     WORLD["src/world.ts (Three.js Scene, Cameras, Quality Pipelines)"]
     VIS["3D Builders: cockpit.ts · effects.ts · shaders.ts · textures.ts · meshUtils.ts · *Visuals.ts"]
-    HUD["src/hud.ts (DOM/SVG Overlay) + gauges.ts + minimap.ts"]
+    HUD["src/hud.ts (DOM/SVG Overlay) + gauges.ts + minimap.ts + mapChart.ts"]
     AUDIO["src/audio.ts (Web Audio Procedural Synth)"]
   end
 
@@ -72,7 +72,7 @@ flowchart TB
 ### Key Architectural Boundary: Headless Sim vs. Presentation
 
 - **Headless simulation modules** (`physics.ts`, `controls.ts`, `carrier.ts`, `landmarks.ts`, `worldLife.ts`, `weapons.ts`, `missions.ts`, `weather.ts`, `storm.ts`, `ambient.ts`, `firefighting.ts`, `refuel.ts`, `failures.ts`, `ejection.ts`, `stunts.ts`, `logbook.ts`, `replay.ts`, `ghost.ts`, `radio.ts`) import **only math types** (`Vector3`, `Quaternion`) from `three`. They never touch the DOM, WebGL, or Web Audio, so `bun test` executes them directly in milliseconds without a browser.
-- **Visual and audio modules** (`world.ts`, `cockpit.ts`, `effects.ts`, `*Visuals.ts`, `hud.ts`, `gauges.ts`, `minimap.ts`, `audio.ts`) are **stateless renderers** of simulation state passed from `main.ts` each animation frame.
+- **Visual and audio modules** (`world.ts`, `cockpit.ts`, `effects.ts`, `*Visuals.ts`, `hud.ts`, `gauges.ts`, `minimap.ts`, `mapChart.ts`, `audio.ts`) are **stateless renderers** of simulation state passed from `main.ts` each animation frame.
 
 ---
 
@@ -140,6 +140,7 @@ flowchart TB
 | [src/hud.ts](src/hud.ts) | DOM/SVG HUD controller: top bar, mission selector/cards, `F2` Logbook + `SQK` transponder keypad, G-strain vignette, emergency drill drawer, target/waypoint cues, ILS needles, and rain overlay. |
 | [src/gauges.ts](src/gauges.ts) | 2D canvas circular HSI compass rose (ADF/waypoint & tanker markers), dual scrolling-tape flight clusters (airspeed, engine, AoA, fuel, flaps/nozzle, trim, altitude, VSI). |
 | [src/minimap.ts](src/minimap.ts) | 2D moving-map radar (`heading`-up / `north`-up, `1.5`/`3`/`6` NM zoom) with a cached terrain elevation bitmap. |
+| [src/mapChart.ts](src/mapChart.ts) | Interactive full-world aviation chart modal (`G`): cached relief/bathymetry bitmap, landmark catalog & live overlays, pan/zoom, and HUD/HSI waypoint pinning. |
 | [src/audio.ts](src/audio.ts) | Web Audio API procedural synthesizer for continuous engine/jet/afterburner/wind/rain/stall/seeker tones and one-shot SFX. |
 
 ---
