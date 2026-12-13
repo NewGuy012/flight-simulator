@@ -203,6 +203,7 @@ export function getAimOffset(af: AirfieldDef): number {
 }
 
 export function getRunwayNumber(headingDeg: number): string {
+  if (!Number.isFinite(headingDeg)) return '36';
   const num = ((Math.round(headingDeg / 10) % 36) + 36) % 36;
   return String(num === 0 ? 36 : num).padStart(2, '0');
 }
@@ -521,7 +522,7 @@ export function getAirfieldSpawn(af: AirfieldDef): AirfieldSpawn {
   const { headingRad, sinH, cosH } = getHeadingBasis(af.headingDeg);
   const x = af.cx + af.startAlong * sinH;
   const z = af.cz - af.startAlong * cosH;
-  return { x, y: getTerrainHeight(x, z), z, headingRad };
+  return { x, y: Math.max(getTerrainHeight(x, z), af.elevation), z, headingRad };
 }
 
 // Resolves primary vs. reciprocal runway end from heading and position

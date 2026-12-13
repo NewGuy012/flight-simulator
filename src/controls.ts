@@ -56,8 +56,10 @@ export function shapeKeyboardAxis(v: number): number {
 }
 
 export function deadzone(v: number, dz = 0.08): number {
-  if (Math.abs(v) <= dz) return 0;
-  return ((Math.abs(v) - dz) / (1 - dz)) * Math.sign(v);
+  if (!Number.isFinite(v) || !Number.isFinite(dz) || dz >= 1) return 0;
+  const clampedDz = Math.max(0, dz);
+  if (Math.abs(v) <= clampedDz) return 0;
+  return ((Math.abs(v) - clampedDz) / (1 - clampedDz)) * Math.sign(v);
 }
 
 function stepKeyboardAxis(current: number, target: number, rampInRate: number, dt: number): number {
@@ -78,8 +80,9 @@ function applySoftLimit(
   const pred = angle + angleRate * 0.22;
   if (sign * pred <= softStart) return cmd;
 
-  const t = clamp((sign * pred - softStart) / (maxAngle - softStart), 0, 1.3);
-  const resist = resistGain > 0 ? clamp(sign * maxAngle - angle, -0.3, 0.3) * resistGain : 0;
+  const t = clamp((sign * pred - softStart) / Math.max(1e-4, maxAngle - softStart), 0, 1.3);
+  const overshoot = Math.max(0, sign * angle - maxAngle);
+  const resist = resistGain > 0 && overshoot > 0 ? -sign * Math.min(overshoot, 0.3) * resistGain : 0;
   const out = cmd * (1 - t) + resist;
   return sign > 0 ? clamp(out, -0.35, 1) : clamp(out, -1, 0.35);
 }
@@ -190,7 +193,7 @@ export function createFlightController(): FlightController {
         holdCmd,
         -0.35 * ((state.aoaDeg - aircraft.assistAoaProtectDeg) / aircraft.assistAoaProtectSpanDeg),
       );
-      targetPitchRad = Math.min(targetPitchRad, pitchRad - 1.5 * DEG2RAD);
+      targetPitchRad = clampAssistPitch(Math.min(targetPitchRad, pitchRad - 1.5 * DEG2RAD), aircraft);
     }
     return clamp(pitchOut + holdCmd, -1, 1);
   }

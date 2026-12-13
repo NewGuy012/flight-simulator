@@ -11,12 +11,24 @@ export function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+export function clampFinite(v: number, min: number, max: number, fallback = min): number {
+  return Number.isFinite(v) ? clamp(v, min, max) : fallback;
+}
+
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
 export function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  const span = edge1 - edge0;
+  if (!Number.isFinite(span) || Math.abs(span) < 1e-12) {
+    return Number.isFinite(edge1) && x >= edge1 ? 1 : 0;
+  }
+  if (!Number.isFinite(x)) {
+    if (Number.isNaN(x)) return 0;
+    return (x > 0) === (span > 0) ? 1 : 0;
+  }
+  const t = clamp((x - edge0) / span, 0, 1);
   return t * t * (3 - 2 * t);
 }
 
@@ -43,7 +55,7 @@ export function formatHeadingDeg(deg: number): string {
 }
 
 export function computeBearingDeg(fromX: number, fromZ: number, toX: number, toZ: number): number {
-  return normalizeDeg(Math.atan2(toX - fromX, -(toZ - fromZ)) * RAD2DEG);
+  return normalizeDeg(Math.atan2(toX - fromX, fromZ - toZ) * RAD2DEG);
 }
 
 export function wrapAngleRad(rad: number): number {
@@ -52,6 +64,9 @@ export function wrapAngleRad(rad: number): number {
 }
 
 export function wrapCoord(val: number, center: number, span: number): number {
+  if (!Number.isFinite(val) || !Number.isFinite(center) || !Number.isFinite(span) || span <= 0) {
+    return Number.isFinite(center) ? center : 0;
+  }
   const half = span / 2;
   return center + ((((val - center + half) % span) + span) % span) - half;
 }
@@ -114,14 +129,14 @@ export function segmentIntersectsBox(
 ): number | null {
   let tMin = 0;
   let tMax = 1;
-  const axes: readonly [number, number, number, number][] = [
-    [ax, bx - ax, minX, maxX],
-    [ay, by - ay, minY, maxY],
-    [az, bz - az, minZ, maxZ],
-  ];
-  for (const [start, delta, lo, hi] of axes) {
+  for (let axis = 0; axis < 3; axis++) {
+    const start = axis === 0 ? ax : axis === 1 ? ay : az;
+    const end = axis === 0 ? bx : axis === 1 ? by : bz;
+    const lo = axis === 0 ? minX : axis === 1 ? minY : minZ;
+    const hi = axis === 0 ? maxX : axis === 1 ? maxY : maxZ;
+    const delta = end - start;
     if (Math.abs(delta) < 1e-8) {
-      if (start < lo || start > hi) return null;
+      if (!(start >= lo && start <= hi)) return null;
       continue;
     }
     let t1 = (lo - start) / delta;
@@ -133,7 +148,7 @@ export function segmentIntersectsBox(
     }
     tMin = Math.max(tMin, t1);
     tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return null;
+    if (!(tMin <= tMax)) return null;
   }
   return tMin;
 }
@@ -143,6 +158,7 @@ export function findTimeSampleBracket(
   getTime: (index: number) => number,
   targetTime: number,
 ): { lo: number; hi: number; alpha: number } {
+  if (count <= 1 || !Number.isFinite(targetTime)) return { lo: 0, hi: 0, alpha: 0 };
   let lo = 0;
   let hi = count - 1;
   while (lo + 1 < hi) {
@@ -152,7 +168,11 @@ export function findTimeSampleBracket(
   }
   const tA = getTime(lo);
   const span = getTime(hi) - tA;
-  return { lo, hi, alpha: span > 1e-5 ? clamp((targetTime - tA) / span, 0, 1) : 0 };
+  return {
+    lo,
+    hi,
+    alpha: Number.isFinite(span) && span > 1e-5 ? clamp((targetTime - tA) / span, 0, 1) : 0,
+  };
 }
 
 export function compactActive<T extends { active: boolean }>(list: T[]): void {

@@ -19,7 +19,19 @@ import {
   isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, moveToward, MPS_TO_FPM, MPS_TO_KNOTS, normalizeDeg, RAD2DEG } from './math';
+import {
+  clamp,
+  clampFinite,
+  DEG2RAD,
+  GRAVITY,
+  lerp,
+  M_TO_FEET,
+  moveToward,
+  MPS_TO_FPM,
+  MPS_TO_KNOTS,
+  normalizeDeg,
+  RAD2DEG,
+} from './math';
 import type { FailureState } from './failures';
 import {
   AIRFIELDS,
@@ -178,6 +190,7 @@ export function crashAircraft(
   state.catapultTimer = 0;
   state.afterburner = false;
   state.airbrake = false;
+  state.stalling = false;
   state.gForce = 1;
   state.lastTouchdown = null;
   if (keepAirborne) {
@@ -222,8 +235,14 @@ function buildTouchdownReport(
       onRunway: false,
       centerlineErrorM: 0,
       zoneErrorM: 0,
-      score: Math.round(clamp((isVtolLanding ? 72 : 50) - Math.max(0, fpm - 100) * 0.08, 0, isVtolLanding ? 82 : 50)),
-      grade: isVtolLanding ? 'VTOL OK' : 'OFF-RUNWAY',
+      score: Math.round(
+        clamp(
+          (isBellySafe || isVtolLanding ? 72 : 50) - Math.max(0, fpm - 100) * 0.08,
+          0,
+          isBellySafe || isVtolLanding ? 82 : 50,
+        ),
+      ),
+      grade: isBellySafe ? 'BELLY SAFE' : isVtolLanding ? 'VTOL OK' : 'OFF-RUNWAY',
     };
   }
 
@@ -352,11 +371,16 @@ function resolveSurfaceTouchdown(
   state.onGround = true;
   state.onCarrier = Boolean(carrier);
   state.airbrake = false;
+  state.stalling = false;
   state.velocity.y = 0;
 
-  const relSpd = carrier
-    ? Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z)
-    : Math.hypot(state.velocity.x, state.velocity.z);
+  let relSpd: number;
+  if (carrier) {
+    getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _deckVel);
+    relSpd = Math.hypot(state.velocity.x - _deckVel.x, state.velocity.z - _deckVel.z);
+  } else {
+    relSpd = Math.hypot(state.velocity.x, state.velocity.z);
+  }
   const isVtolLanding = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 40 && relSpd < 22;
 
   if (carrier) {
@@ -524,28 +548,29 @@ export function stepPhysics(
 
   const aircraft = getAircraftDef(state.aircraftId);
   const failures = env?.failures;
-  state.fuel = clamp(state.fuel, 0, 1);
+  state.fuel = clampFinite(state.fuel, 0, 1, 0);
   const dryMass = Math.max(aircraft.mass * 0.5, aircraft.mass - aircraft.fuelCapacityKg);
   const fuelMass = state.fuel * aircraft.fuelCapacityKg;
-  const totalMass = dryMass + fuelMass + Math.max(0, env?.extraMassKg ?? 0);
+  const extraMassKg = Number.isFinite(env?.extraMassKg) ? Math.max(0, env!.extraMassKg!) : 0;
+  const totalMass = dryMass + fuelMass + extraMassKg;
   const weight = totalMass * GRAVITY;
   const pilotOut = Boolean(state.pilotless);
-  const effPitch = pilotOut ? 0 : input.pitch;
-  const effRoll = pilotOut ? 0 : input.roll;
-  const effYaw = pilotOut ? 0 : input.yaw;
-  const effBrake = pilotOut ? false : input.brake;
+  const effPitch = pilotOut ? 0 : clampFinite(input.pitch, -1, 1, 0);
+  const effRoll = pilotOut ? 0 : clampFinite(input.roll, -1, 1, 0);
+  const effYaw = pilotOut ? 0 : clampFinite(input.yaw, -1, 1, 0);
+  const effBrake = pilotOut ? false : Boolean(input.brake);
 
-  state.throttle = pilotOut ? state.throttle : clamp(input.throttle, 0, 1);
+  state.throttle = pilotOut ? clampFinite(state.throttle, 0, 1, 0) : clampFinite(input.throttle, 0, 1, 0);
   state.flaps = failures?.flapJam
-    ? clamp(failures.jammedFlapValue, 0, 1)
+    ? clampFinite(failures.jammedFlapValue, 0, 1, 0)
     : pilotOut
-      ? state.flaps
-      : clamp(input.flaps, 0, 1);
-  state.trim = pilotOut ? -0.45 : clamp(input.trim ?? 0, -1, 1);
+      ? clampFinite(state.flaps, 0, 1, 0)
+      : clampFinite(input.flaps, 0, 1, 0);
+  state.trim = pilotOut ? -0.45 : clampFinite(input.trim ?? 0, -1, 1, 0);
 
   if (aircraft.vtolMaxNozzleDeg > 0) {
-    const targetNoz = pilotOut ? state.nozzleDeg ?? 0 : clamp(input.nozzleTargetDeg ?? state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg);
-    const curNoz = clamp(state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg);
+    const curNoz = clampFinite(state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg, 0);
+    const targetNoz = pilotOut ? curNoz : clampFinite(input.nozzleTargetDeg ?? curNoz, 0, aircraft.vtolMaxNozzleDeg, curNoz);
     state.nozzleDeg = moveToward(curNoz, targetNoz, 38 * dt);
   } else {
     state.nozzleDeg = 0;
@@ -608,17 +633,19 @@ export function stepPhysics(
     state.afterburner = false;
     baseThrust = 0;
   } else {
+    let dryFrac = state.throttle;
+    let abFrac = 0;
     if (aircraft.afterburnerThrust > 0) {
-      const { dryFrac, abFrac } = computeThrottleSplit(aircraft, state.throttle);
+      ({ dryFrac, abFrac } = computeThrottleSplit(aircraft, state.throttle));
       state.afterburner = abFrac > 0.01;
       baseThrust = dryFrac * aircraft.maxThrust + abFrac * aircraft.afterburnerThrust;
-      if (vtolBlend > 0) {
-        const hoverThrust = dryFrac * aircraft.vtolHoverThrust + abFrac * 18000;
-        baseThrust = baseThrust * (1 - vtolBlend) + hoverThrust * vtolBlend;
-      }
     } else {
       state.afterburner = false;
       baseThrust = state.throttle * aircraft.maxThrust;
+    }
+    if (vtolBlend > 0 && aircraft.vtolHoverThrust > 0) {
+      const hoverThrust = dryFrac * aircraft.vtolHoverThrust + abFrac * 18000;
+      baseThrust = lerp(baseThrust, hoverThrust, vtolBlend);
     }
     if (aircraft.fuelCapacityKg > 0) {
       const burnKg = computeFuelBurnKgPerSec(aircraft, state.throttle) * dt;
@@ -631,7 +658,7 @@ export function stepPhysics(
     aircraft.thrustFactorMin,
     aircraft.thrustFactorMax,
   );
-  const speedFactor = rawSpeedFactor * (1 - vtolBlend) + vtolBlend;
+  const speedFactor = lerp(rawSpeedFactor, 1, vtolBlend);
   const altFactor =
     aircraft.thrustAltitudeExp > 0 ? Math.pow(rho / SEA_LEVEL_RHO, aircraft.thrustAltitudeExp) : 1;
   const thrustMag = baseThrust * speedFactor * altFactor;
@@ -644,10 +671,9 @@ export function stepPhysics(
   }
 
   // Carrier deck catapult launch assist
-  if (state.onGround && state.onCarrier && carrier) {
-    const relVx = state.velocity.x - carrier.velocity.x;
-    const relVz = state.velocity.z - carrier.velocity.z;
-    const relSpd = Math.hypot(relVx, relVz);
+  if (state.onGround && state.onCarrier && carrier && !carrier.sunk) {
+    getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _deckVel);
+    const relSpd = Math.hypot(state.velocity.x - _deckVel.x, state.velocity.z - _deckVel.z);
     if (state.arrestingWire === null && effBrake && state.throttle >= 0.85 && relSpd < 4) {
       state.catapultArmed = true;
     } else if (state.catapultArmed && !effBrake) {
@@ -672,7 +698,7 @@ export function stepPhysics(
     else _liftDir.copy(_up);
 
     _force.addScaledVector(_liftDir, qDyn * aircraft.wingArea * cl * geLiftScale);
-    const extraDrag = Math.max(0, env?.extraDragN ?? 0);
+    const extraDrag = Number.isFinite(env?.extraDragN) ? Math.max(0, env!.extraDragN!) : 0;
     _force.addScaledVector(_vHat, -(qDyn * aircraft.wingArea * cd + extraDrag));
 
     _sideDir.crossVectors(_vHat, _liftDir).normalize();
@@ -789,28 +815,32 @@ export function stepPhysics(
     const normalForce = Math.max(0, -_force.y);
     const wireDecel = onDeck && state.arrestingWire !== null ? 28 : 0;
 
+    let postFrictionSpeed = 0;
     if (relSpeed > 0.01) {
       const decel = (mu * normalForce) / totalMass + wireDecel;
       const dv = Math.min(relSpeed, decel * dt);
-      const scale = (relSpeed - dv) / relSpeed;
+      postFrictionSpeed = relSpeed - dv;
+      const scale = postFrictionSpeed / relSpeed;
       relVx *= scale;
       relVz *= scale;
-      if (onDeck && state.arrestingWire !== null && relSpeed - dv < 1.2) {
+      if (onDeck && state.arrestingWire !== null && postFrictionSpeed < 1.2) {
         state.arrestingWire = null;
       }
-    } else {
-      if (onDeck) state.arrestingWire = null;
-      if (thrustMag * cosN < mu * normalForce && state.catapultTimer <= 0) {
-        relVx = 0;
-        relVz = 0;
-      }
+    } else if (onDeck) {
+      state.arrestingWire = null;
+    }
+
+    const breakaway = thrustMag * cosN >= mu * normalForce || state.catapultTimer > 0;
+    if (!breakaway && postFrictionSpeed <= 0.01) {
+      relVx = 0;
+      relVz = 0;
     }
 
     if (onDeck && state.catapultArmed) {
       // Catapult holdback bar locks aircraft to deck until brake is released
       relVx = 0;
       relVz = 0;
-    } else if (relSpeed > 0.01 || thrustMag * cosN >= mu * normalForce || state.catapultTimer > 0) {
+    } else if (postFrictionSpeed > 0.01 || breakaway) {
       // Damp lateral tire slip in body X relative to surface
       _qInv.copy(state.quaternion).invert();
       _vLocal.set(relVx, 0, relVz).applyQuaternion(_qInv);
@@ -882,6 +912,7 @@ export function stepPhysics(
       state.onCarrier = false;
       state.arrestingWire = null;
       state.catapultArmed = false;
+      state.catapultTimer = 0;
     } else if (!onDeck && nextTerrainY < 0) {
       crashAircraft(state, aircraft.gearHeight);
     } else if (!lifting || state.position.y < nextMinY) {

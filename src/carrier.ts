@@ -151,7 +151,8 @@ export function provokeCarrier(carrier: CarrierState, durationSec = CARRIER_ALER
 
 export function damageCarrier(carrier: CarrierState, amount = 1): { hit: boolean; sunkNow: boolean } {
   if (carrier.sunk) return { hit: false, sunkNow: false };
-  carrier.hp = Math.max(0, carrier.hp - Math.max(1, amount));
+  const dmg = Number.isFinite(amount) ? Math.max(1, amount) : 1;
+  carrier.hp = Math.max(0, carrier.hp - dmg);
   if (carrier.hp <= 0) {
     carrier.sunk = true;
     carrier.sinkProgress = 0;
@@ -296,6 +297,7 @@ export function getCarrierHitboxCollision(
 }
 
 export function setCarrierPhase(carrier: CarrierState, phase: number): void {
+  if (!Number.isFinite(phase)) return;
   carrier.phase = phase;
   syncCarrierKinematics(carrier);
 }
@@ -423,10 +425,18 @@ export function syncCarrierAirfieldDef(carrier: CarrierState, target: MutableAir
   return target;
 }
 
+const _relDeckVel = new Vector3();
+
 export function getRelativeDeckSpeedKt(
-  state: { readonly onCarrier: boolean; readonly velocity: Vector3; readonly groundspeedKnots: number },
+  state: {
+    readonly onCarrier: boolean;
+    readonly position: Vector3;
+    readonly velocity: Vector3;
+    readonly groundspeedKnots: number;
+  },
   carrier?: CarrierState,
 ): number {
   if (!state.onCarrier || !carrier) return state.groundspeedKnots;
-  return Math.hypot(state.velocity.x - carrier.velocity.x, state.velocity.z - carrier.velocity.z) * MPS_TO_KNOTS;
+  getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _relDeckVel);
+  return Math.hypot(state.velocity.x - _relDeckVel.x, state.velocity.z - _relDeckVel.z) * MPS_TO_KNOTS;
 }

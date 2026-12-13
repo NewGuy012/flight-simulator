@@ -369,7 +369,7 @@ export function computeThrottleSplit(
   throttle: number,
 ): { dryFrac: number; abFrac: number } {
   const t = clamp(throttle, 0, 1);
-  if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold < 1) {
+  if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold > 0 && aircraft.afterburnerThreshold < 1) {
     return {
       dryFrac: clamp(t / aircraft.afterburnerThreshold, 0, 1),
       abFrac: clamp((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1),
