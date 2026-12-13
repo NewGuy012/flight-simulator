@@ -31,8 +31,16 @@ export function pushRadioCall(
   durationMs = 4200,
   lowPriority = false,
 ): boolean {
+  if (
+    !Number.isFinite(nowMs) ||
+    !Number.isFinite(cooldownMs) ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  ) {
+    return false;
+  }
   if (lowPriority && radio.current && nowMs < radio.current.untilMs) return false;
-  const readyAt = radio.cooldowns.get(category) ?? 0;
+  const readyAt = radio.cooldowns.get(category) ?? -Infinity;
   if (nowMs < readyAt) return false;
 
   radio.cooldowns.set(category, nowMs + cooldownMs);

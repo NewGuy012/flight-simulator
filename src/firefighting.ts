@@ -160,11 +160,14 @@ export function stepFirefighting(
   wind?: Vector3,
   outEvents?: FirefightingEvent[],
 ): void {
-  if (!ff.active || !Number.isFinite(dt) || dt <= 0) {
+  if (!ff.active) {
     ff.scooping = false;
     ff.dropping = false;
     ff.extraMassKg = 0;
     ff.extraDragN = 0;
+    return;
+  }
+  if (!Number.isFinite(dt) || dt <= 0) {
     return;
   }
 
@@ -205,26 +208,32 @@ export function stepFirefighting(
 
   // 2. Water drop curtain emission
   if (ff.dropping) {
-    ff.dropTimerSec -= dt;
-    const drainRate = 1 / DROP_RELEASE_SEC;
-    const drained = Math.min(ff.tankLoadFrac, drainRate * dt);
-    ff.tankLoadFrac = Math.max(0, ff.tankLoadFrac - drained);
-    ff.dropEmitAcc += dt;
-    while (ff.dropEmitAcc >= DROP_PACKET_INTERVAL_SEC && (drained > 0 || ff.dropTimerSec > 0)) {
-      ff.dropEmitAcc -= DROP_PACKET_INTERVAL_SEC;
-      _dropOffset.set(0, -0.75, 0.2).applyQuaternion(state.quaternion).add(state.position);
-      _dropFwd.copy(state.velocity).multiplyScalar(0.72);
-      _dropFwd.y -= 5.0;
-      ff.drops.push({
-        position: _dropOffset.clone(),
-        velocity: _dropFwd.clone(),
-        age: 0,
-        active: true,
-      });
-    }
-    if (ff.dropTimerSec <= 0 || ff.tankLoadFrac <= 0.005) {
+    if (state.crashed || state.pilotless || state.aircraftId !== 'prop') {
       ff.dropping = false;
-      ff.tankLoadFrac = ff.tankLoadFrac <= 0.005 ? 0 : ff.tankLoadFrac;
+    } else {
+      ff.dropTimerSec -= dt;
+      const drainRate = 1 / DROP_RELEASE_SEC;
+      const drained = Math.min(ff.tankLoadFrac, drainRate * dt);
+      ff.tankLoadFrac = Math.max(0, ff.tankLoadFrac - drained);
+      ff.dropEmitAcc += dt;
+      let emitted = 0;
+      while (ff.dropEmitAcc >= DROP_PACKET_INTERVAL_SEC && (drained > 0 || ff.dropTimerSec > 0) && emitted < 28) {
+        ff.dropEmitAcc -= DROP_PACKET_INTERVAL_SEC;
+        emitted++;
+        _dropOffset.set(0, -0.75, 0.2).applyQuaternion(state.quaternion).add(state.position);
+        _dropFwd.copy(state.velocity).multiplyScalar(0.72);
+        _dropFwd.y -= 5.0;
+        ff.drops.push({
+          position: _dropOffset.clone(),
+          velocity: _dropFwd.clone(),
+          age: 0,
+          active: true,
+        });
+      }
+      if (ff.dropTimerSec <= 0 || ff.tankLoadFrac <= 0.005) {
+        ff.dropping = false;
+        ff.tankLoadFrac = ff.tankLoadFrac <= 0.005 ? 0 : ff.tankLoadFrac;
+      }
     }
   }
 

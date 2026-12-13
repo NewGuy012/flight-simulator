@@ -627,7 +627,10 @@ export function getActiveMissileCamTarget(
   const lookAt = out?.lookAt ?? new Vector3();
 
   if (tracked) {
-    weapons.trackedMissileId = tracked.id;
+    if (weapons.trackedMissileId !== tracked.id) {
+      weapons.trackedMissileId = tracked.id;
+      weapons.missileCamLingerSec = 0;
+    }
     if (tracked.velocity.lengthSq() > 1) {
       _mcFwd.copy(tracked.velocity).normalize();
     } else {
@@ -673,7 +676,7 @@ export function clearTargetDesignation(weapons: WeaponSystemState): void {
 }
 
 export function cycleTarget(weapons: WeaponSystemState, state: FlightState): TargetEntity | null {
-  if (state.crashed || !isArmedAircraft(state.aircraftId)) return null;
+  if (state.crashed || state.pilotless || !isArmedAircraft(state.aircraftId)) return null;
 
   const alive = weapons.targets
     .filter((t) => t.alive)
@@ -789,10 +792,11 @@ function updateSeeker(
   dt: number,
   suppressCarrierAutoLock = false,
 ): void {
-  // Safe seeker on ground (WOW), when crashed, unarmed, or out of missiles
+  // Safe seeker on ground (WOW), when crashed/pilotless, unarmed, or out of missiles
   if (
     weapons.maxAmmo === 0 ||
     state.crashed ||
+    state.pilotless ||
     state.onGround ||
     (!weapons.unlimitedAmmo && weapons.ammoRemaining <= 0)
   ) {
@@ -850,8 +854,12 @@ export function fireMissile(
   state: FlightState,
   events?: WeaponEvent[],
 ): MissileState | null {
+  if (weapons.aircraftId !== state.aircraftId) {
+    resetWeapons(weapons, state.aircraftId);
+  }
   if (
     state.crashed ||
+    state.pilotless ||
     weapons.friendlyFirePenalty !== null ||
     weapons.cooldown > 0 ||
     weapons.missiles.length >= MAX_ACTIVE_MISSILES ||
@@ -929,6 +937,7 @@ export function deployFlares(
 ): boolean {
   if (
     state.crashed ||
+    state.pilotless ||
     state.onGround ||
     weapons.flareCooldown > 0 ||
     weapons.flaresRemaining <= 0
@@ -1074,8 +1083,10 @@ function guideMissileToward(
   _desiredDir
     .copy(targetPos)
     .addScaledVector(targetVel, 0.85 * tGo)
-    .sub(m.position)
-    .normalize();
+    .sub(m.position);
+  const desiredLen = _desiredDir.length();
+  if (desiredLen < 1e-4) return true;
+  _desiredDir.divideScalar(desiredLen);
 
   const cosAngle = clamp(_velDir.dot(_desiredDir), -1, 1);
   const angle = Math.acos(cosAngle);
@@ -1339,7 +1350,7 @@ function stepCarrierDefense(
     stepMissileKinematics(m, SAM_THRUST_ACCEL, SAM_DRAG_COEFF, wind, dt);
 
     let decoyFlare: FlareEntity | null = null;
-    if (m.targetId === 'player' && !state.crashed && m.age > 0.12) {
+    if (m.targetId === 'player' && !state.crashed && !state.pilotless && m.age > 0.12) {
       const lured = findDecoyFlareForSam(weapons, m, state);
       if (lured) {
         m.targetId = `${FLARE_TARGET_PREFIX}${lured.id}`;
@@ -1349,6 +1360,8 @@ function stepCarrierDefense(
       } else {
         guideMissileToward(m, state.position, state.velocity, SAM_MAX_TURN_ACCEL, SAM_GIMBAL_COS, dt);
       }
+    } else if (m.targetId === 'player' && state.pilotless) {
+      m.targetId = null;
     } else if (m.targetId?.startsWith(FLARE_TARGET_PREFIX)) {
       decoyFlare = findActiveFlareById(weapons.flares, Number(m.targetId.slice(FLARE_TARGET_PREFIX.length)));
       if (!decoyFlare) {
@@ -1445,12 +1458,13 @@ function stepCarrierDefense(
   carrier.ciwsFiring = false;
   weapons.ciwsWarning = false;
 
-  if (carrier.sunk || state.crashed) {
+  if (carrier.sunk || state.crashed || state.pilotless) {
     if (carrier.sunk) carrier.alertTimer = 0;
     carrier.ciwsTargetId = null;
     carrier.ciwsTrackSec = 0;
     weapons.carrierHostile = carrier.alertTimer > 0 && !carrier.sunk;
-    weapons.missileWarning = !state.crashed && weapons.enemyMissiles.some((m) => m.active && m.targetId === 'player');
+    weapons.missileWarning =
+      !state.crashed && !state.pilotless && weapons.enemyMissiles.some((m) => m.active && m.targetId === 'player');
     return;
   }
 
@@ -1458,16 +1472,18 @@ function stepCarrierDefense(
   if (carrier.alertTimer > 0) {
     _carrierAimPos.set(carrier.position.x, CARRIER_DECK_Y + 4, carrier.position.z);
 
-    // 3A. Phalanx CIWS: prioritize incoming player missiles first, then close attacking aircraft
+    // 3A. Phalanx CIWS: prioritize inbound player missiles with LOS, then close attacking aircraft
     let threatMissile: MissileState | null = null;
     let bestMissileDistSq = CIWS_MISSILE_RANGE_M * CIWS_MISSILE_RANGE_M;
     for (const pm of weapons.missiles) {
       if (!pm.active || pm.age < 0.08) continue;
-      const dSq = pm.position.distanceToSquared(_carrierAimPos);
-      if (dSq < bestMissileDistSq) {
-        bestMissileDistSq = dSq;
-        threatMissile = pm;
-      }
+      _toTarget.copy(pm.position).sub(_carrierAimPos);
+      const dSq = _toTarget.lengthSq();
+      if (dSq >= bestMissileDistSq) continue;
+      if (_toTarget.dot(pm.velocity) >= 0) continue;
+      if (!hasTargetLineOfSight(_carrierAimPos, pm.position)) continue;
+      bestMissileDistSq = dSq;
+      threatMissile = pm;
     }
 
     if (threatMissile) {
@@ -1582,11 +1598,30 @@ function solveTurretAimSolution(
   if (dist < 12 || dist > TURRET_MAX_RANGE_M) return null;
   if (!hasTargetLineOfSight(state.position, targetPos)) return null;
 
-  const leadT = dist / TURRET_BULLET_SPEED_MPS;
+  const rvx = targetVel.x - state.velocity.x;
+  const rvy = targetVel.y - state.velocity.y;
+  const rvz = targetVel.z - state.velocity.z;
+  const dx = targetPos.x - state.position.x;
+  const dy = targetPos.y - state.position.y;
+  const dz = targetPos.z - state.position.z;
+  const a = rvx * rvx + rvy * rvy + rvz * rvz - TURRET_BULLET_SPEED_MPS * TURRET_BULLET_SPEED_MPS;
+  const b = 2 * (dx * rvx + dy * rvy + dz * rvz);
+  const c = dx * dx + dy * dy + dz * dz;
+  let leadT = dist / TURRET_BULLET_SPEED_MPS;
+  const disc = b * b - 4 * a * c;
+  if (Math.abs(a) < 1e-4) {
+    if (b < -1e-4) leadT = -c / b;
+  } else if (disc >= 0) {
+    const sqrtDisc = Math.sqrt(disc);
+    const t1 = (-b - sqrtDisc) / (2 * a);
+    const t2 = (-b + sqrtDisc) / (2 * a);
+    const valid = t1 > 0 && t2 > 0 ? Math.min(t1, t2) : Math.max(t1, t2);
+    if (valid > 0) leadT = valid;
+  }
   _leadPos
     .copy(targetPos)
     .addScaledVector(targetVel, leadT)
-    .addScaledVector(state.velocity, -leadT * 0.6);
+    .addScaledVector(state.velocity, -leadT);
   _localDir.copy(_leadPos).sub(state.position).applyQuaternion(_qInv);
   const len = _localDir.length();
   if (len < 1e-3) return null;
@@ -1667,15 +1702,16 @@ function updateTurretAndBullets(
 
   const turretMount = getAircraftDef(state.aircraftId).turretMount;
   const hasGunAmmo = weapons.unlimitedAmmo || weapons.gunAmmoRemaining > 0;
+  const craftDisabled = state.crashed || Boolean(state.pilotless);
   if (turretMount) {
     const minPitch = state.onGround ? TURRET_MIN_PITCH_GND : TURRET_MIN_PITCH_AIR;
-    const manualAllowed = hasGunAmmo && turretFireHeld && weapons.friendlyFirePenalty === null;
+    const manualAllowed = !craftDisabled && hasGunAmmo && turretFireHeld && weapons.friendlyFirePenalty === null;
     const solution =
-      state.crashed || !hasGunAmmo
+      craftDisabled || !hasGunAmmo
         ? null
         : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
     const manualTraffic =
-      !state.crashed && manualAllowed && !solution && ambient?.enabled
+      manualAllowed && !solution && ambient?.enabled
         ? findManualTrafficAim(state, ambient, minPitch)
         : null;
 
@@ -1711,6 +1747,7 @@ function updateTurretAndBullets(
       weapons.designatedTargetId === CARRIER_TARGET_ID ||
       weapons.carrierHostile;
     const autoFire =
+      !craftDisabled &&
       hasGunAmmo &&
       weapons.turretMode === 'auto' &&
       weapons.friendlyFirePenalty === null &&
@@ -1720,7 +1757,7 @@ function updateTurretAndBullets(
       solution.dist <= TURRET_AUTO_RANGE_M &&
       aimErr <= 0.16;
 
-    if (!state.crashed && weapons.friendlyFirePenalty === null && hasGunAmmo && (manualAllowed || autoFire)) {
+    if (!craftDisabled && weapons.friendlyFirePenalty === null && hasGunAmmo && (manualAllowed || autoFire)) {
       weapons.turretFiring = true;
       if (weapons.turretCooldown <= 0) {
         weapons.turretCooldown = TURRET_FIRE_INTERVAL_SEC;

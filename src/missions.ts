@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { getAircraftDef, type AircraftId } from './aircraft';
-import type { AmbientState } from './ambient';
+import { isInFormationWith, type AmbientState } from './ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -926,8 +926,7 @@ export function stepMission(
         rt.failReason = `ESCORT LOST (${step.callsign})`;
         return { stepAdvanced: false, justCompleted: false, justFailed: true };
       }
-      const prox = ambient?.enabled ? ambient.nearestTraffic : null;
-      if (prox?.isFormation && prox.aircraft.callsign === step.callsign) {
+      if (ambient?.enabled && lead && isInFormationWith(state, lead)) {
         rt.stepFormationSec += dt;
         if (rt.stepFormationSec >= step.durationSec) {
           rt.stepIndex++;
@@ -953,10 +952,16 @@ export function stepMission(
         const rw = findRunwayAt(state.position.x, state.position.z);
         const landedId = state.onCarrier ? CARRIER_ID : (rw ? getAirfieldAirportId(rw) : null);
         const minScore = step.minScore ?? 0;
-        const scoreOk = (state.lastTouchdown?.score ?? 100) >= minScore;
-        if (landedId && step.airfieldIds.includes(landedId) && scoreOk) {
+        const td = state.lastTouchdown;
+        const touchdownOk =
+          td !== null &&
+          td.onRunway &&
+          td.grade !== 'BOLTER' &&
+          td.airfieldId === landedId &&
+          td.score >= minScore;
+        if (landedId && step.airfieldIds.includes(landedId) && touchdownOk) {
           rt.stepIndex++;
-          rt.completionScore = state.lastTouchdown?.score ?? null;
+          rt.completionScore = td.score;
           stepAdvanced = true;
         }
       }
@@ -1054,7 +1059,7 @@ export function getMissionObjectiveView(
   }
 
   if (step.kind === 'formation') {
-    const lead = ambient?.traffic.find((t) => t.callsign === step.callsign);
+    const lead = ambient?.enabled ? ambient.traffic.find((t) => t.callsign === step.callsign) : undefined;
     return lead
       ? makeObjective(`JOIN ${lead.callsign}`, lead.position.x, lead.position.y, lead.position.z, state)
       : null;
@@ -1149,7 +1154,7 @@ export function formatMissionStepText(rt: MissionRuntime): string {
 }
 
 export function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
+  const s = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   const mins = Math.floor(s / 60);
   const secs = s % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;

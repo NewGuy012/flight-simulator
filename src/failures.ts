@@ -137,7 +137,7 @@ export function dischargeFireBottle(
 ): 'extinguished' | 'throttle-high' | 'no-bottle' | 'no-fire' {
   if (!fs.engineFire) return 'no-fire';
   if (fs.fireBottlesRemaining <= 0) return 'no-bottle';
-  if (throttle > FIRE_CUT_THROTTLE_MAX) {
+  if (!Number.isFinite(throttle) || throttle > FIRE_CUT_THROTTLE_MAX) {
     outEvents?.push({
       type: 'triggered',
       failure: 'engineFire',
@@ -213,18 +213,22 @@ export function stepFailures(
       fs.birdStrikeCooldownSec = BIRD_STRIKE_COOLDOWN_SEC;
       const flock = ambient.flocks[struckFlockIdx];
       flock.scatterTimer = Math.max(flock.scatterTimer, 3.8);
+      flock.scatterDurationSec = Math.max(flock.scatterDurationSec, flock.scatterTimer);
       flock.scatterOrigin.copy(state.position);
       const isJet = isJetClass(state.aircraftId);
       const failure: FailureKind = isJet ? 'engineFire' : 'engineOut';
-      fs[failure] = true;
-      if (failure === 'engineFire') fs.fireBurnSec = 0;
-      outEvents?.push({
-        type: 'bird-strike',
-        failure,
-        message: isJet
-          ? 'MAYDAY! Bird ingestion caused ENGINE FIRE — cut throttle & pull Fire Bottle!'
-          : 'MAYDAY! Bird strike caused ENGINE FAILURE — pitch for best glide!',
-      });
+      const alreadyFailed = fs[failure] || (isJet && fs.engineOut);
+      if (!alreadyFailed) {
+        fs[failure] = true;
+        if (failure === 'engineFire') fs.fireBurnSec = 0;
+        outEvents?.push({
+          type: 'bird-strike',
+          failure,
+          message: isJet
+            ? 'MAYDAY! Bird ingestion caused ENGINE FIRE — cut throttle & pull Fire Bottle!'
+            : 'MAYDAY! Bird strike caused ENGINE FAILURE — pitch for best glide!',
+        });
+      }
     }
   }
 

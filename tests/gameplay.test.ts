@@ -222,7 +222,9 @@ describe('missions', () => {
     const escort = getMissionById('jet-viper-escort')!;
     const { state: eState } = spawnMissionFlightState(escort);
     const rtEscort = createMissionRuntime(escort);
-    ambient.nearestTraffic = { aircraft: ambient.traffic[4], distanceM: 95, relAltFt: 10, clockPos: 3, isFormation: true };
+    const viper2 = ambient.traffic[4];
+    eState.position.copy(viper2.position).add(new Vector3(90, 3, 0));
+    eState.headingDeg = viper2.headingRad * RAD2DEG;
     stepMission(rtEscort, eState, eState.position.x, eState.position.y, eState.position.z, 8.2, [], ambient, carrier);
     expect(rtEscort.stepIndex).toBe(1);
 

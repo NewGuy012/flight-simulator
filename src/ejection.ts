@@ -210,6 +210,17 @@ function stepDebrisBody(
   return pos.y > surfaceY + 0.15;
 }
 
+function getPilotSurfaceInfo(
+  x: number,
+  z: number,
+  carrier?: CarrierState,
+): { overCarrier: boolean; terrainY: number; groundY: number } {
+  const overCarrier = carrier !== undefined && isOnCarrierDeck(x, z, carrier);
+  const terrainY = getTerrainHeight(x, z);
+  const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY);
+  return { overCarrier, terrainY, groundY };
+}
+
 export function stepEjection(
   eject: EjectionState,
   state: FlightState,
@@ -225,8 +236,13 @@ export function stepEjection(
 
   if (state.crashed && !eject.aircraftImpacted) {
     eject.aircraftImpacted = true;
-    const isWater =
-      state.onGround && getTerrainHeight(state.position.x, state.position.z) <= 0 && !state.onCarrier;
+    const terrainY = getTerrainHeight(state.position.x, state.position.z);
+    const onDeck =
+      state.onCarrier ||
+      (carrier !== undefined &&
+        isOnCarrierDeck(state.position.x, state.position.z, carrier) &&
+        state.position.y >= CARRIER_DECK_Y - 1);
+    const isWater = state.onGround && terrainY <= 0 && !onDeck;
     outEvents?.push({
       type: 'aircraft-impact',
       position: state.position.clone(),
@@ -286,6 +302,11 @@ export function stepEjection(
     eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
+    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier).groundY + 0.9;
+    if (eject.pilotPos.y < floorY) {
+      eject.pilotPos.y = floorY;
+      eject.pilotVel.y = Math.max(0, eject.pilotVel.y);
+    }
     eject.pilotPitchRad = clamp(eject.pilotVel.y * 0.015, -0.35, 0.45);
 
     if (eject.timerSec >= ROCKET_STAGE_SEC) {
@@ -326,9 +347,7 @@ export function stepEjection(
     eject.pilotVel.y += (-sinkRate + wy - eject.pilotVel.y) * velAlpha;
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
 
-    const overCarrier = carrier !== undefined && isOnCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier);
-    const terrainY = getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z);
-    const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY);
+    const { overCarrier, terrainY, groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier);
 
     if (eject.pilotPos.y <= groundY + 0.9) {
       eject.pilotPos.y = groundY + 0.9;

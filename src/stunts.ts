@@ -113,12 +113,16 @@ function stepSpinAccum(
   dt: number,
   outEvents?: StuntEvent[],
 ): void {
+  if (tracker.cooldowns.has(kind)) {
+    tracker[field] = 0;
+    return;
+  }
   if (Math.abs(rate) > minRate) {
     if (tracker[field] !== 0 && Math.sign(rate) !== Math.sign(tracker[field])) {
       tracker[field] = 0;
     }
     tracker[field] += rate * dt;
-    if (!tracker.cooldowns.has(kind) && Math.abs(tracker[field]) >= FULL_TURN_RAD) {
+    if (Math.abs(tracker[field]) >= FULL_TURN_RAD) {
       tracker[field] = 0;
       let detail = '360°';
       if (kind === 'barrel-roll') {
@@ -255,9 +259,11 @@ export function stepStunts(
 
   if (state.mach < 0.96) {
     tracker.wasSubsonic = true;
-  } else if (tracker.wasSubsonic && state.mach >= 1.0 && !tracker.cooldowns.has('mach-boom')) {
+  } else if (tracker.wasSubsonic && state.mach >= 1.0) {
     tracker.wasSubsonic = false;
-    emitStunt(tracker, 'mach-boom', 'MACH BOOM', `M${state.mach.toFixed(2)}`, 200, 12, outEvents);
+    if (!tracker.cooldowns.has('mach-boom')) {
+      emitStunt(tracker, 'mach-boom', 'MACH BOOM', `M${state.mach.toFixed(2)}`, 200, 12, outEvents);
+    }
   }
 
   if (!tracker.cooldowns.has('stratosphere') && state.altitudeFeet >= 10000) {

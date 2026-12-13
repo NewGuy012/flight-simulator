@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { clamp, smoothstep } from './math';
+import { clamp, lerp, smoothstep } from './math';
 import { getTerrainHeight } from './terrain';
 
 const STORM_OUTER_RADIUS_M = 1350;
@@ -129,6 +129,7 @@ export function resetStormCell(
   storm.nearMissTimerSec = 0;
   storm.boltActive = false;
   storm.boltTimerSec = 0;
+  storm.boltPos.set(0, 0, 0);
   storm.boltSeed = 1;
   storm.nextBoltTimer = 4.5;
   storm.coreExposureSec = 0;
@@ -196,6 +197,38 @@ function addSwirlAndTurb(
   outWind.z += (swirlZ * swirlSpeed + turbZ * turbScale) * strength;
 }
 
+function evalHomeStormStrength(
+  storm: StormCellState,
+  x: number,
+  y: number,
+  z: number,
+): {
+  dx: number;
+  dz: number;
+  dist: number;
+  intensity: number;
+  altFade: number;
+  inRain: boolean;
+  inCore: boolean;
+} {
+  const dx = x - storm.centerX;
+  const dz = z - storm.centerZ;
+  const dist = Math.hypot(dx, dz);
+  const innerStart = storm.coreRadiusM * 0.45;
+  const radial = clamp(1 - (dist - innerStart) / Math.max(1, storm.outerRadiusM - innerStart), 0, 1);
+  const altFade = clamp((storm.baseAltM + 800 - y) / 280, 0, 1);
+  const intensity = radial * altFade;
+  return {
+    dx,
+    dz,
+    dist,
+    intensity,
+    altFade,
+    inRain: intensity > 0.12 && y <= storm.baseAltM + 420,
+    inCore: dist <= storm.coreRadiusM && y <= storm.baseAltM + 480,
+  };
+}
+
 function evalCycloneWallStrength(dx: number, dz: number, y: number): {
   dist: number;
   wallStrength: number;
@@ -233,7 +266,10 @@ export function stepStormCell(
   dt: number,
   outEvents?: StormEvent[],
 ): void {
-  if ((!storm.active && !storm.offshoreActive) || !Number.isFinite(dt) || dt <= 0) {
+  if (!Number.isFinite(dt) || dt <= 0) {
+    return;
+  }
+  if (!storm.active && !storm.offshoreActive) {
     storm.intensityAtPlayer = 0;
     storm.inRain = false;
     storm.inCore = false;
@@ -243,6 +279,9 @@ export function stepStormCell(
     storm.lightningFlash = 0;
     storm.nearMissTimerSec = 0;
     storm.boltActive = false;
+    storm.boltTimerSec = 0;
+    storm.coreExposureSec = 0;
+    storm.pendingThunders.length = 0;
     return;
   }
 
@@ -253,16 +292,10 @@ export function stepStormCell(
     storm.phase += 0.0085 * dt;
     syncStormKinematics(storm);
 
-    const dx = playerPos.x - storm.centerX;
-    const dz = playerPos.z - storm.centerZ;
-    const dist = Math.hypot(dx, dz);
-    const innerStart = storm.coreRadiusM * 0.45;
-    const radial = clamp(1 - (dist - innerStart) / Math.max(1, storm.outerRadiusM - innerStart), 0, 1);
-    const altFade = clamp((storm.baseAltM + 750 - playerPos.y) / 280, 0, 1);
-
-    homeIntensity = radial * altFade;
-    homeRain = homeIntensity > 0.12 && playerPos.y <= storm.baseAltM + 420;
-    homeCore = dist <= storm.coreRadiusM && playerPos.y <= storm.baseAltM + 480;
+    const home = evalHomeStormStrength(storm, playerPos.x, playerPos.y, playerPos.z);
+    homeIntensity = home.intensity;
+    homeRain = home.inRain;
+    homeCore = home.inCore;
   }
 
   let cycloneIntensity = 0;
@@ -363,10 +396,14 @@ export function stepStormCell(
           storm.cycloneZ + Math.sin(ang) * wallR,
           360,
         );
-      } else if (storm.active) {
-        triggerLightningStrike(storm, playerPos, outEvents);
-      } else {
+      } else if (
+        nearSquall &&
+        (!storm.active ||
+          Math.hypot(playerPos.x - storm.centerX, playerPos.z - storm.centerZ) > storm.outerRadiusM * 2)
+      ) {
         triggerLightningStrike(storm, playerPos, outEvents, playerPos.x + 280, playerPos.z - 280, 620);
+      } else {
+        triggerLightningStrike(storm, playerPos, outEvents);
       }
     }
   }
@@ -402,27 +439,17 @@ export function sampleStormWindAndFog(
   let rainIntensity = 0;
 
   if (storm.active) {
-    const dx = pos.x - storm.centerX;
-    const dz = pos.z - storm.centerZ;
-    const dist = Math.hypot(dx, dz);
-    if (dist < storm.outerRadiusM && pos.y <= storm.baseAltM + 850) {
-      const radial = clamp(1 - dist / storm.outerRadiusM, 0, 1);
-      const altFade = clamp((storm.baseAltM + 850 - pos.y) / 260, 0, 1);
-      const strength = radial * altFade;
-
+    const home = evalHomeStormStrength(storm, pos.x, pos.y, pos.z);
+    if (home.intensity > 0) {
       if (outWind) {
-        addSwirlAndTurb(dx, dz, dist, 9.0, 1.0, strength, elapsedSec, outWind);
-        if (dist < storm.coreRadiusM) {
-          const coreFrac = 1 - dist / storm.coreRadiusM;
-          const microburst = -6.2 * coreFrac + Math.sin(elapsedSec * 3.1 + pos.x * 0.01) * 2.4;
-          outWind.y += microburst * altFade;
-        } else {
-          outWind.y += 2.6 * strength;
-        }
+        addSwirlAndTurb(home.dx, home.dz, home.dist, 9.0, 1.0, home.intensity, elapsedSec, outWind);
+        const coreFrac = smoothstep(storm.coreRadiusM, storm.coreRadiusM * 0.35, home.dist);
+        const outerUp = 2.6 * home.intensity;
+        const innerBurst = (-6.2 * coreFrac + Math.sin(elapsedSec * 3.1 + pos.x * 0.01) * 2.4) * home.altFade;
+        outWind.y += lerp(outerUp, innerBurst, coreFrac);
       }
-
-      if (pos.y <= storm.baseAltM + 420) {
-        rainIntensity = Math.max(rainIntensity, clamp(strength * 1.35, 0, 1));
+      if (home.inRain) {
+        rainIntensity = Math.max(rainIntensity, clamp(home.intensity * 1.35, 0, 1));
       }
     }
   }
@@ -434,8 +461,11 @@ export function sampleStormWindAndFog(
     if (cy.wallStrength > 0) {
       if (outWind) {
         addSwirlAndTurb(cyDx, cyDz, cy.dist, 16.5, 1.25, cy.wallStrength, elapsedSec, outWind);
-        if (cy.inWall) {
-          outWind.y += (-4.6 + Math.sin(elapsedSec * 3.4 + pos.x * 0.012) * 2.8) * cy.wallStrength;
+        const wallBand =
+          smoothstep(CYCLONE_EYEWALL_IN_M * 0.78, CYCLONE_EYEWALL_IN_M + 140, cy.dist) *
+          (1 - smoothstep(CYCLONE_EYEWALL_OUT_M - 140, CYCLONE_EYEWALL_OUT_M + 180, cy.dist));
+        if (wallBand > 0) {
+          outWind.y += (-4.6 + Math.sin(elapsedSec * 3.4 + pos.x * 0.012) * 2.8) * cy.wallStrength * wallBand;
         }
       }
       if (pos.y <= CYCLONE_CEILING_M - 300) {

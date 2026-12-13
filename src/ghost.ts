@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
-import { clamp, findTimeSampleBracket, lerp } from './math';
+import { clamp, clampFinite, findTimeSampleBracket, lerp } from './math';
 import { getMissionById } from './missions';
 import type { FlightState } from './physics';
 
@@ -129,8 +129,9 @@ export function sampleGhostTrack(
     return { active: false, finished: false };
   }
   const dur = Math.max(0.05, track.durationSec);
-  const clampedT = clamp(elapsedSec, 0, dur);
-  const finished = elapsedSec >= dur;
+  const safeT = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+  const clampedT = clamp(safeT, 0, dur);
+  const finished = safeT >= dur;
 
   const { lo, hi, alpha } = findTimeSampleBracket(list.length, (i) => list[i].t, clampedT);
   const a = list[lo];
@@ -151,21 +152,28 @@ export function computeGhostSplitSec(
   elapsedSec: number,
 ): number | null {
   const list = track.samples;
-  if (list.length < 2) return null;
+  if (list.length < 2 || !Number.isFinite(elapsedSec)) return null;
 
-  let bestIdx = -1;
-  let bestDistSq = 950 * 950;
+  let bestWindowIdx = -1;
+  let bestWindowDistSq = 950 * 950;
+  let bestAnyIdx = -1;
+  let bestAnyDistSq = 950 * 950;
   for (let i = 0; i < list.length; i++) {
     const s = list[i];
     const dx = s.x - playerPos.x;
     const dy = s.y - playerPos.y;
     const dz = s.z - playerPos.z;
     const dSq = dx * dx + dy * dy + dz * dz;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestIdx = i;
+    if (Math.abs(s.t - elapsedSec) <= 45 && dSq < bestWindowDistSq) {
+      bestWindowDistSq = dSq;
+      bestWindowIdx = i;
+    }
+    if (dSq < bestAnyDistSq) {
+      bestAnyDistSq = dSq;
+      bestAnyIdx = i;
     }
   }
+  const bestIdx = bestWindowIdx >= 0 ? bestWindowIdx : bestAnyIdx;
   if (bestIdx < 0) return null;
   return elapsedSec - list[bestIdx].t;
 }
@@ -254,17 +262,26 @@ export function loadMissionGhosts(): Record<string, GhostTrack> {
 }
 
 export function saveMissionGhosts(records: Record<string, GhostTrack>, keepKey?: string): void {
+  const evictOrder = Object.keys(records).filter((k) => k !== keepKey);
   try {
-    const copy = Object.assign(Object.create(null) as Record<string, GhostTrack>, records);
-    const keys = Object.keys(copy).filter((k) => k !== keepKey);
-    if (keepKey && Object.hasOwn(copy, keepKey)) keys.push(keepKey);
-    let payload = JSON.stringify(copy);
-    while (payload.length > MAX_STORAGE_BYTES && keys.length > 0) {
-      const oldestKey = keys.shift();
-      if (oldestKey) delete copy[oldestKey];
-      payload = JSON.stringify(copy);
+    let payload = JSON.stringify(records);
+    while (payload.length > MAX_STORAGE_BYTES && evictOrder.length > 0) {
+      const oldestKey = evictOrder.shift();
+      if (oldestKey) delete records[oldestKey];
+      payload = JSON.stringify(records);
     }
-    localStorage.setItem(GHOST_STORAGE_KEY, payload);
+    if (payload.length > MAX_STORAGE_BYTES) return;
+    while (true) {
+      try {
+        localStorage.setItem(GHOST_STORAGE_KEY, payload);
+        return;
+      } catch (err) {
+        if (evictOrder.length === 0) throw err;
+        const oldestKey = evictOrder.shift();
+        if (oldestKey) delete records[oldestKey];
+        payload = JSON.stringify(records);
+      }
+    }
   } catch {
     // Ignore storage quota or restriction errors
   }
@@ -302,7 +319,7 @@ export function recordTrailPoint(trail: TrailRecorder, state: FlightState, dt: n
 }
 
 function writeSpeedRgb(speedKt: number, out: Float32Array, offset: number): void {
-  const t = clamp(speedKt / 660, 0, 1);
+  const t = clampFinite(speedKt / 660, 0, 1, 0);
   if (t < 0.35) {
     const u = t / 0.35;
     out[offset] = lerp(0.22, 0.29, u);

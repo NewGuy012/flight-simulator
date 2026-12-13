@@ -316,6 +316,7 @@ function main(): void {
     resetStormCell(storm, Boolean(WEATHER_PRESETS[windIdx]?.hasStormCell), true);
     resetGhostRecorder(ghostRec);
     resetTrail(trail);
+    if (replay.active) exitReplay(true);
     clearReplay(replay);
     wasMissileCamActive = false;
     prevFrameOnGround = state.onGround;
@@ -535,18 +536,17 @@ function main(): void {
     if (STORM_PRESET_IDX < 0) return;
     if (windIdx === STORM_PRESET_IDX) {
       windIdx = preStormWindIdx === STORM_PRESET_IDX ? 0 : preStormWindIdx;
-      storm.active = false;
+      resetStormCell(storm, false, true);
     } else {
       preStormWindIdx = windIdx;
       windIdx = STORM_PRESET_IDX;
-      storm.active = true;
+      resetStormCell(storm, true, true);
     }
   }
 
   function toggleDrillFailure(kind: FailureKind): void {
     audio.unlock();
-    const active = triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
-    if (active) audio.playCautionChime();
+    triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
   }
 
   for (const [id, onClick] of [
@@ -584,7 +584,6 @@ function main(): void {
       audio.unlock();
       const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
       if (res === 'extinguished') audio.playFireBottle();
-      else if (res === 'throttle-high') audio.playCautionChime();
     }],
     ['hud-fail-birds', () => {
       audio.unlock();
@@ -606,12 +605,12 @@ function main(): void {
     ['hud-help-btn', () => hud.toggleHelp()],
     ['hud-flares', () => { audio.unlock(); triggerDeployFlares(); }],
     ['hud-target-mode', (e: MouseEvent) => {
-      if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+      if (paused || !isArmedAircraft(state.aircraftId) || state.crashed || state.pilotless || replay.active || weapons.friendlyFirePenalty !== null) return;
       if (e.shiftKey) clearTargetDesignation(weapons);
       else cycleTarget(weapons, state);
     }],
     ['hud-turret-mode', () => {
-      if (!isArmedAircraft(state.aircraftId) || state.crashed || replay.active || weapons.friendlyFirePenalty !== null) return;
+      if (paused || !isArmedAircraft(state.aircraftId) || state.crashed || state.pilotless || replay.active || weapons.friendlyFirePenalty !== null) return;
       toggleTurretMode(weapons);
     }],
     ['hud-minimap-orient', () => { minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading'; }],
@@ -759,7 +758,7 @@ function main(): void {
         case 'KeyV': {
           windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
           if (WEATHER_PRESETS[windIdx]?.hasStormCell) {
-            storm.active = true;
+            resetStormCell(storm, true, true);
           } else {
             preStormWindIdx = windIdx;
             resetStormCell(storm, false, true);

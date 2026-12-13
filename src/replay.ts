@@ -13,10 +13,12 @@ interface ReplayFrame {
   t: number;
   aircraftId: AircraftId;
   position: Vector3;
+  velocity: Vector3;
   quaternion: Quaternion;
   throttle: number;
   fuel: number;
   flaps: number;
+  trim: number;
   nozzleDeg: number;
   afterburner: boolean;
   airbrake: boolean;
@@ -26,9 +28,12 @@ interface ReplayFrame {
   groundspeedKnots: number;
   altitudeFeet: number;
   aglFeet: number;
+  vsiFpm: number;
   headingDeg: number;
   pitchDeg: number;
   rollDeg: number;
+  aoaDeg: number;
+  gForce: number;
   mach: number;
   smokeEnabled: boolean;
   carrierPhase: number;
@@ -53,10 +58,12 @@ function createEmptyFrame(): ReplayFrame {
     t: 0,
     aircraftId: 'prop',
     position: new Vector3(),
+    velocity: new Vector3(),
     quaternion: new Quaternion(),
     throttle: 0,
     fuel: 1,
     flaps: 0,
+    trim: 0,
     nozzleDeg: 0,
     afterburner: false,
     airbrake: false,
@@ -66,9 +73,12 @@ function createEmptyFrame(): ReplayFrame {
     groundspeedKnots: 0,
     altitudeFeet: 0,
     aglFeet: 0,
+    vsiFpm: 0,
     headingDeg: 0,
     pitchDeg: 0,
     rollDeg: 0,
+    aoaDeg: 0,
+    gForce: 1,
     mach: 0,
     smokeEnabled: false,
     carrierPhase: 0.4,
@@ -115,7 +125,7 @@ export function recordReplayFrame(
   carrierPhase: number,
   dt: number,
 ): void {
-  if (rec.active || !Number.isFinite(dt) || dt <= 0) return;
+  if (rec.active || state.crashed || !Number.isFinite(dt) || dt <= 0) return;
 
   rec.clockSec += dt;
   rec.sampleAcc += dt;
@@ -126,10 +136,12 @@ export function recordReplayFrame(
   slot.t = rec.clockSec;
   slot.aircraftId = state.aircraftId;
   slot.position.copy(state.position);
+  slot.velocity.copy(state.velocity);
   slot.quaternion.copy(state.quaternion);
   slot.throttle = state.throttle;
   slot.fuel = state.fuel;
   slot.flaps = state.flaps;
+  slot.trim = state.trim;
   slot.nozzleDeg = state.nozzleDeg ?? 0;
   slot.afterburner = state.afterburner;
   slot.airbrake = state.airbrake;
@@ -139,9 +151,12 @@ export function recordReplayFrame(
   slot.groundspeedKnots = state.groundspeedKnots;
   slot.altitudeFeet = state.altitudeFeet;
   slot.aglFeet = state.aglFeet;
+  slot.vsiFpm = state.vsiFpm;
   slot.headingDeg = state.headingDeg;
   slot.pitchDeg = state.pitchDeg;
   slot.rollDeg = state.rollDeg;
+  slot.aoaDeg = state.aoaDeg;
+  slot.gForce = state.gForce;
   slot.mach = state.mach;
   slot.smokeEnabled = smokeEnabled;
   slot.carrierPhase = carrierPhase;
@@ -205,7 +220,7 @@ export function stepReplaySpeed(rec: ReplayRecorder, dir: -1 | 1): number {
 }
 
 export function scrubReplay(rec: ReplayRecorder, deltaSec: number): number {
-  if (!rec.active || rec.durationSec <= 0) return 0;
+  if (!rec.active || !Number.isFinite(deltaSec) || rec.durationSec <= 0) return rec.playbackSec;
   const dur = rec.durationSec;
   rec.playbackSec = (((rec.playbackSec + deltaSec) % dur) + dur) % dur;
   return rec.playbackSec;
@@ -228,7 +243,8 @@ export function sampleReplayState(
     return { smokeEnabled: false, carrierPhase: 0.4 };
   }
   const first = getOrderedFrame(rec, 0);
-  const targetT = first.t + clamp(playbackSec, 0, rec.durationSec);
+  const safePlayback = Number.isFinite(playbackSec) ? playbackSec : 0;
+  const targetT = first.t + clamp(safePlayback, 0, rec.durationSec);
 
   const { lo, hi, alpha } = findTimeSampleBracket(rec.count, (i) => getOrderedFrame(rec, i).t, targetT);
   const a = getOrderedFrame(rec, lo);
@@ -236,10 +252,12 @@ export function sampleReplayState(
 
   outState.aircraftId = b.aircraftId;
   outState.position.copy(a.position).lerp(b.position, alpha);
+  outState.velocity.copy(a.velocity).lerp(b.velocity, alpha);
   outState.quaternion.slerpQuaternions(a.quaternion, b.quaternion, alpha);
   outState.throttle = lerp(a.throttle, b.throttle, alpha);
   outState.fuel = lerp(a.fuel, b.fuel, alpha);
   outState.flaps = lerp(a.flaps, b.flaps, alpha);
+  outState.trim = lerp(a.trim, b.trim, alpha);
   outState.nozzleDeg = lerp(a.nozzleDeg, b.nozzleDeg, alpha);
   outState.afterburner = alpha < 0.5 ? a.afterburner : b.afterburner;
   outState.airbrake = alpha < 0.5 ? a.airbrake : b.airbrake;
@@ -251,9 +269,12 @@ export function sampleReplayState(
   outState.groundspeedKnots = lerp(a.groundspeedKnots, b.groundspeedKnots, alpha);
   outState.altitudeFeet = lerp(a.altitudeFeet, b.altitudeFeet, alpha);
   outState.aglFeet = lerp(a.aglFeet, b.aglFeet, alpha);
+  outState.vsiFpm = lerp(a.vsiFpm, b.vsiFpm, alpha);
   outState.headingDeg = normalizeDeg(a.headingDeg + wrapDeltaDeg(a.headingDeg, b.headingDeg) * alpha);
   outState.pitchDeg = lerp(a.pitchDeg, b.pitchDeg, alpha);
   outState.rollDeg = lerp(a.rollDeg, b.rollDeg, alpha);
+  outState.aoaDeg = lerp(a.aoaDeg, b.aoaDeg, alpha);
+  outState.gForce = lerp(a.gForce, b.gForce, alpha);
   outState.mach = lerp(a.mach, b.mach, alpha);
 
   return {

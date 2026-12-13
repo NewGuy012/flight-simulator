@@ -150,6 +150,7 @@ interface BirdFlock {
   readonly basePhase: number;
   phase: number;
   scatterTimer: number;
+  scatterDurationSec: number;
   scatterCooldown: number;
   readonly scatterOrigin: Vector3;
   readonly birds: BirdEntity[];
@@ -916,6 +917,7 @@ function hasForwardGroundConflict(
   excludeId: string,
   player: FlightState,
   airportTraffic: readonly AirportTrafficAircraft[],
+  groundVehicles: readonly GroundVehicle[],
   rangeM: number,
   includeGroundOnly: boolean,
 ): boolean {
@@ -940,6 +942,10 @@ function hasForwardGroundConflict(
     if (!other.alive || other.id === excludeId) continue;
     if (includeGroundOnly && !isAirportGroundPhase(other.airportPhase)) continue;
     if (checkPoint(other.position.x, other.position.y, other.position.z)) return true;
+  }
+  for (const gv of groundVehicles) {
+    if (gv.id === excludeId) continue;
+    if (checkPoint(gv.position.x, gv.position.y, gv.position.z)) return true;
   }
   return false;
 }
@@ -1042,7 +1048,8 @@ function stepAirportAircraft(
       t.id,
       player,
       ambient.airportTraffic,
-      45,
+      ambient.groundVehicles,
+      22,
       true,
     );
 
@@ -1071,7 +1078,8 @@ function stepAirportAircraft(
     t.position.y = groundY;
     syncAirportVelocity(t);
 
-    if (dist <= 6) {
+    const arrivalDist = t.routeIndex < route.length - 1 ? 6 : 1.2;
+    if (dist <= arrivalDist) {
       if (t.routeIndex < route.length - 1) {
         t.routeIndex++;
       } else if (t.airportPhase === 'taxi-out') {
@@ -1429,6 +1437,7 @@ function stepGroundVehicle(
     v.id,
     player,
     ambient.airportTraffic,
+    ambient.groundVehicles,
     28,
     false,
   );
@@ -1469,7 +1478,7 @@ function syncBirdKinematics(flock: BirdFlock, b: BirdEntity, dt: number, elapsed
 
   const scared = flock.scatterTimer > 0;
   if (scared) {
-    const scatterFrac = clamp(flock.scatterTimer / 2.6, 0, 1);
+    const scatterFrac = clamp(flock.scatterTimer / Math.max(2.6, flock.scatterDurationSec), 0, 1);
     const burst = Math.sin(scatterFrac * Math.PI) * 48;
     const dx = flock.center.x - flock.scatterOrigin.x;
     const dz = flock.center.z - flock.scatterOrigin.z;
@@ -1620,6 +1629,7 @@ export function createAmbientState(): AmbientState {
       center: new Vector3(),
       basePhase: rest.phase,
       scatterTimer: 0,
+      scatterDurationSec: 2.6,
       scatterCooldown: 0,
       scatterOrigin: new Vector3(),
       birds: [],
@@ -1696,6 +1706,7 @@ export function resetAmbient(ambient: AmbientState): void {
   for (const flock of ambient.flocks) {
     flock.phase = flock.basePhase;
     flock.scatterTimer = 0;
+    flock.scatterDurationSec = 2.6;
     flock.scatterCooldown = 0;
     syncFlockCenter(flock);
     for (const bird of flock.birds) {
@@ -1757,6 +1768,16 @@ function computeClockPosition(acHeadingDeg: number, bearingDeg: number): number 
   return clock === 0 ? 12 : clock;
 }
 
+export function isInFormationWith(state: FlightState, traffic: TrafficAircraftBase): boolean {
+  if (state.onGround || state.crashed || !traffic.alive) return false;
+  const distanceM = traffic.position.distanceTo(state.position);
+  if (distanceM > TRAFFIC_FORMATION_DIST_M) return false;
+  const relAltFt = (traffic.position.y - state.position.y) * M_TO_FEET;
+  if (Math.abs(relAltFt) > TRAFFIC_FORMATION_ALT_FT) return false;
+  const hdgDiff = Math.abs(wrapDeltaDeg(normalizeDeg(traffic.headingRad * RAD2DEG), state.headingDeg));
+  return hdgDiff <= TRAFFIC_FORMATION_HDG_DEG;
+}
+
 export function stepAmbient(
   ambient: AmbientState,
   state: FlightState,
@@ -1768,8 +1789,11 @@ export function stepAmbient(
     ambient.nearestTraffic = null;
     return;
   }
+  if (!Number.isFinite(dt) || dt <= 0) {
+    return;
+  }
 
-  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  const safeDt = dt;
   ambient.elapsedSec += safeDt;
 
   let bestTraffic: TrafficAircraftBase | null = null;
@@ -1818,14 +1842,7 @@ export function stepAmbient(
       bestTraffic.position.x,
       bestTraffic.position.z,
     );
-    const hdgDiff = Math.abs(wrapDeltaDeg(normalizeDeg(bestTraffic.headingRad * RAD2DEG), state.headingDeg));
-
-    const isFormation =
-      !state.onGround &&
-      !state.crashed &&
-      distanceM <= TRAFFIC_FORMATION_DIST_M &&
-      Math.abs(relAltFt) <= TRAFFIC_FORMATION_ALT_FT &&
-      hdgDiff <= TRAFFIC_FORMATION_HDG_DEG;
+    const isFormation = isInFormationWith(state, bestTraffic);
 
     if (isFormation && safeDt > 0) {
       ambient.formationTimeSec += safeDt;
@@ -1856,6 +1873,7 @@ export function stepAmbient(
 
     if ((playerNear || blastNear) && flock.scatterCooldown <= 0) {
       flock.scatterTimer = 2.6;
+      flock.scatterDurationSec = 2.6;
       flock.scatterCooldown = 6.0;
       flock.scatterOrigin.copy(blastNear && shockwavePos ? shockwavePos : state.position);
       ambient.flocksStartled++;

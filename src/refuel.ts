@@ -320,8 +320,11 @@ export function stepRefuel(
         refuel.groundRearmTimerSec += dt;
         if (refuel.groundRearmTimerSec >= GROUND_REARM_DELAY_SEC) {
           rearmWeapons(weapons, state.aircraftId);
+          refuel.groundRearmTimerSec = 0;
           events?.push({ type: 'ground-rearm-complete', padId });
         }
+      } else {
+        refuel.groundRearmTimerSec = 0;
       }
 
       if (state.fuel >= 0.999 && !needsWeaponsRearm(weapons)) {
