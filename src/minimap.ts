@@ -84,6 +84,7 @@ export function worldToMinimap(
   cy: number,
   radiusPx: number,
   rangeMeters: number,
+  clampRadiusPx = radiusPx,
 ): MinimapPoint {
   const dx = wx - acX;
   const dz = wz - acZ;
@@ -102,12 +103,12 @@ export function worldToMinimap(
   const sx = relX * scale;
   const sy = relY * scale;
   const distPx = Math.hypot(sx, sy);
-  const clampScale = distPx > 1e-4 ? Math.min(1, radiusPx / distPx) : 0;
+  const clampScale = distPx > 1e-4 ? Math.min(1, clampRadiusPx / distPx) : 0;
 
   return {
     x: cx + sx,
     y: cy + sy,
-    inRange: distPx <= radiusPx,
+    inRange: distPx <= clampRadiusPx,
     clampedX: cx + sx * clampScale,
     clampedY: cy + sy * clampScale,
     bearingRad: Math.atan2(sx, -sy),
@@ -323,11 +324,12 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
 
   function stepAmortizedTerrainCache(acX: number, acZ: number, rangeMeters: number): void {
     if (!cacheCtx || !stagingImg) return;
-    if (!cacheReady || cacheRangeM !== rangeMeters) {
+    const drift = Math.hypot(acX - cacheCenterX, acZ - cacheCenterZ);
+    if (!cacheReady || cacheRangeM !== rangeMeters || drift > rangeMeters * (CACHE_COVERAGE_SCALE - 1)) {
       rebuildTerrainCacheSync(acX, acZ, rangeMeters);
       return;
     }
-    if (!rebuilding && Math.hypot(acX - cacheCenterX, acZ - cacheCenterZ) > rangeMeters * CACHE_REBUILD_DRIFT) {
+    if (!rebuilding && drift > rangeMeters * CACHE_REBUILD_DRIFT) {
       rebuilding = true;
       rebuildRow = 0;
       pendingCenterX = acX;
@@ -359,7 +361,8 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
 
   return {
     update(state: FlightState, view: MinimapViewState): void {
-      const cssSize = Math.max(96, Math.round(canvas.clientWidth || 148));
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const cssSize = vw <= 720 ? 92 : vw <= 1240 ? 108 : 124;
       const ctx = ensureCanvasSize(canvas, cssSize, cssSize);
       if (!ctx) return;
 
@@ -376,7 +379,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const radiusPx = cssSize * 0.5 - 3;
       const pxPerMeter = radiusPx / rangeMeters;
       const project = (wx: number, wz: number, pad = 3) =>
-        worldToMinimap(wx, wz, acX, acZ, state.headingDeg, view.orient, cx, cy, radiusPx - pad, rangeMeters);
+        worldToMinimap(wx, wz, acX, acZ, state.headingDeg, view.orient, cx, cy, radiusPx, rangeMeters, radiusPx - pad);
 
       let runways: readonly AirfieldDef[] = AIRFIELDS;
       if (view.carrier) {

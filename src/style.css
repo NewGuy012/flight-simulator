@@ -61,21 +61,6 @@ body {
   color: #fde68a;
 }
 
-.hud-restore {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  z-index: 12;
-  opacity: 0.42;
-  background: rgba(11, 18, 28, 0.58);
-  transition: opacity 0.16s, background 0.12s, border-color 0.12s, color 0.12s;
-}
-
-.hud-restore:hover,
-.hud-restore:focus-visible {
-  opacity: 1;
-}
-
 .hud.clean-view .hud-top,
 .hud.clean-view .hud-compass,
 .hud.clean-view .hud-mission-card,
@@ -90,6 +75,8 @@ body {
 .hud.clean-view .hud-top-stack,
 .hud.clean-view .hud-stunt,
 .hud.clean-view .hud-radio,
+.hud.clean-view .emerg-panel,
+.hud.clean-view .mission-done-bar,
 .hud.clean-view .quick-hint {
   display: none;
 }
@@ -130,6 +117,7 @@ body.gfx-advanced .panel {
   white-space: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
+  pointer-events: auto;
 }
 
 .hud-top::-webkit-scrollbar {
@@ -211,6 +199,27 @@ body.gfx-advanced .panel {
   color: var(--red);
   border-color: rgba(248, 113, 113, 0.55);
   background: rgba(248, 113, 113, 0.14);
+}
+
+.hud-btn:focus-visible,
+.mission-item:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.hud-restore {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 12;
+  opacity: 0.42;
+  background: rgba(11, 18, 28, 0.58);
+  transition: opacity 0.16s, background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.hud-restore:hover,
+.hud-restore:focus-visible {
+  opacity: 1;
 }
 
 .hud-center {
@@ -438,6 +447,13 @@ body.gfx-advanced .panel {
   background: rgba(239, 68, 68, 0.88);
   border-color: #fca5a5;
   animation: rwr-pulse 0.65s steps(2, start) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill.caution,
+  .hud-rwr {
+    animation: none;
+  }
 }
 
 .emerg-panel {

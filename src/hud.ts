@@ -115,6 +115,7 @@ interface HudController {
   isHelpOpen(): boolean;
   setMissionModalOpen(open: boolean, activeMissionId: string | null, records: Readonly<Record<string, number>>): void;
   isMissionModalOpen(): boolean;
+  reset(): void;
 }
 
 function getEl<T extends Element = HTMLElement>(id: string): T {
@@ -255,6 +256,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const failBarEl = getEl('hud-fail-bar');
   const failToFreeEl = getEl('hud-fail-to-free');
   const missionModalEl = getEl('hud-mission-modal');
+  const missionCloseBtnEl = getEl('hud-mission-close');
   const missionsPropEl = getEl('hud-missions-prop');
   const missionsJetEl = getEl('hud-missions-jet');
   const missionsVtolEl = getEl('hud-missions-vtol');
@@ -270,6 +272,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   const stuntEl = getEl('hud-stunt');
   const radioEl = getEl('hud-radio');
   const bannerEl = getEl('hud-banner');
+  const helpBtnEl = getEl('hud-help-btn');
   const helpEl = getEl('hud-help');
   const rainCanvasEl = getEl<HTMLCanvasElement>('hud-rain-canvas');
 
@@ -287,6 +290,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
   let touchdownBannerUntil = 0;
   let stuntBannerUntil = 0;
   let stuntBannerText = '';
+  let lastRainMs = -1;
+  let prevModalFocus: HTMLElement | null = null;
   let bestScore = loadBestScore();
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
@@ -415,19 +420,23 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       trafficBtnEl.textContent = trafficOn ? 'TFC: ON' : 'TFC: OFF';
       trafficBtnEl.classList.toggle('on', trafficOn);
       trafficBtnEl.classList.toggle('muted', !trafficOn);
+      trafficBtnEl.setAttribute('aria-pressed', String(trafficOn));
 
       smokeBtnEl.classList.toggle('on', smokeEnabled);
       smokeBtnEl.classList.toggle('muted', !smokeEnabled);
+      smokeBtnEl.setAttribute('aria-pressed', String(smokeEnabled));
 
       const hasGhostTrack = Boolean(ghostMinimap?.track);
       ghostBtnEl.textContent = hasGhostTrack ? 'GHOST' : 'TRAIL';
       ghostBtnEl.classList.toggle('on', ghostEnabled);
       ghostBtnEl.classList.toggle('muted', !ghostEnabled);
+      ghostBtnEl.setAttribute('aria-pressed', String(ghostEnabled));
 
       mcamBtnEl.hidden = !isJet;
       mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
       mcamBtnEl.classList.toggle('jet', missileCamActive);
       mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
+      mcamBtnEl.setAttribute('aria-pressed', String(missileCamEnabled));
 
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       waterBtnEl.hidden = state.aircraftId !== 'prop' || pilotOut;
@@ -472,6 +481,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         : emergPanelOpen
           ? 'hud-btn compact on'
           : 'hud-btn compact muted';
+      emergBtnEl.setAttribute('aria-pressed', String(emergPanelOpen));
       cautionEl.hidden = !anyFail || pilotOut || state.crashed;
       if (!cautionEl.hidden) {
         cautionEl.textContent = `CAUTION · ${failLabels.join(' · ')}`;
@@ -503,6 +513,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         ] as const) {
           if (label) el.textContent = label;
           el.className = `hud-btn compact ${active ? activeClass : 'muted'}`;
+          el.setAttribute('aria-pressed', String(Boolean(active)));
         }
       }
 
@@ -571,10 +582,19 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           : weapons.turretMode === 'auto'
             ? 'TURRET: AUTO'
             : 'TURRET: MAN';
-        turretModeEl.classList.toggle('on', !weaponsSafed && weapons.turretMode === 'auto');
+        const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
+        turretModeEl.classList.toggle('on', turretAuto);
+        turretModeEl.setAttribute('aria-pressed', String(turretAuto));
       }
 
-      if (targetCue && !state.crashed && !pilotOut && cameraMode !== 'tower') {
+      if (
+        targetCue &&
+        !state.crashed &&
+        !pilotOut &&
+        cameraMode !== 'tower' &&
+        Number.isFinite(targetCue.screen.x) &&
+        Number.isFinite(targetCue.screen.y)
+      ) {
         targetBoxEl.hidden = false;
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -631,6 +651,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         ((!state.onGround && !state.crashed) || (pilotOut && eject?.phase === 'chute')) &&
         cameraMode !== 'tower' &&
         waypointCue.screen.inFront &&
+        Number.isFinite(waypointCue.screen.x) &&
+        Number.isFinite(waypointCue.screen.y) &&
         waypointCue.distNm >= 0.1
       ) {
         const w = window.innerWidth;
@@ -692,6 +714,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         });
       }
 
+      const isPaused = replayInfo ? replayInfo.paused : paused && Boolean(missionModalEl.hidden);
       const showRainOverlay = Boolean(
         cameraMode === 'cockpit' && !pilotOut && storm?.inRain,
       );
@@ -703,15 +726,17 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         if (rCtx) {
           rCtx.clearRect(0, 0, rw, rh);
           const count = Math.max(8, Math.round(rainDrops.length * clamp(storm.intensityAtPlayer, 0.2, 1)));
-          const tSec = nowMs * 0.001;
+          const dtRain = lastRainMs >= 0 && !isPaused ? clamp((nowMs - lastRainMs) * 0.001, 0, 0.05) : 0;
+          lastRainMs = nowMs;
           const speedScale = 0.5 + clamp(state.airspeedKnots / 220, 0, 1.5);
           rCtx.strokeStyle = `rgba(203, 213, 225, ${(0.22 + storm.intensityAtPlayer * 0.28).toFixed(2)})`;
           rCtx.lineWidth = 1.4;
           rCtx.beginPath();
           for (let i = 0; i < count; i++) {
             const d = rainDrops[i];
+            if (dtRain > 0) d.y = (d.y + dtRain * d.speed * speedScale) % 1;
             const px = d.x * rw;
-            const py = (((d.y + tSec * d.speed * speedScale) % 1) * rh);
+            const py = d.y * rh;
             const dx = (d.x - 0.5) * 18 * speedScale;
             const dy = -d.len * (0.65 + speedScale * 0.55);
             rCtx.moveTo(px, py);
@@ -719,6 +744,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           }
           rCtx.stroke();
         }
+      } else {
+        lastRainMs = -1;
       }
 
       camEl.textContent = `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`;
@@ -735,7 +762,6 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       sfxEl.classList.toggle('muted', muted);
       sfxEl.classList.toggle('on', !muted);
       sfxEl.setAttribute('aria-pressed', String(!muted));
-      const isPaused = replayInfo ? replayInfo.paused : paused && Boolean(missionModalEl.hidden);
       pauseEl.textContent = isPaused ? 'RESUME' : 'PAUSE';
       pauseEl.classList.toggle('jet', isPaused);
       pauseEl.setAttribute('aria-pressed', String(isPaused));
@@ -776,17 +802,21 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         radioEl.textContent = radioStaticActive ? `⚡ [STATIC] ${radioText}` : `📻 ${radioText}`;
       }
 
-      if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
-        touchdownBannerUntil = nowMs + 5000;
-        if (state.lastTouchdown.onRunway && (bestScore === null || state.lastTouchdown.score > bestScore)) {
-          bestScore = state.lastTouchdown.score;
-          saveBestScore(bestScore);
-        }
-      }
-      if (!state.onGround) {
+      if (replayInfo) {
         touchdownBannerUntil = 0;
+      } else {
+        if (!wasOnGround && state.onGround && !state.crashed && state.lastTouchdown) {
+          touchdownBannerUntil = nowMs + 5000;
+          if (state.lastTouchdown.onRunway && (bestScore === null || state.lastTouchdown.score > bestScore)) {
+            bestScore = state.lastTouchdown.score;
+            saveBestScore(bestScore);
+          }
+        }
+        if (!state.onGround) {
+          touchdownBannerUntil = 0;
+        }
+        wasOnGround = state.onGround;
       }
-      wasOnGround = state.onGround;
 
       if (waypointCue) {
         compassWp.label = waypointCue.label;
@@ -869,7 +899,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerEl.textContent = bannerText;
       }
       const chuteDescending = pilotOut && eject?.phase !== 'landed';
-      missionDoneBarEl.hidden = !missionCompleted || state.crashed || failBannerActive || pilotOut;
+      missionDoneBarEl.hidden = Boolean(replayInfo) || !missionCompleted || state.crashed || failBannerActive || pilotOut;
       const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
       failBarEl.hidden = !showFailBar;
       failToFreeEl.hidden = !mission;
@@ -881,7 +911,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     },
 
     toggleHelp(): void {
-      helpEl.hidden = !helpEl.hidden;
+      const nextOpen = helpEl.hidden;
+      helpEl.hidden = !nextOpen;
+      helpBtnEl.setAttribute('aria-expanded', String(nextOpen));
     },
 
     isHelpOpen(): boolean {
@@ -894,13 +926,31 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       records: Readonly<Record<string, number>>,
     ): void {
       if (open) {
+        prevModalFocus =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
         buildMissionCards(activeMissionId, records);
       }
       missionModalEl.hidden = !open;
+      if (open) {
+        missionCloseBtnEl.focus?.();
+      } else {
+        prevModalFocus?.focus?.();
+        prevModalFocus = null;
+      }
     },
 
     isMissionModalOpen(): boolean {
       return !missionModalEl.hidden;
+    },
+
+    reset(): void {
+      touchdownBannerUntil = 0;
+      stuntBannerUntil = 0;
+      stuntBannerText = '';
+      wasOnGround = true;
+      lastRainMs = -1;
     },
   };
 }

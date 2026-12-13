@@ -89,17 +89,23 @@ export function createNavLightMaterials(strobeRgb = 4.2): {
   return { redNavMat, greenNavMat, strobeMat };
 }
 
-export function disposeObjectTree(root: THREE.Object3D): void {
+export function disposeObjectTree(
+  root: THREE.Object3D,
+  excludeMats?: ReadonlySet<THREE.Material>,
+): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
+  const collectMat = (m: THREE.Material): void => {
+    if (!excludeMats?.has(m)) materials.add(m);
+  };
   root.traverse((obj) => {
     const item = obj as { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
     if (item.geometry) geometries.add(item.geometry);
     if (item.material) {
       if (Array.isArray(item.material)) {
-        for (const m of item.material) materials.add(m);
+        for (const m of item.material) collectMat(m);
       } else {
-        materials.add(item.material);
+        collectMat(item.material);
       }
     }
   });

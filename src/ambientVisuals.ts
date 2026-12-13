@@ -84,6 +84,9 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
 
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 });
+  const vehicleWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55, metalness: 0.15 });
+  const vehicleYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.15 });
+  const vehicleBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5, metalness: 0.2 });
   const { redNavMat, greenNavMat, strobeMat } = createNavLightMaterials(4.2);
   const exhaustMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
   exhaustMat.color.setRGB(2.8, 1.2, 0.28);
@@ -415,9 +418,9 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   function buildGroundVehicleSlot(v: GroundVehicle): GroundVehicleSlot {
     const g = new THREE.Group();
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55, metalness: 0.15 });
-    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.15 });
-    const blueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5, metalness: 0.2 });
+    const whiteMat = vehicleWhiteMat;
+    const yellowMat = vehicleYellowMat;
+    const blueMat = vehicleBlueMat;
 
     const addWheels = (wx: number, zPositions: readonly number[]): void => {
       for (const wz of zPositions) {
@@ -551,14 +554,16 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
         }
       }
 
-      birdBodyMesh.instanceMatrix.needsUpdate = true;
-      birdLeftWingMesh.instanceMatrix.needsUpdate = true;
-      birdRightWingMesh.instanceMatrix.needsUpdate = true;
-      if (!birdColorsInitialized && birdBodyMesh.instanceColor) {
-        birdBodyMesh.instanceColor.needsUpdate = true;
-        if (birdLeftWingMesh.instanceColor) birdLeftWingMesh.instanceColor.needsUpdate = true;
-        if (birdRightWingMesh.instanceColor) birdRightWingMesh.instanceColor.needsUpdate = true;
-        birdColorsInitialized = true;
+      if (birdCount > 0) {
+        birdBodyMesh.instanceMatrix.needsUpdate = true;
+        birdLeftWingMesh.instanceMatrix.needsUpdate = true;
+        birdRightWingMesh.instanceMatrix.needsUpdate = true;
+        if (!birdColorsInitialized && birdBodyMesh.instanceColor) {
+          birdBodyMesh.instanceColor.needsUpdate = true;
+          if (birdLeftWingMesh.instanceColor) birdLeftWingMesh.instanceColor.needsUpdate = true;
+          if (birdRightWingMesh.instanceColor) birdRightWingMesh.instanceColor.needsUpdate = true;
+          birdColorsInitialized = true;
+        }
       }
 
       for (const t of ambient.traffic) {
@@ -604,7 +609,8 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       scene.remove(root);
       disposeObjectTree(root);
       for (const r of [
-        darkMetalMat, glassMat, redNavMat, greenNavMat, strobeMat, exhaustMat,
+        darkMetalMat, glassMat, vehicleWhiteMat, vehicleYellowMat, vehicleBlueMat,
+        redNavMat, greenNavMat, strobeMat, exhaustMat,
         landingLightMat, landingHaloMat, navBulbGeo, strobeBulbGeo, landingBulbGeo,
         strutGeo, tireGeo, strobeHaloMat, ufoMat, ufoHaloMat, ufoGeo,
         airlinerWingGeo, widebodyWingGeo, patrolWingGeo,

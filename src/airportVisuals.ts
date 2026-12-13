@@ -553,7 +553,7 @@ export function createAirportVisuals(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root);
+      disposeObjectTree(root, new Set([windowMat]));
     },
   };
 }

@@ -67,8 +67,10 @@ interface AudioGraph {
   rainGain: GainNode;
   rainFilter: BiquadFilterNode;
   stallGain: GainNode;
+  stallOsc: OscillatorNode;
   seekerOsc: OscillatorNode;
   seekerGain: GainNode;
+  noiseNode: AudioBufferSourceNode;
 }
 
 interface ToneOpts {
@@ -92,51 +94,70 @@ interface NoiseOpts {
   stopPad?: number;
 }
 
-function safePos(v: number, fallback = 0): number {
-  return Number.isFinite(v) && v >= 0 ? v : fallback;
+function safePos(v: number | undefined, fallback = 0): number {
+  return v !== undefined && Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
+function clampAudioFreq(ctx: AudioContext, freq: number): number {
+  const nyquist = Math.max(100, ctx.sampleRate * 0.49);
+  return clamp(safePos(freq, 1), 1, nyquist);
+}
+
+function createOneShotGain(g: AudioGraph, startAt: number, g0: number, dur: number): GainNode {
+  const gain = g.ctx.createGain();
+  gain.gain.setValueAtTime(Math.max(0.001, safePos(g0, 0.001)), startAt);
+  gain.gain.exponentialRampToValueAtTime(0.001, startAt + dur);
+  gain.connect(g.master);
+  return gain;
 }
 
 function playTone(g: AudioGraph, opts: ToneOpts): void {
-  const now = g.ctx.currentTime + (opts.delay ?? 0);
+  const dur = Math.max(0.01, safePos(opts.dur, 0.05));
+  const now = g.ctx.currentTime + safePos(opts.delay);
   const osc = g.ctx.createOscillator();
-  const gain = g.ctx.createGain();
+  const gain = createOneShotGain(g, now, opts.g0, dur);
   osc.type = opts.type;
-  osc.frequency.setValueAtTime(Math.max(1, opts.f0), now);
+  osc.frequency.setValueAtTime(clampAudioFreq(g.ctx, opts.f0), now);
   if (opts.f1 !== undefined) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(1, opts.f1), now + opts.dur);
+    osc.frequency.exponentialRampToValueAtTime(clampAudioFreq(g.ctx, opts.f1), now + dur);
   }
-  gain.gain.setValueAtTime(Math.max(0.001, opts.g0), now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + opts.dur);
   osc.connect(gain);
-  gain.connect(g.master);
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+  };
   osc.start(now);
-  osc.stop(now + opts.dur + (opts.stopPad ?? 0.02));
+  osc.stop(now + dur + safePos(opts.stopPad, 0.02));
 }
 
 function playNoise(g: AudioGraph, opts: NoiseOpts): void {
-  const now = g.ctx.currentTime + (opts.delay ?? 0);
+  const dur = Math.max(0.01, safePos(opts.dur, 0.05));
+  const now = g.ctx.currentTime + safePos(opts.delay);
   const src = g.ctx.createBufferSource();
   src.buffer = g.noiseBuffer;
   const flt = g.ctx.createBiquadFilter();
   flt.type = opts.filterType;
-  flt.frequency.setValueAtTime(Math.max(1, opts.f0), now);
-  if (opts.q !== undefined) flt.Q.value = opts.q;
+  flt.frequency.setValueAtTime(clampAudioFreq(g.ctx, opts.f0), now);
+  if (opts.q !== undefined && Number.isFinite(opts.q)) flt.Q.value = Math.max(0.01, opts.q);
   if (opts.f1 !== undefined) {
-    flt.frequency.exponentialRampToValueAtTime(Math.max(1, opts.f1), now + opts.dur);
+    flt.frequency.exponentialRampToValueAtTime(clampAudioFreq(g.ctx, opts.f1), now + dur);
   }
-  const gain = g.ctx.createGain();
-  gain.gain.setValueAtTime(Math.max(0.001, opts.g0), now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + opts.dur);
+  const gain = createOneShotGain(g, now, opts.g0, dur);
   src.connect(flt);
   flt.connect(gain);
-  gain.connect(g.master);
+  src.onended = () => {
+    src.disconnect();
+    flt.disconnect();
+    gain.disconnect();
+  };
   src.start(now);
-  src.stop(now + opts.dur + (opts.stopPad ?? 0.04));
+  src.stop(now + dur + safePos(opts.stopPad, 0.04));
 }
 
 export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
   let muted = true;
+  let silencedAll = true;
   let wasOnGround = true;
   let wasCrashed = false;
   let stallTimer = 0;
@@ -213,7 +234,7 @@ export function createAudio(): AudioController {
       const stallGain = ctx.createGain();
       stallGain.gain.value = 0;
       stallGain.connect(master);
-      startOsc('square', 1040, stallGain);
+      const stallOsc = startOsc('square', 1040, stallGain);
 
       const { filter: seekerFilter, gain: seekerGain } = makeChannel('bandpass', 900, 1.6);
       const seekerOsc = startOsc('sawtooth', 480, seekerFilter);
@@ -240,8 +261,10 @@ export function createAudio(): AudioController {
         rainGain,
         rainFilter,
         stallGain,
+        stallOsc,
         seekerOsc,
         seekerGain,
+        noiseNode: noise,
       };
     } catch {
       if (ctx) void ctx.close().catch(() => {});
@@ -435,21 +458,26 @@ export function createAudio(): AudioController {
         return;
       }
 
-      const crashedNow = !wasCrashed && state.crashed;
-      if (crashedNow || (!wasOnGround && state.onGround)) {
-        const ag = getActiveGraph();
-        if (ag) {
-          playTone(ag, {
-            type: state.crashed ? 'sawtooth' : 'triangle',
-            f0: state.crashed ? 120 : 620,
-            f1: state.crashed ? 38 : 190,
-            g0: state.crashed ? 0.45 : 0.18,
-            dur: state.crashed ? 0.38 : 0.1,
-          });
+      if (paused) {
+        wasOnGround = state.onGround;
+        wasCrashed = state.crashed;
+      } else {
+        const crashedNow = !wasCrashed && state.crashed;
+        if (crashedNow || (!wasOnGround && state.onGround)) {
+          const ag = getActiveGraph();
+          if (ag) {
+            playTone(ag, {
+              type: state.crashed ? 'sawtooth' : 'triangle',
+              f0: state.crashed ? 120 : 620,
+              f1: state.crashed ? 38 : 190,
+              g0: state.crashed ? 0.45 : 0.18,
+              dur: state.crashed ? 0.38 : 0.1,
+            });
+          }
         }
+        wasOnGround = state.onGround;
+        wasCrashed = state.crashed;
       }
-      wasOnGround = state.onGround;
-      wasCrashed = state.crashed;
 
       const {
         ctx,
@@ -480,13 +508,22 @@ export function createAudio(): AudioController {
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       const active = !paused && (!state.crashed || pilotOut) && ctx.state === 'running' && !muted;
 
-      master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
-
       if (!active) {
-        for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, rainGain, stallGain, seekerGain]) {
-          g.gain.setTargetAtTime(0, now, 0.04);
+        if (!silencedAll) {
+          master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
+          for (const g of [engineGain, jetWhineGain, jetRoarGain, jetAbGain, windGain, scoopGain, rainGain, stallGain, seekerGain]) {
+            g.gain.setTargetAtTime(0, now, 0.04);
+          }
+          silencedAll = true;
         }
+        rwrTimer = 0;
+        stallTimer = 0;
+        fireBellTimer = 0;
         return;
+      }
+      if (silencedAll) {
+        master.gain.setTargetAtTime(0.35, now, 0.04);
+        silencedAll = false;
       }
 
       const acDef = getAircraftDef(state.aircraftId);
@@ -496,7 +533,7 @@ export function createAudio(): AudioController {
         state.crashed || failures?.engineOut || state.fuel <= 0
           ? 0
           : pilotOut && eject
-            ? clamp(1 / (1 + eject.pilotPos.distanceTo(state.position) * 0.008), 0, 1)
+            ? clamp(1 / (1 + safePos(eject.pilotPos.distanceTo(state.position)) * 0.008), 0, 1)
             : 1;
 
       if (isJetClass(state.aircraftId)) {
@@ -504,7 +541,8 @@ export function createAudio(): AudioController {
 
         const { dryFrac: dryNorm, abFrac } = computeThrottleSplit(acDef, throttle);
         const abNorm = state.afterburner ? Math.max(0.1, abFrac) : 0;
-        const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp((state.nozzleDeg ?? 0) / 90, 0, 1) * 145 : 0;
+        const nozDeg = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
+        const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp(nozDeg / 90, 0, 1) * 145 : 0;
 
         const whineFreq = 360 + dryNorm * 760 + abNorm * 140 + liftFanBoost;
         jetWhineOsc1.frequency.setTargetAtTime(whineFreq, now, 0.18);
@@ -517,27 +555,10 @@ export function createAudio(): AudioController {
 
         jetAbOsc.frequency.setTargetAtTime(62 + abNorm * 24, now, 0.08);
         jetAbGain.gain.setTargetAtTime((abNorm > 0 ? 0.14 + abNorm * 0.16 : 0) * engineAtten, now, 0.07);
-
-        const lockStr = weapons && Number.isFinite(weapons.lockStrength) ? clamp(weapons.lockStrength, 0, 1) : 0;
-        if (!pilotOut && weapons && weapons.ammoRemaining > 0 && weapons.lockedTargetId !== null) {
-          seekerTimer += safeDt;
-          if (lockStr >= 0.98) {
-            seekerOsc.frequency.setTargetAtTime(1120, now, 0.02);
-            seekerGain.gain.setTargetAtTime(0.032, now, 0.02);
-          } else {
-            const warble = 470 + lockStr * 280 + Math.sin(seekerTimer * 32) * 35;
-            seekerOsc.frequency.setTargetAtTime(warble, now, 0.02);
-            seekerGain.gain.setTargetAtTime(0.02, now, 0.02);
-          }
-        } else {
-          seekerTimer = 0;
-          seekerGain.gain.setTargetAtTime(0, now, 0.03);
-        }
       } else {
         jetWhineGain.gain.setTargetAtTime(0, now, 0.04);
         jetRoarGain.gain.setTargetAtTime(0, now, 0.04);
         jetAbGain.gain.setTargetAtTime(0, now, 0.04);
-        seekerGain.gain.setTargetAtTime(0, now, 0.03);
 
         const rpmFreq = 42 + throttle * 74 + Math.min(24, airspeedKt * 0.16);
         engineOsc1.frequency.setTargetAtTime(rpmFreq, now, 0.06);
@@ -546,17 +567,23 @@ export function createAudio(): AudioController {
         engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
       }
 
-      const rainNorm = storm?.inRain ? clamp(storm.intensityAtPlayer, 0, 1) : 0;
+      const rainInt = storm?.inRain && Number.isFinite(storm.intensityAtPlayer) ? storm.intensityAtPlayer : 0;
+      const rainNorm = clamp(rainInt, 0, 1);
       rainFilter.frequency.setTargetAtTime(inCockpit ? 2100 : 1450, now, 0.08);
       rainGain.gain.setTargetAtTime(rainNorm * (inCockpit ? 0.14 : 0.09), now, 0.08);
 
       if (pilotOut && eject) {
-        const chuteSpeed = eject.pilotVel.length();
+        const chuteSpeed = safePos(eject.pilotVel.length());
         const chuteNorm = clamp(chuteSpeed / 45, 0, 1.1);
         windFilter.frequency.setTargetAtTime(480 + chuteNorm * 420, now, 0.08);
         windGain.gain.setTargetAtTime(eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08);
         scoopGain.gain.setTargetAtTime(0, now, 0.04);
         stallGain.gain.setTargetAtTime(0, now, 0.02);
+        seekerGain.gain.setTargetAtTime(0, now, 0.03);
+        rwrTimer = 0;
+        seekerTimer = 0;
+        stallTimer = 0;
+        fireBellTimer = 0;
         return;
       }
 
@@ -567,18 +594,39 @@ export function createAudio(): AudioController {
       windFilter.frequency.setTargetAtTime(420 + speedNorm * 520 + (state.airbrake ? 180 : 0), now, 0.08);
       windGain.gain.setTargetAtTime(0.015 + speedNorm * speedNorm * 0.16 + airbrakeBoost, now, 0.08);
 
+      // RWR alert overrides seeker lock growl cleanly on the shared tone channel
       if (weapons?.missileWarning || weapons?.ciwsWarning) {
         rwrTimer += safeDt;
+        seekerTimer = 0;
         const rate = weapons.missileWarning ? 8 : 5;
         const rwrOn = Math.floor(rwrTimer * rate) % 2 === 0;
         if (rwrOn) {
           seekerOsc.frequency.setTargetAtTime(weapons.missileWarning ? 1560 : 940, now, 0.01);
           seekerGain.gain.setTargetAtTime(weapons.missileWarning ? 0.055 : 0.036, now, 0.01);
-        } else if (weapons.lockedTargetId === null) {
+        } else {
           seekerGain.gain.setTargetAtTime(0, now, 0.015);
+        }
+      } else if (
+        isJetClass(state.aircraftId) &&
+        weapons &&
+        weapons.ammoRemaining > 0 &&
+        weapons.lockedTargetId !== null
+      ) {
+        rwrTimer = 0;
+        seekerTimer += safeDt;
+        const lockStr = Number.isFinite(weapons.lockStrength) ? clamp(weapons.lockStrength, 0, 1) : 0;
+        if (lockStr >= 0.98) {
+          seekerOsc.frequency.setTargetAtTime(1120, now, 0.02);
+          seekerGain.gain.setTargetAtTime(0.032, now, 0.02);
+        } else {
+          const warble = 470 + lockStr * 280 + Math.sin(seekerTimer * 32) * 35;
+          seekerOsc.frequency.setTargetAtTime(warble, now, 0.02);
+          seekerGain.gain.setTargetAtTime(0.02, now, 0.02);
         }
       } else {
         rwrTimer = 0;
+        seekerTimer = 0;
+        seekerGain.gain.setTargetAtTime(0, now, 0.03);
       }
 
       if (state.stalling) {
@@ -590,7 +638,7 @@ export function createAudio(): AudioController {
         stallGain.gain.setTargetAtTime(0, now, 0.02);
       }
 
-      if (!pilotOut && failures?.engineFire) {
+      if (failures?.engineFire) {
         fireBellTimer += safeDt;
         if (fireBellTimer >= 1.15) {
           fireBellTimer = 0;
@@ -607,6 +655,7 @@ export function createAudio(): AudioController {
 
     toggleMute(): boolean {
       muted = !muted;
+      silencedAll = muted;
       if (!muted) {
         ensureRunningGraph();
         if (graph) {
@@ -623,6 +672,7 @@ export function createAudio(): AudioController {
     },
 
     reset(): void {
+      silencedAll = muted;
       wasOnGround = true;
       wasCrashed = false;
       stallTimer = 0;
@@ -633,8 +683,31 @@ export function createAudio(): AudioController {
 
     dispose(): void {
       if (!graph) return;
+      for (const node of [
+        graph.noiseNode,
+        graph.engineOsc1,
+        graph.engineOsc2,
+        graph.jetWhineOsc1,
+        graph.jetWhineOsc2,
+        graph.jetAbOsc,
+        graph.stallOsc,
+        graph.seekerOsc,
+      ]) {
+        try {
+          node.stop();
+        } catch {
+          // Ignore already stopped sources
+        }
+        try {
+          node.disconnect();
+        } catch {
+          // Ignore disconnected nodes
+        }
+      }
       void graph.ctx.close().catch(() => {});
       graph = null;
+      muted = true;
+      silencedAll = true;
     },
   };
 }

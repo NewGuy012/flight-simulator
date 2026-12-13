@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from './math';
 
-const _origin = new THREE.Vector3();
-
 interface OceanEnvUniforms {
   deepColor: number;
   shallowColor: number;
@@ -324,7 +322,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       moon.visible = mode === 'night';
       if (mode === 'night') {
         moon.position.copy(moonDir).normalize().multiplyScalar(3800);
-        moon.lookAt(_origin);
+        moon.lookAt(group.position);
       }
     },
     step(dt, showMeteors): void {

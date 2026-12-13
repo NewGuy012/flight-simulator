@@ -65,6 +65,7 @@ declare module 'three' {
     b: number;
     constructor(color?: number);
     setHex(hex: number): this;
+    getHex(): number;
     setRGB(r: number, g: number, b: number): this;
     copy(c: Color): this;
     lerp(c: Color, alpha: number): this;
@@ -420,6 +421,8 @@ declare module 'three' {
 
   export class DirectionalLightShadow {
     mapSize: Vector2;
+    map: WebGLRenderTarget | null;
+    mapPass: WebGLRenderTarget | null;
     camera: OrthographicCamera;
     bias: number;
     normalBias: number;
@@ -438,6 +441,7 @@ declare module 'three' {
     target: Object3D;
     shadow: DirectionalLightShadow;
     constructor(color?: number, intensity?: number);
+    dispose(): void;
   }
   export class SpotLight extends Object3D {
     intensity: number;

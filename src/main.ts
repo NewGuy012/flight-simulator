@@ -305,6 +305,11 @@ function main(): void {
     }
   }
 
+  const hud = createHud((missionId) => {
+    audio.unlock();
+    startMission(missionId);
+  });
+
   function resetSimulationSubsystems(throttle = 0, flaps = 0, nozzleTargetDeg = 0): void {
     resetWeapons(weapons, state.aircraftId);
     syncCarrierTarget(weapons, carrier);
@@ -340,6 +345,7 @@ function main(): void {
     pendingFailureEvents.length = 0;
     controller.reset({ throttle, flaps, nozzleTargetDeg });
     audio.reset();
+    hud.reset();
     world.resetEffects();
     world.resetCameraLook(true);
     copyPoseSnapshot(state, prevPose);
@@ -431,11 +437,6 @@ function main(): void {
     cameraIdx = preReplayCamIdx;
     if (snapCamera) snapNextCamera = true;
   }
-
-  const hud = createHud((missionId) => {
-    audio.unlock();
-    startMission(missionId);
-  });
 
   function cycleAircraft(): void {
     activeMission = null;

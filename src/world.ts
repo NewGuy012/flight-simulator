@@ -1253,6 +1253,7 @@ interface AircraftVisual {
   canopyMesh?: THREE.Object3D;
   cockpit: CockpitInterior;
   landingLight: THREE.SpotLight;
+  resetState?: () => void;
   updateVisuals(
     state: FlightState,
     input: ControlInput | undefined,
@@ -1978,6 +1979,10 @@ function createJetModel(textures: ReturnType<typeof createProceduralTextures>): 
         rightVapor.scale.set(1, 1, lenScale);
       }
     },
+    resetState(): void {
+      gearDeploy = 1;
+      airbrakeDeploy = 0;
+    },
   };
 }
 
@@ -2234,6 +2239,9 @@ function createVtolModel(textures: ReturnType<typeof createProceduralTextures>):
 
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
     },
+    resetState(): void {
+      gearDeploy = 1;
+    },
   };
 }
 
@@ -2371,8 +2379,8 @@ function createEjectionVisuals(scene: THREE.Scene): {
 
 export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
-  let viewportW = window.innerWidth;
-  let viewportH = window.innerHeight;
+  let viewportW = Math.max(1, window.innerWidth);
+  let viewportH = Math.max(1, window.innerHeight);
   let activeQuality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
   const initCfg = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1);
 
@@ -2389,7 +2397,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.fog = fog;
 
   const baseFov = 65;
-  const camera = new THREE.PerspectiveCamera(baseFov, viewportW / Math.max(1, viewportH), 0.85, 6200);
+  const camera = new THREE.PerspectiveCamera(baseFov, viewportW / viewportH, 0.85, 6200);
 
   // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active)
   interface AdvancedPipeline {
@@ -2420,7 +2428,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     composer.addPass(bloomPass);
     composer.addPass(outputPass);
     composer.setPixelRatio(pr);
-    composer.setSize(viewportW, viewportH);
 
     const sky = new Sky();
     sky.scale.setScalar(4600);
@@ -2446,6 +2453,24 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       envCache: {},
     };
     return adv;
+  }
+
+  function disposeAdvancedPipeline(): void {
+    if (!adv) return;
+    scene.environment = null;
+    scene.environmentIntensity = 0;
+    scene.remove(adv.sky);
+    disposeObjectTree(adv.sky);
+    disposeObjectTree(adv.pmremScene);
+    adv.pmremGenerator.dispose();
+    for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
+      adv.envCache[key]?.dispose();
+    }
+    adv.composer.dispose();
+    adv.renderTarget.dispose();
+    adv.bloomPass.dispose();
+    adv.outputPass.dispose();
+    adv = null;
   }
 
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 4;
@@ -2873,14 +2898,26 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     clouds.setSimpleMode(!cfg.denseClouds);
     ocean.material = cfg.useOceanShader ? oceanCtrl.material : simpleOceanMat;
 
-    if (!isSimple) {
+    if (isSimple) {
+      disposeAdvancedPipeline();
+      sun.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapPass = null;
+    } else {
       const pipeline = ensureAdvancedPipeline();
       pipeline.composer.setPixelRatio(cfg.pixelRatio);
-      pipeline.composer.setSize(viewportW, viewportH);
       pipeline.bloomPass.enabled = cfg.bloom;
     }
 
     applyTimeOfDay(activeTod ?? 'day', true);
+  }
+
+  function releaseActivePointer(): void {
+    if (activePointerId !== null && canvas.hasPointerCapture?.(activePointerId)) {
+      canvas.releasePointerCapture(activePointerId);
+    }
+    isDragging = false;
+    activePointerId = null;
   }
 
   function syncCanvasCursor(): void {
@@ -2922,11 +2959,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   function onPointerEnd(e: PointerEvent): void {
     if (e.pointerId !== activePointerId) return;
-    isDragging = false;
-    activePointerId = null;
-    if (canvas.hasPointerCapture?.(e.pointerId)) {
-      canvas.releasePointerCapture(e.pointerId);
-    }
+    releaseActivePointer();
     syncCanvasCursor();
   }
 
@@ -3027,8 +3060,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (cameraMode !== activeCamMode) {
         activeCamMode = cameraMode;
         if (cameraMode === 'tower') {
-          isDragging = false;
-          activePointerId = null;
+          releaseActivePointer();
         }
         syncCanvasCursor();
       }
@@ -3138,6 +3170,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         boltLine.visible = false;
       }
       if (!isSimple) {
+        (oceanCtrl.material.uniforms.uFogColor.value as THREE.Color).copy(fog.color);
         (oceanCtrl.material.uniforms.uFogDensity.value as number) = effectiveFogDensity;
         oceanCtrl.update(elapsedVisualTime, lightDirVec);
       }
@@ -3235,7 +3268,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           elapsedVisualTime,
           {
             tintHex: todPreset.cloudMid,
-            fogColorHex: todPreset.fog,
+            fogColorHex: fog.color.getHex(),
             fogDensity: effectiveFogDensity,
             simpleGraphics: isSimple,
             smokeEnabled: updateOpts.smokeEnabled,
@@ -3578,6 +3611,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     resetEffects(): void {
       effects.reset();
+      for (const v of Object.values(aircraftModels)) v.resetState?.();
     },
 
     projectToScreen(worldPos: THREE.Vector3, out: ProjectedScreenPoint): void {
@@ -3592,17 +3626,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     },
 
     resize(width: number, height: number): void {
-      viewportW = width;
+      viewportW = Math.max(1, width);
       viewportH = Math.max(1, height);
-      camera.aspect = width / viewportH;
+      camera.aspect = viewportW / viewportH;
       camera.updateProjectionMatrix();
-      renderer.setSize(width, viewportH);
+      renderer.setSize(viewportW, viewportH);
       if (adv) {
-        adv.composer.setSize(width, viewportH);
+        adv.composer.setSize(viewportW, viewportH);
       }
     },
 
     dispose(): void {
+      releaseActivePointer();
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
       aircraftModels.prop.cockpit.dispose();
@@ -3613,6 +3648,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       ambientVisuals.dispose();
       carrierVisuals.dispose();
       refuelVisuals.dispose();
+      disposeAdvancedPipeline();
+      sun.dispose();
       disposeObjectTree(scene);
       oceanCtrl.material.dispose();
       simpleOceanMat.dispose();
@@ -3620,17 +3657,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       trees.dispose();
       nightSky.dispose();
       textures.dispose();
-      if (adv) {
-        disposeObjectTree(adv.pmremScene);
-        adv.pmremGenerator.dispose();
-        for (const key of Object.keys(adv.envCache) as TimeOfDay[]) {
-          adv.envCache[key]?.dispose();
-        }
-        adv.composer.dispose();
-        adv.renderTarget.dispose();
-        adv.bloomPass.dispose();
-        adv.outputPass.dispose();
-      }
       renderer.dispose();
     },
   };

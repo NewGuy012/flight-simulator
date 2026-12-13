@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
-    <canvas id="sim-canvas"></canvas>
+    <canvas id="sim-canvas" aria-label="Flight Simulator 3D Viewport"></canvas>
 
     <div id="hud" class="hud">
       <canvas id="hud-rain-canvas" class="hud-rain-canvas" aria-hidden="true" hidden></canvas>
@@ -32,13 +32,13 @@
         <div class="hud-top-group" role="group" aria-label="Simulation">
           <button type="button" id="hud-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
           <button type="button" id="hud-pause" class="hud-btn" title="Pause / Resume (P or Esc)" aria-pressed="false">PAUSE</button>
-          <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)">?</button>
+          <button type="button" id="hud-help-btn" class="hud-btn" title="Toggle controls legend (H)" aria-label="Toggle controls legend" aria-expanded="false">?</button>
         </div>
       </div>
       <button type="button" id="hud-restore" class="hud-btn compact hud-restore" title="Show gauges &amp; HUD (F1)" hidden>SHOW HUD</button>
 
       <div class="hud-compass">
-        <canvas id="hud-compass-canvas"></canvas>
+        <canvas id="hud-compass-canvas" aria-hidden="true"></canvas>
       </div>
 
       <div id="hud-mission-card" class="hud-mission-card panel" hidden>
@@ -86,8 +86,8 @@
       <div class="gauge-cluster-left">
         <div class="hud-alerts">
           <button type="button" id="hud-fire-bottle" class="hud-btn compact jet" title="Cut throttle below 15% and pull Halon Fire Bottle" hidden>FIRE BOTTLE</button>
-          <span id="hud-caution" class="pill caution" hidden>CAUTION</span>
-          <span id="hud-fuel-alert" class="pill" hidden>LOW FUEL</span>
+          <span id="hud-caution" class="pill caution" role="alert" hidden>CAUTION</span>
+          <span id="hud-fuel-alert" class="pill" role="alert" hidden>LOW FUEL</span>
           <span id="hud-advisory" class="pill" hidden>TFC 12 O'CK</span>
         </div>
         <div class="hud-group panel hud-left-group">
@@ -107,7 +107,7 @@
             <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
           </div>
         </div>
-        <canvas id="hud-gauges-left-canvas"></canvas>
+        <canvas id="hud-gauges-left-canvas" aria-hidden="true"></canvas>
       </div>
 
       <div class="gauge-cluster-right">
@@ -138,7 +138,7 @@
             <span id="hud-kills" class="pill">TGT 0</span>
           </div>
         </div>
-        <canvas id="hud-gauges-right-canvas"></canvas>
+        <canvas id="hud-gauges-right-canvas" aria-hidden="true"></canvas>
       </div>
 
       <div id="hud-minimap" class="hud-minimap panel">
@@ -149,7 +149,7 @@
             <button type="button" id="hud-minimap-zoom" class="hud-btn compact" title="Cycle map range">3 NM</button>
           </div>
         </div>
-        <canvas id="hud-minimap-canvas"></canvas>
+        <canvas id="hud-minimap-canvas" aria-hidden="true"></canvas>
       </div>
 
       <div id="hud-waypoint-pin" class="waypoint-pin" hidden>
@@ -166,13 +166,13 @@
         <span id="hud-target-label" class="target-label">TRK · 1.2 NM</span>
       </div>
 
-      <div id="hud-rwr" class="hud-rwr" hidden>MISSILE WARNING · BREAK</div>
-      <div id="hud-stall" class="hud-stall" hidden>STALL</div>
+      <div id="hud-rwr" class="hud-rwr" role="alert" hidden>MISSILE WARNING · BREAK</div>
+      <div id="hud-stall" class="hud-stall" role="alert" hidden>STALL</div>
       <div class="hud-top-stack">
-        <div id="hud-radio" class="hud-radio" hidden>VLY TWR: CLEARED TAKEOFF</div>
-        <div id="hud-stunt" class="hud-stunt" hidden>★ BARREL ROLL</div>
+        <div id="hud-radio" class="hud-radio" role="status" aria-live="polite" hidden>VLY TWR: CLEARED TAKEOFF</div>
+        <div id="hud-stunt" class="hud-stunt" role="status" aria-live="polite" hidden>★ BARREL ROLL</div>
       </div>
-      <div id="hud-banner" class="hud-banner" hidden></div>
+      <div id="hud-banner" class="hud-banner" role="status" aria-live="polite" hidden></div>
       <div id="hud-mission-done-bar" class="mission-done-bar panel" hidden>
         <button type="button" id="hud-mission-next" class="hud-btn on">NEXT MISSION</button>
         <button type="button" id="hud-mission-replay" class="hud-btn">REPLAY</button>
@@ -199,10 +199,10 @@
         </div>
       </div>
 
-      <div id="hud-mission-modal" class="mission-modal-backdrop" hidden>
+      <div id="hud-mission-modal" class="mission-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="hud-mission-modal-title" hidden>
         <div class="mission-modal">
           <div class="mission-modal-header">
-            <h2>MISSIONS</h2>
+            <h2 id="hud-mission-modal-title">MISSIONS</h2>
             <div class="mission-modal-actions">
               <button type="button" id="hud-mission-free" class="hud-btn">FREE FLIGHT</button>
               <button type="button" id="hud-mission-close" class="hud-btn">CLOSE</button>

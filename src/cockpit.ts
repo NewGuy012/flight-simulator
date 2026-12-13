@@ -1100,9 +1100,14 @@ export function createVtolCockpit(): CockpitInterior {
         hCtx.fillText(`M${state.mach.toFixed(2)}  ${state.gForce.toFixed(1)}G`, 242, 174);
 
         if (inHoverMode) {
-          // Hover velocity vector cue
-          const vx = clamp(state.velocity.x * 2.2, -45, 45);
-          const vz = clamp(-state.velocity.z * 2.2, -32, 32);
+          // Hover velocity vector cue projected into heading-aligned aircraft axes
+          const hRad = state.headingDeg * DEG2RAD;
+          const sinH = Math.sin(hRad);
+          const cosH = Math.cos(hRad);
+          const vRight = state.velocity.x * cosH + state.velocity.z * sinH;
+          const vFwd = state.velocity.x * sinH - state.velocity.z * cosH;
+          const vx = clamp(vRight * 2.2, -45, 45);
+          const vz = clamp(-vFwd * 2.2, -32, 32);
           hCtx.strokeStyle = '#4ade80';
           hCtx.beginPath();
           hCtx.arc(128 + vx, cy + vz, 9, 0, Math.PI * 2);

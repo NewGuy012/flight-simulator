@@ -87,6 +87,7 @@ interface ExplosionSlot {
   active: boolean;
   age: number;
   duration: number;
+  scale: number;
   isWater: boolean;
   core: THREE.Mesh;
   coreMat: THREE.MeshBasicMaterial;
@@ -417,6 +418,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
 
   const puffs: PuffSlot[] = [];
   const puffPool: PuffSlot[] = [];
+  let puffsDirty = false;
 
   function spawnPuff(opts: {
     x: number;
@@ -494,6 +496,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     slot.b1 = opts.c1[2];
     slot.drag = opts.drag ?? 1.6;
     slot.buoyancy = opts.buoyancy ?? 1.8;
+    puffsDirty = true;
   }
 
   // Explosion flash & shockwave pool
@@ -529,6 +532,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       active: false,
       age: 0,
       duration: 1,
+      scale: 1,
       isWater: false,
       core,
       coreMat,
@@ -822,6 +826,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
     slot.active = true;
     slot.age = 0;
     slot.duration = isWater ? 1.0 : 1.15;
+    slot.scale = scale;
     slot.isWater = isWater;
 
     slot.core.position.copy(pos);
@@ -1006,7 +1011,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
                 : ev.kind === 'decoy'
                   ? 0.7
                   : ev.kind === 'traffic'
-                    ? ev.trafficKind === 'airliner'
+                    ? ev.trafficKind === 'airliner' || ev.trafficKind === 'widebody-airliner'
                       ? 1.7
                       : 1.15
                     : ev.targetKind === 'carrier'
@@ -1117,7 +1122,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       const spawnFlareSmoke = emitSmoke && consumeCadence(ACC_FLARE, stepDt, simple ? 0.065 : 0.028);
 
       const flareCount = Math.min(MAX_ACTIVE_FLARES, weapons.flares.length);
-      flareCoreMesh.count = flareCount;
+      let flareIdx = 0;
       let primaryFlarePos: THREE.Vector3 | null = null;
       for (let i = 0; i < MAX_ACTIVE_FLARES; i++) {
         const sp = flareHalos[i];
@@ -1134,7 +1139,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         dummy.position.copy(_tmpVec);
         dummy.scale.setScalar(coreScale);
         dummy.updateMatrix();
-        flareCoreMesh.setMatrixAt(i, dummy.matrix);
+        flareCoreMesh.setMatrixAt(flareIdx++, dummy.matrix);
 
         sp.visible = true;
         sp.position.copy(_tmpVec);
@@ -1163,7 +1168,8 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           });
         }
       }
-      if (flareCount > 0) {
+      flareCoreMesh.count = flareIdx;
+      if (flareIdx > 0) {
         flareCoreMesh.instanceMatrix.needsUpdate = true;
       }
 
@@ -1680,7 +1686,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       }
 
       // Step & upload instanced puff pool
-      if (stepDt > 0) {
+      if (stepDt > 0 && puffs.length > 0) {
         let write = 0;
         for (let i = 0; i < puffs.length; i++) {
           const p = puffs[i];
@@ -1700,30 +1706,36 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
           puffs[write++] = p;
         }
         puffs.length = write;
+        puffsDirty = true;
       }
 
-      puffsMesh.count = puffs.length;
-      for (let i = 0; i < puffs.length; i++) {
-        const p = puffs[i];
-        const t = p.age / p.life;
-        const s = p.startScale + (p.endScale - p.startScale) * Math.pow(t, 0.72);
-        const alpha = p.startAlpha * Math.pow(1 - t, 1.35);
+      if (puffsDirty) {
+        puffsMesh.count = puffs.length;
+        for (let i = 0; i < puffs.length; i++) {
+          const p = puffs[i];
+          const t = p.age / p.life;
+          const s = p.startScale + (p.endScale - p.startScale) * Math.pow(t, 0.72);
+          const alpha = p.startAlpha * Math.pow(1 - t, 1.35);
 
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        puffsMesh.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          puffsMesh.setMatrixAt(i, dummy.matrix);
 
-        const colT = Math.min(1, t * 1.55);
-        puffColorAlpha[i * 4] = p.r0 + (p.r1 - p.r0) * colT;
-        puffColorAlpha[i * 4 + 1] = p.g0 + (p.g1 - p.g0) * colT;
-        puffColorAlpha[i * 4 + 2] = p.b0 + (p.b1 - p.b0) * colT;
-        puffColorAlpha[i * 4 + 3] = alpha;
-        puffAngle[i] = p.angle;
+          const colT = Math.min(1, t * 1.55);
+          puffColorAlpha[i * 4] = p.r0 + (p.r1 - p.r0) * colT;
+          puffColorAlpha[i * 4 + 1] = p.g0 + (p.g1 - p.g0) * colT;
+          puffColorAlpha[i * 4 + 2] = p.b0 + (p.b1 - p.b0) * colT;
+          puffColorAlpha[i * 4 + 3] = alpha;
+          puffAngle[i] = p.angle;
+        }
+        if (puffs.length > 0) {
+          puffsMesh.instanceMatrix.needsUpdate = true;
+          colorAlphaAttr.needsUpdate = true;
+          angleAttr.needsUpdate = true;
+        }
+        puffsDirty = false;
       }
-      puffsMesh.instanceMatrix.needsUpdate = true;
-      colorAlphaAttr.needsUpdate = true;
-      angleAttr.needsUpdate = true;
 
       // Update active explosion flashes & shockwaves
       for (const e of explosions) {
@@ -1741,22 +1753,26 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
         if (!e.isWater) {
           const coreFrac = clamp(frac / 0.42, 0, 1);
           e.core.visible = coreFrac < 1;
-          e.core.scale.setScalar(1.5 + coreFrac * 18);
+          e.core.scale.setScalar((1.5 + coreFrac * 18) * e.scale);
           e.coreMat.opacity = (1 - coreFrac) * 0.95;
           e.light.intensity = simple ? 0 : Math.max(0, 28 * (1 - frac * 2.2));
         }
 
         const ringFrac = clamp(frac / 0.75, 0, 1);
         e.ring.visible = ringFrac < 1;
-        e.ring.scale.setScalar(2 + ringFrac * (e.isWater ? 26 : 38));
+        e.ring.scale.setScalar((2 + ringFrac * (e.isWater ? 26 : 38)) * e.scale);
         e.ringMat.opacity = (1 - ringFrac) * 0.75;
       }
     },
 
     getCameraShakeOffset(dt, out): void {
-      if (shakeIntensity <= 0.002 || dt <= 0) {
+      if (shakeIntensity <= 0.002) {
         out.set(0, 0, 0);
         shakeIntensity = 0;
+        return;
+      }
+      if (dt <= 0) {
+        out.set(0, 0, 0);
         return;
       }
       shakeTime += dt;
@@ -1772,6 +1788,7 @@ export function createEffectsManager(scene: THREE.Scene, textures: ProceduralTex
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;
       puffsMesh.count = 0;
+      puffsDirty = false;
       tracerMesh.count = 0;
       playerBulletMesh.count = 0;
       flareCoreMesh.count = 0;

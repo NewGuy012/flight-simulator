@@ -57,13 +57,20 @@ export function getAltitudeTapeStep(isJet: boolean, altFt: number): { major: num
   return { major: 100, minor: 50, pxPerFt: 0.34 };
 }
 
+const canvasCtxCache = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+
 export function ensureCanvasSize(
   canvas: HTMLCanvasElement,
   cssW: number,
   cssH: number,
 ): CanvasRenderingContext2D | null {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+  let ctx = canvasCtxCache.get(canvas);
+  if (!ctx) {
+    const next = canvas.getContext('2d');
+    if (!next) return null;
+    canvasCtxCache.set(canvas, next);
+    ctx = next;
+  }
   const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
   const pw = Math.round(cssW * dpr);
   const ph = Math.round(cssH * dpr);
@@ -183,6 +190,8 @@ export function createMsfsGauges(
   leftCanvas: HTMLCanvasElement,
   rightCanvas: HTMLCanvasElement,
 ): MsfsGaugeController {
+  let compassBg: CanvasGradient | null = null;
+
   function drawCompass(state: FlightState, waypoint: CompassWaypoint, compassJitterDeg = 0): void {
     const size = 148;
     const ctx = ensureCanvasSize(compassCanvas, size, size);
@@ -194,13 +203,15 @@ export function createMsfsGauges(
     const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
 
     // Soft radial disc background (MSFS translucent HSI style)
-    const bg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
-    bg.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
-    bg.addColorStop(0.75, 'rgba(15, 23, 42, 0.56)');
-    bg.addColorStop(1, 'rgba(15, 23, 42, 0.72)');
+    if (!compassBg) {
+      compassBg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
+      compassBg.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
+      compassBg.addColorStop(0.75, 'rgba(15, 23, 42, 0.56)');
+      compassBg.addColorStop(1, 'rgba(15, 23, 42, 0.72)');
+    }
     ctx.beginPath();
     ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
-    ctx.fillStyle = bg;
+    ctx.fillStyle = compassBg;
     ctx.fill();
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.25)';
     ctx.lineWidth = 1;
@@ -334,7 +345,7 @@ export function createMsfsGauges(
     ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5);
+    ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5, 84);
   }
 
   function drawLeftCluster(state: FlightState, refuelMode: RefuelMode): void {
@@ -352,7 +363,10 @@ export function createMsfsGauges(
     const tapeTop = 20;
     const tapeH = 92;
     const tapeCy = tapeTop + tapeH * 0.5;
-    const ias = Math.max(0, state.airspeedKnots);
+    const ias = Number.isFinite(state.airspeedKnots) ? Math.max(0, state.airspeedKnots) : 0;
+    const gs = Number.isFinite(state.groundspeedKnots) ? Math.max(0, state.groundspeedKnots) : 0;
+    const mach = Number.isFinite(state.mach) ? state.mach : 0;
+    const gForce = Number.isFinite(state.gForce) ? state.gForce : 1;
     const { major, minor, pxPerKt } = getAirspeedTapeStep(isJet);
 
     ctx.fillStyle = '#cbd5e1';
@@ -404,7 +418,7 @@ export function createMsfsGauges(
     ctx.font = '600 9px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText(
-      isJet ? `M ${state.mach.toFixed(2)} · ${state.gForce.toFixed(1)}G` : `GS ${Math.round(state.groundspeedKnots)} KT`,
+      isJet ? `M ${mach.toFixed(2)} · ${gForce.toFixed(1)}G` : `GS ${Math.round(gs)} KT`,
       spdX + 2,
       h - 11,
     );
@@ -603,7 +617,8 @@ export function createMsfsGauges(
     const tapeTop = 20;
     const tapeH = 92;
     const tapeCy = tapeTop + tapeH * 0.5;
-    const altFt = state.altitudeFeet;
+    const altFt = Number.isFinite(state.altitudeFeet) ? state.altitudeFeet : 0;
+    const aglFt = Number.isFinite(state.aglFeet) ? state.aglFeet : 0;
     const { major, minor, pxPerFt } = getAltitudeTapeStep(isJet, altFt);
 
     ctx.fillStyle = '#cbd5e1';
@@ -657,7 +672,7 @@ export function createMsfsGauges(
     ctx.font = '600 9px ui-monospace, monospace';
     ctx.textAlign = 'left';
     const bestSuffix = bestScore !== null ? ` · B:${bestScore}` : '';
-    ctx.fillText(`${Math.round(state.aglFeet)} AGL${bestSuffix}`, altX + 2, h - 11);
+    ctx.fillText(`${Math.round(aglFt)} AGL${bestSuffix}`, altX + 2, h - 11);
 
     // 4. VS vertical speed gauge (x: 194..244)
     const vsX = 196;
