@@ -23,6 +23,7 @@
           <button type="button" id="hud-aircraft" class="hud-btn" title="Switch aircraft (J)">C172 PROP</button>
           <button type="button" id="hud-mission" class="hud-btn" title="Select mission (O)">MISSIONS</button>
           <button type="button" id="hud-logbook" class="hud-btn" title="Pilot Logbook &amp; Discoveries (F2)">LOGBOOK 0/27</button>
+          <button type="button" id="hud-map" class="hud-btn" title="World Chart &amp; Landmarks (G)">MAP</button>
         </div>
         <div class="hud-top-group hud-top-nav" role="group" aria-label="Navigation">
           <span id="hud-rwy" class="rwy-cue">VLY 36 · 360° ▲ 0.3 NM</span>
@@ -150,9 +151,10 @@
           <div class="minimap-actions">
             <button type="button" id="hud-minimap-orient" class="hud-btn compact" title="Toggle Heading-Up / North-Up">HDG</button>
             <button type="button" id="hud-minimap-zoom" class="hud-btn compact" title="Cycle map range">3 NM</button>
+            <button type="button" id="hud-minimap-expand" class="hud-btn compact" title="Open Full World Map (G)">FULL</button>
           </div>
         </div>
-        <canvas id="hud-minimap-canvas" aria-hidden="true"></canvas>
+        <canvas id="hud-minimap-canvas" title="Click to open Full World Map (G)" aria-label="Open Full World Map"></canvas>
       </div>
 
       <div id="hud-waypoint-pin" class="waypoint-pin" hidden>
@@ -282,8 +284,56 @@
         </div>
       </div>
 
+      <div id="hud-map-modal" class="mission-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="hud-map-modal-title" hidden>
+        <div class="mission-modal map-modal">
+          <div class="mission-modal-header">
+            <div>
+              <h2 id="hud-map-modal-title">WORLD AVIATION CHART</h2>
+              <div class="logbook-stats">STUDY ARCHIPELAGO · LANDMARKS · RUNWAYS · FLIGHT PLANNING</div>
+            </div>
+            <div class="mission-modal-actions map-layer-bar">
+              <button type="button" id="hud-map-layer-grid" class="hud-btn compact on" aria-pressed="true" title="Toggle NM range rings &amp; axis">GRID</button>
+              <button type="button" id="hud-map-layer-weather" class="hud-btn compact on" aria-pressed="true" title="Toggle Cyclone, Storm, Squall, Bermuda &amp; Fires">WEATHER</button>
+              <button type="button" id="hud-map-layer-traffic" class="hud-btn compact on" aria-pressed="true" title="Toggle CVN-71, TEXACO-1, Ships, Balloons &amp; Traffic">TRAFFIC</button>
+              <button type="button" id="hud-map-layer-trail" class="hud-btn compact on" aria-pressed="true" title="Toggle Flight Trail, Ghost &amp; Mission Gates">TRAIL</button>
+              <button type="button" id="hud-map-close" class="hud-btn">CLOSE</button>
+            </div>
+          </div>
+          <div class="map-layout">
+            <div class="map-stage">
+              <div class="map-toolbar">
+                <button type="button" id="hud-map-zoom-in" class="hud-btn compact" title="Zoom in (+)">+</button>
+                <button type="button" id="hud-map-zoom-out" class="hud-btn compact" title="Zoom out (-)">-</button>
+                <button type="button" id="hud-map-fit" class="hud-btn compact" title="Fit entire archipelago">FIT</button>
+                <button type="button" id="hud-map-center" class="hud-btn compact" title="Center on aircraft (C)">MY POS</button>
+              </div>
+              <canvas id="hud-map-canvas" aria-label="Interactive Archipelago Map"></canvas>
+              <div id="hud-map-cursor" class="map-cursor-readout">DRAG PAN · WHEEL ZOOM · CLICK INSPECT · DBL-CLICK PIN</div>
+            </div>
+            <div class="map-sidebar">
+              <div id="hud-map-cats" class="map-cat-tabs" role="group" aria-label="Landmark Categories"></div>
+              <div id="hud-map-list" class="map-directory" role="list"></div>
+              <div class="map-inspector">
+                <div class="mission-item-top">
+                  <span id="hud-map-inspector-title" class="mission-item-name">Valley Intl Airport (VLY)</span>
+                  <span id="hud-map-inspector-badge" class="mission-item-badge">AIRFIELD</span>
+                </div>
+                <div id="hud-map-inspector-meta" class="mission-item-meta">BRG 360° · 0.00 NM · 39 FT (12 m)</div>
+                <div id="hud-map-inspector-desc" class="mission-item-desc"></div>
+                <div id="hud-map-inspector-tip" class="map-inspector-tip"></div>
+                <div class="map-inspector-actions">
+                  <button type="button" id="hud-map-pin" class="hud-btn on">SELECT RUNWAY</button>
+                  <button type="button" id="hud-map-clear-pin" class="hud-btn muted" hidden>CLEAR PIN</button>
+                  <button type="button" id="hud-map-focus" class="hud-btn">FOCUS</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="quick-hint panel">
-        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>C</b> Cockpit · <b>O</b> Missions · <b>P</b> Pause · <b>K</b> Quality · <b>F1</b> Clean · <b>H</b> Keys
+        <b>X/Z</b> Throttle · <b>W/S A/D</b> Pitch/Roll · <b>G</b> Map · <b>C</b> Cockpit · <b>O</b> Missions · <b>P</b> Pause · <b>F1</b> Clean · <b>H</b> Keys
       </div>
 
       <div id="hud-help" class="hud-help" hidden>
@@ -338,7 +388,7 @@
             <span class="help-cat">SIM</span>
             <span class="help-item"><kbd>O</kbd> Missions</span>
             <span class="help-item"><kbd>F2</kbd> Logbook</span>
-            <span class="help-item"><kbd>G</kbd> Map</span>
+            <span class="help-item"><kbd>G</kbd> Map · <kbd>Shift+G</kbd> Radar</span>
             <span class="help-item"><kbd>F1</kbd> Clean View</span>
             <span class="help-item"><kbd>M</kbd> Sound</span>
             <span class="help-item"><kbd>K</kbd> Quality</span>

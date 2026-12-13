@@ -62,6 +62,7 @@ interface MinimapViewState {
   refuel?: RefuelState;
   storm?: StormCellState;
   missionObjective?: MissionObjectiveView | null;
+  customWaypoint?: { label: string; x: number; z: number } | null;
   worldLife?: WorldLifeState;
   ghost?: {
     active: boolean;
@@ -517,7 +518,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.fillRect(pt.x - 12, pt.y + 5, 24, 10);
           ctx.fillStyle = carrierHostile ? '#fca5a5' : isSelected ? '#4ade80' : '#cbd5e1';
           ctx.fillText(afLabel, pt.x, pt.y + 10);
-        } else if (isSelected) {
+        } else if (isSelected && (view.missionObjective || !view.customWaypoint)) {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
         }
       }
@@ -881,16 +882,20 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       }
 
       const mObj = view.missionObjective;
-      if (mObj) {
-        const pt = project(mObj.x, mObj.z);
+      const customWp = !mObj ? view.customWaypoint : null;
+      const activeCourse = mObj ?? customWp;
+      if (activeCourse) {
+        const pt = project(activeCourse.x, activeCourse.z);
+        const strokeCol = mObj ? 'rgba(232, 121, 249, 0.7)' : 'rgba(34, 211, 238, 0.72)';
+        const accentCol = mObj ? '#e879f9' : '#22d3ee';
         ctx.save();
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.7)';
+        ctx.strokeStyle = strokeCol;
         ctx.lineWidth = 1.4;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(pt.inRange ? pt.x : pt.clampedX, pt.inRange ? pt.y : pt.clampedY);
-        if (pt.inRange && mObj.nextGate) {
+        if (mObj && pt.inRange && mObj.nextGate) {
           const nextPt = project(mObj.nextGate.x, mObj.nextGate.z);
           ctx.lineTo(nextPt.x, nextPt.y);
         }
@@ -899,17 +904,26 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         ctx.restore();
 
         if (pt.inRange) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
-          ctx.strokeStyle = '#e879f9';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
-          ctx.fillStyle = '#f8fafc';
-          ctx.fill();
+          if (mObj) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+            ctx.strokeStyle = accentCol;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fill();
+          } else {
+            ctx.save();
+            ctx.translate(pt.x, pt.y);
+            ctx.rotate(Math.PI * 0.25);
+            ctx.fillStyle = accentCol;
+            ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+            ctx.restore();
+          }
         } else {
-          drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#e879f9', 5.8);
+          drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, accentCol, 5.8);
         }
       }
 

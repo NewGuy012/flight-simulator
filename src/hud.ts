@@ -7,8 +7,13 @@ import { SMOKE_PALETTE_LABELS, type SmokePalette } from './effects';
 import { FIRE_CUT_THROTTLE_MAX, getActiveFailureLabels, hasActiveFailure, type FailureState } from './failures';
 import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
-import type { GhostTrack } from './ghost';
-import { DISCOVERY_CATALOG, type DiscoveryCategory, type LogbookState } from './logbook';
+import type { GhostTrack, TrailRecorder } from './ghost';
+import { DISCOVERY_CATALOG, createLogbookState, type DiscoveryCategory, type LogbookState } from './logbook';
+import {
+  createWorldMap,
+  type MapLiveData,
+  type MapWaypoint,
+} from './mapChart';
 import { clamp, computeBearingDeg, createRng, formatHeadingDeg, NM_TO_METERS, RAD2DEG, wrapDeltaDeg } from './math';
 import {
   createMinimap,
@@ -104,6 +109,9 @@ interface HudViewState {
   waypointCue?: WaypointHudCue | null;
   mission?: MissionRuntime | null;
   missionObjective?: MissionObjectiveView | null;
+  customWaypoint?: MapWaypoint | null;
+  trail?: TrailRecorder | null;
+  logbook?: LogbookState;
   minimapVisible?: boolean;
   minimapRangeNm?: number;
   minimapOrient?: MinimapOrient;
@@ -134,6 +142,11 @@ interface HudController {
   isMissionModalOpen(): boolean;
   setLogbookModalOpen(open: boolean, logbook: LogbookState): void;
   isLogbookModalOpen(): boolean;
+  setMapModalOpen(open: boolean, state?: FlightState, live?: MapLiveData): void;
+  isMapModalOpen(): boolean;
+  panMap(dxPx: number, dyPx: number): void;
+  zoomMap(factor: number): void;
+  centerMapOnAircraft(state: FlightState): void;
   reset(): void;
 }
 
@@ -211,10 +224,21 @@ function updateAmmoPill(
   el.classList.toggle('empty', empty);
 }
 
-export function createHud(onSelectMission: (missionId: string) => void): HudController {
+export interface HudCallbacks {
+  onSelectMission: (missionId: string) => void;
+  onSelectAirfield: (airfieldId: string) => void;
+  onPinWaypoint: (wp: MapWaypoint) => void;
+  onClearWaypoint: () => void;
+}
+
+export function createHud(callbacks: HudCallbacks): HudController {
+  const { onSelectMission } = callbacks;
   const hudEl = getEl('hud');
   const aircraftEl = getEl('hud-aircraft');
   const missionBtnEl = getEl('hud-mission');
+  const mapBtnEl = getEl('hud-map');
+  const mapModalEl = getEl('hud-map-modal');
+  const mapCloseBtnEl = getEl('hud-map-close');
   const rwyEl = getEl('hud-rwy');
   const brkEl = getEl('hud-brk');
   const windEl = getEl('hud-wind');
@@ -313,6 +337,36 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
 
   const minimap = createMinimap(minimapCanvasEl);
   const gauges = createMsfsGauges(compassCanvasEl, gaugesLeftCanvasEl, gaugesRightCanvasEl);
+  const worldMap = createWorldMap(
+    {
+      canvas: getEl<HTMLCanvasElement>('hud-map-canvas'),
+      cursorEl: getEl('hud-map-cursor'),
+      catsEl: getEl('hud-map-cats'),
+      listEl: getEl('hud-map-list'),
+      inspectorTitleEl: getEl('hud-map-inspector-title'),
+      inspectorBadgeEl: getEl('hud-map-inspector-badge'),
+      inspectorMetaEl: getEl('hud-map-inspector-meta'),
+      inspectorDescEl: getEl('hud-map-inspector-desc'),
+      inspectorTipEl: getEl('hud-map-inspector-tip'),
+      pinBtnEl: getEl<HTMLButtonElement>('hud-map-pin'),
+      clearPinBtnEl: getEl<HTMLButtonElement>('hud-map-clear-pin'),
+      focusBtnEl: getEl<HTMLButtonElement>('hud-map-focus'),
+      zoomInBtnEl: getEl<HTMLButtonElement>('hud-map-zoom-in'),
+      zoomOutBtnEl: getEl<HTMLButtonElement>('hud-map-zoom-out'),
+      fitBtnEl: getEl<HTMLButtonElement>('hud-map-fit'),
+      centerBtnEl: getEl<HTMLButtonElement>('hud-map-center'),
+      layerGridBtnEl: getEl<HTMLButtonElement>('hud-map-layer-grid'),
+      layerWeatherBtnEl: getEl<HTMLButtonElement>('hud-map-layer-weather'),
+      layerTrafficBtnEl: getEl<HTMLButtonElement>('hud-map-layer-traffic'),
+      layerTrailBtnEl: getEl<HTMLButtonElement>('hud-map-layer-trail'),
+    },
+    {
+      onSelectAirfield: callbacks.onSelectAirfield,
+      onPinWaypoint: callbacks.onPinWaypoint,
+      onClearWaypoint: callbacks.onClearWaypoint,
+    },
+  );
+  const fallbackLogbook = createLogbookState();
   let wasOnGround = true;
   let touchdownBannerUntil = 0;
   let stuntBannerUntil = 0;
@@ -403,6 +457,28 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     populate(logbookSecEl, 'secrets');
   }
 
+  function setModalOpen(modalEl: HTMLElement, closeBtnEl: HTMLElement, open: boolean): void {
+    const allModals = [missionModalEl, logbookModalEl, mapModalEl];
+    if (open) {
+      const anyOpen = allModals.some((el) => !el.hidden);
+      if (!anyOpen) {
+        prevModalFocus =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+      }
+      for (const el of allModals) {
+        if (el !== modalEl) el.hidden = true;
+      }
+      modalEl.hidden = false;
+      closeBtnEl.focus?.();
+      return;
+    }
+    modalEl.hidden = true;
+    prevModalFocus?.focus?.();
+    prevModalFocus = null;
+  }
+
   return {
     update(state: FlightState, view: HudViewState): void {
       const {
@@ -439,6 +515,9 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         waypointCue,
         mission,
         missionObjective,
+        customWaypoint = null,
+        trail = null,
+        logbook,
         cleanView = false,
         logbookCount = 0,
         squawkCode = '1200',
@@ -458,13 +537,18 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       aircraftEl.textContent = acDef.hudLabel;
       aircraftEl.classList.toggle('jet', isJet);
 
-      const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
-      const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
-      const rel = wrapDeltaDeg(state.headingDeg, rwyBrg);
-      const arrow = Math.abs(rel) < 12 ? '▲' : rel > 0 ? '▶' : '◀';
       const ils = computeIlsGuidance(state, targetAirfield);
       const afLabel = getAirfieldAirportId(targetAirfield);
-      rwyEl.textContent = `${afLabel} ${ils.runwayNumber} · ${formatHeadingDeg(rwyBrg)}° ${arrow} ${rwyDistNm.toFixed(1)} NM`;
+      const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
+      const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
+      const pin = !missionObjective ? customWaypoint : null;
+      const navDistNm = pin ? Math.hypot(pin.x - state.position.x, pin.z - state.position.z) / NM_TO_METERS : rwyDistNm;
+      const navBrg = pin ? computeBearingDeg(state.position.x, state.position.z, pin.x, pin.z) : rwyBrg;
+      const navRel = wrapDeltaDeg(state.headingDeg, navBrg);
+      const navArrow = Math.abs(navRel) < 12 ? '▲' : navRel > 0 ? '▶' : '◀';
+      const navTag = pin ? `PIN ${pin.label}` : `${afLabel} ${ils.runwayNumber}`;
+      rwyEl.textContent = `${navTag} · ${formatHeadingDeg(navBrg)}° ${navArrow} ${navDistNm.toFixed(1)} NM`;
+      mapBtnEl.classList.toggle('on', Boolean(customWaypoint));
 
       brkEl.textContent = isJet && !state.onGround ? 'AIRBRK' : 'BRK';
       brkEl.classList.toggle('active', brake);
@@ -766,12 +850,31 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
           refuel,
           storm,
           missionObjective,
+          customWaypoint,
           worldLife,
           ghost: ghostEnabled ? ghostMinimap : null,
         });
       }
 
-      const isPaused = replayInfo ? replayInfo.paused : paused && Boolean(missionModalEl.hidden);
+      if (!mapModalEl.hidden) {
+        worldMap.update(state, {
+          targetAirfield,
+          customWaypoint,
+          logbook: logbook ?? fallbackLogbook,
+          carrier,
+          refuel,
+          storm,
+          ambient,
+          worldLife,
+          firefighting,
+          trail,
+          ghostTrack: ghostMinimap?.track ?? null,
+          missionObjective,
+        });
+      }
+
+      const anyModalOpen = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
+      const isPaused = replayInfo ? replayInfo.paused : paused && !anyModalOpen;
       const showRainOverlay = Boolean(
         cameraMode === 'cockpit' && !pilotOut && storm?.inRain,
       );
@@ -943,7 +1046,7 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
         bannerClass = 'hud-banner touchdown';
         const scorePart = mission.completionScore !== null ? ` · Landing ${mission.completionScore}/100` : '';
         bannerText = `MISSION COMPLETE · ${mission.mission.title} · ${formatDuration(mission.completionTimeSec ?? mission.elapsedSec)}${scorePart}`;
-      } else if (paused && missionModalEl.hidden) {
+      } else if (paused && !anyModalOpen) {
         bannerClass = 'hud-banner pause';
         bannerText = 'PAUSED — Press P or Esc to Resume';
       } else if (state.catapultArmed) {
@@ -991,21 +1094,8 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
       activeMissionId: string | null,
       records: Readonly<Record<string, number>>,
     ): void {
-      if (open) {
-        logbookModalEl.hidden = true;
-        prevModalFocus =
-          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        buildMissionCards(activeMissionId, records);
-      }
-      missionModalEl.hidden = !open;
-      if (open) {
-        missionCloseBtnEl.focus?.();
-      } else {
-        prevModalFocus?.focus?.();
-        prevModalFocus = null;
-      }
+      if (open) buildMissionCards(activeMissionId, records);
+      setModalOpen(missionModalEl, missionCloseBtnEl, open);
     },
 
     isMissionModalOpen(): boolean {
@@ -1013,25 +1103,33 @@ export function createHud(onSelectMission: (missionId: string) => void): HudCont
     },
 
     setLogbookModalOpen(open: boolean, logbook: LogbookState): void {
-      if (open) {
-        missionModalEl.hidden = true;
-        prevModalFocus =
-          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        buildLogbookCards(logbook);
-      }
-      logbookModalEl.hidden = !open;
-      if (open) {
-        logbookCloseBtnEl.focus?.();
-      } else {
-        prevModalFocus?.focus?.();
-        prevModalFocus = null;
-      }
+      if (open) buildLogbookCards(logbook);
+      setModalOpen(logbookModalEl, logbookCloseBtnEl, open);
     },
 
     isLogbookModalOpen(): boolean {
       return !logbookModalEl.hidden;
+    },
+
+    setMapModalOpen(open: boolean, state?: FlightState, live?: MapLiveData): void {
+      setModalOpen(mapModalEl, mapCloseBtnEl, open);
+      worldMap.setOpen(open, state, live);
+    },
+
+    isMapModalOpen(): boolean {
+      return !mapModalEl.hidden;
+    },
+
+    panMap(dxPx: number, dyPx: number): void {
+      worldMap.panByScreenDelta(dxPx, dyPx);
+    },
+
+    zoomMap(factor: number): void {
+      worldMap.zoomByFactor(factor);
+    },
+
+    centerMapOnAircraft(state: FlightState): void {
+      worldMap.centerOnAircraft(state);
     },
 
     reset(): void {

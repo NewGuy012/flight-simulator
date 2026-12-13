@@ -66,6 +66,7 @@ import {
 import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
 import { computeLiveSolarPhase, createLandmarkState, resetLandmarkState, stepLandmarksAndThreads } from './landmarks';
 import { loadLogbook, recordDiscovery, saveLogbook } from './logbook';
+import type { MapLiveData, MapWaypoint } from './mapChart';
 import { clamp, computeBearingDeg, NM_TO_METERS } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
@@ -257,6 +258,7 @@ function main(): void {
   let paused = false;
   let pausedBeforeModal = false;
   let activeMission: MissionRuntime | null = null;
+  let customWaypoint: MapWaypoint | null = null;
   const missionRecords = loadMissionRecords();
   const missionGhosts = loadMissionGhosts();
   const logbook = loadLogbook();
@@ -315,32 +317,56 @@ function main(): void {
     screen: waypointScreen,
   };
 
-  function setMissionModal(open: boolean): void {
-    if (open === hud.isMissionModalOpen()) return;
-    if (open && replay.active) exitReplay(false);
-    if (open) {
-      if (hud.isLogbookModalOpen()) hud.setLogbookModalOpen(false, logbook);
-      else pausedBeforeModal = paused;
-      paused = true;
-      hud.setMissionModalOpen(true, activeMission?.mission.id ?? null, missionRecords);
-    } else {
-      hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
-      paused = pausedBeforeModal;
-    }
+  type ModalKind = 'mission' | 'logbook' | 'map';
+
+  function getCurrentTargetAirfield() {
+    return airfieldIdx >= AIRFIELDS.length ? syncCarrierAirfieldDef(carrier, carrierAirfield) : AIRFIELDS[airfieldIdx];
   }
 
-  function setLogbookModal(open: boolean): void {
-    if (open === hud.isLogbookModalOpen()) return;
-    if (open && replay.active) exitReplay(false);
-    if (open) {
-      if (hud.isMissionModalOpen()) hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
-      else pausedBeforeModal = paused;
-      paused = true;
-      hud.setLogbookModalOpen(true, logbook);
-    } else {
-      hud.setLogbookModalOpen(false, logbook);
+  function buildMapLiveData(): MapLiveData {
+    return {
+      targetAirfield: getCurrentTargetAirfield(),
+      customWaypoint,
+      logbook,
+      carrier,
+      refuel,
+      storm,
+      ambient,
+      worldLife,
+      firefighting,
+      trail,
+      ghostTrack: activeMission ? (missionGhosts[activeMission.mission.id] ?? null) : null,
+      missionObjective: activeMission
+        ? getMissionObjectiveView(activeMission, state, weapons, ambient, carrier, firefighting)
+        : null,
+    };
+  }
+
+  function getOpenModal(): ModalKind | null {
+    if (hud.isMissionModalOpen()) return 'mission';
+    if (hud.isLogbookModalOpen()) return 'logbook';
+    if (hud.isMapModalOpen()) return 'map';
+    return null;
+  }
+
+  function setActiveModal(next: ModalKind | null): void {
+    const cur = getOpenModal();
+    if (next === cur) return;
+    if (next !== null && replay.active) exitReplay(false);
+
+    if (next === null) {
+      if (cur === 'mission') hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
+      else if (cur === 'logbook') hud.setLogbookModalOpen(false, logbook);
+      else if (cur === 'map') hud.setMapModalOpen(false);
       paused = pausedBeforeModal;
+      return;
     }
+
+    if (cur === null) pausedBeforeModal = paused;
+    paused = true;
+    if (next === 'mission') hud.setMissionModalOpen(true, activeMission?.mission.id ?? null, missionRecords);
+    else if (next === 'logbook') hud.setLogbookModalOpen(true, logbook);
+    else hud.setMapModalOpen(true, state, buildMapLiveData());
   }
 
   function applySquawk(code: string): void {
@@ -371,9 +397,26 @@ function main(): void {
     }
   }
 
-  const hud = createHud((missionId) => {
-    audio.unlock();
-    startMission(missionId);
+  const hud = createHud({
+    onSelectMission(missionId) {
+      audio.unlock();
+      startMission(missionId);
+    },
+    onSelectAirfield(airfieldId) {
+      customWaypoint = null;
+      if (airfieldId === CARRIER_ID) {
+        airfieldIdx = AIRFIELDS.length;
+      } else {
+        const found = AIRFIELDS.findIndex((a) => a.id === airfieldId);
+        if (found >= 0) airfieldIdx = found;
+      }
+    },
+    onPinWaypoint(wp) {
+      customWaypoint = wp;
+    },
+    onClearWaypoint() {
+      customWaypoint = null;
+    },
   });
 
   function resetSimulationSubsystems(throttle = 0, flaps = 0, nozzleTargetDeg = 0): void {
@@ -471,7 +514,8 @@ function main(): void {
       });
     }
     activeMission = createMissionRuntime(m);
-    hud.setMissionModalOpen(false, m.id, missionRecords);
+    customWaypoint = null;
+    setActiveModal(null);
   }
 
   function exitToFreeFlight(): void {
@@ -480,7 +524,7 @@ function main(): void {
     resetFailures(failures);
     paused = false;
     pausedBeforeModal = false;
-    hud.setMissionModalOpen(false, null, missionRecords);
+    setActiveModal(null);
     resetFlight();
   }
 
@@ -564,7 +608,7 @@ function main(): void {
       toggleReplayPause(replay);
       return;
     }
-    if (hud.isMissionModalOpen() || hud.isLogbookModalOpen()) return;
+    if (getOpenModal() !== null) return;
     paused = !paused;
   }
 
@@ -641,16 +685,18 @@ function main(): void {
 
   for (const [id, onClick] of [
     ['hud-aircraft', () => { audio.unlock(); cycleAircraft(); }],
-    ['hud-mission', () => setMissionModal(!hud.isMissionModalOpen())],
-    ['hud-logbook', () => setLogbookModal(!hud.isLogbookModalOpen())],
-    ['hud-logbook-close', () => setLogbookModal(false)],
+    ['hud-mission', () => setActiveModal(hud.isMissionModalOpen() ? null : 'mission')],
+    ['hud-logbook', () => setActiveModal(hud.isLogbookModalOpen() ? null : 'logbook')],
+    ['hud-logbook-close', () => setActiveModal(null)],
+    ['hud-map', () => setActiveModal(hud.isMapModalOpen() ? null : 'map')],
+    ['hud-map-close', () => setActiveModal(null)],
     ['hud-squawk', () => {
       audio.unlock();
       squawkPanelOpen = !squawkPanelOpen;
       if (squawkPanelOpen) squawkEntry = '';
     }],
     ['hud-squawk-close', () => { squawkPanelOpen = false; }],
-    ['hud-mission-close', () => setMissionModal(false)],
+    ['hud-mission-close', () => setActiveModal(null)],
     ['hud-mission-free', exitToFreeFlight],
     ['hud-mission-retry', resetFlight],
     ['hud-mission-exit', exitToFreeFlight],
@@ -733,9 +779,19 @@ function main(): void {
     }],
     ['hud-minimap-orient', () => { minimapOrient = minimapOrient === 'heading' ? 'north' : 'heading'; }],
     ['hud-minimap-zoom', () => { minimapRangeIdx = (minimapRangeIdx + 1) % MINIMAP_RANGES_NM.length; }],
+    ['hud-minimap-expand', () => setActiveModal('map')],
   ] as readonly [string, (e: MouseEvent) => void][]) {
     bindHudButton(id, onClick);
   }
+
+  document.getElementById('hud-minimap-canvas')?.addEventListener(
+    'click',
+    () => {
+      audio.unlock();
+      setActiveModal('map');
+    },
+    { signal: ac.signal },
+  );
 
   document.getElementById('hud-squawk-keys')?.addEventListener(
     'click',
@@ -814,11 +870,25 @@ function main(): void {
         }
       }
 
-      if (hud.isMissionModalOpen()) {
-        if (e.code === 'Escape' || e.code === 'KeyO') {
-          setMissionModal(false);
-          if (e.ctrlKey) e.preventDefault();
+      const openModal = getOpenModal();
+      if (openModal !== null) {
+        if (e.code === 'Escape') {
+          setActiveModal(null);
+        } else if (openModal === 'mission' && e.code === 'KeyO') {
+          setActiveModal(null);
+        } else if (openModal === 'logbook' && e.code === 'F2') {
+          setActiveModal(null);
+        } else if (openModal === 'map') {
+          if (e.code === 'KeyG' && !e.shiftKey) setActiveModal(null);
+          else if (e.code === 'Equal' || e.code === 'NumpadAdd') hud.zoomMap(0.75);
+          else if (e.code === 'Minus' || e.code === 'NumpadSubtract') hud.zoomMap(1.33);
+          else if (e.code === 'ArrowLeft') hud.panMap(-80, 0);
+          else if (e.code === 'ArrowRight') hud.panMap(80, 0);
+          else if (e.code === 'ArrowUp') hud.panMap(0, -80);
+          else if (e.code === 'ArrowDown') hud.panMap(0, 80);
+          else if (e.code === 'KeyC') hud.centerMapOnAircraft(state);
         }
+        if (e.ctrlKey) e.preventDefault();
         return;
       }
 
@@ -943,6 +1013,7 @@ function main(): void {
           }
           break;
         case 'KeyN': {
+          customWaypoint = null;
           const cycle = [0, 2, 1, AIRFIELDS.length] as const;
           const pos = cycle.indexOf(airfieldIdx);
           airfieldIdx = cycle[(pos + 1) % cycle.length];
@@ -952,13 +1023,17 @@ function main(): void {
           quality = quality === 'simple' ? 'advanced' : 'simple';
           break;
         case 'KeyG':
-          minimapVisible = !minimapVisible;
+          if (e.shiftKey) {
+            minimapVisible = !minimapVisible;
+          } else {
+            setActiveModal('map');
+          }
           break;
         case 'F1':
           cleanView = !cleanView;
           break;
         case 'F2':
-          setLogbookModal(!hud.isLogbookModalOpen());
+          setActiveModal('logbook');
           break;
         case 'KeyM':
           audio.toggleMute();
@@ -972,7 +1047,7 @@ function main(): void {
         case 'KeyI':
           if (replay.active) {
             exitReplay(true);
-          } else if (!hud.isMissionModalOpen() && !hud.isLogbookModalOpen() && startReplay(replay)) {
+          } else if (getOpenModal() === null && startReplay(replay)) {
             preReplayCamIdx = cameraIdx;
             cameraIdx = 2; // Start replay in cinematic Flyby/Tower view
             snapNextCamera = true;
@@ -982,15 +1057,13 @@ function main(): void {
           emergPanelOpen = !emergPanelOpen;
           break;
         case 'KeyO':
-          setMissionModal(true);
+          setActiveModal('mission');
           break;
         case 'Escape':
           if (replay.active) {
             exitReplay(true);
-          } else if (hud.isLogbookModalOpen()) {
-            setLogbookModal(false);
-          } else if (hud.isMissionModalOpen()) {
-            setMissionModal(false);
+          } else if (getOpenModal() !== null) {
+            setActiveModal(null);
           } else if (squawkPanelOpen) {
             squawkPanelOpen = false;
           } else if (emergPanelOpen) {
@@ -1079,8 +1152,7 @@ function main(): void {
     const cameraMode = CAMERA_MODES[cameraIdx];
     const timeOfDay = TIME_MODES[timeIdx];
     const weatherPreset = WEATHER_PRESETS[windIdx];
-    const targetAirfield =
-      airfieldIdx >= AIRFIELDS.length ? syncCarrierAirfieldDef(carrier, carrierAirfield) : AIRFIELDS[airfieldIdx];
+    const targetAirfield = getCurrentTargetAirfield();
 
     const activeStep =
       activeMission && !activeMission.completed
@@ -1688,6 +1760,11 @@ function main(): void {
       wpLabel = missionObjective.label;
       wpBrg = missionObjective.bearingDeg;
       wpDistNm = missionObjective.distNm;
+    } else if (customWaypoint) {
+      waypointWorldPos.set(customWaypoint.x, customWaypoint.y, customWaypoint.z);
+      wpLabel = customWaypoint.label;
+      wpBrg = computeBearingDeg(state.position.x, state.position.z, waypointWorldPos.x, waypointWorldPos.z);
+      wpDistNm = Math.hypot(waypointWorldPos.x - state.position.x, waypointWorldPos.z - state.position.z) / NM_TO_METERS;
     } else {
       waypointWorldPos.set(targetAirfield.cx, targetAirfield.elevation + 26, targetAirfield.cz);
       wpBrg = computeBearingDeg(state.position.x, state.position.z, waypointWorldPos.x, waypointWorldPos.z);
@@ -1933,6 +2010,9 @@ function main(): void {
       waypointCue,
       mission: activeMission,
       missionObjective,
+      customWaypoint,
+      trail: replay.active ? null : trail,
+      logbook,
       minimapVisible,
       minimapRangeNm: MINIMAP_RANGES_NM[minimapRangeIdx],
       minimapOrient,
