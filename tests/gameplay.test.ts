@@ -233,7 +233,7 @@ describe('missions', () => {
 
     // Any ambient traffic accepts tight formation alignment (not limited to VIPER-2)
     resetAmbient(ambient);
-    const liner = ambient.traffic[2];
+    const liner = ambient.traffic.find((t) => t.callsign === 'A320')!;
     const formJet = createInitialState(VLY, 'jet');
     formJet.onGround = false;
     formJet.headingDeg = ((liner.headingRad * RAD2DEG) % 360 + 360) % 360;
@@ -245,13 +245,13 @@ describe('missions', () => {
     const escort = getMissionById('jet-viper-escort')!;
     const { state: eState } = spawnMissionFlightState(escort);
     const rtEscort = createMissionRuntime(escort);
-    const airlinerLead = ambient.traffic[2];
+    const airlinerLead = ambient.traffic.find((t) => t.callsign === 'A320')!;
     eState.position.copy(airlinerLead.position).add(new Vector3(70, 0, 0));
     eState.headingDeg = airlinerLead.headingRad * RAD2DEG;
     stepMission(rtEscort, eState, eState.position.x, eState.position.y, eState.position.z, 8.2, [], ambient, carrier);
     expect(rtEscort.stepIndex).toBe(0);
 
-    const viper2 = ambient.traffic[4];
+    const viper2 = ambient.traffic.find((t) => t.callsign === 'VIPER-2')!;
     eState.position.copy(viper2.position).add(new Vector3(90, 3, 0));
     eState.headingDeg = viper2.headingRad * RAD2DEG;
     stepMission(rtEscort, eState, eState.position.x, eState.position.y, eState.position.z, 8.2, [], ambient, carrier);
@@ -365,12 +365,20 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(blastFlock.scatterTimer).toBeGreaterThan(2.0);
 
     resetAmbient(ambient);
-    const lead = ambient.traffic[4];
+    const lead = ambient.traffic.find((t) => t.callsign === 'VIPER-2')!;
     jet.headingDeg = ((lead.headingRad * RAD2DEG) % 360 + 360) % 360;
     jet.position.set(lead.position.x - Math.cos(lead.headingRad) * 120, lead.position.y - 10, lead.position.z - Math.sin(lead.headingRad) * 120);
     stepAmbient(ambient, jet, 0.02);
     expect(ambient.nearestTraffic?.isFormation).toBe(true);
     expect(ambient.nearestTraffic?.clockPos).toBe(3);
+
+    // Traffic beyond +/-1,200 ft vertical separation is ignored by TCAS nearestTraffic
+    jet.position.set(lead.position.x, lead.position.y - 500, lead.position.z);
+    stepAmbient(ambient, jet, 0.02);
+    expect(ambient.nearestTraffic?.aircraft.callsign).not.toBe('VIPER-2');
+    jet.position.set(lead.position.x, 3000, lead.position.z);
+    stepAmbient(ambient, jet, 0.02);
+    expect(ambient.nearestTraffic).toBeNull();
 
     resetAmbient(ambient);
     expect(ambient.nearestTraffic).toBeNull();
@@ -408,7 +416,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     stepStunts(tracker, jet, ambient, 0.1, events);
     jet.mach = 1.04;
     stepStunts(tracker, jet, ambient, 0.1, events);
-    ambient.nearestTraffic = { aircraft: ambient.traffic[4], distanceM: 90, relAltFt: 20, clockPos: 3, isFormation: true };
+    ambient.nearestTraffic = { aircraft: ambient.traffic.find((t) => t.callsign === 'VIPER-2')!, distanceM: 90, relAltFt: 20, clockPos: 3, isFormation: true };
     for (let i = 0; i < 105; i++) stepStunts(tracker, jet, ambient, 0.1, events);
 
     const kinds = new Set(events.map((e) => e.kind));
@@ -592,7 +600,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       stepAmbient(ambient, departed, 0.1, events);
     }
     expect(['takeoff-roll', 'climbout', 'pattern']).toContain(skyhawk74.airportPhase);
-    for (let i = 0; i < 1300 && coastal208.airportPhase !== 'climbout'; i++) {
+    for (let i = 0; i < 1600 && coastal208.airportPhase !== 'climbout'; i++) {
       stepAmbient(ambient, departed, 0.1, events);
     }
     expect(coastal208.airportPhase).toBe('climbout');

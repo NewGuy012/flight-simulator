@@ -569,7 +569,7 @@ describe('F-16 weapons & missile system', () => {
 
   test('ambient traffic can be shot down manually by jet turret or unlocked missile, locks out weapons, and stays safe from auto-fire', () => {
     const ambient = createAmbientState();
-    const targetTraffic = ambient.traffic[0]; // N172V ga-prop
+    const targetTraffic = ambient.traffic.find((t) => t.callsign === 'N172V')!;
     const weapons = createWeaponState('jet');
     disableTargets(weapons);
 
@@ -610,7 +610,7 @@ describe('F-16 weapons & missile system', () => {
     resetAmbient(ambient);
     resetWeapons(weapons, 'jet');
     disableTargets(weapons);
-    const airliner = ambient.traffic[3]; // A320
+    const airliner = ambient.traffic.find((t) => t.callsign === 'A320')!;
     const jet = airborneJet(airliner.position.x, airliner.position.y, airliner.position.z + 750, -240);
     const dirA = new Vector3().copy(airliner.position).sub(jet.position).normalize();
     jet.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirA);

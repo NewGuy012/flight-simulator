@@ -48,6 +48,7 @@ type GroundVehicleKind = 'fuel-truck' | 'ops-van' | 'baggage-tug';
 const BIRD_SCATTER_RADIUS_M = 175;
 const BIRD_EXPLOSION_SCATTER_RADIUS_M = 450;
 export const TRAFFIC_ADVISORY_RANGE_M = NM_TO_METERS;
+export const TRAFFIC_ADVISORY_ALT_FT = 1200;
 const TRAFFIC_FORMATION_DIST_M = 260;
 const TRAFFIC_FORMATION_ALT_FT = 350;
 const TRAFFIC_FORMATION_HDG_DEG = 35;
@@ -240,12 +241,12 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     callsign: 'N172V',
     kind: 'ga-prop',
     trackType: 'ellipse',
-    centerX: -320,
-    centerZ: -200,
-    baseAlt: 420,
-    altAmp: 26,
-    radiusX: 1450,
-    radiusZ: 1650,
+    centerX: 1650,
+    centerZ: -1150,
+    baseAlt: 460,
+    altAmp: 25,
+    radiusX: 1500,
+    radiusZ: 1350,
     angularSpeed: 0.032,
     phase: 0.6,
     liveryHex: 0xf8fafc,
@@ -253,51 +254,17 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     hasContrail: false,
   },
   {
-    id: 'tfc-skyhawk-rdg',
-    callsign: 'N418R',
-    kind: 'ga-prop',
-    trackType: 'ellipse',
-    centerX: 2350,
-    centerZ: -1850,
-    baseAlt: 340,
-    altAmp: 22,
-    radiusX: 980,
-    radiusZ: 850,
-    angularSpeed: -0.052,
-    phase: 2.2,
-    liveryHex: 0xfef3c7,
-    accentHex: 0xd97706,
-    hasContrail: false,
-  },
-  {
-    id: 'tfc-commuter',
-    callsign: 'C208X',
-    kind: 'twin-prop',
-    trackType: 'figure8',
-    centerX: 1180,
-    centerZ: -950,
-    baseAlt: 560,
-    altAmp: 35,
-    radiusX: 1480,
-    radiusZ: 960,
-    angularSpeed: 0.046,
-    phase: 1.0,
-    liveryHex: 0xe2e8f0,
-    accentHex: 0x0d9488,
-    hasContrail: false,
-  },
-  {
     id: 'tfc-airliner',
     callsign: 'A320',
     kind: 'airliner',
     trackType: 'ellipse',
-    centerX: 600,
-    centerZ: -650,
-    baseAlt: 1150,
-    altAmp: 30,
-    radiusX: 2900,
-    radiusZ: 2350,
-    angularSpeed: 0.066,
+    centerX: 400,
+    centerZ: -700,
+    baseAlt: 1850,
+    altAmp: 40,
+    radiusX: 4200,
+    radiusZ: 3400,
+    angularSpeed: 0.044,
     phase: 3.8,
     liveryHex: 0xf8fafc,
     accentHex: 0x2563eb,
@@ -308,13 +275,13 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     callsign: 'VIPER-2',
     kind: 'patrol-jet',
     trackType: 'ellipse',
-    centerX: 350,
-    centerZ: -1650,
-    baseAlt: 780,
-    altAmp: 65,
-    radiusX: 1800,
-    radiusZ: 1250,
-    angularSpeed: -0.105,
+    centerX: 450,
+    centerZ: -1850,
+    baseAlt: 860,
+    altAmp: 60,
+    radiusX: 2050,
+    radiusZ: 1350,
+    angularSpeed: -0.095,
     phase: 4.9,
     liveryHex: 0x64748b,
     accentHex: 0xf59e0b,
@@ -359,17 +326,17 @@ interface AirportTrafficSpec {
 }
 
 const PATTERN_36_WAYPOINTS: readonly (readonly [number, number])[] = [
-  [-750, -1050],
-  [-750, 300],
-  [-750, 1650],
-  [-120, 1650],
+  [-1150, -1450],
+  [-1150, 450],
+  [-1150, 2150],
+  [-180, 2150],
 ];
 
 const PATTERN_06_WAYPOINTS: readonly (readonly [number, number])[] = [
-  heavyRunwayLocalToWorld(1550, -1050),
-  heavyRunwayLocalToWorld(-600, -1050),
-  heavyRunwayLocalToWorld(-2750, -1050),
-  heavyRunwayLocalToWorld(-2750, -120),
+  heavyRunwayLocalToWorld(1950, -1450),
+  heavyRunwayLocalToWorld(-700, -1450),
+  heavyRunwayLocalToWorld(-3300, -1450),
+  heavyRunwayLocalToWorld(-3300, -160),
 ];
 
 const pacificStart = heavyRunwayLocalToWorld(-2910, 0);
@@ -413,7 +380,7 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     ],
     parkedPos: heavyRunwayLocalToWorld(195, 175),
     parkedHeadingDeg: 150,
-    parkedDurationSec: 22,
+    parkedDurationSec: 95,
     initialPhase: 'approach',
     initialPos: [
       pacificStart[0],
@@ -462,7 +429,7 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     ],
     parkedPos: heavyRunwayLocalToWorld(260, 175),
     parkedHeadingDeg: 150,
-    parkedDurationSec: 20,
+    parkedDurationSec: 120,
     initialPhase: 'taxi-out',
     initialPos: [coastalStart[0], AIRPORT_ELEV + 2.7, coastalStart[1]],
     initialHeadingDeg: 240,
@@ -506,7 +473,7 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     ],
     parkedPos: [95, 445],
     parkedHeadingDeg: 90,
-    parkedDurationSec: 18,
+    parkedDurationSec: 80,
     initialPhase: 'taxi-out',
     initialPos: [36, AIRPORT_ELEV + 1.35, 540],
     initialHeadingDeg: 270,
@@ -550,7 +517,7 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     ],
     parkedPos: [95, 390],
     parkedHeadingDeg: 90,
-    parkedDurationSec: 20,
+    parkedDurationSec: 105,
     initialPhase: 'pattern',
     initialPos: [-520, 210, 1650],
     initialHeadingDeg: 90,
@@ -639,26 +606,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     orbitRadius: 210,
     orbitSpeed: -0.078,
     phase: 2.0,
-    count: 8,
-  },
-  {
-    kind: 'gull',
-    baseX: 1320,
-    baseZ: -1250,
-    clearanceM: 38,
-    orbitRadius: 220,
-    orbitSpeed: 0.082,
-    phase: 3.5,
-    count: 8,
-  },
-  {
-    kind: 'gull',
-    baseX: 1720,
-    baseZ: -1820,
-    clearanceM: 52,
-    orbitRadius: 170,
-    orbitSpeed: -0.09,
-    phase: 5.1,
     count: 8,
   },
   {
@@ -1896,6 +1843,13 @@ export function stepAmbient(
 
   let bestTraffic: TrafficAircraftBase | null = null;
   let bestDistSq = Infinity;
+  const isCloserTraffic = (t: TrafficAircraftBase): boolean => {
+    if (Math.abs((t.position.y - state.position.y) * M_TO_FEET) > TRAFFIC_ADVISORY_ALT_FT) return false;
+    const dSq = t.position.distanceToSquared(state.position);
+    if (dSq >= bestDistSq) return false;
+    bestDistSq = dSq;
+    return true;
+  };
 
   for (const t of ambient.traffic) {
     if (!t.alive) continue;
@@ -1987,11 +1941,7 @@ export function stepAmbient(
       }
     }
 
-    const dSq = t.position.distanceToSquared(state.position);
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestTraffic = t;
-    }
+    if (isCloserTraffic(t)) bestTraffic = t;
   }
 
   for (const apt of ambient.airportTraffic) {
@@ -2006,11 +1956,7 @@ export function stepAmbient(
     if (isAirportGroundPhase(apt.airportPhase) && apt.airportPhase !== 'takeoff-roll' && apt.airportPhase !== 'rollout') {
       continue;
     }
-    const dSq = apt.position.distanceToSquared(state.position);
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestTraffic = apt;
-    }
+    if (isCloserTraffic(apt)) bestTraffic = apt;
   }
 
   if (bestTraffic) {

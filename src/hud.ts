@@ -1,5 +1,5 @@
 import { getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable, type AircraftId } from './aircraft';
-import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
+import { TRAFFIC_ADVISORY_ALT_FT, TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
 import { getEjectionTelemetry, isEjectionArmed, type EjectionState } from './ejection';
@@ -658,7 +658,12 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         advisoryEl.hidden = false;
         advisoryEl.className = 'pill formation';
         advisoryEl.textContent = `FORM · ${prox.aircraft.callsign} · ${Math.round(prox.distanceM)}m`;
-      } else if (prox && !state.onGround && prox.distanceM <= TRAFFIC_ADVISORY_RANGE_M) {
+      } else if (
+        prox &&
+        !state.onGround &&
+        prox.distanceM <= TRAFFIC_ADVISORY_RANGE_M &&
+        Math.abs(prox.relAltFt) <= TRAFFIC_ADVISORY_ALT_FT
+      ) {
         const altHundreds = Math.round(prox.relAltFt / 100);
         const altStr = altHundreds === 0 ? 'LVL' : `${altHundreds > 0 ? '+' : '-'}${Math.abs(altHundreds) * 100}FT`;
         advisoryEl.hidden = false;
