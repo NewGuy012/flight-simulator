@@ -432,8 +432,8 @@ export function createPropCockpit(): CockpitInterior {
   // Cabin floor, cream door panels, walnut window sills
   const sideWallGeo = new THREE.BoxGeometry(0.06, 0.54, 1.35);
   const walnutSillGeo = new THREE.BoxGeometry(0.08, 0.045, 1.25);
-  const aPillarGeo = new THREE.BoxGeometry(0.055, 0.48, 0.055);
-  const bPillarGeo = new THREE.BoxGeometry(0.05, 0.42, 0.055);
+  const aPillarGeo = new THREE.BoxGeometry(0.036, 0.49, 0.040);
+  const bPillarGeo = new THREE.BoxGeometry(0.045, 0.45, 0.05);
   addPart(group, new THREE.BoxGeometry(1.06, 0.06, 1.35), charcoalMat, 0, -0.22, -0.55);
   addPart(group, sideWallGeo, cabinCreamMat, -0.53, 0.04, -0.55);
   addPart(group, sideWallGeo, cabinCreamMat, 0.53, 0.04, -0.55);
@@ -441,24 +441,23 @@ export function createPropCockpit(): CockpitInterior {
   addPart(group, walnutSillGeo, walnutMat, 0.50, 0.27, -0.55);
 
   // Instrument panel face + molded brown leather glare shield (low profile for cowling visibility)
-  addPart(group, new THREE.BoxGeometry(1.02, 0.34, 0.10), panelTanMat, 0, 0.13, -1.06);
-  addPart(group, new THREE.BoxGeometry(1.04, 0.036, 0.21), leatherMat, 0, 0.29, -1.01, -0.05, 0, 0);
+  addPart(group, new THREE.BoxGeometry(1.02, 0.32, 0.10), panelTanMat, 0, 0.14, -1.06);
+  addPart(group, new THREE.BoxGeometry(1.04, 0.026, 0.17), leatherMat, 0, 0.296, -1.02, -0.05, 0, 0);
 
-  // Cream windshield A-pillars, bold center mullion post, roof brow, and hanging wet magnetic compass
-  addPart(group, aPillarGeo, cabinCreamMat, -0.49, 0.49, -0.94, 0.56, 0, -0.14);
-  addPart(group, aPillarGeo, cabinCreamMat, 0.49, 0.49, -0.94, 0.56, 0, 0.14);
-  addPart(group, new THREE.BoxGeometry(0.046, 0.48, 0.048), cabinCreamMat, 0, 0.50, -0.94, 0.56, 0, 0);
-  addPart(group, new THREE.BoxGeometry(1.04, 0.06, 0.54), cabinCreamMat, 0, 0.67, -0.60);
-  addPart(group, bPillarGeo, cabinCreamMat, -0.51, 0.48, -0.42, 0, 0, -0.1);
-  addPart(group, bPillarGeo, cabinCreamMat, 0.51, 0.48, -0.42, 0, 0, 0.1);
+  // Slim windshield A-pillars, raised roof brow, and compact header-mounted magnetic compass
+  addPart(group, aPillarGeo, cabinCreamMat, -0.485, 0.49, -0.895, 0.62, 0, -0.03);
+  addPart(group, aPillarGeo, cabinCreamMat, 0.485, 0.49, -0.895, 0.62, 0, 0.03);
+  addPart(group, new THREE.BoxGeometry(1.00, 0.04, 0.42), cabinCreamMat, 0, 0.70, -0.56);
+  addPart(group, bPillarGeo, cabinCreamMat, -0.51, 0.495, -0.42, 0, 0, -0.1);
+  addPart(group, bPillarGeo, cabinCreamMat, 0.51, 0.495, -0.42, 0, 0, 0.1);
 
-  addPart(group, new THREE.BoxGeometry(0.085, 0.06, 0.07), charcoalMat, 0, 0.565, -0.88);
-  addPart(group, new THREE.BoxGeometry(0.065, 0.028, 0.01), chromeMat, 0, 0.565, -0.84);
+  addPart(group, new THREE.BoxGeometry(0.048, 0.032, 0.038), charcoalMat, 0, 0.655, -0.78);
+  addPart(group, new THREE.BoxGeometry(0.036, 0.016, 0.008), chromeMat, 0, 0.655, -0.76);
 
   // Wide single analog six-pack + retro radio stack canvas
   const panelCanvas = makePanelCanvas(512, 168);
   const panelMat = new THREE.MeshBasicMaterial({ map: panelCanvas.texture });
-  addPart(group, new THREE.PlaneGeometry(0.92, 0.27), panelMat, 0, 0.145, -1.008);
+  addPart(group, new THREE.PlaneGeometry(0.92, 0.245), panelMat, 0, 0.165, -1.008);
 
   // Visible switch toggles along lower sub-panel edge
   const switchGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.022, 6);
@@ -505,7 +504,7 @@ export function createPropCockpit(): CockpitInterior {
   addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), cabinCreamMat, 0, 0.058, 0);
   group.add(flapsLever);
 
-  const dashDuck = buildDashboardDuck(group, 0.24, 0.308, -0.96);
+  const dashDuck = buildDashboardDuck(group, 0.24, 0.308, -0.97);
 
   return {
     group,

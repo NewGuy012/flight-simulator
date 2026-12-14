@@ -1631,7 +1631,7 @@ interface HighWingPropSpec {
   spinnerHex: number;
   spinnerRough: number;
   spinnerMetal: number;
-  cowl: readonly [number, number, number, number, number];
+  cowl: readonly [number, number, number, number, number, number, number];
   cowlStripe: readonly [number, number, number, number, number];
   cabin: readonly [number, number, number, number, number];
   windshield: readonly [number, number, number, number, number, number];
@@ -1655,6 +1655,7 @@ interface HighWingPropSpec {
   crossBlade: boolean;
   landingX: number;
   landingZ: number;
+  cockpitY: number;
 }
 
 const PROP_MODEL_SPEC: HighWingPropSpec = {
@@ -1665,16 +1666,16 @@ const PROP_MODEL_SPEC: HighWingPropSpec = {
   spinnerHex: 0xe2e8f0,
   spinnerRough: 0.18,
   spinnerMetal: 0.9,
-  cowl: [0.96, 0.78, 1.4, -0.04, -1.75],
-  cowlStripe: [1.0, 0.14, 1.42, -0.08, -1.75],
-  cabin: [1.05, 0.96, 2.0, 0.06, -0.05],
-  windshield: [0.94, 0.45, 0.9, 0.42, -0.92, -0.38],
+  cowl: [0.94, -2.45, -1.05, 0.13, 0.25, -0.34, -0.43],
+  cowlStripe: [0.96, 0.14, 1.38, -0.09, -1.75],
+  cabin: [1.05, 1.04, 2.0, 0.10, -0.05],
+  windshield: [0.94, 0.42, 0.68, 0.44, -0.87, -0.68],
   tailCone: [0.2, 0.48, 2.4, 0.04, 2.1],
-  wing: [10.4, 0.14, 1.35, 0.68, -0.25],
-  wingStripe: [10.42, 0.15, 0.22, -0.78],
-  flap: [1.6, 0.34, 1.65, 0.66, 0.42],
-  aileron: [2.1, 0.3, 3.9, 0.66, 0.42],
-  nav: [5.2, 0.68, -0.4],
+  wing: [10.4, 0.14, 1.35, 0.69, -0.03],
+  wingStripe: [10.42, 0.15, 0.22, -0.56],
+  flap: [1.6, 0.34, 1.65, 0.67, 0.64],
+  aileron: [2.1, 0.3, 3.9, 0.67, 0.64],
+  nav: [5.2, 0.69, -0.18],
   strobe: [0.075, 1.34, 3.15],
   vStab: [0.1, 1.25, 0.72, 0.68, 2.75],
   rudder: [0.08, 1.18, 0.36, 0.68, 3.11, 0.18],
@@ -1689,6 +1690,7 @@ const PROP_MODEL_SPEC: HighWingPropSpec = {
   crossBlade: false,
   landingX: -0.1,
   landingZ: -2.3,
+  cockpitY: 0,
 };
 
 const FLOAT_MODEL_SPEC: HighWingPropSpec = {
@@ -1699,16 +1701,16 @@ const FLOAT_MODEL_SPEC: HighWingPropSpec = {
   spinnerHex: 0xcbd5e1,
   spinnerRough: 0.3,
   spinnerMetal: 0.78,
-  cowl: [1.05, 0.85, 1.48, -0.02, -1.78],
-  cowlStripe: [1.08, 0.16, 1.5, -0.06, -1.78],
-  cabin: [1.14, 1.04, 2.2, 0.08, -0.05],
-  windshield: [1.0, 0.46, 0.92, 0.46, -0.94, -0.36],
+  cowl: [1.02, -2.52, -1.04, 0.16, 0.29, -0.36, -0.44],
+  cowlStripe: [1.04, 0.16, 1.46, -0.07, -1.78],
+  cabin: [1.14, 1.12, 2.2, 0.12, -0.05],
+  windshield: [1.0, 0.44, 0.70, 0.48, -0.90, -0.65],
   tailCone: [0.22, 0.52, 2.6, 0.05, 2.2],
-  wing: [11.8, 0.15, 1.48, 0.72, -0.25],
-  wingStripe: [11.82, 0.16, 0.24, -0.85],
-  flap: [1.9, 0.36, 1.9, 0.7, 0.48],
-  aileron: [2.3, 0.32, 4.4, 0.7, 0.48],
-  nav: [5.9, 0.72, -0.4],
+  wing: [11.8, 0.15, 1.48, 0.75, -0.03],
+  wingStripe: [11.82, 0.16, 0.24, -0.63],
+  flap: [1.9, 0.36, 1.9, 0.73, 0.70],
+  aileron: [2.3, 0.32, 4.4, 0.73, 0.70],
+  nav: [5.9, 0.75, -0.18],
   strobe: [0.08, 1.44, 3.35],
   vStab: [0.11, 1.32, 0.76, 0.72, 2.9],
   rudder: [0.08, 1.24, 0.38, 0.72, 3.28, 0.19],
@@ -1723,6 +1725,7 @@ const FLOAT_MODEL_SPEC: HighWingPropSpec = {
   crossBlade: true,
   landingX: -0.1,
   landingZ: -2.4,
+  cockpitY: 0.04,
 };
 
 function createHighWingPropModel(
@@ -1757,7 +1760,18 @@ function createHighWingPropModel(
     opacity: 0.58,
   });
 
-  addBox(root, spec.cowl[0], spec.cowl[1], spec.cowl[2], body, 0, spec.cowl[3], spec.cowl[4], true, true);
+  const [cw, czF, czB, ctF, ctB, cbF, cbB] = spec.cowl;
+  const cowlGeo = createExtrudedShape(
+    [
+      [czF, cbF],
+      [czF, ctF],
+      [czB, ctB],
+      [czB, cbB],
+    ],
+    cw,
+    'vertical',
+  );
+  addMesh(root, cowlGeo, body, 0, 0, 0, true, true);
   addBox(root, spec.cowlStripe[0], spec.cowlStripe[1], spec.cowlStripe[2], accent, 0, spec.cowlStripe[3], spec.cowlStripe[4], true, true);
 
   cabinHideable.push(addBox(root, spec.cabin[0], spec.cabin[1], spec.cabin[2], body, 0, spec.cabin[3], spec.cabin[4], true, true));
@@ -1834,6 +1848,7 @@ function createHighWingPropModel(
 
   const landingLight = createLandingLight(root, spec.landingX, spec.landingZ, 240, -2.8, -36);
   const cockpit = createPropCockpit();
+  cockpit.group.position.y = spec.cockpitY;
   root.add(cockpit.group);
 
   return {
