@@ -1,5 +1,12 @@
 import { Vector3, Quaternion } from 'three';
-import { AIRCRAFT, getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable } from './aircraft';
+import {
+  AIRCRAFT,
+  getAircraftDef,
+  isArmedAircraft,
+  isJetClass,
+  isWaterBomberCapable,
+  resolveDefaultDepartureIndex,
+} from './aircraft';
 import {
   commandViperWingman,
   createAmbientState,
@@ -83,7 +90,7 @@ import {
   stepMission,
   type MissionRuntime,
 } from './missions';
-import { createInitialState, stepPhysics, syncTelemetry } from './physics';
+import { createInitialState, stepPhysics, syncTelemetry, type FlightState } from './physics';
 import { createRadioState, getActiveRadioLine, pushRadioCall, queueRadioSequence, resetRadio, stepRadioQueue } from './radio';
 import {
   createRefuelState,
@@ -155,6 +162,7 @@ const MAX_FRAME_DT = 0.05;
 
 const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cockpit', 'tower'];
 const TIME_MODES: readonly TimeOfDay[] = ['day', 'sunset', 'night', 'live'];
+const DEPARTURE_CYCLE = [0, 2, 1, AIRFIELDS.length] as const;
 
 const PREVENT_DEFAULT_CODES = new Set([
   'ArrowUp',
@@ -194,27 +202,62 @@ function saveMissionRecords(records: Record<string, number>): void {
 }
 
 function main(): void {
-  const canvas = document.getElementById('sim-canvas');
-  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing #sim-canvas');
+  const canvasEl = document.getElementById('sim-canvas');
+  if (!(canvasEl instanceof HTMLCanvasElement)) throw new Error('Missing #sim-canvas');
+  const canvas = canvasEl;
+  const loadingEl = document.getElementById('hud-loading');
+  const loadingStatusEl = document.getElementById('hud-loading-status');
 
-  const world = createWorld(canvas);
-  const audio = createAudio();
-  const controller = createFlightController();
+  const ac = new AbortController();
+  let disposed = false;
+  let bootRafId = 0;
+  let rafId = 0;
+  let loadingFadeTimer = 0;
+  let disposeRuntime: (() => void) | null = null;
 
-  let aircraftIdx = 0;
-  let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
-  const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
-  const ambient = createAmbientState();
-  const carrier = createCarrierState();
-  syncCarrierTarget(weapons, carrier);
-  const carrierAirfield = carrierToAirfieldDef(carrier);
-  const stunts = createStuntTracker();
-  const radio = createRadioState();
-  const eject = createEjectionState();
-  const failures = createFailureState(false);
-  const firefighting = createFirefightingState(false);
-  const refuel = createRefuelState();
-  const storm = createStormCellState(false);
+  function cleanup(): void {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(bootRafId);
+    cancelAnimationFrame(rafId);
+    window.clearTimeout(loadingFadeTimer);
+    ac.abort();
+    disposeRuntime?.();
+  }
+
+  window.addEventListener('pagehide', cleanup, { signal: ac.signal });
+  if (import.meta.hot) {
+    import.meta.hot.dispose(cleanup);
+  }
+
+  function initSim(): void {
+    if (disposed) return;
+    const world = createWorld(canvas);
+    const audio = createAudio();
+    disposeRuntime = () => {
+      world.dispose();
+      audio.dispose();
+    };
+    const controller = createFlightController();
+
+    let aircraftIdx = 0;
+    let state = createInitialState(AIRFIELDS[0], AIRCRAFT[aircraftIdx]);
+    let previewState = createInitialState(AIRFIELDS[0], AIRCRAFT[0]);
+    const weapons = createWeaponState(AIRCRAFT[aircraftIdx].id);
+    const previewWeapons = createWeaponState(AIRCRAFT[0].id);
+    const ambient = createAmbientState();
+    const carrier = createCarrierState();
+    syncCarrierTarget(weapons, carrier);
+    syncCarrierTarget(previewWeapons, carrier);
+    const carrierAirfield = carrierToAirfieldDef(carrier);
+    const stunts = createStuntTracker();
+    const radio = createRadioState();
+    const eject = createEjectionState();
+    const failures = createFailureState(false);
+    const firefighting = createFirefightingState(false);
+    const refuel = createRefuelState();
+    const storm = createStormCellState(false);
+    const previewStorm = createStormCellState(false);
   const ghostRec = createGhostRecorder();
   const trail = createTrailRecorder();
   const replay = createReplayRecorder();
@@ -274,9 +317,17 @@ function main(): void {
   let blackbirdPreviewUnlocked = false;
   let snapNextCamera = true;
   let prevPadMask = 0;
-  let rafId = 0;
-  let disposed = false;
   let compassGlitchTimerSec = 0;
+  let hangarSolarElapsedSec = 0;
+  const hangar = {
+    open: true,
+    initialLaunch: true,
+    selectedIdx: 0,
+    airfieldIdx: 0,
+    timeIdx: 0,
+    windIdx: 0,
+    resumePaused: false,
+  };
   let glitchElapsedSec = 0;
   let announcedCessnaHigh = false;
   let announcedSpeedCheck = false;
@@ -285,7 +336,6 @@ function main(): void {
   let announcedBermuda = false;
 
   const keys = new Set<string>();
-  const ac = new AbortController();
   const pendingWeaponEvents: WeaponEvent[] = [];
   const pendingAmbientEvents: AmbientEvent[] = [];
   const pendingWorldAmbientEvents: AmbientEvent[] = [];
@@ -417,6 +467,10 @@ function main(): void {
     onClearWaypoint() {
       customWaypoint = null;
     },
+    onSelectHangarAircraft(idx) {
+      audio.unlock();
+      selectHangarAircraft(idx);
+    },
   }, ac.signal);
 
   function resetSimulationSubsystems(throttle = 0, flaps = 0, nozzleTargetDeg = 0): void {
@@ -515,11 +569,15 @@ function main(): void {
     }
     activeMission = createMissionRuntime(m);
     customWaypoint = null;
+    hangar.open = false;
+    hangar.initialLaunch = false;
     setActiveModal(null);
   }
 
   function exitToFreeFlight(): void {
     activeMission = null;
+    hangar.open = false;
+    hangar.initialLaunch = false;
     resetFirefighting(firefighting, { active: false });
     resetFailures(failures);
     paused = false;
@@ -528,29 +586,37 @@ function main(): void {
     resetFlight();
   }
 
+  function createSpawnState(
+    targetAirfieldIdx: number,
+    acDef: (typeof AIRCRAFT)[number],
+  ): { spawned: FlightState; nozzleDeg: number } {
+    const nozzleDeg = acDef.vtolMaxNozzleDeg > 0 && targetAirfieldIdx >= AIRFIELDS.length ? 45 : 0;
+    if (targetAirfieldIdx >= AIRFIELDS.length) {
+      const next = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), acDef);
+      next.position.y = CARRIER_DECK_Y + acDef.gearHeight;
+      getCarrierDeckVelocity(next.position.x, next.position.z, carrier, next.velocity);
+      next.onCarrier = true;
+      next.nozzleDeg = nozzleDeg;
+      syncTelemetry(next, undefined, carrier);
+      return { spawned: next, nozzleDeg };
+    }
+    return { spawned: createInitialState(AIRFIELDS[targetAirfieldIdx], acDef), nozzleDeg };
+  }
+
   function resetFlight(): void {
     if (activeMission) {
       startMission(activeMission.mission.id);
       return;
     }
-    const ac = AIRCRAFT[aircraftIdx];
+    const acDef = AIRCRAFT[aircraftIdx];
     resetCarrier(carrier);
     resetFirefighting(firefighting, {
-      active: isWaterBomberCapable(ac.id) && firefighting.active,
-      initialLoadFrac: isWaterBomberCapable(ac.id) && firefighting.active ? 1 : 0,
+      active: isWaterBomberCapable(acDef.id) && firefighting.active,
+      initialLoadFrac: isWaterBomberCapable(acDef.id) && firefighting.active ? 1 : 0,
     });
-    const carrierDeckNozzle = ac.vtolMaxNozzleDeg > 0 && airfieldIdx >= AIRFIELDS.length ? 45 : 0;
-    if (airfieldIdx >= AIRFIELDS.length) {
-      state = createInitialState(syncCarrierAirfieldDef(carrier, carrierAirfield), ac);
-      state.position.y = CARRIER_DECK_Y + ac.gearHeight;
-      getCarrierDeckVelocity(state.position.x, state.position.z, carrier, state.velocity);
-      state.onCarrier = true;
-      state.nozzleDeg = carrierDeckNozzle;
-      syncTelemetry(state, undefined, carrier);
-    } else {
-      state = createInitialState(AIRFIELDS[airfieldIdx], ac);
-    }
-    resetSimulationSubsystems(0, 0, carrierDeckNozzle);
+    const { spawned, nozzleDeg } = createSpawnState(airfieldIdx, acDef);
+    state = spawned;
+    resetSimulationSubsystems(0, 0, nozzleDeg);
     resetFailures(failures);
   }
 
@@ -565,6 +631,85 @@ function main(): void {
     return !def.secret || logbook.area52Unlocked || blackbirdPreviewUnlocked;
   }
 
+  function getUnlockedAircraftMask(): number {
+    let mask = 0;
+    for (let i = 0; i < AIRCRAFT.length; i++) {
+      if (isAircraftUnlocked(i)) mask |= 1 << i;
+    }
+    return mask;
+  }
+
+  function getAirfieldShortLabel(afIdx: number): string {
+    if (afIdx >= AIRFIELDS.length) return 'CVN-71';
+    const af = AIRFIELDS[afIdx];
+    const active = getActiveRunwayEnd(af.cx, af.cz, af.headingDeg, af);
+    return `${getAirfieldAirportId(af)} ${active.runwayNumber}`;
+  }
+
+  function syncHangarPreview(resetLook = false): void {
+    const unlocked = isAircraftUnlocked(hangar.selectedIdx);
+    const previewAc = unlocked ? AIRCRAFT[hangar.selectedIdx] : AIRCRAFT[0];
+    previewState = createSpawnState(hangar.airfieldIdx, previewAc).spawned;
+    resetWeapons(previewWeapons, previewAc.id);
+    syncCarrierTarget(previewWeapons, carrier);
+    resetStormCell(previewStorm, Boolean(WEATHER_PRESETS[hangar.windIdx]?.hasStormCell), true);
+    if (resetLook) world.resetCameraLook(true);
+    snapNextCamera = true;
+  }
+
+  function selectHangarAircraft(idx: number): void {
+    const count = AIRCRAFT.length;
+    hangar.selectedIdx = ((idx % count) + count) % count;
+    if (isAircraftUnlocked(hangar.selectedIdx)) {
+      hangar.airfieldIdx = resolveDefaultDepartureIndex(
+        AIRCRAFT[hangar.selectedIdx],
+        hangar.airfieldIdx,
+        AIRFIELDS.length,
+      );
+    }
+    syncHangarPreview(true);
+  }
+
+  function openHangar(initialLaunch = false): void {
+    if (replay.active) exitReplay(false);
+    if (getOpenModal() !== null) setActiveModal(null);
+    if (hud.isHelpOpen()) hud.toggleHelp();
+    squawkPanelOpen = false;
+    emergPanelOpen = false;
+    keys.clear();
+    if (!hangar.open && !initialLaunch) hangar.resumePaused = paused;
+    hangar.open = true;
+    hangar.initialLaunch = initialLaunch;
+    hangar.selectedIdx = aircraftIdx;
+    hangar.airfieldIdx = airfieldIdx;
+    hangar.timeIdx = timeIdx;
+    hangar.windIdx = windIdx;
+    if (!initialLaunch) paused = true;
+    syncHangarPreview(true);
+  }
+
+  function launchFromHangar(): void {
+    if (!hangar.open || !isAircraftUnlocked(hangar.selectedIdx)) return;
+    aircraftIdx = hangar.selectedIdx;
+    airfieldIdx = hangar.airfieldIdx;
+    timeIdx = hangar.timeIdx;
+    windIdx = hangar.windIdx;
+    preStormWindIdx = windIdx === STORM_PRESET_IDX ? 0 : windIdx;
+    activeMission = null;
+    hangar.open = false;
+    hangar.initialLaunch = false;
+    resetFirefighting(firefighting, { active: false });
+    resetFlight();
+  }
+
+  function resumeFromHangar(): void {
+    if (!hangar.open || hangar.initialLaunch) return;
+    hangar.open = false;
+    paused = hangar.resumePaused;
+    world.resetCameraLook(true);
+    snapNextCamera = true;
+  }
+
   function cycleAircraft(): void {
     activeMission = null;
     for (let step = 1; step <= AIRCRAFT.length; step++) {
@@ -574,12 +719,7 @@ function main(): void {
         break;
       }
     }
-    const nextAc = AIRCRAFT[aircraftIdx];
-    if (nextAc.defaultAirfieldId === CARRIER_ID) {
-      airfieldIdx = AIRFIELDS.length;
-    } else if (!isJetClass(nextAc.id) && airfieldIdx >= AIRFIELDS.length) {
-      airfieldIdx = 0;
-    }
+    airfieldIdx = resolveDefaultDepartureIndex(AIRCRAFT[aircraftIdx], airfieldIdx, AIRFIELDS.length);
     resetFlight();
   }
 
@@ -698,24 +838,39 @@ function main(): void {
     if (emergPanelOpen) squawkPanelOpen = false;
   }
 
-  function cycleTimeOfDay(shiftHeld: boolean): void {
+  function computeNextTimeIdx(curIdx: number, shiftHeld: boolean): number {
+    const liveIdx = TIME_MODES.indexOf('live');
     if (shiftHeld) {
-      const liveIdx = TIME_MODES.indexOf('live');
-      if (timeIdx === liveIdx) {
-        timeIdx = 0;
-      } else {
-        const prev = TIME_MODES[timeIdx];
-        solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-        timeIdx = liveIdx;
-      }
-      return;
+      if (curIdx === liveIdx) return 0;
+      const prev = TIME_MODES[curIdx];
+      solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+      return liveIdx;
     }
-    const nextIdx = (timeIdx + 1) % TIME_MODES.length;
+    const nextIdx = (curIdx + 1) % TIME_MODES.length;
     if (TIME_MODES[nextIdx] === 'live') {
-      const prev = TIME_MODES[timeIdx];
+      const prev = TIME_MODES[curIdx];
       solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
     }
-    timeIdx = nextIdx;
+    return nextIdx;
+  }
+
+  function cycleNextDeparture(curIdx: number): number {
+    const pos = DEPARTURE_CYCLE.indexOf(curIdx);
+    return DEPARTURE_CYCLE[(pos + 1) % DEPARTURE_CYCLE.length];
+  }
+
+  function cycleHangarDeparture(): void {
+    hangar.airfieldIdx = cycleNextDeparture(hangar.airfieldIdx);
+    syncHangarPreview(true);
+  }
+
+  function cycleHangarWeather(): void {
+    hangar.windIdx = (hangar.windIdx + 1) % WEATHER_PRESETS.length;
+    resetStormCell(previewStorm, Boolean(WEATHER_PRESETS[hangar.windIdx]?.hasStormCell), true);
+  }
+
+  function cycleTimeOfDay(shiftHeld: boolean): void {
+    timeIdx = computeNextTimeIdx(timeIdx, shiftHeld);
   }
 
   function toggleOrCycleSmoke(shiftHeld: boolean): void {
@@ -743,7 +898,14 @@ function main(): void {
   }
 
   for (const [id, onClick] of [
-    ['hud-aircraft', () => { audio.unlock(); cycleAircraft(); }],
+    ['hud-aircraft', () => { audio.unlock(); openHangar(false); }],
+    ['hud-hangar-airfield', () => { audio.unlock(); cycleHangarDeparture(); }],
+    ['hud-hangar-tod', (e: MouseEvent) => { audio.unlock(); hangar.timeIdx = computeNextTimeIdx(hangar.timeIdx, e.shiftKey); }],
+    ['hud-hangar-weather', () => { audio.unlock(); cycleHangarWeather(); }],
+    ['hud-hangar-sfx', () => { audio.toggleMute(); }],
+    ['hud-hangar-missions', () => { audio.unlock(); setActiveModal('mission'); }],
+    ['hud-hangar-resume', () => { audio.unlock(); resumeFromHangar(); }],
+    ['hud-hangar-start', () => { audio.unlock(); launchFromHangar(); }],
     ['hud-mission', () => setActiveModal(hud.isMissionModalOpen() ? null : 'mission')],
     ['hud-logbook', () => setActiveModal(hud.isLogbookModalOpen() ? null : 'logbook')],
     ['hud-logbook-close', () => setActiveModal(null)],
@@ -847,15 +1009,6 @@ function main(): void {
     { signal: ac.signal },
   );
 
-  function cleanup(): void {
-    if (disposed) return;
-    disposed = true;
-    cancelAnimationFrame(rafId);
-    ac.abort();
-    world.dispose();
-    audio.dispose();
-  }
-
   window.addEventListener('pointerdown', () => audio.unlock(), { signal: ac.signal });
 
   window.addEventListener(
@@ -916,6 +1069,53 @@ function main(): void {
           else if (e.code === 'KeyC') hud.centerMapOnAircraft(state);
         }
         if (e.ctrlKey) e.preventDefault();
+        return;
+      }
+
+      if (hangar.open) {
+        let hangarHandled = true;
+        switch (e.code) {
+          case 'ArrowUp':
+          case 'ArrowLeft':
+            selectHangarAircraft(hangar.selectedIdx - 1);
+            break;
+          case 'ArrowDown':
+          case 'ArrowRight':
+            selectHangarAircraft(hangar.selectedIdx + 1);
+            break;
+          case 'Enter':
+          case 'Space':
+            launchFromHangar();
+            break;
+          case 'Escape':
+            resumeFromHangar();
+            break;
+          case 'KeyN':
+            cycleHangarDeparture();
+            break;
+          case 'KeyT':
+            hangar.timeIdx = computeNextTimeIdx(hangar.timeIdx, e.shiftKey);
+            break;
+          case 'KeyV':
+            cycleHangarWeather();
+            break;
+          case 'KeyM':
+            audio.toggleMute();
+            break;
+          case 'KeyK':
+            quality = quality === 'simple' ? 'advanced' : 'simple';
+            break;
+          case 'KeyO':
+            setActiveModal('mission');
+            break;
+          case 'F2':
+            setActiveModal('logbook');
+            break;
+          default:
+            hangarHandled = false;
+            break;
+        }
+        if (hangarHandled && e.ctrlKey) e.preventDefault();
         return;
       }
 
@@ -1009,9 +1209,7 @@ function main(): void {
           break;
         case 'KeyN': {
           customWaypoint = null;
-          const cycle = [0, 2, 1, AIRFIELDS.length] as const;
-          const pos = cycle.indexOf(airfieldIdx);
-          airfieldIdx = cycle[(pos + 1) % cycle.length];
+          airfieldIdx = cycleNextDeparture(airfieldIdx);
           break;
         }
         case 'KeyK':
@@ -1094,10 +1292,6 @@ function main(): void {
     { signal: ac.signal },
   );
   window.addEventListener('resize', () => world.resize(window.innerWidth, window.innerHeight), { signal: ac.signal });
-  window.addEventListener('pagehide', cleanup, { signal: ac.signal });
-  if (import.meta.hot) {
-    import.meta.hot.dispose(cleanup);
-  }
 
   const gamepadButtonActions: readonly [number, () => void][] = [
     [1, () => controller.toggleFlaps()],
@@ -1141,10 +1335,71 @@ function main(): void {
     };
   }
 
-  function frame(now: number): void {
-    if (disposed) return;
-    const frameDt = lastTime === null ? 0 : Math.max(0, Math.min(MAX_FRAME_DT, (now - lastTime) / 1000));
-    lastTime = now;
+  function renderFrame(now: number, frameDt: number): void {
+    if (hangar.open) {
+      hangarSolarElapsedSec += frameDt;
+      const hangarTimeOfDay = TIME_MODES[hangar.timeIdx];
+      const hangarSolarPhase = computeLiveSolarPhase(
+        hangar.initialLaunch ? hangarSolarElapsedSec : simElapsedSec,
+        solarOffsetPhase,
+      );
+      const hangarLiveIsNight = hangarSolarPhase >= 0.54 && hangarSolarPhase <= 0.88;
+      const hangarTimeLabel =
+        hangarTimeOfDay === 'live'
+          ? hangarLiveIsNight
+            ? 'LIVE ☾'
+            : 'LIVE ☀'
+          : hangarTimeOfDay.toUpperCase();
+      const hangarWeather = WEATHER_PRESETS[hangar.windIdx];
+      const hangarTargetAf =
+        hangar.airfieldIdx >= AIRFIELDS.length
+          ? syncCarrierAirfieldDef(carrier, carrierAirfield)
+          : AIRFIELDS[hangar.airfieldIdx];
+      world.update(previewState, 'chase', frameDt, {
+        timeOfDay: hangarTimeOfDay,
+        solarPhase: hangarSolarPhase,
+        landmarks,
+        snapCamera: snapNextCamera,
+        weapons: previewWeapons,
+        carrier,
+        storm: previewStorm,
+        fogScale: hangarWeather.fogScale,
+        cloudDropM: hangarWeather.cloudDropM,
+        showThermals: hangarWeather.thermalPeakMps > 0,
+        windVector: hangarWeather.baseWind,
+        quality,
+        targetAirfield: hangarTargetAf,
+        nowMs: now,
+        showcaseMode: true,
+        hideAircraft: !isAircraftUnlocked(hangar.selectedIdx),
+      });
+      snapNextCamera = false;
+      audio.update(previewState, true, 0, previewWeapons);
+      hud.setHangarView({
+        open: true,
+        initialLaunch: hangar.initialLaunch,
+        selectedIdx: hangar.selectedIdx,
+        unlockedMask: getUnlockedAircraftMask(),
+        airfieldLabel: getAirfieldShortLabel(hangar.airfieldIdx),
+        timeLabel: hangarTimeLabel,
+        weatherLabel: hangarWeather.label,
+        muted: audio.isMuted(),
+        quality,
+      });
+      return;
+    }
+
+    hud.setHangarView({
+      open: false,
+      initialLaunch: false,
+      selectedIdx: aircraftIdx,
+      unlockedMask: getUnlockedAircraftMask(),
+      airfieldLabel: getAirfieldShortLabel(airfieldIdx),
+      timeLabel: '',
+      weatherLabel: '',
+      muted: audio.isMuted(),
+      quality,
+    });
 
     const cameraMode = CAMERA_MODES[cameraIdx];
     const timeOfDay = TIME_MODES[timeIdx];
@@ -2030,11 +2285,34 @@ function main(): void {
       liveIsNight,
       worldLife: replay.active ? undefined : worldLife,
     });
+  }
 
+  function frame(now: number): void {
+    if (disposed) return;
+    const frameDt = lastTime === null ? 0 : Math.max(0, Math.min(MAX_FRAME_DT, (now - lastTime) / 1000));
+    lastTime = now;
+    renderFrame(now, frameDt);
     rafId = requestAnimationFrame(frame);
   }
 
+  if (loadingStatusEl) loadingStatusEl.textContent = 'PREPARING RUNWAY SHOWCASE...';
+  syncHangarPreview(true);
+  renderFrame(performance.now(), 0);
+  if (loadingEl) {
+    loadingEl.classList.add('loaded');
+    const hideSplash = () => {
+      loadingEl.hidden = true;
+    };
+    loadingEl.addEventListener('transitionend', hideSplash, { once: true, signal: ac.signal });
+    loadingFadeTimer = window.setTimeout(hideSplash, 420);
+  }
+  lastTime = performance.now();
   rafId = requestAnimationFrame(frame);
+  }
+
+  bootRafId = requestAnimationFrame(() => {
+    if (!disposed) initSim();
+  });
 }
 
 main();

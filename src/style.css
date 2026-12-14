@@ -61,24 +61,29 @@ body {
   color: #fde68a;
 }
 
-.hud.clean-view .hud-top,
-.hud.clean-view .hud-compass,
-.hud.clean-view .hud-mission-card,
-.hud.clean-view .hud-center,
-.hud.clean-view .gauge-cluster-left,
-.hud.clean-view .gauge-cluster-right,
-.hud.clean-view .hud-minimap,
-.hud.clean-view .waypoint-pin,
-.hud.clean-view .target-box,
-.hud.clean-view .hud-rwr,
-.hud.clean-view .hud-stall,
-.hud.clean-view .hud-top-stack,
-.hud.clean-view .hud-stunt,
-.hud.clean-view .hud-radio,
-.hud.clean-view .emerg-panel,
-.hud.clean-view .squawk-panel,
-.hud.clean-view .mission-done-bar,
-.hud.clean-view .quick-hint {
+.hud:is(.clean-view, .hangar-open) .hud-top,
+.hud:is(.clean-view, .hangar-open) .hud-compass,
+.hud:is(.clean-view, .hangar-open) .hud-mission-card,
+.hud:is(.clean-view, .hangar-open) .hud-center,
+.hud:is(.clean-view, .hangar-open) .gauge-cluster-left,
+.hud:is(.clean-view, .hangar-open) .gauge-cluster-right,
+.hud:is(.clean-view, .hangar-open) .hud-minimap,
+.hud:is(.clean-view, .hangar-open) .waypoint-pin,
+.hud:is(.clean-view, .hangar-open) .target-box,
+.hud:is(.clean-view, .hangar-open) .hud-rwr,
+.hud:is(.clean-view, .hangar-open) .hud-stall,
+.hud:is(.clean-view, .hangar-open) .hud-top-stack,
+.hud:is(.clean-view, .hangar-open) .hud-stunt,
+.hud:is(.clean-view, .hangar-open) .hud-radio,
+.hud:is(.clean-view, .hangar-open) .emerg-panel,
+.hud:is(.clean-view, .hangar-open) .squawk-panel,
+.hud:is(.clean-view, .hangar-open) .mission-done-bar,
+.hud:is(.clean-view, .hangar-open) .quick-hint,
+.hud.hangar-open .hud-restore,
+.hud.hangar-open .hud-banner,
+.hud.hangar-open .hud-help,
+.hud.hangar-open .hud-g-vignette,
+.hud.hangar-open .hud-rain-canvas {
   display: none;
 }
 
@@ -235,7 +240,8 @@ body.gfx-advanced .panel {
 
 .hud-btn:focus-visible,
 .mission-item:focus-visible,
-.map-dir-item:focus-visible {
+.map-dir-item:focus-visible,
+.hangar-fleet-item:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
@@ -488,8 +494,13 @@ body.gfx-advanced .panel {
 @media (prefers-reduced-motion: reduce) {
   .pill.caution,
   .hud-rwr,
-  .hud-btn.attn {
+  .hud-btn.attn,
+  .loading-fill {
     animation: none;
+  }
+  .loading-screen,
+  .hangar-bar-fill {
+    transition: none;
   }
 }
 
@@ -1388,5 +1399,551 @@ body.gfx-advanced .panel {
   }
   .hud-banner {
     bottom: 148px;
+  }
+}
+
+/* Boot Loading Screen & Pre-Flight Aircraft Hangar */
+
+@keyframes loading-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 35%, #13253c 0%, #0b121c 62%, #060a11 100%);
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+
+.loading-screen.loaded {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-card {
+  width: min(360px, 100%);
+  padding: 24px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.loading-logo {
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(56, 189, 248, 0.25);
+}
+
+.loading-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text);
+}
+
+.loading-sub {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+
+.loading-track {
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(148, 197, 255, 0.14);
+  overflow: hidden;
+}
+
+.loading-fill {
+  width: 42%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(103, 232, 249, 0.2), var(--cyan), rgba(103, 232, 249, 0.2));
+  animation: loading-sweep 1.2s ease-in-out infinite;
+}
+
+.loading-status {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.hangar-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.hangar-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.hangar-brand {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 13px;
+}
+
+.hangar-brand-logo {
+  border-radius: 8px;
+}
+
+.hangar-brand-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--text);
+}
+
+.hangar-brand-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  margin-top: 1px;
+}
+
+.hangar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  pointer-events: none;
+}
+
+.hangar-fleet-panel,
+.hangar-profile-panel {
+  pointer-events: auto;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.hangar-fleet-panel {
+  width: 266px;
+}
+
+.hangar-profile-panel {
+  width: min(362px, 34vw);
+  gap: 11px;
+  padding: 14px 16px;
+}
+
+.hangar-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  border-bottom: 1px solid rgba(148, 197, 255, 0.16);
+  padding-bottom: 6px;
+}
+
+.hangar-count {
+  color: var(--cyan);
+}
+
+.hangar-fleet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hangar-fleet-item {
+  pointer-events: auto;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(148, 197, 255, 0.06);
+  border: 1px solid rgba(148, 197, 255, 0.18);
+  color: var(--text);
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.12s, background 0.12s, transform 0.12s;
+}
+
+.hangar-fleet-item:hover {
+  border-color: var(--cyan);
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.hangar-fleet-item.active {
+  border-color: var(--cyan);
+  background: rgba(103, 232, 249, 0.18);
+  box-shadow: 0 0 0 1px rgba(103, 232, 249, 0.3);
+}
+
+.hangar-fleet-item.locked {
+  opacity: 0.78;
+  border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.36);
+}
+
+.hangar-fleet-item.locked.active {
+  opacity: 1;
+  border-color: var(--amber);
+  background: rgba(251, 191, 36, 0.12);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.3);
+}
+
+.hangar-fleet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hangar-fleet-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.hangar-fleet-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 197, 255, 0.14);
+  color: var(--cyan);
+}
+
+.hangar-fleet-item.locked .hangar-fleet-tag {
+  background: rgba(251, 191, 36, 0.18);
+  color: var(--amber);
+}
+
+.hangar-fleet-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hangar-keys-hint {
+  font-size: 9.5px;
+  color: var(--muted);
+  text-align: center;
+  padding-top: 2px;
+}
+
+.hangar-keys-hint kbd {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #1e293b;
+  color: var(--cyan);
+  font-family: inherit;
+  font-size: 9.5px;
+}
+
+.hangar-profile-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hangar-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.hangar-role {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--cyan);
+  margin-top: 2px;
+}
+
+.hangar-profile-panel.locked .hangar-role {
+  color: var(--amber);
+}
+
+.hangar-class-badge {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(103, 232, 249, 0.14);
+  border: 1px solid rgba(103, 232, 249, 0.4);
+  color: var(--cyan);
+}
+
+.hangar-class-badge.jet {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--amber);
+}
+
+.hangar-class-badge.locked {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--red);
+}
+
+.hangar-tagline {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.hangar-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hangar-bar-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 26px;
+  align-items: center;
+  gap: 8px;
+}
+
+.hangar-bar-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+}
+
+.hangar-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 197, 255, 0.14);
+  overflow: hidden;
+}
+
+.hangar-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, var(--cyan));
+  transition: width 0.22s ease-out;
+}
+
+.hangar-profile-panel.locked .hangar-bar-track {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(251, 191, 36, 0.08),
+    rgba(251, 191, 36, 0.08) 6px,
+    rgba(15, 23, 42, 0.4) 6px,
+    rgba(15, 23, 42, 0.4) 12px
+  );
+}
+
+.hangar-bar-val {
+  font-size: 10px;
+  font-weight: 800;
+  text-align: right;
+  color: var(--text);
+}
+
+.hangar-specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hangar-spec-cell {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(148, 197, 255, 0.06);
+  border: 1px solid rgba(148, 197, 255, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hangar-spec-label {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.hangar-spec-val {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.hangar-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hangar-badge {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: var(--green);
+}
+
+.hangar-badge.locked {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: var(--amber);
+}
+
+.hangar-tip {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--amber);
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 197, 255, 0.14);
+}
+
+.hangar-dock {
+  pointer-events: auto;
+  align-self: center;
+  width: min(980px, 100%);
+  padding: 9px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.hangar-dock-group,
+.hangar-dock-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.hangar-dock .hud-btn {
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.hangar-start-btn {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(74, 222, 128, 0.9));
+  border-color: #bae6fd;
+  color: #06101b;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 6px 16px;
+}
+
+.hangar-start-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.98), rgba(74, 222, 128, 0.96));
+  border-color: #f8fafc;
+  filter: brightness(1.06);
+}
+
+.hangar-start-btn:disabled {
+  cursor: not-allowed;
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: var(--amber);
+}
+
+@media (max-width: 960px) {
+  .hangar-screen {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .hangar-body {
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .hangar-fleet-panel,
+  .hangar-profile-panel {
+    width: 100%;
+    padding: 9px 11px;
+    gap: 7px;
+  }
+  .hangar-fleet-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .hangar-fleet-item {
+    min-width: 158px;
+    width: auto;
+    flex-shrink: 0;
+  }
+  .hangar-profile-panel {
+    max-height: 36vh;
+  }
+  .hangar-keys-hint {
+    display: none;
+  }
+  .hangar-dock {
+    justify-content: center;
+  }
+}
+
+@media (max-height: 680px) {
+  .hangar-screen {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .hangar-profile-panel {
+    gap: 7px;
+    padding: 10px 12px;
+  }
+  .hangar-tagline,
+  .hangar-tip {
+    font-size: 10px;
   }
 }

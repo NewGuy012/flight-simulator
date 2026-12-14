@@ -1,4 +1,13 @@
-import { getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable, type AircraftId } from './aircraft';
+import {
+  AIRCRAFT,
+  DEFAULT_AIRCRAFT,
+  getAircraftBriefing,
+  getAircraftDef,
+  isArmedAircraft,
+  isJetClass,
+  isWaterBomberCapable,
+  type AircraftId,
+} from './aircraft';
 import { TRAFFIC_ADVISORY_ALT_FT, TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
@@ -127,8 +136,21 @@ export interface IlsGuidance {
   gsPx: number;
 }
 
+export interface HangarViewState {
+  open: boolean;
+  initialLaunch: boolean;
+  selectedIdx: number;
+  unlockedMask: number;
+  airfieldLabel: string;
+  timeLabel: string;
+  weatherLabel: string;
+  muted: boolean;
+  quality: GraphicsQuality;
+}
+
 interface HudController {
   update(state: FlightState, view: HudViewState): void;
+  setHangarView(view: HangarViewState): void;
   showStunt(ev: StuntEvent, nowMs?: number): void;
   toggleHelp(): void;
   isHelpOpen(): boolean;
@@ -223,6 +245,7 @@ interface HudCallbacks {
   onSelectAirfield: (airfieldId: string) => void;
   onPinWaypoint: (wp: MapWaypoint) => void;
   onClearWaypoint: () => void;
+  onSelectHangarAircraft: (aircraftIdx: number) => void;
 }
 
 export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudController {
@@ -320,6 +343,31 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   const helpEl = getEl('hud-help');
   const rainCanvasEl = getEl<HTMLCanvasElement>('hud-rain-canvas');
   const gVignetteEl = getEl('hud-g-vignette');
+  const hangarEl = getEl('hud-hangar');
+  const hangarCountEl = getEl('hud-hangar-count');
+  const hangarFleetEl = getEl('hud-hangar-fleet');
+  const hangarProfileEl = getEl('hud-hangar-profile');
+  const hangarNameEl = getEl('hud-hangar-name');
+  const hangarRoleEl = getEl('hud-hangar-role');
+  const hangarClassEl = getEl('hud-hangar-class');
+  const hangarTaglineEl = getEl('hud-hangar-tagline');
+  const hangarBarSpeedEl = getEl('hud-hangar-bar-speed');
+  const hangarValSpeedEl = getEl('hud-hangar-val-speed');
+  const hangarBarAgilityEl = getEl('hud-hangar-bar-agility');
+  const hangarValAgilityEl = getEl('hud-hangar-val-agility');
+  const hangarBarThrustEl = getEl('hud-hangar-bar-thrust');
+  const hangarValThrustEl = getEl('hud-hangar-val-thrust');
+  const hangarBarRangeEl = getEl('hud-hangar-bar-range');
+  const hangarValRangeEl = getEl('hud-hangar-val-range');
+  const hangarSpecsEl = getEl('hud-hangar-specs');
+  const hangarBadgesEl = getEl('hud-hangar-badges');
+  const hangarTipEl = getEl('hud-hangar-tip');
+  const hangarAirfieldEl = getEl<HTMLButtonElement>('hud-hangar-airfield');
+  const hangarTodEl = getEl<HTMLButtonElement>('hud-hangar-tod');
+  const hangarWeatherEl = getEl<HTMLButtonElement>('hud-hangar-weather');
+  const hangarSfxEl = getEl<HTMLButtonElement>('hud-hangar-sfx');
+  const hangarResumeEl = getEl<HTMLButtonElement>('hud-hangar-resume');
+  const hangarStartEl = getEl<HTMLButtonElement>('hud-hangar-start');
 
   const hudRand = createRng(909);
   const rainDrops = Array.from({ length: 44 }, (_, i) => ({
@@ -369,6 +417,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   let lastRainMs = -1;
   let prevModalFocus: HTMLElement | null = null;
   let bestScore = loadBestScore();
+  let lastHangarProfileSig = '';
+  let lastHangarDockSig = '';
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
   function buildMissionCards(
@@ -1081,6 +1131,115 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
       failBarEl.hidden = !showFailBar;
       failToFreeEl.hidden = !mission;
+    },
+
+    setHangarView(view: HangarViewState): void {
+      const modalCovering = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
+      hudEl.classList.toggle('hangar-open', view.open);
+      hangarEl.hidden = !view.open || modalCovering;
+      if (!view.open) {
+        lastHangarDockSig = '';
+        return;
+      }
+
+      document.body.classList.toggle('gfx-advanced', view.quality === 'advanced');
+
+      const safeIdx = clamp(Math.round(view.selectedIdx), 0, AIRCRAFT.length - 1);
+      const selectedAc = AIRCRAFT[safeIdx] ?? DEFAULT_AIRCRAFT;
+      const selectedUnlocked = !selectedAc.secret || ((view.unlockedMask >> safeIdx) & 1) === 1;
+      const selectedBriefing = getAircraftBriefing(selectedAc, selectedUnlocked);
+
+      const profileSig = `${safeIdx}:${view.unlockedMask}`;
+      if (profileSig !== lastHangarProfileSig) {
+        lastHangarProfileSig = profileSig;
+
+        let unlockedCount = 0;
+        const fleetFrag = document.createDocumentFragment();
+        for (let i = 0; i < AIRCRAFT.length; i++) {
+          const ac = AIRCRAFT[i];
+          const unlocked = !ac.secret || ((view.unlockedMask >> i) & 1) === 1;
+          if (unlocked) unlockedCount++;
+          const b = getAircraftBriefing(ac, unlocked);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `hangar-fleet-item${i === safeIdx ? ' active' : ''}${b.locked ? ' locked' : ''}`;
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-selected', String(i === safeIdx));
+
+          const top = makeDiv('hangar-fleet-top');
+          top.append(
+            makeDiv('hangar-fleet-name', b.hudLabel),
+            makeDiv(
+              'hangar-fleet-tag',
+              b.locked ? 'LOCKED' : isJetClass(ac.id) ? 'JET' : ac.canWaterLand ? 'FLOAT' : 'PROP',
+            ),
+          );
+          btn.append(top, makeDiv('hangar-fleet-sub', b.locked ? 'AREA 52 · CLEARANCE' : b.role));
+          btn.addEventListener(
+            'click',
+            () => {
+              callbacks.onSelectHangarAircraft(i);
+              btn.blur();
+            },
+            { signal },
+          );
+          fleetFrag.appendChild(btn);
+        }
+        hangarCountEl.textContent = `${unlockedCount} / ${AIRCRAFT.length}`;
+        hangarFleetEl.replaceChildren(fleetFrag);
+
+        hangarProfileEl.classList.toggle('locked', selectedBriefing.locked);
+        hangarNameEl.textContent = selectedBriefing.fullName;
+        hangarRoleEl.textContent = selectedBriefing.role;
+        hangarClassEl.textContent = selectedBriefing.classTag;
+        hangarClassEl.className = `hangar-class-badge${selectedBriefing.locked ? ' locked' : isJetClass(selectedBriefing.id) ? ' jet' : ''}`;
+        hangarTaglineEl.textContent = selectedBriefing.tagline;
+
+        for (const [barEl, valEl, rating] of [
+          [hangarBarSpeedEl, hangarValSpeedEl, selectedBriefing.ratings.speed],
+          [hangarBarAgilityEl, hangarValAgilityEl, selectedBriefing.ratings.agility],
+          [hangarBarThrustEl, hangarValThrustEl, selectedBriefing.ratings.thrust],
+          [hangarBarRangeEl, hangarValRangeEl, selectedBriefing.ratings.range],
+        ] as const) {
+          barEl.style.width = `${clamp(rating, 0, 100)}%`;
+          valEl.textContent = selectedBriefing.locked ? '--' : String(rating);
+        }
+
+        const specFrag = document.createDocumentFragment();
+        for (const spec of selectedBriefing.specs) {
+          const cell = makeDiv('hangar-spec-cell');
+          cell.append(makeDiv('hangar-spec-label', spec.label), makeDiv('hangar-spec-val', spec.value));
+          specFrag.appendChild(cell);
+        }
+        hangarSpecsEl.replaceChildren(specFrag);
+
+        const badgeFrag = document.createDocumentFragment();
+        for (const badge of selectedBriefing.badges) {
+          badgeFrag.appendChild(
+            makeDiv(`hangar-badge${selectedBriefing.locked ? ' locked' : ''}`, badge),
+          );
+        }
+        hangarBadgesEl.replaceChildren(badgeFrag);
+        hangarTipEl.textContent = selectedBriefing.handlingTip;
+      }
+
+      const dockSig = `${modalCovering}:${view.initialLaunch}:${selectedBriefing.locked}:${view.airfieldLabel}:${view.timeLabel}:${view.weatherLabel}:${view.muted}:${view.quality}`;
+      if (dockSig !== lastHangarDockSig) {
+        lastHangarDockSig = dockSig;
+        hangarAirfieldEl.textContent = `DEP: ${view.airfieldLabel}`;
+        hangarTodEl.textContent = `TIME: ${view.timeLabel}`;
+        hangarTodEl.classList.toggle('on', view.timeLabel.startsWith('LIVE'));
+        hangarWeatherEl.textContent = `WX: ${view.weatherLabel}`;
+        hangarWeatherEl.classList.toggle('active', view.weatherLabel !== 'CALM');
+        setToggleBtn(hangarSfxEl, !view.muted, view.muted ? 'SOUND: OFF' : 'SOUND: ON');
+        hangarResumeEl.hidden = view.initialLaunch;
+        hangarStartEl.disabled = selectedBriefing.locked;
+        hangarStartEl.textContent = selectedBriefing.locked
+          ? 'LOCKED · DISCOVER AREA 52'
+          : view.initialLaunch
+            ? 'START FLIGHT'
+            : 'LAUNCH FLIGHT';
+      }
     },
 
     showStunt(ev: StuntEvent, nowMs = performance.now()): void {
