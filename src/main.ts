@@ -1085,7 +1085,11 @@ function main(): void {
             break;
           case 'Enter':
           case 'Space':
-            launchFromHangar();
+            if (e.target instanceof HTMLButtonElement) {
+              if (e.code === 'Space') e.target.click();
+            } else {
+              launchFromHangar();
+            }
             break;
           case 'Escape':
             resumeFromHangar();

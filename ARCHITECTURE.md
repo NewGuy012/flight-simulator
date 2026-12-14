@@ -96,7 +96,7 @@ flowchart TB
 | :--- | :--- |
 | [src/main.ts](src/main.ts) | Composition root: owns all runtime state, input listeners, fixed-step loop, event dispatch, `localStorage` mission records, and HMR cleanup. |
 | [src/math.ts](src/math.ts) | Deterministic PRNG (`createRng`), aviation unit/heading conversions, clamping, coordinate projection, and segment/box intersection helpers. |
-| [src/aircraft.ts](src/aircraft.ts) | Definitions (`AIRCRAFT`) for **Skyhawk 172** (`prop`), **Beaver Float** (`float`), **Viper F-16** (`jet`), **Lightning F-35B** (`vtol`), and secret **X-52 Blackbird** (`blackbird`): aerodynamics, float ops, supersonic wave drag, fuel burn, hardpoints, VTOL parameters. |
+| [src/aircraft.ts](src/aircraft.ts) | Definitions (`AIRCRAFT`) for **Skyhawk 172** (`prop`), **Beaver Float** (`float`), **Viper F-16** (`jet`), **Lightning F-35B** (`vtol`), and secret **X-52 Blackbird** (`blackbird`): aerodynamics, float ops, supersonic wave drag, fuel burn, hardpoints, VTOL parameters, and pre-flight briefing profiles. |
 | [src/terrain.ts](src/terrain.ts) | Procedural heightmap (`getTerrainHeight`) shared identically by terrain meshes and physics, plus `VLY` (`36`/`18` + `06`/`24`), `RDG`, Mt. Pyre caldera, outer Area 52 strip, paved taxiways, and building hitboxes. |
 | [src/three.d.ts](src/three.d.ts), [src/bun.d.ts](src/bun.d.ts) | Minimal local type definitions for Three.js modules and Bun APIs (`bun:test`, `Bun.build`, `import.meta.hot`). |
 
@@ -130,14 +130,14 @@ flowchart TB
 #### 3D Rendering, 2D HUD & Audio
 | File | Role |
 | :--- | :--- |
-| [src/world.ts](src/world.ts) | Three.js WebGL scene manager, `simple` vs. `advanced` quality pipelines, cameras, `LIVE` solar cycle, terrain/trees/clouds/airfields, and all 5 aircraft 3D models. |
+| [src/world.ts](src/world.ts) | Three.js WebGL scene manager, `simple` vs. `advanced` quality pipelines, cameras (including pre-flight showcase orbit), `LIVE` solar cycle, terrain/trees/clouds/airfields, and all 5 aircraft 3D models. |
 | [src/cockpit.ts](src/cockpit.ts) | Three interactive 3D cockpit templates (`createPropCockpit` for prop/float, `createJetCockpit` for F-16/X-52, `createVtolCockpit` for F-35B) with `CanvasTexture` dials/MFDs (including `TEXACO-1` radar marker), animated stick/throttle, decorative compass ball, and G-squashing dashboard/canopy charms. |
 | [src/effects.ts](src/effects.ts) | Pooled particle puffs (multi-palette airshow smoke, water spray, contrails, explosions, splashes, fire, water drops, fireworks, deck catapult steam), `InstancedMesh` tracers/bullets/flares, and missile slots. |
 | [src/shaders.ts](src/shaders.ts) | Custom GLSL shaders for animated ocean waves (`createOceanShader`), elevation/slope terrain tinting, stars/moon/meteors/Aurora Borealis night sky, and transonic Mach cone. |
 | [src/textures.ts](src/textures.ts) | Offscreen 2D canvas generators for runway albedo/bump/skids, aircraft panels, cloud/smoke sprites, glow halos, and target barge bullseye textures. |
 | [src/meshUtils.ts](src/meshUtils.ts) | Shared Three.js geometry extrusion (`createExtrudedShape`), shared aircraft/halo/nav helpers, quaternion orientation (`setCraftOrientation`), and recursive GPU disposal (`disposeObjectTree`). |
 | [src/airportVisuals.ts](src/airportVisuals.ts), [src/carrierVisuals.ts](src/carrierVisuals.ts), [src/refuelVisuals.ts](src/refuelVisuals.ts), [src/ambientVisuals.ts](src/ambientVisuals.ts), [src/landmarkVisuals.ts](src/landmarkVisuals.ts), [src/worldLifeVisuals.ts](src/worldLifeVisuals.ts) | Dedicated 3D mesh builders & per-frame updaters for airfields, `CVN-71` (with JBD & deck fighters), `TEXACO-1`, ambient traffic/birds, coastal landmarks & ghost carrier, and ships/balloons/whales/SAR helo. |
-| [src/hud.ts](src/hud.ts) | DOM/SVG HUD controller: top bar, mission selector/cards, `F2` Logbook, `SQK` transponder drawer, G-strain vignette, emergency drill drawer, target/waypoint cues, ILS needles, and rain overlay. |
+| [src/hud.ts](src/hud.ts) | DOM/SVG HUD controller: pre-flight aircraft hangar & profile view, top bar, mission selector/cards, `F2` Logbook, `SQK` transponder drawer, G-strain vignette, emergency drill drawer, target/waypoint cues, ILS needles, and rain overlay. |
 | [src/gauges.ts](src/gauges.ts) | 2D canvas circular HSI compass rose (ADF/waypoint markers), dual scrolling-tape flight clusters (airspeed, engine, AoA, fuel, flaps/nozzle, trim, altitude, VSI). |
 | [src/minimap.ts](src/minimap.ts) | 2D moving-map radar (`heading`-up / `north`-up, `1.5`/`3`/`6` NM zoom) with live traffic/tanker/ghost markers and a cached terrain elevation bitmap. |
 | [src/mapChart.ts](src/mapChart.ts) | Interactive full-world aviation chart modal (`G`; `+`/`-` zoom, Arrow pan, `C` center): cached relief/bathymetry bitmap, landmark catalog & live overlays (including `TEXACO-1`), and HUD/HSI waypoint pinning. |

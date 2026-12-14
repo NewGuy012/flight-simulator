@@ -520,6 +520,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       return;
     }
     modalEl.hidden = true;
+    if (hudEl.classList.contains('hangar-open')) hangarEl.hidden = false;
     prevModalFocus?.focus?.();
     prevModalFocus = null;
   }
