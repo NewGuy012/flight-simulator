@@ -243,23 +243,23 @@
       <section id="hud-hangar" class="hangar-screen" aria-label="Aircraft Hangar and Pre-Flight Selection" hidden>
         <div class="hangar-dock panel">
           <div class="hangar-brand">
-            <img class="hangar-brand-logo" src="./logo.svg" alt="" width="26" height="26" />
-            <div class="hangar-brand-text">
-              <div class="hangar-brand-title">FLIGHT SIMULATOR</div>
-              <div class="hangar-brand-sub">DRAG ORBIT · SCROLL ZOOM</div>
+            <img class="hangar-brand-logo" src="./logo.svg" alt="" width="22" height="22" />
+            <span class="hangar-brand-title">FLIGHT SIMULATOR</span>
+            <span class="hangar-brand-sub">· DRAG ORBIT · SCROLL ZOOM</span>
+          </div>
+          <div class="hangar-dock-row">
+            <div class="hangar-dock-group">
+              <button type="button" id="hud-hangar-airfield" class="hud-btn" title="Cycle departure runway / CVN-71 (N)">DEP: VLY 36</button>
+              <button type="button" id="hud-hangar-tod" class="hud-btn" title="Cycle time of day (T · Shift+T Live Solar)">TIME: DAY</button>
+              <button type="button" id="hud-hangar-weather" class="hud-btn" title="Cycle weather preset (V)">WX: CALM</button>
+              <button type="button" id="hud-hangar-orbit" class="hud-btn muted" title="Toggle camera auto-orbit (C)" aria-pressed="false">ORBIT: OFF</button>
+              <button type="button" id="hud-hangar-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
             </div>
-          </div>
-          <div class="hangar-dock-group">
-            <button type="button" id="hud-hangar-airfield" class="hud-btn" title="Cycle departure runway / CVN-71 (N)">DEP: VLY 36</button>
-            <button type="button" id="hud-hangar-tod" class="hud-btn" title="Cycle time of day (T · Shift+T Live Solar)">TIME: DAY</button>
-            <button type="button" id="hud-hangar-weather" class="hud-btn" title="Cycle weather preset (V)">WX: CALM</button>
-            <button type="button" id="hud-hangar-orbit" class="hud-btn muted" title="Toggle camera auto-orbit (C)" aria-pressed="false">ORBIT: OFF</button>
-            <button type="button" id="hud-hangar-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
-          </div>
-          <div class="hangar-dock-actions">
-            <button type="button" id="hud-hangar-missions" class="hud-btn" title="Select a mission (O)">MISSIONS</button>
-            <button type="button" id="hud-hangar-resume" class="hud-btn" title="Return to active flight (Esc)" hidden>RESUME FLIGHT</button>
-            <button type="button" id="hud-hangar-start" class="hud-btn hangar-start-btn" title="Start flight in selected aircraft (Enter)">START FLIGHT</button>
+            <div class="hangar-dock-actions">
+              <button type="button" id="hud-hangar-missions" class="hud-btn" title="Select a mission (O)">MISSIONS</button>
+              <button type="button" id="hud-hangar-resume" class="hud-btn" title="Return to active flight (Esc)" hidden>RESUME FLIGHT</button>
+              <button type="button" id="hud-hangar-start" class="hud-btn hangar-start-btn" title="Start flight in selected aircraft (Enter)">START FLIGHT</button>
+            </div>
           </div>
         </div>
 
