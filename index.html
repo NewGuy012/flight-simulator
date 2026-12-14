@@ -241,37 +241,36 @@
       </div>
 
       <section id="hud-hangar" class="hangar-screen" aria-label="Aircraft Hangar and Pre-Flight Selection" hidden>
-        <div class="hangar-top">
-          <div class="hangar-brand panel">
-            <img class="hangar-brand-logo" src="./logo.svg" alt="" width="34" height="34" />
-            <div>
-              <div class="hangar-brand-title">FLIGHT SIMULATOR</div>
-              <div class="hangar-brand-sub">PRE-FLIGHT HANGAR · DRAG TO ORBIT · SCROLL TO ZOOM</div>
+        <div class="hangar-console panel">
+          <div class="hangar-console-head">
+            <div class="hangar-brand">
+              <img class="hangar-brand-logo" src="./logo.svg" alt="" width="28" height="28" />
+              <div class="hangar-brand-text">
+                <div class="hangar-brand-title">FLIGHT SIMULATOR</div>
+                <div class="hangar-brand-sub">PRE-FLIGHT HANGAR · DRAG TO ORBIT · SCROLL TO ZOOM</div>
+              </div>
             </div>
-          </div>
-        </div>
-
-        <div class="hangar-body">
-          <aside class="hangar-fleet-panel panel" aria-label="Aircraft Fleet">
-            <div class="hangar-panel-head">
-              <span>SELECT AIRCRAFT</span>
+            <div class="hangar-head-meta">
+              <span class="hangar-keys-hint"><kbd>←</kbd>/<kbd>→</kbd> Select · <kbd>Enter</kbd> Fly · <kbd>O</kbd> Missions</span>
               <span id="hud-hangar-count" class="hangar-count">4 / 5</span>
             </div>
-            <div id="hud-hangar-fleet" class="hangar-fleet-list" role="listbox" aria-label="Available Aircraft"></div>
-            <div class="hangar-keys-hint">
-              <kbd>↑</kbd>/<kbd>↓</kbd> Select · <kbd>Enter</kbd> Fly · <kbd>O</kbd> Missions
-            </div>
-          </aside>
+          </div>
 
-          <article id="hud-hangar-profile" class="hangar-profile-panel panel" aria-label="Aircraft Profile">
-            <div class="hangar-profile-head">
-              <div>
-                <h1 id="hud-hangar-name" class="hangar-name">Skyhawk 172</h1>
-                <div id="hud-hangar-role" class="hangar-role">Light Piston Trainer &amp; Water Bomber</div>
+          <div id="hud-hangar-fleet" class="hangar-fleet-list" role="listbox" aria-label="Available Aircraft"></div>
+
+          <article id="hud-hangar-profile" class="hangar-profile-panel" aria-label="Aircraft Profile">
+            <div class="hangar-profile-info">
+              <div class="hangar-profile-head">
+                <div>
+                  <h1 id="hud-hangar-name" class="hangar-name">Skyhawk 172</h1>
+                  <div id="hud-hangar-role" class="hangar-role">Light Piston Trainer &amp; Water Bomber</div>
+                </div>
+                <span id="hud-hangar-class" class="hangar-class-badge">PISTON · PROP</span>
               </div>
-              <span id="hud-hangar-class" class="hangar-class-badge">PISTON · PROP</span>
+              <p id="hud-hangar-tagline" class="hangar-tagline"></p>
+              <div id="hud-hangar-badges" class="hangar-badges"></div>
             </div>
-            <p id="hud-hangar-tagline" class="hangar-tagline"></p>
+
             <div class="hangar-bars">
               <div class="hangar-bar-row">
                 <span class="hangar-bar-label">SPEED</span>
@@ -294,9 +293,11 @@
                 <span id="hud-hangar-val-range" class="hangar-bar-val">64</span>
               </div>
             </div>
-            <div id="hud-hangar-specs" class="hangar-specs"></div>
-            <div id="hud-hangar-badges" class="hangar-badges"></div>
-            <div id="hud-hangar-tip" class="hangar-tip"></div>
+
+            <div class="hangar-profile-metrics">
+              <div id="hud-hangar-specs" class="hangar-specs"></div>
+              <div id="hud-hangar-tip" class="hangar-tip"></div>
+            </div>
           </article>
         </div>
 
