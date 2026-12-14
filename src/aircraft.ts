@@ -1,6 +1,36 @@
-import { clampFinite, DEG2RAD } from './math';
+import { clampFinite, DEG2RAD, RAD2DEG } from './math';
 
 export type AircraftId = 'prop' | 'float' | 'jet' | 'vtol' | 'blackbird';
+
+export interface AircraftRatings {
+  readonly speed: number; // 0..100
+  readonly agility: number; // 0..100
+  readonly thrust: number; // 0..100
+  readonly range: number; // 0..100
+}
+
+export interface AircraftProfile {
+  readonly fullName: string;
+  readonly role: string;
+  readonly classTag: string;
+  readonly tagline: string;
+  readonly handlingTip: string;
+  readonly ratings: AircraftRatings;
+}
+
+export interface AircraftBriefing {
+  readonly id: AircraftId;
+  readonly locked: boolean;
+  readonly hudLabel: string;
+  readonly fullName: string;
+  readonly role: string;
+  readonly classTag: string;
+  readonly tagline: string;
+  readonly handlingTip: string;
+  readonly ratings: AircraftRatings;
+  readonly specs: readonly { readonly label: string; readonly value: string }[];
+  readonly badges: readonly string[];
+}
 
 interface WeaponHardpoint {
   readonly offset: readonly [number, number, number]; // local meters relative to CG
@@ -86,6 +116,7 @@ export interface AircraftDef {
   readonly canAerialRefuel: boolean;
   readonly canWaterLand?: boolean;
   readonly secret?: boolean;
+  readonly profile: AircraftProfile;
 }
 
 export const AIRCRAFT: readonly AircraftDef[] = [
@@ -165,6 +196,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnMaxDryKgPerSec: 0.45,
     fuelBurnAbKgPerSec: 0,
     canAerialRefuel: false,
+    profile: {
+      fullName: 'Skyhawk 172',
+      role: 'Light Piston Trainer & Water Bomber',
+      classTag: 'PISTON · PROP',
+      tagline: 'Forgiving high-wing trainer built for bush strips, canyon runs, and firefighting water drops.',
+      handlingTip: 'Rotate cleanly around 55 kt with 1 flap notch (F). Press 8 for Fire Ops or catch the 3-wire challenge.',
+      ratings: { speed: 24, agility: 52, thrust: 22, range: 64 },
+    },
   },
   {
     id: 'float',
@@ -243,6 +282,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnAbKgPerSec: 0,
     canAerialRefuel: false,
     canWaterLand: true,
+    profile: {
+      fullName: 'Beaver Floatplane',
+      role: 'Amphibious Bush & Maritime Patrol',
+      classTag: 'AMPHIBIOUS · FLOAT',
+      tagline: 'Twin-pontoon utility bush plane capable of landing on open ocean straits and skimming firefighting refills.',
+      handlingTip: 'Touch down gently on water (< 75 kt) to scoop and taxi across the strait, or use flaps (F) on short strips.',
+      ratings: { speed: 28, agility: 56, thrust: 32, range: 72 },
+    },
   },
   {
     id: 'jet',
@@ -330,6 +377,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnMaxDryKgPerSec: 11.5,
     fuelBurnAbKgPerSec: 19.5,
     canAerialRefuel: true,
+    profile: {
+      fullName: 'Viper F-16',
+      role: 'Supersonic Multirole Fighter',
+      classTag: 'SUPERSONIC · JET',
+      tagline: 'High-G fly-by-wire air superiority fighter armed with AIM-9 missiles, dorsal cannon, and flares.',
+      handlingTip: 'Push past 80% throttle for afterburner. Press Tab to designate targets, Space for AIM-9, and 5 for flares.',
+      ratings: { speed: 84, agility: 96, thrust: 82, range: 54 },
+    },
   },
   {
     id: 'vtol',
@@ -416,6 +471,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnMaxDryKgPerSec: 13.5,
     fuelBurnAbKgPerSec: 20.0,
     canAerialRefuel: true,
+    profile: {
+      fullName: 'Lightning F-35B',
+      role: 'STOVL Carrier Strike Fighter',
+      classTag: 'STOVL · CARRIER',
+      tagline: 'Thrust-vectoring naval fighter launching off CVN-71 with vertical hover, gun, and Sidewinder pylons.',
+      handlingTip: "Cycle nozzle angle with 9 (or ; / ') from 0° cruise to 45° short takeoff and 90° vertical carrier hover.",
+      ratings: { speed: 78, agility: 84, thrust: 88, range: 62 },
+    },
   },
   {
     id: 'blackbird',
@@ -497,6 +560,14 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     fuelBurnAbKgPerSec: 34.0,
     canAerialRefuel: true,
     secret: true,
+    profile: {
+      fullName: 'X-52 Blackbird',
+      role: 'High-Altitude Mach 3+ Recon Prototype',
+      classTag: 'HYPERSONIC · RECON',
+      tagline: 'Classified twin-ramjet Area 52 testbed engineered for stratospheric cruise beyond Mach 3.',
+      handlingTip: 'Climb above 10,000 ft in afterburner for peak Mach. Unarmed—use flares (5) and raw velocity to evade.',
+      ratings: { speed: 100, agility: 64, thrust: 100, range: 94 },
+    },
   },
 ];
 
@@ -549,4 +620,84 @@ export function computeFuelBurnKgPerSec(aircraft: AircraftDef, throttle: number)
     dryFrac * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec) +
     abFrac * aircraft.fuelBurnAbKgPerSec
   );
+}
+
+/** Resolves default departure index when switching to an aircraft (e.g., F-35B -> CVN-71, non-jet off deck -> VLY). */
+export function resolveDefaultDepartureIndex(
+  aircraft: AircraftDef,
+  currentAirfieldIdx: number,
+  carrierIdx: number,
+): number {
+  if (aircraft.defaultAirfieldId === 'CVN') return carrierIdx;
+  if (!Number.isInteger(currentAirfieldIdx) || currentAirfieldIdx < 0 || currentAirfieldIdx > carrierIdx) return 0;
+  if (!isJetClass(aircraft.id) && currentAirfieldIdx >= carrierIdx) return 0;
+  return currentAirfieldIdx;
+}
+
+function formatThrustSpec(ac: AircraftDef): string {
+  const dryKn = ac.maxThrust / 1000;
+  if (ac.afterburnerThrust > 0) {
+    const abKn = (ac.maxThrust + ac.afterburnerThrust) / 1000;
+    return `${Math.round(dryKn)}/${Math.round(abKn)} kN AB`;
+  }
+  return `${dryKn < 10 ? dryKn.toFixed(1) : Math.round(dryKn)} kN`;
+}
+
+/** Returns pilot briefing card metadata for an aircraft, redacting secret aircraft until unlocked. */
+export function getAircraftBriefing(ac: AircraftDef, unlocked: boolean): AircraftBriefing {
+  if (ac.secret && !unlocked) {
+    return {
+      id: ac.id,
+      locked: true,
+      hudLabel: 'CLASSIFIED',
+      fullName: 'CLASSIFIED PROTOTYPE',
+      role: 'AREA 52 · CLEARANCE REQUIRED',
+      classTag: 'RESTRICTED',
+      tagline:
+        'Encrypted flight dossier. Locate the unmarked desert strip in the far southwest archipelago or enter transponder clearance 0051.',
+      handlingTip: 'Unlock via Area 52 discovery in Free Flight or dial SQK 0051 on the transponder.',
+      ratings: { speed: 0, agility: 0, thrust: 0, range: 0 },
+      specs: [
+        { label: 'MASS', value: '??? KG' },
+        { label: 'THRUST', value: 'CLASSIFIED' },
+        { label: 'FUEL', value: '??? KG' },
+        { label: 'LIMIT', value: 'RESTRICTED' },
+      ],
+      badges: ['CLASSIFIED', 'AREA 52', 'SQUAWK 0051'],
+    };
+  }
+
+  const badges: string[] = [];
+  if (ac.missileHardpoints.length > 0) badges.push(`AIM-9 × ${ac.missileHardpoints.length}`);
+  if (ac.gunCapacity > 0) badges.push(`GUN × ${ac.gunCapacity}`);
+  if (ac.flareCapacity > 0) badges.push(`FLARES × ${ac.flareCapacity}`);
+  if (ac.vtolMaxNozzleDeg > 0) badges.push(`STOVL 0-${ac.vtolMaxNozzleDeg}°`);
+  if (ac.defaultAirfieldId === 'CVN') badges.push('CARRIER OPS');
+  if (ac.canWaterLand) badges.push('WATER LANDING');
+  if (isWaterBomberCapable(ac.id)) badges.push('WATER BOMBER');
+  if (ac.canAerialRefuel) badges.push('AERIAL REFUEL');
+  if (ac.afterburnerThrust > 0) badges.push('AFTERBURNER');
+  if (ac.id === 'blackbird') badges.push('MACH 3+ RECON');
+
+  return {
+    id: ac.id,
+    locked: false,
+    hudLabel: ac.hudLabel,
+    fullName: ac.profile.fullName,
+    role: ac.profile.role,
+    classTag: ac.profile.classTag,
+    tagline: ac.profile.tagline,
+    handlingTip: ac.profile.handlingTip,
+    ratings: ac.profile.ratings,
+    specs: [
+      { label: 'MASS', value: `${Math.round(ac.mass).toLocaleString('en-US')} KG` },
+      { label: 'THRUST', value: formatThrustSpec(ac) },
+      { label: 'FUEL', value: `${Math.round(ac.fuelCapacityKg).toLocaleString('en-US')} KG` },
+      {
+        label: 'LIMIT',
+        value: ac.maxG !== null ? `MAX ${ac.maxG.toFixed(1)}G` : `STALL ${Math.round(ac.stallAoaRad * RAD2DEG)}°`,
+      },
+    ],
+    badges,
+  };
 }

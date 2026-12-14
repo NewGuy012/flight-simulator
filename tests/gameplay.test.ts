@@ -10,7 +10,12 @@ import {
   getCarrierLocalCoords,
   stepCarrier,
 } from '../src/carrier';
-import { getAircraftDef } from '../src/aircraft';
+import {
+  AIRCRAFT,
+  getAircraftBriefing,
+  getAircraftDef,
+  resolveDefaultDepartureIndex,
+} from '../src/aircraft';
 import {
   armOrTriggerEject,
   createEjectionState,
@@ -1567,5 +1572,33 @@ describe('logbook, combos & easter eggs', () => {
       stepAmbient(ambient, jet, 0.1, events, null, false, weapons.targets);
     }
     expect(viper.bankRad).toBeGreaterThan(0.2);
+  });
+
+  test('generates aircraft hangar briefings, redacts locked secret jet, and resolves default departures', () => {
+    for (const ac of AIRCRAFT) {
+      const b = getAircraftBriefing(ac, true);
+      expect(b.locked).toBe(false);
+      expect(b.specs.length).toBe(4);
+      expect(b.badges.length).toBeGreaterThan(0);
+      for (const v of [b.ratings.speed, b.ratings.agility, b.ratings.thrust, b.ratings.range]) {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(100);
+      }
+    }
+
+    const bb = getAircraftDef('blackbird');
+    const redacted = getAircraftBriefing(bb, false);
+    expect(redacted.locked).toBe(true);
+    expect(redacted.hudLabel).toBe('CLASSIFIED');
+    expect(redacted.ratings).toEqual({ speed: 0, agility: 0, thrust: 0, range: 0 });
+    expect(redacted.specs.some((s) => s.value.includes('???') || s.value === 'CLASSIFIED')).toBe(true);
+    expect(getAircraftBriefing(bb, true).badges).toContain('MACH 3+ RECON');
+
+    const carrierIdx = AIRFIELDS.length;
+    expect(resolveDefaultDepartureIndex(getAircraftDef('vtol'), 0, carrierIdx)).toBe(carrierIdx);
+    expect(resolveDefaultDepartureIndex(getAircraftDef('prop'), carrierIdx, carrierIdx)).toBe(0);
+    expect(resolveDefaultDepartureIndex(getAircraftDef('float'), carrierIdx, carrierIdx)).toBe(0);
+    expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), carrierIdx, carrierIdx)).toBe(carrierIdx);
+    expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), 1, carrierIdx)).toBe(1);
   });
 });
