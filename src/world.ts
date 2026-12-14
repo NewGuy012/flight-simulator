@@ -4021,7 +4021,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         if (desiredCamPos.y < camFloorY) desiredCamPos.y = camFloorY;
 
         if (showcaseMode) {
-          desiredLookAt.set(0, 0.35 + r * 0.09, 0).applyQuaternion(state.quaternion).add(state.position);
+          desiredLookAt.set(0, 0.35 - r * 0.08, 0).applyQuaternion(state.quaternion).add(state.position);
         } else {
           const centerWeight = clamp(Math.hypot(cameraLook.yaw, cameraLook.pitch) / 0.35, 0, 1);
           lookOffset

@@ -1499,7 +1499,7 @@ body.gfx-advanced .panel {
 
 .hangar-console {
   pointer-events: auto;
-  width: min(1040px, 100%);
+  width: min(1120px, 100%);
   max-height: calc(100vh - 96px);
   overflow-y: auto;
   padding: 11px 14px 12px;
@@ -1581,7 +1581,7 @@ body.gfx-advanced .panel {
   cursor: pointer;
   text-align: left;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 8px;
   border-radius: 7px;
   background: rgba(148, 197, 255, 0.06);
   border: 1px solid rgba(148, 197, 255, 0.18);
@@ -1625,9 +1625,9 @@ body.gfx-advanced .panel {
 }
 
 .hangar-fleet-name {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -1755,7 +1755,7 @@ body.gfx-advanced .panel {
 
 .hangar-bar-row {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 24px;
+  grid-template-columns: 68px minmax(0, 1fr) 24px;
   align-items: center;
   gap: 10px;
 }
