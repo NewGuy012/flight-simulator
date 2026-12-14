@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isJetClass } from './aircraft';
+import { isArmedAircraft } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_ID, type CarrierState } from './carrier';
 import { clamp, DEG2RAD, formatHeadingDeg } from './math';
@@ -345,7 +345,7 @@ function drawMiniRadar(
     ctx.fill();
   }
 
-  if (weapons && isJetClass(state.aircraftId)) {
+  if (weapons && isArmedAircraft(state.aircraftId)) {
     for (const t of weapons.targets) {
       if (!t.alive || t.kind === 'carrier') continue;
       projectPt(t.position.x, t.position.z);

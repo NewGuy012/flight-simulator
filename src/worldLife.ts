@@ -108,12 +108,9 @@ const VESSEL_SPECS: readonly {
 ];
 
 const BALLOON_SPECS: readonly [number, number, number, number, boolean][] = [
-  [-920, -480, 190, 0xef4444, false],
   [-1180, 120, 235, 0xf59e0b, false],
-  [-740, 420, 210, 0x3b82f6, false],
+  [-680, -1020, 240, 0xef4444, false],
   [2120, -2180, 220, 0x10b981, false],
-  [2480, -1620, 260, 0xa855f7, false],
-  [-480, -960, 240, 0xec4899, false],
   [650, -350, 200, 0xf97316, true],
   [820, -180, 245, 0x22d3ee, true],
   [520, -510, 230, 0xfacc15, true],

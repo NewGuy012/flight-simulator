@@ -1,4 +1,4 @@
-import { isJetClass } from './aircraft';
+import { isArmedAircraft, isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
@@ -555,75 +555,82 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       }
 
       if (weapons) {
-        for (const t of weapons.targets) {
-          if (!t.alive) continue;
-          const pt = project(t.position.x, t.position.z);
-          const isLocked = t.id === weapons.lockedTargetId;
-          const isFullLock = isLocked && weapons.lockStrength >= 0.98;
-          const isDesignated = t.id === weapons.designatedTargetId;
-          const isTurretTracked = t.id === weapons.turretTargetId;
-          const baseColor = isFullLock
-            ? '#f87171'
-            : isLocked
-              ? '#fbbf24'
-              : TARGET_COLORS[t.kind];
+        const armed = isArmedAircraft(state.aircraftId);
+        if (armed) {
+          for (const t of weapons.targets) {
+            if (!t.alive) continue;
+            const pt = project(t.position.x, t.position.z);
+            const isLocked = t.id === weapons.lockedTargetId;
+            const isFullLock = isLocked && weapons.lockStrength >= 0.98;
+            const isDesignated = t.id === weapons.designatedTargetId;
+            const isTurretTracked = t.id === weapons.turretTargetId;
+            const baseColor = isFullLock
+              ? '#f87171'
+              : isLocked
+                ? '#fbbf24'
+                : TARGET_COLORS[t.kind];
 
-          if (!pt.inRange) {
-            if (isDesignated || isLocked) {
-              drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, baseColor, 5.5);
+            if (!pt.inRange) {
+              if (isDesignated || isLocked) {
+                drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, baseColor, 5.5);
+              }
+              continue;
             }
-            continue;
-          }
 
-          if (t.kind !== 'carrier') {
-            ctx.save();
-            ctx.translate(pt.x, pt.y);
-            ctx.rotate(t.kind === 'radar' ? 0 : t.headingRad + mapRotRad);
-            ctx.fillStyle = baseColor;
-            if (t.kind === 'drone' || t.kind === 'bandit') {
-              const s = t.kind === 'bandit' ? 1.15 : 1.0;
-              ctx.beginPath();
-              ctx.moveTo(0, -4.4 * s);
-              ctx.lineTo(3.4 * s, 3.4 * s);
-              ctx.lineTo(0, 1.8 * s);
-              ctx.lineTo(-3.4 * s, 3.4 * s);
-              ctx.closePath();
-              ctx.fill();
-            } else if (t.kind === 'radar') {
-              ctx.fillRect(-3.0, -3.0, 6.0, 6.0);
-              ctx.fillStyle = '#0b121c';
-              ctx.fillRect(-1.1, -1.1, 2.2, 2.2);
-            } else if (t.kind === 'frigate') {
-              ctx.beginPath();
-              ctx.moveTo(0, -5.2);
-              ctx.lineTo(2.4, -1.0);
-              ctx.lineTo(2.4, 4.4);
-              ctx.lineTo(-2.4, 4.4);
-              ctx.lineTo(-2.4, -1.0);
-              ctx.closePath();
-              ctx.fill();
-            } else {
-              ctx.fillRect(-2.4, -3.8, 4.8, 7.6);
+            if (t.kind !== 'carrier') {
+              ctx.save();
+              ctx.translate(pt.x, pt.y);
+              ctx.rotate(t.kind === 'radar' ? 0 : t.headingRad + mapRotRad);
+              ctx.fillStyle = baseColor;
+              if (t.kind === 'drone' || t.kind === 'bandit') {
+                const s = t.kind === 'bandit' ? 1.15 : 1.0;
+                ctx.beginPath();
+                ctx.moveTo(0, -4.4 * s);
+                ctx.lineTo(3.4 * s, 3.4 * s);
+                ctx.lineTo(0, 1.8 * s);
+                ctx.lineTo(-3.4 * s, 3.4 * s);
+                ctx.closePath();
+                ctx.fill();
+              } else if (t.kind === 'radar') {
+                ctx.fillRect(-3.0, -3.0, 6.0, 6.0);
+                ctx.fillStyle = '#0b121c';
+                ctx.fillRect(-1.1, -1.1, 2.2, 2.2);
+              } else if (t.kind === 'frigate') {
+                ctx.beginPath();
+                ctx.moveTo(0, -5.2);
+                ctx.lineTo(2.4, -1.0);
+                ctx.lineTo(2.4, 4.4);
+                ctx.lineTo(-2.4, 4.4);
+                ctx.lineTo(-2.4, -1.0);
+                ctx.closePath();
+                ctx.fill();
+              } else {
+                ctx.fillRect(-2.4, -3.8, 4.8, 7.6);
+              }
+              ctx.restore();
             }
-            ctx.restore();
-          }
 
-          if (isLocked || isDesignated || isTurretTracked) {
-            ctx.save();
-            ctx.translate(pt.x, pt.y);
-            ctx.rotate(Math.PI * 0.25);
-            ctx.strokeStyle = isLocked ? baseColor : '#67e8f9';
-            ctx.lineWidth = isFullLock ? 1.8 : 1.4;
-            ctx.strokeRect(-5.5, -5.5, 11, 11);
-            ctx.restore();
+            if (isLocked || isDesignated || isTurretTracked) {
+              ctx.save();
+              ctx.translate(pt.x, pt.y);
+              ctx.rotate(Math.PI * 0.25);
+              ctx.strokeStyle = isLocked ? baseColor : '#67e8f9';
+              ctx.lineWidth = isFullLock ? 1.8 : 1.4;
+              ctx.strokeRect(-5.5, -5.5, 11, 11);
+              ctx.restore();
+            }
           }
         }
 
-        for (const [items, radius, color] of [
-          [weapons.missiles, 2.2, '#fde047'],
-          [weapons.playerBullets, 1.5, '#67e8f9'],
-          [weapons.flares, 1.5, '#fef08a'],
-        ] as const) {
+        const projectileGroups = armed
+          ? ([
+              [weapons.missiles, 2.2, '#fde047'],
+              [weapons.playerBullets, 1.5, '#67e8f9'],
+              [weapons.flares, 1.5, '#fef08a'],
+            ] as const)
+          : ([[weapons.flares, 1.5, '#fef08a']] as const);
+
+        for (const [items, radius, color] of projectileGroups) {
           ctx.fillStyle = color;
           for (const item of items) {
             if (!item.active) continue;

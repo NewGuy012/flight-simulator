@@ -110,7 +110,7 @@ flowchart TB
 | [src/storm.ts](src/storm.ts) | Moving localized thunderstorm cell plus offshore cyclone & perimeter squall line: downdrafts/wind shear, visibility fog boost, lightning strikes, and delayed thunder events. |
 | [src/ambient.ts](src/ambient.ts) | Ambient civilian air traffic circuits, `VIPER-2` formation/wingman commands (`Shift+U`), Valley airport AI, yielding service vehicles, bird flocks, wake turbulence sampling, offshore UFO flyby, and TCAS proximity advisories. |
 | [src/landmarks.ts](src/landmarks.ts) | Pure geometry/collision/sensor zones for coastal landmarks: East Strait Suspension Bridge, Ridge Sea Arch, Coastal Lighthouse (+ foghorn), Harbor Village, SW Blimp Hangar, Bermuda ghost carrier phantom, and `VLY` Aldis signal lamp. |
-| [src/worldLife.ts](src/worldLife.ts) | Living ocean and strait traffic: 4 deep-water vessels (ferry, freighter, 2 sailboats), 10 drifting hot air balloons, 2 breaching humpback whale pods, Coast Guard SAR helicopter rescue, year-round Free-Flight dispatches, and December-night sleigh cameo. |
+| [src/worldLife.ts](src/worldLife.ts) | Living ocean and strait traffic: 4 deep-water vessels (ferry, freighter, 2 sailboats), 7 drifting hot air balloons (3 year-round + 4 festival), 2 breaching humpback whale pods, Coast Guard SAR helicopter rescue, year-round Free-Flight dispatches, and December-night sleigh cameo. |
 
 #### Combat, Missions & Special Systems
 | File | Role |
