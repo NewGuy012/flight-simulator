@@ -20,7 +20,7 @@ import {
 import type { TargetEntity } from './weapons';
 import { sampleMagneticAnomaly } from './weather';
 
-export type StuntKind =
+type StuntKind =
   | 'tower-buzz'
   | 'barrel-roll'
   | 'full-loop'
@@ -55,7 +55,6 @@ export interface StuntEvent {
   readonly detail: string;
   readonly points: number;
   readonly combo?: number;
-  readonly basePoints?: number;
 }
 
 export interface StuntTracker {
@@ -137,7 +136,7 @@ function emitStunt(
     tracker.towerBuzzCount++;
     if (tracker.towerBuzzCount >= 3) tracker.towerAlertTimerSec = 12;
   }
-  outEvents?.push({ kind, title, detail, points, combo: tracker.comboCount, basePoints });
+  outEvents?.push({ kind, title, detail, points, combo: tracker.comboCount });
 }
 
 export function awardCustomStunt(

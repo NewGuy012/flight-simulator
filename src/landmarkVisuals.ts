@@ -10,10 +10,10 @@ import {
 } from './landmarks';
 import { clamp } from './math';
 import { addBox, addMesh, disposeObjectTree, makeHaloMat } from './meshUtils';
-import { AIRFIELDS, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
+import { AIRFIELDS, getTowerPosition } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
-export interface LandmarkVisuals {
+interface LandmarkVisuals {
   update(lm: LandmarkState, duskNightFrac: number, fogActive: boolean): void;
   dispose(): void;
 }
@@ -42,18 +42,22 @@ export function createLandmarkVisuals(
   addBox(bridgeGroup, 0.55, 0.1, BRIDGE_SPEC.length - 10, centerStripeMat, 0, BRIDGE_SPEC.deckY + 0.26, 0);
 
   // Twin suspension towers & piers
+  const bridgeBaseGeo = new THREE.BoxGeometry(26, 18, 12);
+  const bridgeTowerGeo = new THREE.BoxGeometry(3.2, BRIDGE_SPEC.towerTopY - 4, 3.6);
+  const bridgeBraceGeo = new THREE.BoxGeometry(19, 3.2, 2.6);
+  const bridgeBeaconGeo = new THREE.SphereGeometry(0.6, 8, 8);
   for (const along of [-BRIDGE_SPEC.towerAlong, BRIDGE_SPEC.towerAlong]) {
-    addBox(bridgeGroup, 26, 18, 12, concreteMat, 0, -2, along);
+    addMesh(bridgeGroup, bridgeBaseGeo, concreteMat, 0, -2, along);
     for (const lat of [-9.5, 9.5]) {
-      addBox(bridgeGroup, 3.2, BRIDGE_SPEC.towerTopY - 4, 3.6, towerSteelMat, lat, (BRIDGE_SPEC.towerTopY - 4) * 0.5 + 2, along, true, false);
-      addMesh(bridgeGroup, new THREE.SphereGeometry(0.6, 8, 8), redBeaconMat, lat, BRIDGE_SPEC.towerTopY + 0.8, along);
+      addMesh(bridgeGroup, bridgeTowerGeo, towerSteelMat, lat, (BRIDGE_SPEC.towerTopY - 4) * 0.5 + 2, along, true, false);
+      addMesh(bridgeGroup, bridgeBeaconGeo, redBeaconMat, lat, BRIDGE_SPEC.towerTopY + 0.8, along);
       const sp = new THREE.Sprite(redHaloMat);
       sp.position.set(lat, BRIDGE_SPEC.towerTopY + 0.8, along);
       sp.scale.setScalar(18);
       bridgeGroup.add(sp);
     }
     for (const braceY of [42, 76, 114]) {
-      addBox(bridgeGroup, 19, 3.2, 2.6, towerSteelMat, 0, braceY, along);
+      addMesh(bridgeGroup, bridgeBraceGeo, towerSteelMat, 0, braceY, along);
     }
   }
 
@@ -124,10 +128,13 @@ export function createLandmarkVisuals(
   archGroup.rotation.y = SEA_ARCH_SPEC.headingRad;
   const basaltMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, metalness: 0.04 });
   const surfMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45 });
+  const archUpperPierGeo = new THREE.BoxGeometry(14, 54, 24);
+  const archLowerPierGeo = new THREE.BoxGeometry(18, 22, 26);
+  const archFoamGeo = new THREE.RingGeometry(11, 16, 16);
   for (const side of [-1, 1]) {
-    addBox(archGroup, 14, 54, 24, basaltMat, side * 31, 16, 0, true, true);
-    addBox(archGroup, 18, 22, 26, basaltMat, side * 32, 0, 0, false, true);
-    const foam = addMesh(archGroup, new THREE.RingGeometry(11, 16, 16), surfMat, side * 31, 0.3, 0);
+    addMesh(archGroup, archUpperPierGeo, basaltMat, side * 31, 16, 0, true, true);
+    addMesh(archGroup, archLowerPierGeo, basaltMat, side * 32, 0, 0, false, true);
+    const foam = addMesh(archGroup, archFoamGeo, surfMat, side * 31, 0.3, 0);
     foam.rotation.x = -Math.PI * 0.5;
   }
   addBox(archGroup, 68, 14, 22, basaltMat, 0, SEA_ARCH_SPEC.clearHeight + 7, 0, true, true);
@@ -248,9 +255,8 @@ export function createLandmarkVisuals(
   root.add(ghostGroup);
 
   // 7. Valley Tower Aldis Light-Gun Beam (Squawk 7600)
-  const vly = AIRFIELDS[0];
   const aldisPivot = new THREE.Group();
-  aldisPivot.position.set(vly.cx + TOWER_LOCAL_X, vly.elevation + 27, vly.cz + TOWER_LOCAL_Z);
+  aldisPivot.position.set(...getTowerPosition(AIRFIELDS[0]));
   const aldisMat = new THREE.MeshBasicMaterial({
     color: 0x4ade80,
     transparent: true,

@@ -215,6 +215,7 @@ declare module 'three' {
   }
 
   export class MeshStandardMaterial extends Material {
+    color: Color;
     emissiveIntensity: number;
     onBeforeCompile: (shader: ShaderCompileObject) => void;
     customProgramCacheKey: () => string;
@@ -353,7 +354,6 @@ declare module 'three' {
     bottom: number;
     near: number;
     far: number;
-    constructor(left?: number, right?: number, top?: number, bottom?: number, near?: number, far?: number);
   }
 
   export class PerspectiveCamera extends Object3D {
@@ -447,7 +447,7 @@ declare module 'three/addons/postprocessing/EffectComposer.js' {
     addPass(pass: unknown): void;
     setSize(width: number, height: number): void;
     setPixelRatio(pixelRatio: number): void;
-    render(deltaTime?: number): void;
+    render(): void;
     dispose(): void;
   }
 }

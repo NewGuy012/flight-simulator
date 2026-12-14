@@ -3,7 +3,7 @@ import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_ID, type CarrierState } from './carrier';
 import { clamp, DEG2RAD, formatHeadingDeg } from './math';
-import { addMesh, disposeObjectTree } from './meshUtils';
+import { addPart, disposeObjectTree } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
 import { getFuelColor, type RefuelState } from './refuel';
 import { AIRFIELDS, getAirfieldAirportId, type AirfieldDef } from './terrain';
@@ -44,6 +44,7 @@ export interface CockpitInterior {
     ambient?: AmbientState,
     carrier?: CarrierState,
     refuel?: RefuelState,
+    refreshPanels?: boolean,
   ): void;
   dispose(): void;
 }
@@ -115,22 +116,6 @@ function updateCockpitCharmMotion(
     const squash = clamp(1 - (state.gForce - 1) * 0.04, 0.72, 1.15);
     charm.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
   }
-}
-
-function addPart(
-  parent: THREE.Object3D,
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.Mesh {
-  const mesh = addMesh(parent, geo, mat, x, y, z);
-  mesh.rotation.set(rx, ry, rz);
-  return mesh;
 }
 
 function drawDialBezel(
@@ -259,6 +244,9 @@ function drawAnalogAttitudeGyro(
   ctx.stroke();
 }
 
+const _seenRadarAirports = new Set<string>();
+const _radarPt = { x: 0, y: 0 };
+
 function drawMiniRadar(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -299,24 +287,27 @@ function drawMiniRadar(
   const cosH = Math.cos(hRad);
   const sinH = Math.sin(hRad);
 
-  const projectPt = (wx: number, wz: number): [number, number] => {
+  const projectPt = (wx: number, wz: number): void => {
     const dx = wx - state.position.x;
     const dz = wz - state.position.z;
     const rx = dx * cosH + dz * sinH;
     const ry = -dx * sinH + dz * cosH;
-    return [cx + rx * pxPerM, cy + ry * pxPerM];
+    _radarPt.x = cx + rx * pxPerM;
+    _radarPt.y = cy + ry * pxPerM;
   };
 
-  const seenAirports = new Set<string>();
+  _seenRadarAirports.clear();
   const targetAirportId = getAirfieldAirportId(targetAirfield);
   for (const af of AIRFIELDS) {
-    const [ax, ay] = projectPt(af.cx, af.cz);
+    projectPt(af.cx, af.cz);
+    const ax = _radarPt.x;
+    const ay = _radarPt.y;
     const label = getAirfieldAirportId(af);
     const isSel = af.id === targetAirfield.id;
     ctx.fillStyle = isSel ? '#4ade80' : '#94a3b8';
     ctx.fillRect(ax - 3.5, ay - 3.5, 7, 7);
-    if (!seenAirports.has(label)) {
-      seenAirports.add(label);
+    if (!_seenRadarAirports.has(label)) {
+      _seenRadarAirports.add(label);
       ctx.fillStyle = label === targetAirportId ? '#4ade80' : '#94a3b8';
       ctx.font = '700 8px ui-monospace, monospace';
       ctx.textAlign = 'center';
@@ -324,7 +315,9 @@ function drawMiniRadar(
     }
   }
   if (carrier && !carrier.sunk) {
-    const [cxPt, cyPt] = projectPt(carrier.position.x, carrier.position.z);
+    projectPt(carrier.position.x, carrier.position.z);
+    const cxPt = _radarPt.x;
+    const cyPt = _radarPt.y;
     ctx.fillStyle =
       carrier.alertTimer > 0 ? '#ef4444' : targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
     ctx.fillRect(cxPt - 2.5, cyPt - 4, 5, 8);
@@ -334,7 +327,9 @@ function drawMiniRadar(
   }
 
   if (waypoint) {
-    const [wx, wy] = projectPt(waypoint.x, waypoint.z);
+    projectPt(waypoint.x, waypoint.z);
+    const wx = _radarPt.x;
+    const wy = _radarPt.y;
     ctx.strokeStyle = vintageStyle ? 'rgba(251, 191, 36, 0.8)' : 'rgba(232, 121, 249, 0.8)';
     ctx.lineWidth = 1.4;
     ctx.setLineDash([3, 3]);
@@ -353,7 +348,9 @@ function drawMiniRadar(
   if (weapons && isJetClass(state.aircraftId)) {
     for (const t of weapons.targets) {
       if (!t.alive || t.kind === 'carrier') continue;
-      const [tx, ty] = projectPt(t.position.x, t.position.z);
+      projectPt(t.position.x, t.position.z);
+      const tx = _radarPt.x;
+      const ty = _radarPt.y;
       const locked = t.id === weapons.lockedTargetId;
       ctx.fillStyle = locked ? '#ef4444' : TARGET_COLORS[t.kind];
       ctx.beginPath();
@@ -362,10 +359,10 @@ function drawMiniRadar(
     }
     for (const em of weapons.enemyMissiles) {
       if (!em.active) continue;
-      const [mx, my] = projectPt(em.position.x, em.position.z);
+      projectPt(em.position.x, em.position.z);
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+      ctx.arc(_radarPt.x, _radarPt.y, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -377,7 +374,9 @@ function drawMiniRadar(
       for (const t of list) {
         if (!t.alive) continue;
         if ('airportPhase' in t && t.airportPhase === 'parked') continue;
-        const [tx, ty] = projectPt(t.position.x, t.position.z);
+        projectPt(t.position.x, t.position.z);
+        const tx = _radarPt.x;
+        const ty = _radarPt.y;
         ctx.beginPath();
         ctx.moveTo(tx, ty - 3.5);
         ctx.lineTo(tx + 3.5, ty);
@@ -390,7 +389,9 @@ function drawMiniRadar(
   }
 
   if (refuel) {
-    const [tx, ty] = projectPt(refuel.tanker.position.x, refuel.tanker.position.z);
+    projectPt(refuel.tanker.position.x, refuel.tanker.position.z);
+    const tx = _radarPt.x;
+    const ty = _radarPt.y;
     ctx.strokeStyle = refuel.mode === 'aerial' ? '#4ade80' : '#38bdf8';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -508,7 +509,7 @@ export function createPropCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -520,6 +521,7 @@ export function createPropCockpit(): CockpitInterior {
       throttleRod.position.z = -0.92 - state.throttle * 0.065;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
       updateCockpitCharmMotion(dashDuck, state, input, nowMs, false);
+      if (!refreshPanels) return;
 
       const ctx = panelCanvas.ctx;
       if (!ctx) return;
@@ -815,7 +817,7 @@ export function createJetCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
@@ -824,6 +826,7 @@ export function createJetCockpit(): CockpitInterior {
       stickPivot.rotation.z = -rollIn * 0.3;
       throttlePivot.position.z = -2.94 - state.throttle * 0.10;
       updateCockpitCharmMotion(jetCharm, state, input, nowMs, true);
+      if (!refreshPanels) return;
 
       const threatActive = Boolean(weapons && (weapons.missileWarning || weapons.ciwsWarning));
       if (threatActive) {
@@ -1118,10 +1121,11 @@ export function createVtolCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel): void {
+    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
       if (!group.visible) return;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
       updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
+      if (!refreshPanels) return;
 
       const nozDeg = Math.round(state.nozzleDeg ?? 0);
       const inHoverMode = nozDeg >= 25;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addBox, addMesh, disposeObjectTree } from './meshUtils';
 import type { WorldLifeState } from './worldLife';
 
-export interface WorldLifeVisuals {
+interface WorldLifeVisuals {
   update(wl: WorldLifeState, duskNightFrac: number): void;
   dispose(): void;
 }
@@ -32,12 +32,13 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const freighterGrp = new THREE.Group();
   addBox(freighterGrp, 13, 4.0, 54, rustHullMat, 0, 1.4, 0, true, true);
   addBox(freighterGrp, 10.5, 6.2, 9, whiteHullMat, 0, 6.2, 18, true, true);
+  const containerGeo = new THREE.BoxGeometry(4.4, 3.2, 11);
   const containerColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0x6366f1, 0xeab308];
   for (let i = 0; i < 6; i++) {
     const colMat = new THREE.MeshStandardMaterial({ color: containerColors[i], roughness: 0.6 });
     const side = i % 2 === 0 ? -2.8 : 2.8;
     const row = Math.floor(i / 2);
-    addBox(freighterGrp, 4.4, 3.2, 11, colMat, side, 4.8, -14 + row * 12);
+    addMesh(freighterGrp, containerGeo, colMat, side, 4.8, -14 + row * 12);
   }
   vesselGroups.push(freighterGrp);
 
@@ -50,44 +51,51 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
     'normal',
     new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3),
   );
+  const sailHullGeo = new THREE.BoxGeometry(2.6, 1.3, 9.2);
+  const sailMastGeo = new THREE.BoxGeometry(0.22, 11, 0.22);
+  const sailLightGeo = new THREE.SphereGeometry(0.32, 6, 6);
   for (let i = 0; i < 2; i++) {
     const sailGrp = new THREE.Group();
-    addBox(sailGrp, 2.6, 1.3, 9.2, whiteHullMat, 0, 0.5, 0, true, false);
-    addBox(sailGrp, 0.22, 11, 0.22, basketMat, 0, 5.8, -0.4);
+    addMesh(sailGrp, sailHullGeo, whiteHullMat, 0, 0.5, 0, true, false);
+    addMesh(sailGrp, sailMastGeo, basketMat, 0, 5.8, -0.4);
     addMesh(sailGrp, sailGeo, sailMat, 0, 1.2, -0.2);
-    addMesh(sailGrp, new THREE.SphereGeometry(0.32, 6, 6), cabinGlowMat, 0, 11.4, -0.4);
+    addMesh(sailGrp, sailLightGeo, cabinGlowMat, 0, 11.4, -0.4);
     vesselGroups.push(sailGrp);
   }
   for (const vg of vesselGroups) root.add(vg);
 
-  // 2. Hot-Air Balloons (10 slots)
-  const balloonSlots: { group: THREE.Group; burnerMat: THREE.MeshBasicMaterial }[] = [];
+  // 2. Hot-Air Balloons (10 slots, synced dynamically from b.colorHex)
+  const balloonSlots: { group: THREE.Group; envMat: THREE.MeshStandardMaterial; burnerMat: THREE.MeshBasicMaterial; lastHex: number }[] = [];
   const envelopeGeo = new THREE.SphereGeometry(6.8, 12, 9);
+  const basketGeo = new THREE.BoxGeometry(1.9, 1.5, 1.9);
   const burnerGeo = new THREE.SphereGeometry(0.95, 8, 8);
-  const colorList = [0xef4444, 0xf59e0b, 0x3b82f6, 0x10b981, 0xa855f7, 0xec4899, 0xf97316, 0x22d3ee, 0xfacc15, 0x4ade80];
-  for (let i = 0; i < colorList.length; i++) {
+  for (let i = 0; i < 10; i++) {
     const bGrp = new THREE.Group();
-    const envMat = new THREE.MeshStandardMaterial({ color: colorList[i], roughness: 0.72 });
+    const envMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
     const env = addMesh(bGrp, envelopeGeo, envMat, 0, 7.5, 0, true, false);
     env.scale.set(1, 1.26, 1);
-    addBox(bGrp, 1.9, 1.5, 1.9, basketMat, 0, -2.5, 0);
+    addMesh(bGrp, basketGeo, basketMat, 0, -2.5, 0);
     const burnerMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
     addMesh(bGrp, burnerGeo, burnerMat, 0, -0.3, 0);
     bGrp.visible = false;
     root.add(bGrp);
-    balloonSlots.push({ group: bGrp, burnerMat });
+    balloonSlots.push({ group: bGrp, envMat, burnerMat, lastHex: -1 });
   }
 
   // 3. Breaching Whales (2 pods)
   const whaleSlots: { group: THREE.Group; body: THREE.Group; ring: THREE.Mesh }[] = [];
+  const whaleTorsoGeo = new THREE.SphereGeometry(1.7, 10, 8);
+  const whaleFlukeGeo = new THREE.BoxGeometry(5.2, 0.35, 1.8);
+  const whaleFinGeo = new THREE.BoxGeometry(4.4, 0.25, 1.4);
+  const whaleSplashGeo = new THREE.RingGeometry(4.5, 7.5, 16);
   for (let i = 0; i < 2; i++) {
     const podGrp = new THREE.Group();
     const body = new THREE.Group();
-    const torso = addMesh(body, new THREE.SphereGeometry(1.7, 10, 8), whaleMat, 0, 0, 0, true, false);
+    const torso = addMesh(body, whaleTorsoGeo, whaleMat, 0, 0, 0, true, false);
     torso.scale.set(1.15, 1.15, 4.2);
-    addBox(body, 5.2, 0.35, 1.8, whaleMat, 0, 0, 6.2);
-    addBox(body, 4.4, 0.25, 1.4, whaleMat, 0, -0.4, -1.6);
-    const ring = addMesh(podGrp, new THREE.RingGeometry(4.5, 7.5, 16), splashMat, 0, 0.25, 0);
+    addMesh(body, whaleFlukeGeo, whaleMat, 0, 0, 6.2);
+    addMesh(body, whaleFinGeo, whaleMat, 0, -0.4, -1.6);
+    const ring = addMesh(podGrp, whaleSplashGeo, splashMat, 0, 0.25, 0);
     ring.rotation.x = -Math.PI * 0.5;
     podGrp.add(body);
     podGrp.visible = false;
@@ -155,6 +163,10 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const slot = balloonSlots[i];
         slot.group.visible = b.active;
         if (!b.active) continue;
+        if (b.colorHex !== slot.lastHex) {
+          slot.envMat.color.setHex(b.colorHex);
+          slot.lastHex = b.colorHex;
+        }
         slot.group.position.copy(b.position);
         if (b.burnerActive) {
           slot.burnerMat.color.setRGB(3.4, 1.65, 0.35);

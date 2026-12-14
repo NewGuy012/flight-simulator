@@ -1101,6 +1101,14 @@ function main(): void {
     import.meta.hot.dispose(cleanup);
   }
 
+  const gamepadButtonActions: readonly [number, () => void][] = [
+    [1, () => controller.toggleFlaps()],
+    [2, cycleAircraft],
+    [3, cycleCamera],
+    [4, triggerDeployFlares],
+    [5, triggerFireMissile],
+  ];
+
   function sampleGamepad(): GamepadInput | undefined {
     const pads = navigator.getGamepads?.();
     let pad: Gamepad | null = null;
@@ -1118,13 +1126,7 @@ function main(): void {
       return undefined;
     }
 
-    for (const [btnIdx, onPress] of [
-      [1, () => controller.toggleFlaps()],
-      [2, cycleAircraft],
-      [3, cycleCamera],
-      [4, triggerDeployFlares],
-      [5, triggerFireMissile],
-    ] as const) {
+    for (const [btnIdx, onPress] of gamepadButtonActions) {
       const bit = 1 << btnIdx;
       const down = Boolean(pad.buttons[btnIdx]?.pressed);
       if (down && (prevPadMask & bit) === 0) onPress();

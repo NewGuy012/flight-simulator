@@ -41,6 +41,7 @@ export const CACHE_GRID = 112;
 export const CACHE_ROWS_PER_STEP = 14; // 112 / 8 frames
 const CACHE_COVERAGE_SCALE = 1.45;
 const CACHE_REBUILD_DRIFT = 0.22;
+const _seenAirportLabels = new Set<string>();
 
 interface MinimapPoint {
   x: number;
@@ -503,13 +504,13 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const seenAirportLabels = new Set<string>();
+      _seenAirportLabels.clear();
       const targetAirportId = getAirfieldAirportId(view.targetAirfield);
       for (const af of runways) {
         if (af.id === 'CVN' && view.carrier?.sunk) continue;
         const afLabel = getAirfieldAirportId(af);
-        if (seenAirportLabels.has(afLabel)) continue;
-        seenAirportLabels.add(afLabel);
+        if (_seenAirportLabels.has(afLabel)) continue;
+        _seenAirportLabels.add(afLabel);
         const isSelected = afLabel === targetAirportId;
         const carrierHostile = af.id === 'CVN' && (view.carrier?.alertTimer ?? 0) > 0;
         const pt = project(af.cx, af.cz, 2);

@@ -182,6 +182,8 @@ function silenceContinuousGains(g: AudioGraph, now: number, tc = 0.04): void {
   }
 }
 
+const RADAR_ALT_CALLOUTS_FT = [50, 40, 30, 20, 10] as const;
+
 export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
   let muted = true;
@@ -718,7 +720,7 @@ export function createAudio(): AudioController {
       const vsi = Number.isFinite(state.vsiFpm) ? state.vsiFpm : 0;
       if (!state.onGround && safeDt > 0) {
         if (vsi < -80 && prevAglFt > aglFt && aglFt <= 55) {
-          for (const th of [50, 40, 30, 20, 10] as const) {
+          for (const th of RADAR_ALT_CALLOUTS_FT) {
             if (prevAglFt > th && aglFt <= th) {
               playTone(graph, { type: 'sine', f0: th === 10 ? 1180 : 880, g0: 0.042, dur: 0.055, stopPad: 0.01 });
               break;

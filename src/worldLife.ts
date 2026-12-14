@@ -7,7 +7,7 @@ import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
 import { getTerrainHeight } from './terrain';
 
-export interface VesselState {
+interface VesselState {
   readonly id: string;
   readonly kind: 'ferry' | 'freighter' | 'sailboat';
   readonly cx: number;
@@ -20,7 +20,7 @@ export interface VesselState {
   headingRad: number;
 }
 
-export interface BalloonState {
+interface BalloonState {
   readonly cx: number;
   readonly cz: number;
   readonly baseAltM: number;
@@ -32,7 +32,7 @@ export interface BalloonState {
   active: boolean;
 }
 
-export interface WhalePodState {
+interface WhalePodState {
   readonly x: number;
   readonly z: number;
   phase: 'submerged' | 'breaching';
@@ -44,7 +44,7 @@ export interface WhalePodState {
   breachPeakEmitted: boolean;
 }
 
-export interface SarHeloState {
+interface SarHeloState {
   phase: 'dormant' | 'inbound' | 'hovering' | 'hoisting' | 'rescued';
   readonly position: Vector3;
   headingRad: number;
@@ -54,15 +54,14 @@ export interface SarHeloState {
   hoistFrac: number;
 }
 
-export interface SleighCameoState {
+interface SleighCameoState {
   active: boolean;
   emittedThisNight: boolean;
   readonly position: Vector3;
-  headingRad: number;
   timerSec: number;
 }
 
-export interface FreeFlightDispatch {
+interface FreeFlightDispatch {
   readonly kind: 'distress-flare' | 'spot-fire' | 'balloon-festival';
   readonly label: string;
   readonly position: Vector3;
@@ -199,7 +198,6 @@ export function createWorldLifeState(): WorldLifeState {
       active: false,
       emittedThisNight: false,
       position: new Vector3(),
-      headingRad: Math.PI * 0.5,
       timerSec: 0,
     },
     dispatch: null,

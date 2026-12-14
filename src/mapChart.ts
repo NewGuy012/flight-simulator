@@ -50,8 +50,8 @@ import {
 import { BERMUDA_CENTER } from './weather';
 import { WHALE_POD_SPOTS, type WorldLifeState } from './worldLife';
 
-export type MapLandmarkCategory = 'airfields' | 'coastal' | 'wonders' | 'secrets' | 'ops';
-export type MapCategoryFilter = 'all' | MapLandmarkCategory;
+type MapLandmarkCategory = 'airfields' | 'coastal' | 'wonders' | 'secrets' | 'ops';
+type MapCategoryFilter = 'all' | MapLandmarkCategory;
 
 export interface MapWaypoint {
   readonly id: string | null;
@@ -61,7 +61,7 @@ export interface MapWaypoint {
   readonly z: number;
 }
 
-export interface MapLandmarkEntry {
+interface MapLandmarkEntry {
   readonly id: string;
   readonly name: string;
   readonly shortLabel: string;
@@ -77,13 +77,13 @@ export interface MapLandmarkEntry {
   readonly isDynamic?: boolean;
 }
 
-export interface ChartViewport {
+interface ChartViewport {
   centerX: number;
   centerZ: number;
   halfSpanM: number;
 }
 
-export interface MapLayerVisibility {
+interface MapLayerVisibility {
   grid: boolean;
   weather: boolean;
   traffic: boolean;
@@ -105,7 +105,7 @@ export interface MapLiveData {
   missionObjective?: MissionObjectiveView | null;
 }
 
-export interface MapChartDomRefs {
+interface MapChartDomRefs {
   canvas: HTMLCanvasElement;
   cursorEl: HTMLElement;
   catsEl: HTMLElement;
@@ -128,7 +128,7 @@ export interface MapChartDomRefs {
   layerTrailBtnEl: HTMLButtonElement;
 }
 
-export interface WorldMapController {
+interface WorldMapController {
   setOpen(open: boolean, state?: FlightState, live?: MapLiveData): void;
   update(state: FlightState, live: MapLiveData): void;
   panByScreenDelta(dxPx: number, dyPx: number): void;
@@ -136,11 +136,11 @@ export interface WorldMapController {
   centerOnAircraft(state: FlightState): void;
 }
 
-export const MAP_CHART_HALF_SPAN_M = 10500;
-export const MAP_CHART_MIN_HALF_SPAN_M = 600;
-export const MAP_CHART_MAX_HALF_SPAN_M = 13500;
+const MAP_CHART_HALF_SPAN_M = 10500;
+const MAP_CHART_MIN_HALF_SPAN_M = 600;
+const MAP_CHART_MAX_HALF_SPAN_M = 13500;
 export const MAP_CHART_DEFAULT_HALF_SPAN_M = 7200;
-export const MAP_CHART_BITMAP_SIZE = 560;
+const MAP_CHART_BITMAP_SIZE = 560;
 const MAP_PAN_LIMIT_M = 12500;
 
 const CATEGORY_LABELS: Record<MapCategoryFilter, string> = {
@@ -671,10 +671,11 @@ function formatElevLabel(elevationM: number): string {
   return `${Math.round(elevationM * M_TO_FEET)} FT (${Math.round(elevationM)} m)`;
 }
 
-function setBtnToggle(btn: HTMLButtonElement, on: boolean): void {
-  btn.classList.toggle('on', on);
-  btn.classList.toggle('muted', !on);
-  btn.setAttribute('aria-pressed', String(on));
+export function setToggleBtn(el: HTMLElement, on: boolean, label?: string): void {
+  if (label !== undefined) el.textContent = label;
+  el.classList.toggle('on', on);
+  el.classList.toggle('muted', !on);
+  el.setAttribute('aria-pressed', String(on));
 }
 
 export function createWorldMap(
@@ -1510,10 +1511,10 @@ export function createWorldMap(
   }, { signal });
 
   const bindLayerToggle = (btn: HTMLButtonElement, key: keyof MapLayerVisibility): void => {
-    setBtnToggle(btn, layers[key]);
+    setToggleBtn(btn, layers[key]);
     btn.addEventListener('click', () => {
       layers[key] = !layers[key];
-      setBtnToggle(btn, layers[key]);
+      setToggleBtn(btn, layers[key]);
       redraw();
       btn.blur();
     }, { signal });

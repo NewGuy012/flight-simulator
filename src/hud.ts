@@ -11,6 +11,7 @@ import type { GhostTrack, TrailRecorder } from './ghost';
 import { DISCOVERY_CATALOG, createLogbookState, type DiscoveryCategory, type LogbookState } from './logbook';
 import {
   createWorldMap,
+  setToggleBtn,
   type MapLiveData,
   type MapWaypoint,
 } from './mapChart';
@@ -37,13 +38,6 @@ import { WEATHER_PRESETS } from './weather';
 import type { TargetKind, WeaponSystemState } from './weapons';
 import type { CameraMode, GraphicsQuality, ProjectedScreenPoint, TimeOfDay } from './world';
 import type { WorldLifeState } from './worldLife';
-
-function setToggleBtn(el: HTMLElement, on: boolean, label?: string): void {
-  if (label !== undefined) el.textContent = label;
-  el.classList.toggle('on', on);
-  el.classList.toggle('muted', !on);
-  el.setAttribute('aria-pressed', String(on));
-}
 
 const BEST_SCORE_KEY = 'flight-sim-best-score';
 
@@ -224,7 +218,7 @@ function updateAmmoPill(
   el.classList.toggle('empty', empty);
 }
 
-export interface HudCallbacks {
+interface HudCallbacks {
   onSelectMission: (missionId: string) => void;
   onSelectAirfield: (airfieldId: string) => void;
   onPinWaypoint: (wp: MapWaypoint) => void;

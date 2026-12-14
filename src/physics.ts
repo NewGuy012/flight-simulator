@@ -132,7 +132,6 @@ export interface FlightState {
 
 const SEA_LEVEL_RHO = 1.225; // kg/m^3
 const SCALE_HEIGHT = 8500; // m
-export const GEAR_HEIGHT = DEFAULT_AIRCRAFT.gearHeight; // default prop CG-to-wheel height (m)
 const MAX_SAFE_ROLL_DEG = 42;
 const MIN_SAFE_PITCH_DEG = -18;
 const MAX_SAFE_PITCH_DEG = 45;

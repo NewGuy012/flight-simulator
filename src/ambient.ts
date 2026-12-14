@@ -224,7 +224,6 @@ interface TrafficSpec {
 }
 
 interface FlockSpec {
-  id: string;
   kind: BirdKind;
   baseX: number;
   baseZ: number;
@@ -623,7 +622,6 @@ const GROUND_VEHICLE_SPECS: readonly GroundVehicleSpec[] = [
 
 const FLOCK_SPECS: readonly FlockSpec[] = [
   {
-    id: 'gull-vly-north',
     kind: 'gull',
     baseX: -360,
     baseZ: -1380,
@@ -634,7 +632,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'gull-vly-south',
     kind: 'gull',
     baseX: 340,
     baseZ: 1320,
@@ -645,7 +642,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'gull-strait',
     kind: 'gull',
     baseX: 1320,
     baseZ: -1250,
@@ -656,7 +652,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'gull-rdg-coast',
     kind: 'gull',
     baseX: 1720,
     baseZ: -1820,
@@ -667,7 +662,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'hawk-vly-west',
     kind: 'hawk',
     baseX: -880,
     baseZ: -320,
@@ -678,7 +672,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'hawk-vly-east',
     kind: 'hawk',
     baseX: 840,
     baseZ: 260,
@@ -689,7 +682,6 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
     count: 8,
   },
   {
-    id: 'hawk-rdg-hills',
     kind: 'hawk',
     baseX: 2620,
     baseZ: -1350,
@@ -1593,7 +1585,7 @@ export function createAmbientState(): AmbientState {
     return gv;
   });
 
-  const flocks: BirdFlock[] = FLOCK_SPECS.map(({ count, id: _flockId, ...rest }) => {
+  const flocks: BirdFlock[] = FLOCK_SPECS.map(({ count, ...rest }) => {
     const flock: BirdFlock = {
       ...rest,
       center: new Vector3(),
@@ -1871,7 +1863,7 @@ export function sampleWakeTurbulence(
   if (ambient?.enabled) {
     for (const apt of ambient.airportTraffic) {
       if (!apt.alive || (apt.kind !== 'airliner' && apt.kind !== 'widebody-airliner')) continue;
-      if (isAirportGroundPhase(apt.airportPhase) || apt.airportPhase === 'parked') continue;
+      if (isAirportGroundPhase(apt.airportPhase)) continue;
       checkEmitter(apt.position, apt.headingRad, apt.callsign, 45);
     }
   }
@@ -2002,13 +1994,11 @@ export function stepAmbient(
     }
   }
 
-  if (safeDt > 0) {
-    for (const apt of ambient.airportTraffic) {
-      stepAirportAircraft(apt, ambient, state, safeDt, outEvents);
-    }
-    for (const gv of ambient.groundVehicles) {
-      stepGroundVehicle(gv, ambient, state, safeDt);
-    }
+  for (const apt of ambient.airportTraffic) {
+    stepAirportAircraft(apt, ambient, state, safeDt, outEvents);
+  }
+  for (const gv of ambient.groundVehicles) {
+    stepGroundVehicle(gv, ambient, state, safeDt);
   }
 
   for (const apt of ambient.airportTraffic) {

@@ -11,7 +11,7 @@ import {
   buildSharedCraftAirframe,
   createExtrudedShape,
   createNavLightMaterials,
-  createSharedCraftGeometries,
+  type createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
   setCraftOrientation,
@@ -43,9 +43,20 @@ const _fwdZAxis = new THREE.Vector3(0, 0, 1);
 const _qBase = new THREE.Quaternion();
 const _qFlap = new THREE.Quaternion();
 
-export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTextures): AmbientVisuals {
+export function createAmbientVisuals(
+  scene: THREE.Scene,
+  textures: ProceduralTextures,
+  sharedGeos: ReturnType<typeof createSharedCraftGeometries>,
+): AmbientVisuals {
   const root = new THREE.Group();
   scene.add(root);
+  const sharedGeoSet = new Set<THREE.BufferGeometry>([
+    sharedGeos.airlinerWing,
+    sharedGeos.widebodyWing,
+    sharedGeos.patrolWing,
+    sharedGeos.strutGeo,
+    sharedGeos.tireGeo,
+  ]);
 
   const flatBirds: BirdEntity[] = [];
   const MAX_BIRDS = 64;
@@ -106,8 +117,6 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   const navBulbGeo = new THREE.SphereGeometry(0.14, 6, 6);
   const strobeBulbGeo = new THREE.SphereGeometry(0.18, 6, 6);
   const landingBulbGeo = new THREE.SphereGeometry(0.24, 6, 6);
-  const { airlinerWing: airlinerWingGeo, widebodyWing: widebodyWingGeo, patrolWing: patrolWingGeo, strutGeo, tireGeo } =
-    createSharedCraftGeometries();
 
   const strobeHaloMat = makeHaloMat(textures.glowHalo, 0xf8fafc, 0.72);
 
@@ -123,8 +132,6 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   ufoGroup.add(ufoMesh, ufoHalo);
   ufoGroup.visible = false;
   root.add(ufoGroup);
-
-  const sharedGeos = { airlinerWing: airlinerWingGeo, widebodyWing: widebodyWingGeo, patrolWing: patrolWingGeo, strutGeo, tireGeo };
 
   const trafficSlots = new Map<string, TrafficVisualSlot>();
   const vehicleSlots = new Map<string, GroundVehicleSlot>();
@@ -228,14 +235,11 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
   function buildGroundVehicleSlot(v: GroundVehicle): GroundVehicleSlot {
     const g = new THREE.Group();
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const whiteMat = vehicleWhiteMat;
-    const yellowMat = vehicleYellowMat;
-    const blueMat = vehicleBlueMat;
 
     const addWheels = (wx: number, zPositions: readonly number[]): void => {
       for (const wz of zPositions) {
         for (const sx of [-wx, wx] as const) {
-          const w = new THREE.Mesh(tireGeo, darkMetalMat);
+          const w = new THREE.Mesh(sharedGeos.tireGeo, darkMetalMat);
           w.position.set(sx, 0.36, wz);
           w.scale.setScalar(1.3);
           g.add(w);
@@ -244,21 +248,21 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
     };
 
     if (v.kind === 'fuel-truck') {
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.2, 2.0), whiteMat);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.2, 2.0), vehicleWhiteMat);
       cab.position.set(0, 1.35, -2.5);
       const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 0.2), glassMat);
       windshield.position.set(0, 1.75, -3.45);
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 5.0, 12), whiteMat);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 5.0, 12), vehicleWhiteMat);
       tank.rotation.x = Math.PI / 2;
       tank.position.set(0, 1.75, 1.2);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.35, 4.8), yellowMat);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.35, 4.8), vehicleYellowMat);
       stripe.position.set(0, 1.75, 1.2);
       const beacon = new THREE.Mesh(navBulbGeo, beaconMat);
       beacon.position.set(0, 2.6, -2.4);
       g.add(cab, windshield, tank, stripe, beacon);
       addWheels(1.05, [-2.4, 2.1]);
     } else if (v.kind === 'ops-van') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 4.6), yellowMat);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 4.6), vehicleYellowMat);
       body.position.set(0, 1.05, 0);
       const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.8, 2.6), glassMat);
       cabin.position.set(0, 1.9, 0.2);
@@ -267,16 +271,18 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
       g.add(body, cabin, lightBar);
       addWheels(0.92, [-1.45, 1.45]);
     } else {
-      const tug = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 2.6), yellowMat);
+      const tug = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 2.6), vehicleYellowMat);
       tug.position.set(0, 0.85, -2.2);
       const beacon = new THREE.Mesh(navBulbGeo, beaconMat);
       beacon.position.set(0, 1.6, -2.0);
       g.add(tug, beacon);
       addWheels(0.7, [-2.8, -1.5]);
+      const cartGeo = new THREE.BoxGeometry(1.45, 1.0, 2.1);
+      const roofGeo = new THREE.BoxGeometry(1.5, 0.14, 2.15);
       for (const cz of [0.8, 3.4] as const) {
-        const cart = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.0, 2.1), blueMat);
+        const cart = new THREE.Mesh(cartGeo, vehicleBlueMat);
         cart.position.set(0, 0.82, cz);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 2.15), whiteMat);
+        const roof = new THREE.Mesh(roofGeo, vehicleWhiteMat);
         roof.position.set(0, 1.38, cz);
         g.add(cart, roof);
         addWheels(0.68, [cz - 0.6, cz + 0.6]);
@@ -417,13 +423,12 @@ export function createAmbientVisuals(scene: THREE.Scene, textures: ProceduralTex
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root);
+      disposeObjectTree(root, undefined, sharedGeoSet);
       for (const r of [
         darkMetalMat, glassMat, vehicleWhiteMat, vehicleYellowMat, vehicleBlueMat,
         redNavMat, greenNavMat, strobeMat, exhaustMat,
         landingLightMat, landingHaloMat, navBulbGeo, strobeBulbGeo, landingBulbGeo,
-        sharedGeos.strutGeo, sharedGeos.tireGeo, strobeHaloMat, ufoMat, ufoHaloMat, ufoGeo,
-        sharedGeos.airlinerWing, sharedGeos.widebodyWing, sharedGeos.patrolWing,
+        strobeHaloMat, ufoHaloMat, ufoGeo,
       ]) {
         r.dispose();
       }

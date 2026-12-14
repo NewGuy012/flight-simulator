@@ -60,6 +60,24 @@ export function addMesh(
   return mesh;
 }
 
+export function addPart(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  castShadow = false,
+  receiveShadow = false,
+): THREE.Mesh {
+  const mesh = addMesh(parent, geo, mat, x, y, z, castShadow, receiveShadow);
+  if (rx !== 0 || ry !== 0 || rz !== 0) mesh.rotation.set(rx, ry, rz);
+  return mesh;
+}
+
 export function addBox(
   parent: THREE.Object3D,
   w: number,
@@ -184,7 +202,7 @@ export function buildLandingGearGroup(
   return gearGroup;
 }
 
-export type SharedCraftAirframeKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
+type SharedCraftAirframeKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
 
 export function buildSharedCraftAirframe(
   group: THREE.Group,
@@ -204,7 +222,7 @@ export function buildSharedCraftAirframe(
   castShadow = false,
 ): THREE.Object3D[] {
   const props: THREE.Object3D[] = [];
-  const addPart = (
+  const addPartLocal = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
     x: number,
@@ -213,62 +231,57 @@ export function buildSharedCraftAirframe(
     rx = 0,
     rz = 0,
     shadow = castShadow,
-  ): THREE.Mesh => {
-    const m = addMesh(group, geo, mat, x, y, z, shadow, shadow);
-    if (rx !== 0) m.rotation.x = rx;
-    if (rz !== 0) m.rotation.z = rz;
-    return m;
-  };
+  ): THREE.Mesh => addPart(group, geo, mat, x, y, z, rx, 0, rz, shadow, shadow);
 
   if (kind === 'ga-prop') {
-    addPart(new THREE.BoxGeometry(1.05, 0.98, 4.4), mats.livery, 0, 0, 0);
-    addPart(new THREE.BoxGeometry(0.92, 0.78, 1.5), mats.livery, 0, -0.04, -2.5);
-    addPart(new THREE.CylinderGeometry(0.18, 0.45, 2.5, 8), mats.livery, 0, 0.05, 3.1, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(10.6, 0.16, 1.45), mats.livery, 0, 0.65, -0.2);
-    addPart(new THREE.BoxGeometry(10.64, 0.18, 0.3), mats.accent, 0, 0.65, -0.65);
-    addPart(new THREE.BoxGeometry(0.12, 1.35, 1.0), mats.accent, 0, 0.72, 3.8);
-    addPart(new THREE.BoxGeometry(3.3, 0.1, 0.65), mats.livery, 0, 0.16, 3.85);
-    addPart(new THREE.BoxGeometry(0.94, 0.44, 1.1), mats.glass, 0, 0.4, -1.2, 0, 0, false);
-    props.push(addPart(new THREE.BoxGeometry(1.9, 0.12, 0.05), mats.dark, 0, -0.02, -3.32, 0, 0, false));
+    addPartLocal(new THREE.BoxGeometry(1.05, 0.98, 4.4), mats.livery, 0, 0, 0);
+    addPartLocal(new THREE.BoxGeometry(0.92, 0.78, 1.5), mats.livery, 0, -0.04, -2.5);
+    addPartLocal(new THREE.CylinderGeometry(0.18, 0.45, 2.5, 8), mats.livery, 0, 0.05, 3.1, Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(10.6, 0.16, 1.45), mats.livery, 0, 0.65, -0.2);
+    addPartLocal(new THREE.BoxGeometry(10.64, 0.18, 0.3), mats.accent, 0, 0.65, -0.65);
+    addPartLocal(new THREE.BoxGeometry(0.12, 1.35, 1.0), mats.accent, 0, 0.72, 3.8);
+    addPartLocal(new THREE.BoxGeometry(3.3, 0.1, 0.65), mats.livery, 0, 0.16, 3.85);
+    addPartLocal(new THREE.BoxGeometry(0.94, 0.44, 1.1), mats.glass, 0, 0.4, -1.2, 0, 0, false);
+    props.push(addPartLocal(new THREE.BoxGeometry(1.9, 0.12, 0.05), mats.dark, 0, -0.02, -3.32, 0, 0, false));
   } else if (kind === 'twin-prop') {
-    addPart(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPart(new THREE.ConeGeometry(0.72, 1.8, 10), mats.accent, 0, -0.04, -6.5, -Math.PI / 2);
-    addPart(new THREE.BoxGeometry(16.6, 0.22, 2.0), mats.livery, 0, 0.55, -0.4);
-    addPart(new THREE.BoxGeometry(0.18, 2.4, 1.7), mats.accent, 0, 1.35, 4.8);
-    addPart(new THREE.BoxGeometry(5.6, 0.14, 1.1), mats.livery, 0, 2.45, 5.1);
-    addPart(new THREE.BoxGeometry(1.1, 0.42, 1.1), mats.glass, 0, 0.42, -4.6, 0, 0, false);
+    addPartLocal(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10), mats.livery, 0, 0, 0, Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(0.72, 1.8, 10), mats.accent, 0, -0.04, -6.5, -Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(16.6, 0.22, 2.0), mats.livery, 0, 0.55, -0.4);
+    addPartLocal(new THREE.BoxGeometry(0.18, 2.4, 1.7), mats.accent, 0, 1.35, 4.8);
+    addPartLocal(new THREE.BoxGeometry(5.6, 0.14, 1.1), mats.livery, 0, 2.45, 5.1);
+    addPartLocal(new THREE.BoxGeometry(1.1, 0.42, 1.1), mats.glass, 0, 0.42, -4.6, 0, 0, false);
     const nacelleGeo = new THREE.CylinderGeometry(0.32, 0.28, 2.1, 8);
     nacelleGeo.rotateX(Math.PI / 2);
     const propGeo = new THREE.BoxGeometry(2.3, 0.15, 0.06);
     for (const sx of [-3.1, 3.1] as const) {
-      addPart(nacelleGeo, mats.accent, sx, 0.35, -1.1);
-      props.push(addPart(propGeo, mats.dark, sx, 0.35, -2.22, 0, 0, false));
+      addPartLocal(nacelleGeo, mats.accent, sx, 0.35, -1.1);
+      props.push(addPartLocal(propGeo, mats.dark, sx, 0.35, -2.22, 0, 0, false));
     }
   } else if (kind === 'airliner') {
-    addPart(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPart(new THREE.ConeGeometry(1.52, 3.6, 12), mats.livery, 0, -0.08, -14.3, -Math.PI / 2);
-    addPart(new THREE.ConeGeometry(1.45, 4.6, 12), mats.livery, 0, 0.1, 14.8, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(1.75, 0.46, 1.4), mats.glass, 0, 0.68, -12.6, 0, 0, false);
-    addPart(geos.airlinerWing, mats.livery, 0, -0.35, -0.5);
-    addPart(new THREE.BoxGeometry(0.28, 5.2, 3.8), mats.accent, 0, 3.0, 11.4, 0.28);
-    addPart(new THREE.BoxGeometry(9.6, 0.2, 2.1), mats.livery, 0, 0.65, 12.2);
+    addPartLocal(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12), mats.livery, 0, 0, 0, Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(1.52, 3.6, 12), mats.livery, 0, -0.08, -14.3, -Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(1.45, 4.6, 12), mats.livery, 0, 0.1, 14.8, Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(1.75, 0.46, 1.4), mats.glass, 0, 0.68, -12.6, 0, 0, false);
+    addPartLocal(geos.airlinerWing, mats.livery, 0, -0.35, -0.5);
+    addPartLocal(new THREE.BoxGeometry(0.28, 5.2, 3.8), mats.accent, 0, 3.0, 11.4, 0.28);
+    addPartLocal(new THREE.BoxGeometry(9.6, 0.2, 2.1), mats.livery, 0, 0.65, 12.2);
     const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.4, 10);
     podGeo.rotateX(Math.PI / 2);
     for (const sx of [-5.2, 5.2] as const) {
-      addPart(podGeo, mats.accent, sx, -1.05, -0.6);
+      addPartLocal(podGeo, mats.accent, sx, -1.05, -0.6);
     }
   } else if (kind === 'widebody-airliner' && geos.widebodyWing) {
-    addPart(new THREE.CylinderGeometry(2.25, 2.05, 36.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPart(new THREE.ConeGeometry(2.2, 4.8, 14), mats.livery, 0, -0.1, -20.4, -Math.PI / 2);
-    addPart(new THREE.ConeGeometry(2.05, 6.2, 14), mats.livery, 0, 0.2, 21.1, Math.PI / 2);
-    addPart(new THREE.BoxGeometry(2.4, 0.6, 1.8), mats.glass, 0, 1.0, -17.8, 0, 0, false);
-    addPart(new THREE.BoxGeometry(4.58, 0.36, 34.5), mats.accent, 0, 0.35, -0.5);
-    addPart(geos.widebodyWing, mats.livery, 0, -0.5, -0.8);
-    addPart(new THREE.BoxGeometry(0.36, 7.2, 5.0), mats.accent, 0, 4.3, 16.5, 0.3);
-    addPart(new THREE.BoxGeometry(13.6, 0.26, 2.8), mats.livery, 0, 0.95, 17.5);
+    addPartLocal(new THREE.CylinderGeometry(2.25, 2.05, 36.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(2.2, 4.8, 14), mats.livery, 0, -0.1, -20.4, -Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(2.05, 6.2, 14), mats.livery, 0, 0.2, 21.1, Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(2.4, 0.6, 1.8), mats.glass, 0, 1.0, -17.8, 0, 0, false);
+    addPartLocal(new THREE.BoxGeometry(4.58, 0.36, 34.5), mats.accent, 0, 0.35, -0.5);
+    addPartLocal(geos.widebodyWing, mats.livery, 0, -0.5, -0.8);
+    addPartLocal(new THREE.BoxGeometry(0.36, 7.2, 5.0), mats.accent, 0, 4.3, 16.5, 0.3);
+    addPartLocal(new THREE.BoxGeometry(13.6, 0.26, 2.8), mats.livery, 0, 0.95, 17.5);
     const wingletGeo = new THREE.BoxGeometry(0.22, 1.8, 1.5);
     for (const sx of [-22.0, 22.0] as const) {
-      addPart(wingletGeo, mats.accent, sx, 0.4, 9.6, 0, sx > 0 ? -0.25 : 0.25);
+      addPartLocal(wingletGeo, mats.accent, sx, 0.4, 9.6, 0, sx > 0 ? -0.25 : 0.25);
     }
     const podGeo = new THREE.CylinderGeometry(0.9, 0.82, 4.4, 10);
     podGeo.rotateX(Math.PI / 2);
@@ -278,18 +291,18 @@ export function buildSharedCraftAirframe(
       [-13.2, 3.2],
       [13.2, 3.2],
     ] as const) {
-      addPart(podGeo, mats.accent, sx, -1.45, sz);
+      addPartLocal(podGeo, mats.accent, sx, -1.45, sz);
     }
   } else {
-    addPart(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPart(new THREE.ConeGeometry(0.6, 2.8, 10), mats.dark, 0, -0.04, -6.7, -Math.PI / 2);
-    const canopy = addPart(new THREE.SphereGeometry(0.55, 10, 8), mats.glass, 0, 0.55, -2.5, 0, 0, false);
+    addPartLocal(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), mats.livery, 0, 0, 0, Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(0.6, 2.8, 10), mats.dark, 0, -0.04, -6.7, -Math.PI / 2);
+    const canopy = addPartLocal(new THREE.SphereGeometry(0.55, 10, 8), mats.glass, 0, 0.55, -2.5, 0, 0, false);
     canopy.scale.set(0.9, 0.75, 2.6);
-    addPart(geos.patrolWing, mats.livery, 0, 0.02, 0);
-    addPart(new THREE.BoxGeometry(0.14, 2.35, 1.9), mats.accent, 0, 1.35, 4.1, 0.24);
-    addPart(new THREE.BoxGeometry(4.8, 0.1, 1.2), mats.livery, 0, 0.0, 4.4);
+    addPartLocal(geos.patrolWing, mats.livery, 0, 0.02, 0);
+    addPartLocal(new THREE.BoxGeometry(0.14, 2.35, 1.9), mats.accent, 0, 1.35, 4.1, 0.24);
+    addPartLocal(new THREE.BoxGeometry(4.8, 0.1, 1.2), mats.livery, 0, 0.0, 4.4);
     if (mats.exhaust) {
-      addPart(new THREE.ConeGeometry(0.34, 1.4, 8), mats.exhaust, 0, -0.02, 6.0, Math.PI / 2, 0, false);
+      addPartLocal(new THREE.ConeGeometry(0.34, 1.4, 8), mats.exhaust, 0, -0.02, 6.0, Math.PI / 2, 0, false);
     }
   }
   return props;
@@ -298,6 +311,7 @@ export function buildSharedCraftAirframe(
 export function disposeObjectTree(
   root: THREE.Object3D,
   excludeMats?: ReadonlySet<THREE.Material>,
+  excludeGeos?: ReadonlySet<THREE.BufferGeometry>,
 ): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
@@ -311,7 +325,7 @@ export function disposeObjectTree(
       isInstancedMesh?: boolean;
       dispose?: () => void;
     };
-    if (item.geometry) geometries.add(item.geometry);
+    if (item.geometry && !excludeGeos?.has(item.geometry)) geometries.add(item.geometry);
     if (item.material) {
       if (Array.isArray(item.material)) {
         for (const m of item.material) collectMat(m);

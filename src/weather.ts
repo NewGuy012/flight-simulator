@@ -6,7 +6,6 @@ import { sampleStormWindAndFog, type StormCellState } from './storm';
 import { MT_PYRE_POS } from './terrain';
 
 interface WeatherPreset {
-  readonly id: string;
   readonly label: string;
   readonly baseWind: Vector3;
   readonly gustAmp: number;
@@ -18,7 +17,6 @@ interface WeatherPreset {
 
 export const WEATHER_PRESETS: readonly WeatherPreset[] = [
   {
-    id: 'calm',
     label: 'CALM',
     baseWind: new Vector3(0, 0, 0),
     gustAmp: 0,
@@ -27,7 +25,6 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     cloudDropM: 0,
   },
   {
-    id: 'headwind',
     label: '8KT HDW',
     baseWind: new Vector3(0, 0, 4.1),
     gustAmp: 0,
@@ -36,7 +33,6 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     cloudDropM: 0,
   },
   {
-    id: 'crosswind',
     label: '15KT XW',
     baseWind: new Vector3(-7.7, 0, 1.5),
     gustAmp: 0,
@@ -45,7 +41,6 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     cloudDropM: 0,
   },
   {
-    id: 'thermals',
     label: 'THERMALS',
     baseWind: new Vector3(-3.0, 0, 2.4),
     gustAmp: 2.0,
@@ -54,7 +49,6 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     cloudDropM: 0,
   },
   {
-    id: 'fog',
     label: 'LOW FOG',
     baseWind: new Vector3(-5.2, 0, 2.0),
     gustAmp: 1.5,
@@ -63,7 +57,6 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     cloudDropM: 145,
   },
   {
-    id: 'storm',
     label: 'STORM CELL',
     baseWind: new Vector3(-6.2, 0, 3.0),
     gustAmp: 2.8,

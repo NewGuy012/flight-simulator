@@ -33,12 +33,12 @@ import { wrapDeltaDeg } from '../src/math';
 import {
   crashAircraft,
   createInitialState,
-  GEAR_HEIGHT,
   getSurfaceHeight,
   stepPhysics,
   type ControlInput,
   type PhysicsEnv,
 } from '../src/physics';
+const GEAR_HEIGHT = getAircraftDef('prop').gearHeight;
 import {
   AIRFIELDS,
   AREA_52_POS,

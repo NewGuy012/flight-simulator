@@ -140,7 +140,6 @@ export interface TargetEntity {
   evadeTimerSec?: number;
   flaresLeft?: number;
   evadeDir?: -1 | 1;
-  evadePhaseOffset?: number;
 }
 
 export interface MissileState {

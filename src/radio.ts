@@ -5,7 +5,6 @@ interface RadioMessage {
 }
 
 interface QueuedRadioLine {
-  readonly category: string;
   readonly sender: string;
   readonly text: string;
   readonly atMs: number;
@@ -78,7 +77,6 @@ export function queueRadioSequence(
     const delay = Number.isFinite(line.delayMs) && line.delayMs > 0 ? line.delayMs : 0;
     const dur = line.durationMs !== undefined && Number.isFinite(line.durationMs) && line.durationMs > 0 ? line.durationMs : 4200;
     radio.queue.push({
-      category,
       sender: line.sender,
       text: line.text,
       atMs: nowMs + delay,
@@ -104,7 +102,7 @@ export function getActiveRadioLine(radio: RadioState, nowMs: number): string | n
   if (!radio.current || nowMs >= radio.current.untilMs) {
     return radio.commsLost ? 'NORDO: *kssshhh* (SQK 7600 — watch VLY Tower Aldis lamp)' : null;
   }
-  if (radio.commsLost && radio.current.sender !== 'SQUAWK' && radio.current.sender !== 'VLY ALDIS' && radio.current.sender !== 'WARN') {
+  if (radio.commsLost && radio.current.sender !== 'SQUAWK' && radio.current.sender !== 'WARN') {
     return 'STATIC: *kssshhh* (SQK 7600 LOST COMMS — watch Tower light gun)';
   }
   return `${radio.current.sender}: ${radio.current.text}`;

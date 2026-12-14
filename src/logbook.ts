@@ -1,6 +1,6 @@
 export type DiscoveryCategory = 'aerobatics' | 'expedition' | 'secrets';
 
-export interface DiscoveryEntry {
+interface DiscoveryEntry {
   readonly id: string;
   readonly title: string;
   readonly points: number;
@@ -45,7 +45,7 @@ export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
 
 const DISCOVERY_POINTS = new Map<string, number>(DISCOVERY_CATALOG.map((d) => [d.id, d.points]));
 const VALID_DISCOVERY_IDS = new Set<string>(DISCOVERY_CATALOG.map((d) => d.id));
-export const LOGBOOK_STORAGE_KEY = 'flight-sim-logbook';
+const LOGBOOK_STORAGE_KEY = 'flight-sim-logbook';
 const MAX_LOGBOOK_JSON_BYTES = 16_384;
 
 export function getDiscoveryPoints(id: string): number {

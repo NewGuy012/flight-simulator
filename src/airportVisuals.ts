@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { DEG2RAD } from './math';
 import {
   addBox,
+  addMesh,
   buildLandingGearGroup,
   buildSharedCraftAirframe,
-  createSharedCraftGeometries,
+  type createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
   setCraftOrientation,
@@ -71,21 +72,6 @@ function createGabledRoofGeo(width: number, depth: number, peakHeight: number): 
   return geo;
 }
 
-function addBoxAt(
-  parent: THREE.Object3D,
-  w: number,
-  h: number,
-  d: number,
-  mat: THREE.Material,
-  x: number,
-  y: number,
-  z: number,
-  castShadow = true,
-  receiveShadow = true,
-): THREE.Mesh {
-  return addBox(parent, w, h, d, mat, x, y, z, castShadow, receiveShadow);
-}
-
 const PARKED_GEAR_SPECS: Record<'ga-prop' | 'airliner' | 'jet', readonly [number, number, number, number, number]> = {
   'ga-prop': [1.35, -2.4, 1.0, 0.4, 0.85],
   airliner: [2.7, -10.5, 3.1, 1.2, 1.5],
@@ -96,6 +82,7 @@ export function createAirportVisuals(
   scene: THREE.Scene,
   textures: ProceduralTextures,
   windowMat: THREE.MeshStandardMaterial,
+  sharedCraftGeos: ReturnType<typeof createSharedCraftGeometries>,
 ): AirportVisuals {
   const root = new THREE.Group();
   scene.add(root);
@@ -139,7 +126,13 @@ export function createAirportVisuals(
   const hangarGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   const floodLampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
   const floodHaloMat = makeHaloMat(textures.glowHalo, 0xfef3c7, 0.14);
-  const sharedCraftGeos = createSharedCraftGeometries();
+  const sharedGeoSet = new Set<THREE.BufferGeometry>([
+    sharedCraftGeos.airlinerWing,
+    sharedCraftGeos.widebodyWing,
+    sharedCraftGeos.patrolWing,
+    sharedCraftGeos.strutGeo,
+    sharedCraftGeos.tireGeo,
+  ]);
   const radarBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   radarBeaconMat.color.setRGB(3.2, 0.35, 0.2);
 
@@ -189,12 +182,14 @@ export function createAirportVisuals(
   addSegmentLine(18, 260, 50, 260);
   addSegmentLine(18, -20, 42, -20);
   // Bravo + B1..B3
-  const [brS, brE] = [heavyRunwayLocalToWorld(-820, 76), heavyRunwayLocalToWorld(820, 76)];
+  const brS = heavyRunwayLocalToWorld(-820, 76);
+  const brE = heavyRunwayLocalToWorld(820, 76);
   addSegmentLine(brS[0], brS[1], brE[0], brE[1]);
   for (const s of [-820, 280, 820] as const) {
-    const [pA, pB] = [heavyRunwayLocalToWorld(s, 28), heavyRunwayLocalToWorld(s, 76)];
+    const pA = heavyRunwayLocalToWorld(s, 28);
+    const pB = heavyRunwayLocalToWorld(s, 76);
     addSegmentLine(pA[0], pA[1], pB[0], pB[1]);
-    const [hs] = [heavyRunwayLocalToWorld(s, 36)];
+    const hs = heavyRunwayLocalToWorld(s, 36);
     addStripe(hs[0], hs[1], 18, 1.35, 60, holdBlackMat, VLY_ELEV + 0.049);
     addStripe(hs[0], hs[1], 18, 0.7, 60, yellowLineMat, VLY_ELEV + 0.052);
   }
@@ -209,10 +204,11 @@ export function createAirportVisuals(
     addStripe(latSide, zCross, 16, 0.7, 90, yellowLineMat, VLY_ELEV + 0.052);
   }
   // Apron connector & terminal gate lead-ins
-  const [linkE] = [heavyRunwayLocalToWorld(112, 108)];
+  const linkE = heavyRunwayLocalToWorld(112, 108);
   addSegmentLine(195, 115, linkE[0], linkE[1]);
   for (const gAlong of VLY_TERMINAL_SPEC.gateAlongs) {
-    const [gA, gB] = [heavyRunwayLocalToWorld(gAlong, 115), heavyRunwayLocalToWorld(gAlong, 178)];
+    const gA = heavyRunwayLocalToWorld(gAlong, 115);
+    const gB = heavyRunwayLocalToWorld(gAlong, 178);
     addSegmentLine(gA[0], gA[1], gB[0], gB[1], 0.35);
     addStripe(gB[0], gB[1], 5.5, 0.45, 60);
   }
@@ -275,22 +271,25 @@ export function createAirportVisuals(
     g.add(roof);
 
     if (!h.openBay) {
-      addBoxAt(g, h.width, h.height, h.depth, wallMat, 0, h.height * 0.5, 0);
+      addBox(g, h.width, h.height, h.depth, wallMat, 0, h.height * 0.5, 0, true, true);
       // Sliding door panels & painted hangar bay band on apron-facing -X face
-      addBoxAt(g, 0.35, h.height * 0.82, h.depth * 0.78, trimMat, -hw - 0.12, h.height * 0.41, 0);
-      addBoxAt(g, 0.45, 0.9, h.depth * 0.88, roofMat, -hw - 0.14, h.height * 0.9, 0);
+      addBox(g, 0.35, h.height * 0.82, h.depth * 0.78, trimMat, -hw - 0.12, h.height * 0.41, 0, true, true);
+      addBox(g, 0.45, 0.9, h.depth * 0.88, roofMat, -hw - 0.14, h.height * 0.9, 0, true, true);
     } else {
       const wt = 1.4;
-      addBoxAt(g, h.width, h.height, wt, wallMat, 0, h.height * 0.5, -hd + wt * 0.5);
-      addBoxAt(g, h.width, h.height, wt, wallMat, 0, h.height * 0.5, hd - wt * 0.5);
-      addBoxAt(g, wt, h.height, h.depth, wallMat, hw - wt * 0.5, h.height * 0.5, 0);
+      const sideWallGeo = new THREE.BoxGeometry(h.width, h.height, wt);
+      addMesh(g, sideWallGeo, wallMat, 0, h.height * 0.5, -hd + wt * 0.5, true, true);
+      addMesh(g, sideWallGeo, wallMat, 0, h.height * 0.5, hd - wt * 0.5, true, true);
+      addBox(g, wt, h.height, h.depth, wallMat, hw - wt * 0.5, h.height * 0.5, 0, true, true);
       // Retracted sliding door pockets at -X corners + header fascia
-      addBoxAt(g, 0.6, h.height * 0.92, 2.4, trimMat, -hw + 0.25, h.height * 0.46, -hd + 1.4);
-      addBoxAt(g, 0.6, h.height * 0.92, 2.4, trimMat, -hw + 0.25, h.height * 0.46, hd - 1.4);
-      addBoxAt(g, 0.8, 1.1, h.depth, roofMat, -hw + 0.3, h.height - 0.45, 0);
+      const pocketGeo = new THREE.BoxGeometry(0.6, h.height * 0.92, 2.4);
+      addMesh(g, pocketGeo, trimMat, -hw + 0.25, h.height * 0.46, -hd + 1.4, true, true);
+      addMesh(g, pocketGeo, trimMat, -hw + 0.25, h.height * 0.46, hd - 1.4, true, true);
+      addBox(g, 0.8, 1.1, h.depth, roofMat, -hw + 0.3, h.height - 0.45, 0, true, true);
       // Interior warm ceiling light strips
-      addBoxAt(g, h.width * 0.72, 0.18, 0.7, hangarGlowMat, 0, h.height - 0.35, -4.5, false, false);
-      addBoxAt(g, h.width * 0.72, 0.18, 0.7, hangarGlowMat, 0, h.height - 0.35, 4.5, false, false);
+      const stripGeo = new THREE.BoxGeometry(h.width * 0.72, 0.18, 0.7);
+      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.35, -4.5);
+      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.35, 4.5);
     }
     root.add(g);
   };
@@ -306,36 +305,41 @@ export function createAirportVisuals(
 
   const { latCenter, alongCenter, length: tLen, depth: tDepth, height: tHeight, gateAlongs } = VLY_TERMINAL_SPEC;
   const tzCenter = -alongCenter;
-  addBoxAt(termGroup, tDepth, 10, tLen, termWallMat, latCenter, 5, tzCenter);
-  addBoxAt(termGroup, 30, 6, 120, termWallMat, latCenter, 13, tzCenter);
-  addBoxAt(termGroup, 44, 1.6, tLen + 6, termRoofMat, latCenter - 2, tHeight + 0.8, tzCenter);
+  addBox(termGroup, tDepth, 10, tLen, termWallMat, latCenter, 5, tzCenter, true, true);
+  addBox(termGroup, 30, 6, 120, termWallMat, latCenter, 13, tzCenter, true, true);
+  addBox(termGroup, 44, 1.6, tLen + 6, termRoofMat, latCenter - 2, tHeight + 0.8, tzCenter, true, true);
   // Glowing glass curtain walls facing NW apron
-  addBoxAt(termGroup, 0.6, 5.2, tLen - 14, windowMat, latCenter - tDepth * 0.5 - 0.15, 5.8, tzCenter, false, false);
-  addBoxAt(termGroup, 0.6, 3.6, 110, windowMat, latCenter - 15 - 0.15, 13.0, tzCenter, false, false);
+  addBox(termGroup, 0.6, 5.2, tLen - 14, windowMat, latCenter - tDepth * 0.5 - 0.15, 5.8, tzCenter);
+  addBox(termGroup, 0.6, 3.6, 110, windowMat, latCenter - 15 - 0.15, 13.0, tzCenter);
   // Rooftop mechanical units
+  const hvacGeo = new THREE.BoxGeometry(8, 2.2, 12);
   for (const rOff of [-35, 0, 35] as const) {
-    addBoxAt(termGroup, 8, 2.2, 12, darkMetalMat, latCenter + 4, tHeight + 2.5, tzCenter + rOff);
+    addMesh(termGroup, hvacGeo, darkMetalMat, latCenter + 4, tHeight + 2.5, tzCenter + rOff, true, true);
   }
   // 4 Passenger Jetways
+  const jetwayGeo = new THREE.BoxGeometry(24, 3.2, 4.4);
+  const jetwayCabGeo = new THREE.BoxGeometry(2.4, 3.6, 4.8);
+  const jetwayColGeo = new THREE.BoxGeometry(1.2, 4.2, 1.8);
   for (const gs of gateAlongs) {
     const gz = -gs;
-    addBoxAt(termGroup, 24, 3.2, 4.4, jetwayMat, 198, 5.6, gz);
-    addBoxAt(termGroup, 2.4, 3.6, 4.8, darkMetalMat, 186.2, 5.6, gz);
-    addBoxAt(termGroup, 1.2, 4.2, 1.8, darkMetalMat, 190, 2.1, gz);
+    addMesh(termGroup, jetwayGeo, jetwayMat, 198, 5.6, gz, true, true);
+    addMesh(termGroup, jetwayCabGeo, darkMetalMat, 186.2, 5.6, gz, true, true);
+    addMesh(termGroup, jetwayColGeo, darkMetalMat, 190, 2.1, gz, true, true);
   }
   root.add(termGroup);
 
   // 6. Fuel Farm & Rotating ASR Surveillance Radar
   const fuelGroup = new THREE.Group();
   fuelGroup.position.set(VLY_FUEL_FARM.cx, VLY_ELEV, VLY_FUEL_FARM.cz);
-  addBoxAt(fuelGroup, 36, 0.8, 26, apronMat, 0, 0.4, 0);
-  addBoxAt(fuelGroup, 36.2, 0.4, 26.2, yellowLineMat, 0, 0.82, 0, false, false);
+  addBox(fuelGroup, 36, 0.8, 26, apronMat, 0, 0.4, 0, true, true);
+  addBox(fuelGroup, 36.2, 0.4, 26.2, yellowLineMat, 0, 0.82, 0);
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48, metalness: 0.25 });
   const tankRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.15 });
   const tankGeo = new THREE.CylinderGeometry(2.6, 2.6, 18, 14);
   tankGeo.rotateZ(Math.PI / 2);
   const bandGeo = new THREE.CylinderGeometry(2.64, 2.64, 2.2, 14);
   bandGeo.rotateZ(Math.PI / 2);
+  const cradleGeo = new THREE.BoxGeometry(1.2, 1.5, 4.2);
   for (const tz of [-7, 0, 7] as const) {
     const tank = new THREE.Mesh(tankGeo, tankMat);
     tank.position.set(0, 3.6, tz);
@@ -344,14 +348,14 @@ export function createAirportVisuals(
     const band = new THREE.Mesh(bandGeo, tankRedMat);
     band.position.set(0, 3.6, tz);
     fuelGroup.add(band);
-    addBoxAt(fuelGroup, 1.2, 1.5, 4.2, darkMetalMat, -5.5, 1.4, tz);
-    addBoxAt(fuelGroup, 1.2, 1.5, 4.2, darkMetalMat, 5.5, 1.4, tz);
+    addMesh(fuelGroup, cradleGeo, darkMetalMat, -5.5, 1.4, tz, true, true);
+    addMesh(fuelGroup, cradleGeo, darkMetalMat, 5.5, 1.4, tz, true, true);
   }
   root.add(fuelGroup);
 
   const radarGroup = new THREE.Group();
   radarGroup.position.set(VLY_RADAR_POS.cx, VLY_ELEV, VLY_RADAR_POS.cz);
-  addBoxAt(radarGroup, 8, 3.2, 8, lightMetalMat, 0, 1.6, 0);
+  addBox(radarGroup, 8, 3.2, 8, lightMetalMat, 0, 1.6, 0, true, true);
   const radarLegGeo = new THREE.CylinderGeometry(0.22, 0.32, 16, 6);
   for (const [lx, lz] of [
     [-2.4, -2.4],
@@ -364,16 +368,17 @@ export function createAirportVisuals(
     leg.castShadow = true;
     radarGroup.add(leg);
   }
+  const radarPlatformGeo = new THREE.BoxGeometry(4.4, 0.25, 4.4);
   for (const ry of [7, 11.5, 16] as const) {
-    addBoxAt(radarGroup, 4.4, 0.25, 4.4, darkMetalMat, 0, ry, 0);
+    addMesh(radarGroup, radarPlatformGeo, darkMetalMat, 0, ry, 0, true, true);
   }
-  addBoxAt(radarGroup, 3.6, 1.0, 3.6, lightMetalMat, 0, 19.2, 0);
+  addBox(radarGroup, 3.6, 1.0, 3.6, lightMetalMat, 0, 19.2, 0, true, true);
   const radarRotor = new THREE.Group();
   radarRotor.position.set(0, 20.6, 0);
   const dish = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 2.1, 10, 1, false, -0.85, 1.7), tankMat);
   dish.rotation.x = 0.15;
   dish.castShadow = true;
-  addBoxAt(radarRotor, 6.2, 0.45, 0.55, yellowLineMat, 0, 1.45, 0, false, false);
+  addBox(radarRotor, 6.2, 0.45, 0.55, yellowLineMat, 0, 1.45, 0);
   const rBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), radarBeaconMat);
   rBeacon.position.set(0, 2.1, 0);
   radarRotor.add(dish, rBeacon);
@@ -382,11 +387,12 @@ export function createAirportVisuals(
 
   // 7. Apron Floodlight Masts
   const floodPoleGeo = new THREE.CylinderGeometry(0.18, 0.28, 18, 6);
+  const floodHeadGeo = new THREE.BoxGeometry(2.4, 0.6, 0.9);
   const addFloodMast = (wx: number, wz: number): void => {
     const pole = new THREE.Mesh(floodPoleGeo, darkMetalMat);
     pole.position.set(wx, VLY_ELEV + 9, wz);
     pole.castShadow = true;
-    addBoxAt(root, 2.4, 0.6, 0.9, floodLampMat, wx, VLY_ELEV + 18.1, wz, false, false);
+    addMesh(root, floodHeadGeo, floodLampMat, wx, VLY_ELEV + 18.1, wz);
     const sp = new THREE.Sprite(floodHaloMat);
     sp.position.set(wx, VLY_ELEV + 18.1, wz);
     sp.scale.setScalar(8.5);
@@ -450,12 +456,12 @@ export function createAirportVisuals(
 
   const shedX = RDG.width * 0.5 + 16; // 30
   const shedZ = 40;
-  addBoxAt(rdgGroup, 12, 4.2, 12, bushWallMat, shedX, 2.1, shedZ);
+  addBox(rdgGroup, 12, 4.2, 12, bushWallMat, shedX, 2.1, shedZ, true, true);
   const rdgRoof = new THREE.Mesh(createGabledRoofGeo(12.6, 12.6, 1.8), bushRoofMat);
   rdgRoof.position.set(shedX, 4.2, shedZ);
   rdgRoof.castShadow = true;
   rdgGroup.add(rdgRoof);
-  addBoxAt(rdgGroup, 6.5, 3.4, 0.35, darkMetalMat, shedX, 1.7, shedZ - 6.05);
+  addBox(rdgGroup, 6.5, 3.4, 0.35, darkMetalMat, shedX, 1.7, shedZ - 6.05, true, true);
   const drumGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8);
   for (const [dx, dz] of [
     [-2.0, -7.8],
@@ -485,8 +491,7 @@ export function createAirportVisuals(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root, new Set([windowMat]));
-      sharedCraftGeos.widebodyWing.dispose();
+      disposeObjectTree(root, new Set([windowMat]), sharedGeoSet);
     },
   };
 }

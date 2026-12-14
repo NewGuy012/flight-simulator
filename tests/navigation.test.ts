@@ -24,7 +24,8 @@ import {
   wrapCoord,
 } from '../src/math';
 import { CACHE_GRID, CACHE_ROWS_PER_STEP, renderMinimapTerrainRows, worldToMinimap } from '../src/minimap';
-import { createInitialState, GEAR_HEIGHT } from '../src/physics';
+import { createInitialState } from '../src/physics';
+const GEAR_HEIGHT = getAircraftDef('prop').gearHeight;
 import { createRefuelState } from '../src/refuel';
 import { createStormCellState } from '../src/storm';
 import { AIRFIELDS, AREA_52_POS, getRunwayNumber, getTowerPosition, MT_PYRE_POS, WORLD_SIZE } from '../src/terrain';

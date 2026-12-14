@@ -8,8 +8,6 @@ interface RefuelVisuals {
   dispose(): void;
 }
 
-const _upAxis = new THREE.Vector3(0, 1, 0);
-
 export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralTextures): RefuelVisuals {
   const root = new THREE.Group();
   scene.add(root);
@@ -109,12 +107,12 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   // Extended flying refueling boom from aft belly to TANKER_DROGUE_LOCAL
   const boomAnchor = new THREE.Vector3(0, -0.9, 13.8);
   const drogueLocal = new THREE.Vector3(TANKER_DROGUE_LOCAL[0], TANKER_DROGUE_LOCAL[1], TANKER_DROGUE_LOCAL[2]);
-  const boomVec = drogueLocal.clone().sub(boomAnchor);
+  const boomVec = new THREE.Vector3().copy(drogueLocal).sub(boomAnchor);
   const boomLen = boomVec.length();
   const boomGeo = new THREE.CylinderGeometry(0.11, 0.17, boomLen, 8);
   const boomMesh = new THREE.Mesh(boomGeo, darkMetalMat);
   boomMesh.position.copy(boomAnchor).addScaledVector(boomVec, 0.5);
-  boomMesh.quaternion.setFromUnitVectors(_upAxis, boomVec.clone().normalize());
+  boomMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), boomVec.normalize());
   root.add(boomMesh);
 
   // High-visibility refueling drogue basket cone + glowing ring + halo
@@ -124,7 +122,7 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   basketMesh.position.copy(drogueLocal);
   const ringGeo = new THREE.TorusGeometry(1.15, 0.12, 8, 20);
   const ringMesh = new THREE.Mesh(ringGeo, drogueMat);
-  ringMesh.position.copy(drogueLocal).add(new THREE.Vector3(0, 0, 0.78));
+  ringMesh.position.set(drogueLocal.x, drogueLocal.y, drogueLocal.z + 0.78);
   const drogueHalo = new THREE.Sprite(drogueHaloMat);
   drogueHalo.position.copy(drogueLocal);
   drogueHalo.scale.setScalar(8.5);

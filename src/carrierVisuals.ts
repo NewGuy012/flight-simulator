@@ -137,16 +137,20 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
 
   const deckJetBodyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.35 });
   const deckJetDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.5 });
+  const deckJetFuseGeo = new THREE.BoxGeometry(1.1, 0.85, 8.2);
+  const deckJetWingGeo = new THREE.BoxGeometry(6.4, 0.14, 2.2);
+  const deckJetCanopyGeo = new THREE.BoxGeometry(0.65, 0.45, 2.1);
+  const deckJetTailGeo = new THREE.BoxGeometry(0.14, 1.5, 1.4);
   for (const pz of [-46, 48, 72]) {
     const parked = new THREE.Group();
     parked.position.set(19.0, CARRIER_DECK_Y + 0.65, pz);
     parked.rotation.y = 0.42;
-    const fuse = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 8.2), deckJetBodyMat);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.14, 2.2), deckJetBodyMat);
+    const fuse = new THREE.Mesh(deckJetFuseGeo, deckJetBodyMat);
+    const wing = new THREE.Mesh(deckJetWingGeo, deckJetBodyMat);
     wing.position.set(0, -0.05, 0.4);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 2.1), deckJetDarkMat);
+    const canopy = new THREE.Mesh(deckJetCanopyGeo, deckJetDarkMat);
     canopy.position.set(0, 0.52, -1.6);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 1.4), deckJetBodyMat);
+    const tail = new THREE.Mesh(deckJetTailGeo, deckJetBodyMat);
     tail.position.set(0, 0.9, 3.4);
     parked.add(fuse, wing, canopy, tail);
     root.add(parked);

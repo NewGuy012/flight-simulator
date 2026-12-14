@@ -2,10 +2,10 @@ import { Vector3 } from 'three';
 import { clamp, segmentIntersectsBox } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
-import { AIRFIELDS, getTerrainHeight, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
+import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
-export interface HarborHouseSpec {
+interface HarborHouseSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -104,7 +104,7 @@ export const HARBOR_STRUCTURES: readonly HarborHouseSpec[] = (() => {
   return specs;
 })();
 
-export interface LandmarkCollision {
+interface LandmarkCollision {
   readonly reason: string;
   readonly hitY: number;
 }
@@ -412,8 +412,8 @@ export function stepLandmarksAndThreads(
   }
 
   // Valley Tower Aldis light gun when squawking 7600 NORDO
-  const vly = AIRFIELDS[0];
-  const distToTower = Math.hypot(px - (vly.cx + TOWER_LOCAL_X), pz - (vly.cz + TOWER_LOCAL_Z));
+  const [twrX, , twrZ] = getTowerPosition(AIRFIELDS[0]);
+  const distToTower = Math.hypot(px - twrX, pz - twrZ);
   if (opts.squawkCode === '7600' && distToTower <= 3200 && !state.crashed) {
     lm.aldisTargetPos.copy(state.position);
     lm.aldisColor = Math.abs(px) < 420 && Math.abs(pz) < 1900 ? 'green' : 'red';

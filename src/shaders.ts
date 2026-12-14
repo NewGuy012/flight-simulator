@@ -335,6 +335,9 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
 
   let meteorAge = -1;
   let meteorCooldown = 4.5;
+  let lastMoonX = NaN;
+  let lastMoonY = NaN;
+  let lastMoonZ = NaN;
   const meteorStart = new THREE.Vector3();
   const meteorDir = new THREE.Vector3();
 
@@ -362,8 +365,17 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       starMat.opacity = targetStarOpacity;
       moon.visible = mode === 'night';
       if (mode === 'night') {
-        moon.position.copy(moonDir).normalize().multiplyScalar(3800);
-        moon.lookAt(group.position);
+        const len = Math.hypot(moonDir.x, moonDir.y, moonDir.z) || 1;
+        const nx = moonDir.x / len;
+        const ny = moonDir.y / len;
+        const nz = moonDir.z / len;
+        if (Math.abs(nx - lastMoonX) > 1e-4 || Math.abs(ny - lastMoonY) > 1e-4 || Math.abs(nz - lastMoonZ) > 1e-4) {
+          lastMoonX = nx;
+          lastMoonY = ny;
+          lastMoonZ = nz;
+          moon.position.set(nx * 3800, ny * 3800, nz * 3800);
+          moon.lookAt(group.position);
+        }
       }
     },
     step(dt, showMeteors): void {

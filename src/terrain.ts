@@ -522,12 +522,11 @@ export function isOnOuterIsland(x: number, z: number): boolean {
   return vlyRadius > 3000 && rdgRadius > 1350 && getTerrainHeight(x, z) > 0;
 }
 
+const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES];
+
 export function isOnPavedSurface(x: number, z: number): boolean {
   if (findRunwayAt(x, z) !== null || isOnArea52Strip(x, z)) return true;
-  for (const zone of VLY_PAVED_ZONES) {
-    if (isPointInZone(x, z, zone)) return true;
-  }
-  for (const zone of RDG_PAVED_ZONES) {
+  for (const zone of ALL_PAVED_ZONES) {
     if (isPointInZone(x, z, zone)) return true;
   }
   return false;
@@ -536,10 +535,7 @@ export function isOnPavedSurface(x: number, z: number): boolean {
 export function findServicePadAt(x: number, z: number): string | null {
   const rw = findRunwayAt(x, z);
   if (rw) return getAirfieldAirportId(rw);
-  for (const zone of VLY_PAVED_ZONES) {
-    if (zone.serviceable && isPointInZone(x, z, zone)) return zone.airportId;
-  }
-  for (const zone of RDG_PAVED_ZONES) {
+  for (const zone of ALL_PAVED_ZONES) {
     if (zone.serviceable && isPointInZone(x, z, zone)) return zone.airportId;
   }
   return null;
