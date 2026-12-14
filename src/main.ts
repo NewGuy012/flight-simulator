@@ -326,6 +326,7 @@ function main(): void {
     airfieldIdx: 0,
     timeIdx: 0,
     windIdx: 0,
+    autoRotate: false,
     resumePaused: false,
   };
   let glitchElapsedSec = 0;
@@ -902,6 +903,7 @@ function main(): void {
     ['hud-hangar-airfield', () => { audio.unlock(); cycleHangarDeparture(); }],
     ['hud-hangar-tod', (e: MouseEvent) => { audio.unlock(); hangar.timeIdx = computeNextTimeIdx(hangar.timeIdx, e.shiftKey); }],
     ['hud-hangar-weather', () => { audio.unlock(); cycleHangarWeather(); }],
+    ['hud-hangar-orbit', () => { audio.unlock(); hangar.autoRotate = !hangar.autoRotate; }],
     ['hud-hangar-sfx', () => { audio.toggleMute(); }],
     ['hud-hangar-missions', () => { audio.unlock(); setActiveModal('mission'); }],
     ['hud-hangar-resume', () => { audio.unlock(); resumeFromHangar(); }],
@@ -1102,6 +1104,9 @@ function main(): void {
             break;
           case 'KeyV':
             cycleHangarWeather();
+            break;
+          case 'KeyC':
+            hangar.autoRotate = !hangar.autoRotate;
             break;
           case 'KeyM':
             audio.toggleMute();
@@ -1375,6 +1380,7 @@ function main(): void {
         targetAirfield: hangarTargetAf,
         nowMs: now,
         showcaseMode: true,
+        showcaseAutoRotate: hangar.autoRotate,
         hideAircraft: !isAircraftUnlocked(hangar.selectedIdx),
       });
       snapNextCamera = false;
@@ -1387,6 +1393,7 @@ function main(): void {
         airfieldLabel: getAirfieldShortLabel(hangar.airfieldIdx),
         timeLabel: hangarTimeLabel,
         weatherLabel: hangarWeather.label,
+        autoRotate: hangar.autoRotate,
         muted: audio.isMuted(),
         quality,
       });
@@ -1401,6 +1408,7 @@ function main(): void {
       airfieldLabel: getAirfieldShortLabel(airfieldIdx),
       timeLabel: '',
       weatherLabel: '',
+      autoRotate: false,
       muted: audio.isMuted(),
       quality,
     });

@@ -179,6 +179,7 @@ interface WorldUpdateOptions {
   squawkEmergency?: boolean;
   towerAlert?: boolean;
   showcaseMode?: boolean;
+  showcaseAutoRotate?: boolean;
   hideAircraft?: boolean;
 }
 
@@ -3141,8 +3142,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const stormNadirCol = new THREE.Color(0x17202e);
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
-  const prefersReducedMotion =
-    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   const SIMPLE_SKY_COLORS: Record<StaticTimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiBoost: number; sunBoost: number }> = {
     day: { zenith: 0x2f74c0, horizon: 0xa9d2ee, nadir: 0x3b5870, ocean: 0x105b84, exposure: 0.96, hemiBoost: 0.34, sunBoost: 0.25 },
@@ -3997,7 +3996,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       } else if (effectiveCamMode === 'tower') {
         applyTowerCamera(state.position);
       } else {
-        if (showcaseMode && !prefersReducedMotion && !isDragging && !cameraLook.recentering) {
+        if (showcaseMode && updateOpts?.showcaseAutoRotate && !isDragging && !cameraLook.recentering) {
           showcaseYaw = wrapAngleRad(showcaseYaw + dt * 0.14);
         }
         const r = acDef.chaseDist * (showcaseMode ? 0.92 : 1) * cameraLook.chaseZoom;

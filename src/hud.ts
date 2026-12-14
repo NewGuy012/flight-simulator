@@ -144,6 +144,7 @@ export interface HangarViewState {
   airfieldLabel: string;
   timeLabel: string;
   weatherLabel: string;
+  autoRotate: boolean;
   muted: boolean;
   quality: GraphicsQuality;
 }
@@ -365,6 +366,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   const hangarAirfieldEl = getEl<HTMLButtonElement>('hud-hangar-airfield');
   const hangarTodEl = getEl<HTMLButtonElement>('hud-hangar-tod');
   const hangarWeatherEl = getEl<HTMLButtonElement>('hud-hangar-weather');
+  const hangarOrbitEl = getEl<HTMLButtonElement>('hud-hangar-orbit');
   const hangarSfxEl = getEl<HTMLButtonElement>('hud-hangar-sfx');
   const hangarResumeEl = getEl<HTMLButtonElement>('hud-hangar-resume');
   const hangarStartEl = getEl<HTMLButtonElement>('hud-hangar-start');
@@ -1224,7 +1226,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         hangarTipEl.textContent = selectedBriefing.handlingTip;
       }
 
-      const dockSig = `${modalCovering}:${view.initialLaunch}:${selectedBriefing.locked}:${view.airfieldLabel}:${view.timeLabel}:${view.weatherLabel}:${view.muted}:${view.quality}`;
+      const dockSig = `${modalCovering}:${view.initialLaunch}:${selectedBriefing.locked}:${view.airfieldLabel}:${view.timeLabel}:${view.weatherLabel}:${view.autoRotate}:${view.muted}:${view.quality}`;
       if (dockSig !== lastHangarDockSig) {
         lastHangarDockSig = dockSig;
         hangarAirfieldEl.textContent = `DEP: ${view.airfieldLabel}`;
@@ -1232,6 +1234,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         hangarTodEl.classList.toggle('on', view.timeLabel.startsWith('LIVE'));
         hangarWeatherEl.textContent = `WX: ${view.weatherLabel}`;
         hangarWeatherEl.classList.toggle('active', view.weatherLabel !== 'CALM');
+        setToggleBtn(hangarOrbitEl, view.autoRotate, view.autoRotate ? 'ORBIT: ON' : 'ORBIT: OFF');
         setToggleBtn(hangarSfxEl, !view.muted, view.muted ? 'SOUND: OFF' : 'SOUND: ON');
         hangarResumeEl.hidden = view.initialLaunch;
         hangarStartEl.disabled = selectedBriefing.locked;
