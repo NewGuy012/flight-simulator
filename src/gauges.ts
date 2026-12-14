@@ -475,7 +475,7 @@ export function createMsfsGauges(
 
     // Zone ticks on outer arc
     if (isJet) {
-      const abStart = startA + spanA * 0.8;
+      const abStart = startA + spanA * getAircraftDef(state.aircraftId).afterburnerThreshold;
       ctx.beginPath();
       ctx.arc(engCx, engCy, engR + 5, abStart, endA);
       ctx.strokeStyle = 'rgba(249, 115, 22, 0.75)';

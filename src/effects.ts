@@ -434,6 +434,8 @@ export function createEffectsManager(
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
         gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1450,26 +1452,30 @@ export function createEffectsManager(
         });
       }
 
-      // Touchdown tire smoke & high-altitude F-16 contrails
+      // Touchdown tire smoke / floatplane water spray & high-altitude jet contrails
       if (!wasOnGround && state.onGround && !state.crashed && stepDt > 0) {
-        const gearY = getAircraftDef(state.aircraftId).gearHeight;
+        const acDef = getAircraftDef(state.aircraftId);
+        const onWaterTouchdown =
+          !state.onCarrier && Boolean(acDef.canWaterLand) && getTerrainHeight(state.position.x, state.position.z) < 0;
+        const c0: [number, number, number] = onWaterTouchdown ? [0.85, 0.94, 0.99] : [0.92, 0.94, 0.96];
+        const c1: [number, number, number] = onWaterTouchdown ? [0.95, 0.98, 1.0] : [0.76, 0.78, 0.82];
         for (const side of [-1, 1] as const) {
-          _tmpVec.set(side * 1.1, -gearY + 0.25, 0.4).applyQuaternion(state.quaternion);
+          _tmpVec.set(side * 1.1, -acDef.gearHeight + 0.25, 0.4).applyQuaternion(state.quaternion);
           for (let k = 0; k < 3; k++) {
             spawnPuff({
               x: state.position.x + _tmpVec.x + (Math.random() - 0.5) * 0.4,
               y: state.position.y + _tmpVec.y,
               z: state.position.z + _tmpVec.z + (Math.random() - 0.5) * 0.4,
               vx: state.velocity.x * 0.2 + (Math.random() - 0.5) * 3,
-              vy: 0.8 + Math.random() * 1.6,
+              vy: (onWaterTouchdown ? 1.2 : 0.8) + Math.random() * 1.6,
               vz: state.velocity.z * 0.2 + (Math.random() - 0.5) * 3,
-              life: 1.1,
-              startScale: 0.38,
-              endScale: 1.8,
-              c0: [0.92, 0.94, 0.96],
-              c1: [0.76, 0.78, 0.82],
+              life: onWaterTouchdown ? 0.95 : 1.1,
+              startScale: onWaterTouchdown ? 0.45 : 0.38,
+              endScale: onWaterTouchdown ? 2.3 : 1.8,
+              c0,
+              c1,
               drag: 2.8,
-              buoyancy: 1.1,
+              buoyancy: onWaterTouchdown ? 0.4 : 1.1,
             });
           }
         }
@@ -1484,22 +1490,28 @@ export function createEffectsManager(
         stepDt > 0 &&
         consumeCadence(ACC_CONTRAIL, stepDt, simple ? 0.14 : 0.045)
       ) {
-        _tmpVec.set(0, -0.02, 6.2).applyQuaternion(state.quaternion).add(state.position);
-        spawnPuff({
-          x: _tmpVec.x,
-          y: _tmpVec.y,
-          z: _tmpVec.z,
-          vx: 0,
-          vy: 0,
-          vz: 0,
-          life: 4.5,
-          startScale: 0.5,
-          endScale: 3.8,
-          c0: [0.96, 0.98, 1.0],
-          c1: [0.85, 0.9, 0.96],
-          drag: 1.2,
-          buoyancy: 0.15,
-        });
+        const isBlackbird = state.aircraftId === 'blackbird';
+        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : ([0] as const);
+        const exhaustY = isBlackbird ? 0.04 : -0.02;
+        const exhaustZ = isBlackbird ? 5.05 : 6.2;
+        for (const nx of nacXs) {
+          _tmpVec.set(nx, exhaustY, exhaustZ).applyQuaternion(state.quaternion).add(state.position);
+          spawnPuff({
+            x: _tmpVec.x,
+            y: _tmpVec.y,
+            z: _tmpVec.z,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            life: 4.5,
+            startScale: 0.5,
+            endScale: 3.8,
+            c0: [0.96, 0.98, 1.0],
+            c1: [0.85, 0.9, 0.96],
+            drag: 1.2,
+            buoyancy: 0.15,
+          });
+        }
       }
 
       if (eject && eject.phase === 'rocket' && stepDt > 0 && consumeCadence(ACC_EJECT, stepDt, simple ? 0.045 : 0.02)) {
@@ -1901,25 +1913,30 @@ export function createEffectsManager(
       // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
       if (failures?.engineFire && !state.crashed && stepDt > 0 && consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)) {
         const isJet = isJetClass(state.aircraftId);
-        const localZ = isJet ? 4.9 : -1.2;
-        _tmpVec.set(0, -0.05, localZ).applyQuaternion(state.quaternion).add(state.position);
-        const hot = Math.random() < 0.45;
-        spawnPuff({
-          x: _tmpVec.x + (Math.random() - 0.5) * 0.45,
-          y: _tmpVec.y + (Math.random() - 0.5) * 0.45,
-          z: _tmpVec.z + (Math.random() - 0.5) * 0.45,
-          vx: (Math.random() - 0.5) * 2.2,
-          vy: 1.5 + Math.random() * 2.4,
-          vz: (Math.random() - 0.5) * 2.2,
-          life: hot ? 0.42 : 3.4,
-          startScale: hot ? 0.95 : 1.05,
-          endScale: hot ? 2.6 : 5.4,
-          startAlpha: hot ? 0.92 : 0.78,
-          c0: hot ? [5.2, 2.0, 0.35] : [0.16, 0.15, 0.16],
-          c1: [0.09, 0.09, 0.1],
-          drag: 1.1,
-          buoyancy: hot ? 2.5 : 1.6,
-        });
+        const isBlackbird = state.aircraftId === 'blackbird';
+        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : ([0] as const);
+        const localZ = isBlackbird ? 5.05 : isJet ? 4.9 : -1.2;
+        const localY = isBlackbird ? 0.04 : -0.05;
+        for (const nx of nacXs) {
+          _tmpVec.set(nx, localY, localZ).applyQuaternion(state.quaternion).add(state.position);
+          const hot = Math.random() < 0.45;
+          spawnPuff({
+            x: _tmpVec.x + (Math.random() - 0.5) * 0.45,
+            y: _tmpVec.y + (Math.random() - 0.5) * 0.45,
+            z: _tmpVec.z + (Math.random() - 0.5) * 0.45,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: 1.5 + Math.random() * 2.4,
+            vz: (Math.random() - 0.5) * 2.2,
+            life: hot ? 0.42 : 3.4,
+            startScale: hot ? 0.95 : 1.05,
+            endScale: hot ? 2.6 : 5.4,
+            startAlpha: hot ? 0.92 : 0.78,
+            c0: hot ? [5.2, 2.0, 0.35] : [0.16, 0.15, 0.16],
+            c1: [0.09, 0.09, 0.1],
+            drag: 1.1,
+            buoyancy: hot ? 2.5 : 1.6,
+          });
+        }
       }
 
       if (

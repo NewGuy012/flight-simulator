@@ -5,6 +5,7 @@ import type { FirefightingState } from './firefighting';
 import { clamp } from './math';
 import type { FlightState } from './physics';
 import type { StormCellState } from './storm';
+import { getTerrainHeight } from './terrain';
 import type { WeaponSystemState } from './weapons';
 
 interface AudioController {
@@ -164,6 +165,23 @@ function playNoise(g: AudioGraph, opts: NoiseOpts): void {
   src.stop(now + dur + safePos(opts.stopPad, 0.04));
 }
 
+function silenceContinuousGains(g: AudioGraph, now: number, tc = 0.04): void {
+  for (const node of [
+    g.engineGain,
+    g.jetWhineGain,
+    g.jetRoarGain,
+    g.jetAbGain,
+    g.windGain,
+    g.scoopGain,
+    g.rainGain,
+    g.strainGain,
+    g.stallGain,
+    g.seekerGain,
+  ]) {
+    node.gain.setTargetAtTime(0, now, tc);
+  }
+}
+
 export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
   let muted = true;
@@ -293,6 +311,9 @@ export function createAudio(): AudioController {
   }
 
   function ensureRunningGraph(): void {
+    if (graph && graph.ctx.state === 'closed') {
+      graph = null;
+    }
     initGraph();
     if (graph && graph.ctx.state === 'suspended') {
       void graph.ctx.resume().catch(() => {});
@@ -543,11 +564,20 @@ export function createAudio(): AudioController {
         } else if (!wasOnGround && state.onGround) {
           const ag = getActiveGraph();
           if (ag) {
-            // Filtered tire chirp + suspension thump (+ wire snap on carrier trap)
-            playNoise(ag, { filterType: 'bandpass', f0: 2350, f1: 1450, q: 1.9, g0: 0.16, dur: 0.09, stopPad: 0.02 });
-            playTone(ag, { type: 'triangle', f0: 145, f1: 44, g0: 0.22, dur: 0.13 });
-            if (state.arrestingWire !== null) {
-              playTone(ag, { type: 'sawtooth', f0: 360, f1: 185, g0: 0.16, dur: 0.22, delay: 0.02 });
+            const onWater =
+              !state.onCarrier &&
+              Boolean(getAircraftDef(state.aircraftId).canWaterLand) &&
+              getTerrainHeight(state.position.x, state.position.z) < 0;
+            if (onWater) {
+              playNoise(ag, { filterType: 'bandpass', f0: 920, f1: 310, q: 0.75, g0: 0.24, dur: 0.34, stopPad: 0.03 });
+              playTone(ag, { type: 'sine', f0: 110, f1: 42, g0: 0.14, dur: 0.18 });
+            } else {
+              // Filtered tire chirp + suspension thump (+ wire snap on carrier trap)
+              playNoise(ag, { filterType: 'bandpass', f0: 2350, f1: 1450, q: 1.9, g0: 0.16, dur: 0.09, stopPad: 0.02 });
+              playTone(ag, { type: 'triangle', f0: 145, f1: 44, g0: 0.22, dur: 0.13 });
+              if (state.arrestingWire !== null) {
+                playTone(ag, { type: 'sawtooth', f0: 360, f1: 185, g0: 0.16, dur: 0.22, delay: 0.02 });
+              }
             }
           }
         }
@@ -590,20 +620,7 @@ export function createAudio(): AudioController {
       if (!active) {
         if (!silencedAll) {
           master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
-          for (const g of [
-            engineGain,
-            jetWhineGain,
-            jetRoarGain,
-            jetAbGain,
-            windGain,
-            scoopGain,
-            rainGain,
-            strainGain,
-            stallGain,
-            seekerGain,
-          ]) {
-            g.gain.setTargetAtTime(0, now, 0.04);
-          }
+          silenceContinuousGains(graph, now, 0.04);
           silencedAll = true;
         }
         rwrTimer = 0;
@@ -792,7 +809,9 @@ export function createAudio(): AudioController {
           graph.master.gain.setTargetAtTime(0.35, graph.ctx.currentTime, 0.04);
         }
       } else if (graph) {
-        graph.master.gain.setTargetAtTime(0, graph.ctx.currentTime, 0.02);
+        const now = graph.ctx.currentTime;
+        graph.master.gain.setTargetAtTime(0, now, 0.02);
+        silenceContinuousGains(graph, now, 0.02);
       }
       return muted;
     },

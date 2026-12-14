@@ -305,7 +305,12 @@ export function disposeObjectTree(
     if (!excludeMats?.has(m)) materials.add(m);
   };
   root.traverse((obj) => {
-    const item = obj as { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
+    const item = obj as {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+      isInstancedMesh?: boolean;
+      dispose?: () => void;
+    };
     if (item.geometry) geometries.add(item.geometry);
     if (item.material) {
       if (Array.isArray(item.material)) {
@@ -314,6 +319,7 @@ export function disposeObjectTree(
         collectMat(item.material);
       }
     }
+    if (item.isInstancedMesh && item.dispose) item.dispose();
   });
   for (const g of geometries) g.dispose();
   for (const m of materials) m.dispose();

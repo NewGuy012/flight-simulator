@@ -234,7 +234,8 @@ body.gfx-advanced .panel {
 }
 
 .hud-btn:focus-visible,
-.mission-item:focus-visible {
+.mission-item:focus-visible,
+.map-dir-item:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
@@ -486,7 +487,8 @@ body.gfx-advanced .panel {
 
 @media (prefers-reduced-motion: reduce) {
   .pill.caution,
-  .hud-rwr {
+  .hud-rwr,
+  .hud-btn.attn {
     animation: none;
   }
 }

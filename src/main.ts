@@ -354,10 +354,11 @@ function main(): void {
     if (next === cur) return;
     if (next !== null && replay.active) exitReplay(false);
 
+    if (cur === 'mission') hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
+    else if (cur === 'logbook') hud.setLogbookModalOpen(false, logbook);
+    else if (cur === 'map') hud.setMapModalOpen(false);
+
     if (next === null) {
-      if (cur === 'mission') hud.setMissionModalOpen(false, activeMission?.mission.id ?? null, missionRecords);
-      else if (cur === 'logbook') hud.setLogbookModalOpen(false, logbook);
-      else if (cur === 'map') hud.setMapModalOpen(false);
       paused = pausedBeforeModal;
       return;
     }
@@ -417,7 +418,7 @@ function main(): void {
     onClearWaypoint() {
       customWaypoint = null;
     },
-  });
+  }, ac.signal);
 
   function resetSimulationSubsystems(throttle = 0, flaps = 0, nozzleTargetDeg = 0): void {
     resetWeapons(weapons, state.aircraftId);
@@ -443,6 +444,7 @@ function main(): void {
     monolithAwakeTimerSec = 0;
     pendingWakeCallsign = null;
     squawkPanelOpen = false;
+    emergPanelOpen = false;
     squawkCode = '1200';
     squawkEntry = '1200';
     compassGlitchTimerSec = 0;
@@ -683,6 +685,65 @@ function main(): void {
     triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
   }
 
+  function toggleSquawkPanel(): void {
+    audio.unlock();
+    squawkPanelOpen = !squawkPanelOpen;
+    if (squawkPanelOpen) {
+      squawkEntry = '';
+      emergPanelOpen = false;
+    }
+  }
+
+  function toggleEmergPanel(): void {
+    audio.unlock();
+    emergPanelOpen = !emergPanelOpen;
+    if (emergPanelOpen) squawkPanelOpen = false;
+  }
+
+  function cycleTimeOfDay(shiftHeld: boolean): void {
+    if (shiftHeld) {
+      const liveIdx = TIME_MODES.indexOf('live');
+      if (timeIdx === liveIdx) {
+        timeIdx = 0;
+      } else {
+        const prev = TIME_MODES[timeIdx];
+        solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+        timeIdx = liveIdx;
+      }
+      return;
+    }
+    const nextIdx = (timeIdx + 1) % TIME_MODES.length;
+    if (TIME_MODES[nextIdx] === 'live') {
+      const prev = TIME_MODES[timeIdx];
+      solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
+    }
+    timeIdx = nextIdx;
+  }
+
+  function toggleOrCycleSmoke(shiftHeld: boolean): void {
+    if (shiftHeld) {
+      smokePaletteIdx = (smokePaletteIdx + 1) % SMOKE_PALETTES.length;
+      smokeEnabled = true;
+    } else {
+      smokeEnabled = !smokeEnabled;
+    }
+  }
+
+  function cycleNozzleInput(): void {
+    if (!paused && !replay.active && !state.crashed && !state.pilotless) {
+      controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
+    }
+  }
+
+  function handleTargetModeAction(shiftHeld: boolean): boolean {
+    if (paused || !isArmedAircraft(state.aircraftId) || state.crashed || state.pilotless || replay.active || weapons.friendlyFirePenalty !== null) {
+      return false;
+    }
+    if (shiftHeld) clearTargetDesignation(weapons);
+    else cycleTarget(weapons, state);
+    return true;
+  }
+
   for (const [id, onClick] of [
     ['hud-aircraft', () => { audio.unlock(); cycleAircraft(); }],
     ['hud-mission', () => setActiveModal(hud.isMissionModalOpen() ? null : 'mission')],
@@ -690,11 +751,7 @@ function main(): void {
     ['hud-logbook-close', () => setActiveModal(null)],
     ['hud-map', () => setActiveModal(hud.isMapModalOpen() ? null : 'map')],
     ['hud-map-close', () => setActiveModal(null)],
-    ['hud-squawk', () => {
-      audio.unlock();
-      squawkPanelOpen = !squawkPanelOpen;
-      if (squawkPanelOpen) squawkEntry = '';
-    }],
+    ['hud-squawk', toggleSquawkPanel],
     ['hud-squawk-close', () => { squawkPanelOpen = false; }],
     ['hud-mission-close', () => setActiveModal(null)],
     ['hud-mission-free', exitToFreeFlight],
@@ -706,42 +763,18 @@ function main(): void {
     ['hud-fail-retry', resetFlight],
     ['hud-fail-to-free', exitToFreeFlight],
     ['hud-cam', cycleCamera],
-    ['hud-tod', (e: MouseEvent) => {
-      if (e.shiftKey) {
-        const prev = TIME_MODES[timeIdx];
-        solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-        timeIdx = TIME_MODES.indexOf('live');
-      } else {
-        const nextIdx = (timeIdx + 1) % TIME_MODES.length;
-        if (TIME_MODES[nextIdx] === 'live') {
-          const prev = TIME_MODES[timeIdx];
-          solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-        }
-        timeIdx = nextIdx;
-      }
-    }],
+    ['hud-tod', (e: MouseEvent) => cycleTimeOfDay(e.shiftKey)],
     ['hud-storm', toggleStormMode],
     ['hud-sfx', () => audio.toggleMute()],
     ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
     ['hud-traffic', () => { ambient.enabled = !ambient.enabled; }],
-    ['hud-smoke', (e: MouseEvent) => {
-      if (e.shiftKey) {
-        smokePaletteIdx = (smokePaletteIdx + 1) % SMOKE_PALETTES.length;
-        smokeEnabled = true;
-      } else {
-        smokeEnabled = !smokeEnabled;
-      }
-    }],
+    ['hud-smoke', (e: MouseEvent) => toggleOrCycleSmoke(e.shiftKey)],
     ['hud-water', () => { audio.unlock(); toggleOrTriggerWaterOps(); }],
-    ['hud-nozzle', () => {
-      if (!paused && !replay.active && !state.crashed && !state.pilotless) {
-        controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
-      }
-    }],
+    ['hud-nozzle', cycleNozzleInput],
     ['hud-ghost', () => { ghostEnabled = !ghostEnabled; }],
     ['hud-mcam', () => { missileCamEnabled = !missileCamEnabled; }],
     ['hud-eject', () => { audio.unlock(); triggerEject(); }],
-    ['hud-emerg', () => { audio.unlock(); emergPanelOpen = !emergPanelOpen; }],
+    ['hud-emerg', toggleEmergPanel],
     ['hud-emerg-close', () => { emergPanelOpen = false; }],
     ['hud-fire-bottle', () => {
       if (paused || replay.active || state.crashed || state.pilotless) return;
@@ -768,11 +801,7 @@ function main(): void {
     ['hud-pause', togglePause],
     ['hud-help-btn', () => hud.toggleHelp()],
     ['hud-flares', () => { audio.unlock(); triggerDeployFlares(); }],
-    ['hud-target-mode', (e: MouseEvent) => {
-      if (paused || !isArmedAircraft(state.aircraftId) || state.crashed || state.pilotless || replay.active || weapons.friendlyFirePenalty !== null) return;
-      if (e.shiftKey) clearTargetDesignation(weapons);
-      else cycleTarget(weapons, state);
-    }],
+    ['hud-target-mode', (e: MouseEvent) => { handleTargetModeAction(e.shiftKey); }],
     ['hud-turret-mode', () => {
       if (paused || !isArmedAircraft(state.aircraftId) || state.crashed || state.pilotless || replay.active || weapons.friendlyFirePenalty !== null) return;
       toggleTurretMode(weapons);
@@ -917,24 +946,14 @@ function main(): void {
           toggleOrTriggerWaterOps();
           break;
         case 'Digit9':
-          if (!paused && !replay.active && !state.crashed && !state.pilotless) {
-            controller.cycleNozzlePreset(AIRCRAFT[aircraftIdx].vtolMaxNozzleDeg);
-          }
+          cycleNozzleInput();
           break;
         case 'Digit5':
         case 'Period':
           triggerDeployFlares();
           break;
         case 'Tab':
-          if (!paused && isArmedAircraft(state.aircraftId) && !state.crashed && !state.pilotless && !replay.active && weapons.friendlyFirePenalty === null) {
-            if (e.shiftKey) {
-              clearTargetDesignation(weapons);
-            } else {
-              cycleTarget(weapons, state);
-            }
-          } else {
-            handled = false;
-          }
+          handled = handleTargetModeAction(e.shiftKey);
           break;
         case 'Backspace':
           if (!paused && !state.crashed && !state.pilotless && !replay.active) {
@@ -967,26 +986,9 @@ function main(): void {
         case 'KeyJ':
           cycleAircraft();
           break;
-        case 'KeyT': {
-          if (e.shiftKey) {
-            const liveIdx = TIME_MODES.indexOf('live');
-            if (timeIdx === liveIdx) {
-              timeIdx = 0;
-            } else {
-              const prev = TIME_MODES[timeIdx];
-              solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-              timeIdx = liveIdx;
-            }
-          } else {
-            const nextIdx = (timeIdx + 1) % TIME_MODES.length;
-            if (TIME_MODES[nextIdx] === 'live') {
-              const prev = TIME_MODES[timeIdx];
-              solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-            }
-            timeIdx = nextIdx;
-          }
+        case 'KeyT':
+          cycleTimeOfDay(e.shiftKey);
           break;
-        }
         case 'KeyV': {
           windIdx = (windIdx + 1) % WEATHER_PRESETS.length;
           if (WEATHER_PRESETS[windIdx]?.hasStormCell) {
@@ -1005,12 +1007,7 @@ function main(): void {
           }
           break;
         case 'KeyY':
-          if (e.shiftKey) {
-            smokePaletteIdx = (smokePaletteIdx + 1) % SMOKE_PALETTES.length;
-            smokeEnabled = true;
-          } else {
-            smokeEnabled = !smokeEnabled;
-          }
+          toggleOrCycleSmoke(e.shiftKey);
           break;
         case 'KeyN': {
           customWaypoint = null;
@@ -1054,7 +1051,7 @@ function main(): void {
           }
           break;
         case 'Backquote':
-          emergPanelOpen = !emergPanelOpen;
+          toggleEmergPanel();
           break;
         case 'KeyO':
           setActiveModal('mission');
@@ -1208,7 +1205,7 @@ function main(): void {
         });
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents, carrier);
-        stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier }, pendingEjectionEvents);
+        stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier, targets: weapons.targets }, pendingEjectionEvents);
         stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         recordTrailPoint(trail, state, FIXED_DT);
@@ -1304,6 +1301,7 @@ function main(): void {
       audio.playRadioSquelch();
     }
 
+    const canAwardStunt = !activeMission?.failed && weapons.friendlyFirePenalty === null && !state.pilotless;
     for (const ev of pendingWeaponEvents) {
       if (ev.type === 'launch') {
         audio.playMissileLaunch();
@@ -1323,7 +1321,9 @@ function main(): void {
         }
         if (ev.special === 'volcano') {
           volcanoEruptTimerSec = 60;
-          awardCustomStunt(stunts, 'volcano-eruption', 'WAKE THE GIANT', 'MT. PYRE ERUPTION', 500, 60, pendingStuntEvents);
+          if (canAwardStunt) {
+            awardCustomStunt(stunts, 'volcano-eruption', 'WAKE THE GIANT', 'MT. PYRE ERUPTION', 500, 60, pendingStuntEvents);
+          }
           sayRadio('volcano', 'SEISMIC OPS', 'Mt. Pyre caldera eruption triggered — extreme thermal updrafts active!', 12000);
         }
         if (ev.kind !== 'bullet-hit' || ev.destroyed) {
@@ -1385,7 +1385,7 @@ function main(): void {
           pendingWorldAmbientEvents.push(ev);
         } else if (ev.type === 'ufo-sighting') {
           sayRadio('ufo', 'AWACS', "Fast mover at 12 o'clock — Mach 4.2?! Disregard... weather balloon.", 25000);
-        } else if (ev.type === 'atc-chatter' && nearVly) {
+        } else if (ev.type === 'atc-chatter' && (nearVly || ev.sender === 'VIPER-2')) {
           if (
             pushRadioCall(
               radio,
@@ -1460,15 +1460,21 @@ function main(): void {
           sayRadio('fire-out', 'VLY OPS', `${ev.fireLabel ?? 'Wildfire'} extinguished!`, 3000);
         } else if (ev.type === 'volcano-steam') {
           audio.playWaterDrop();
-          awardCustomStunt(stunts, 'volcano-steam', 'GEOTHERMAL STEAM', 'MT. PYRE CRATER', 300, 15, pendingStuntEvents);
+          if (canAwardStunt) {
+            awardCustomStunt(stunts, 'volcano-steam', 'GEOTHERMAL STEAM', 'MT. PYRE CRATER', 300, 15, pendingStuntEvents);
+          }
           sayRadio('vsteam', 'VLY OPS', 'Well... you made an awful lot of steam in that crater!', 8000);
         } else if (ev.type === 'tower-wash') {
           audio.playWaterDrop();
-          awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'VLY TOWER', 350, 15, pendingStuntEvents);
+          if (canAwardStunt) {
+            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'VLY TOWER', 350, 15, pendingStuntEvents);
+          }
           sayRadio('twash', 'VLY TWR', 'Thanks for washing the windows... we did not ask for this.', 8000);
         } else if (ev.type === 'carrier-wash') {
           audio.playWaterDrop();
-          awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'CVN-71 PRI-FLY', 350, 15, pendingStuntEvents);
+          if (canAwardStunt) {
+            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'CVN-71 PRI-FLY', 350, 15, pendingStuntEvents);
+          }
           sayRadio('cwash', 'AIR BOSS', 'Who just dumped seawater on Pri-Fly?! I have my eyes on you!', 8000);
         }
       }
@@ -1499,7 +1505,7 @@ function main(): void {
           audio.playRefuelComplete();
           sayRadio('aar', 'TEXACO-1', 'Transfer complete — 100% fuel, cleared off left wing!', 4000);
         } else if (ev.type === 'aar-unsupported') {
-          sayRadio('aar', 'TEXACO-1', 'Negative, Skyhawk not AAR-equipped — land at airfield for fuel!', 9000);
+          sayRadio('aar', 'TEXACO-1', `Negative, ${getAircraftDef(state.aircraftId).hudLabel} not AAR-equipped — land at airfield for fuel!`, 9000);
         } else if (ev.type === 'ground-service-start') {
           sayRadio('service', `${ev.padId} GND`, 'Ground crew connected — refueling & servicing aircraft...', 4000);
         } else if (ev.type === 'ground-rearm-complete') {
@@ -1528,9 +1534,11 @@ function main(): void {
           const sarLine =
             ev.surface === 'carrier'
               ? 'Pilot safe on CVN-71 deck!'
-              : ev.surface === 'water'
-                ? 'Splashdown in strait — SAR helo inbound!'
-                : 'Pilot safe on ground — rescue team en route!';
+              : ev.surface === 'frigate'
+                ? 'Pilot safe on frigate deck!'
+                : ev.surface === 'water'
+                  ? 'Splashdown in strait — SAR helo inbound!'
+                  : 'Pilot safe on ground — rescue team en route!';
           sayRadio('sar', 'SAR', sarLine, 3000);
         } else if (ev.type === 'aircraft-impact') {
           audio.playExplosion(ev.position.distanceTo(eject.pilotPos), Boolean(ev.isWater));

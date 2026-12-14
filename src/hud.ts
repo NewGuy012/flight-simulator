@@ -1,4 +1,4 @@
-import { getAircraftDef, isJetClass, isWaterBomberCapable, type AircraftId } from './aircraft';
+import { getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable, type AircraftId } from './aircraft';
 import { TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
 import type { CarrierState } from './carrier';
 import type { ControlMode } from './controls';
@@ -231,7 +231,7 @@ export interface HudCallbacks {
   onClearWaypoint: () => void;
 }
 
-export function createHud(callbacks: HudCallbacks): HudController {
+export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudController {
   const { onSelectMission } = callbacks;
   const hudEl = getEl('hud');
   const aircraftEl = getEl('hud-aircraft');
@@ -365,6 +365,7 @@ export function createHud(callbacks: HudCallbacks): HudController {
       onPinWaypoint: callbacks.onPinWaypoint,
       onClearWaypoint: callbacks.onClearWaypoint,
     },
+    signal,
   );
   const fallbackLogbook = createLogbookState();
   let wasOnGround = true;
@@ -533,6 +534,7 @@ export function createHud(callbacks: HudCallbacks): HudController {
       const nowMs = view.nowMs ?? performance.now();
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = isJetClass(state.aircraftId);
+      const isArmed = isArmedAircraft(state.aircraftId);
 
       aircraftEl.textContent = acDef.hudLabel;
       aircraftEl.classList.toggle('jet', isJet);
@@ -565,7 +567,7 @@ export function createHud(callbacks: HudCallbacks): HudController {
       setToggleBtn(smokeBtnEl, smokeEnabled, SMOKE_PALETTE_LABELS[smokePalette]);
       setToggleBtn(ghostBtnEl, ghostEnabled, ghostMinimap?.track ? 'GHOST' : 'TRAIL');
 
-      mcamBtnEl.hidden = !isJet;
+      mcamBtnEl.hidden = !isArmed;
       mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
       mcamBtnEl.classList.toggle('jet', missileCamActive);
       mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
@@ -698,12 +700,33 @@ export function createHud(callbacks: HudCallbacks): HudController {
         fuelAlertEl.hidden = true;
       }
 
-      weaponsEl.hidden = !weapons || !isJet || pilotOut;
-      pipperEl.setAttribute('visibility', isJet && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
-      if (weapons && isJet) {
+      const hasFlares = acDef.flareCapacity > 0;
+      weaponsEl.hidden = !weapons || (!isArmed && !hasFlares) || pilotOut;
+      pipperEl.setAttribute('visibility', isArmed && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
+      ammoEl.hidden = !isArmed;
+      gunAmmoEl.hidden = !isArmed;
+      killsEl.hidden = !isArmed;
+      targetModeEl.hidden = !isArmed;
+      turretModeEl.hidden = !isArmed;
+      if (weapons && (isArmed || hasFlares)) {
         const weaponsSafed = weapons.friendlyFirePenalty !== null;
-        updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
-        updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
+        if (isArmed) {
+          updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
+          updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
+          killsEl.textContent = `TGT ${weapons.kills}`;
+          targetModeEl.textContent = weapons.designatedTargetId
+            ? weapons.designatedTargetId.toUpperCase()
+            : 'SEEK: AUTO';
+          targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
+          turretModeEl.textContent = weaponsSafed
+            ? 'TURRET: LOCKED'
+            : weapons.turretMode === 'auto'
+              ? 'TURRET: AUTO'
+              : 'TURRET: MAN';
+          const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
+          turretModeEl.classList.toggle('on', turretAuto);
+          turretModeEl.setAttribute('aria-pressed', String(turretAuto));
+        }
 
         const flaresEmpty = weapons.flaresRemaining <= 0;
         const flaresUrgent = !flaresEmpty && weapons.missileWarning;
@@ -711,20 +734,6 @@ export function createHud(callbacks: HudCallbacks): HudController {
         flaresBtnEl.classList.toggle('on', !flaresEmpty && !flaresUrgent);
         flaresBtnEl.classList.toggle('jet', flaresUrgent);
         flaresBtnEl.classList.toggle('empty', flaresEmpty);
-
-        killsEl.textContent = `TGT ${weapons.kills}`;
-        targetModeEl.textContent = weapons.designatedTargetId
-          ? weapons.designatedTargetId.toUpperCase()
-          : 'SEEK: AUTO';
-        targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
-        turretModeEl.textContent = weaponsSafed
-          ? 'TURRET: LOCKED'
-          : weapons.turretMode === 'auto'
-            ? 'TURRET: AUTO'
-            : 'TURRET: MAN';
-        const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
-        turretModeEl.classList.toggle('on', turretAuto);
-        turretModeEl.setAttribute('aria-pressed', String(turretAuto));
       }
 
       if (
@@ -1015,18 +1024,20 @@ export function createHud(callbacks: HudCallbacks): HudController {
           bannerClass = 'hud-banner pause';
           bannerText = 'EJECTION SEQUENCE — SEPARATING';
         } else if (eject.phase === 'chute') {
-          const tel = getEjectionTelemetry(eject, carrier);
+          const tel = getEjectionTelemetry(eject, carrier, weapons?.targets);
           bannerClass = 'hud-banner pause';
           bannerText = `PARACHUTE · ${Math.round(tel.aglFeet)} FT AGL · ${tel.fpm} FPM · A/D Steer · S Flare · W Dive`;
         } else {
           const surf =
             eject.landedSurface === 'carrier'
               ? 'CVN-71 DECK'
-              : eject.landedSurface === 'runway'
-                ? 'RUNWAY'
-                : eject.landedSurface === 'water'
-                  ? 'AT SEA'
-                  : 'ISLAND';
+              : eject.landedSurface === 'frigate'
+                ? 'FRIGATE DECK'
+                : eject.landedSurface === 'runway'
+                  ? 'RUNWAY'
+                  : eject.landedSurface === 'water'
+                    ? 'AT SEA'
+                    : 'ISLAND';
           bannerClass = 'hud-banner touchdown';
           bannerText = `SAFE EJECTION · TOUCHDOWN (${surf}) — Press R to Reset`;
         }

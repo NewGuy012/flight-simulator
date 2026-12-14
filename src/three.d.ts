@@ -324,12 +324,14 @@ declare module 'three' {
   }
 
   export class InstancedMesh extends Mesh {
+    isInstancedMesh?: boolean;
     count: number;
     instanceMatrix: BufferAttribute;
     instanceColor: BufferAttribute | null;
     constructor(geometry: BufferGeometry, material: Material, count: number);
     setMatrixAt(index: number, matrix: Matrix4): void;
     setColorAt(index: number, color: Color): void;
+    dispose(): void;
   }
 
   export class FogExp2 {

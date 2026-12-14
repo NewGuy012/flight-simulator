@@ -1009,6 +1009,9 @@ function createTrees(): {
       upperCrowns.receiveShadow = !simple;
     },
     dispose(): void {
+      trunks.dispose();
+      lowerCrowns.dispose();
+      upperCrowns.dispose();
       trunkGeo.dispose();
       lowerGeo.dispose();
       upperGeo.dispose();
@@ -1829,6 +1832,7 @@ function createBlackbirdModel(
   addMesh(root, new THREE.ConeGeometry(0.06, 1.3, 6), slate, 0, 0.02, -10.1).rotation.x = -Math.PI / 2;
   const fuse = addMesh(root, new THREE.CylinderGeometry(0.62, 0.68, 9.8, 12), black, 0, 0.04, 0.1, true, true);
   fuse.rotation.x = Math.PI / 2;
+  cabinHideable.push(fuse);
   // Forebody chines
   const chineGeo = createExtrudedShape([[-1.55, 1.6], [-0.45, -5.8], [0.45, -5.8], [1.55, 1.6]], 0.16);
   addMesh(root, chineGeo, black, 0, 0.0, -1.6, true, true);
@@ -1836,7 +1840,7 @@ function createBlackbirdModel(
   const canopy = addMesh(root, new THREE.SphereGeometry(0.48, 12, 10), glass, 0, 0.66, -3.5);
   canopy.scale.set(0.86, 0.62, 2.8);
   cabinHideable.push(canopy);
-  addBox(root, 0.85, 0.32, 3.2, black, 0, 0.5, -1.8);
+  cabinHideable.push(addBox(root, 0.85, 0.32, 3.2, black, 0, 0.5, -1.8));
   addBox(root, 1.4, 0.06, 0.5, redTrim, 0, 0.56, -0.4);
 
   // Wide delta wing
@@ -1915,6 +1919,8 @@ function createBlackbirdModel(
 
   const landingLight = createLandingLight(root, -0.5, -5.2, 340, -4.6, -54);
   const cockpit = createJetCockpit();
+  // Align F-16 cockpit eye [0, 0.76, -2.68] to X-52 eye [0, 0.92, -3.45]
+  cockpit.group.position.set(0, 0.16, -0.77);
   root.add(cockpit.group);
 
   let gearDeploy = 1;
@@ -1925,7 +1931,13 @@ function createBlackbirdModel(
     cockpit,
     landingLight,
     updateVisuals(state, input, dt, elapsed, _weapons, inCockpit = false, failures): void {
-      applyControlSurfaces(leftElevon, rightElevon, leftOuter, rightOuter, leftElevon, state.flaps * 0.25, input?.roll ?? 0, input?.pitch ?? 0, 0.35, 0.38, 0.34);
+      const pitchDefl = -(input?.pitch ?? 0) * 0.34;
+      const rollDefl = (input?.roll ?? 0) * 0.38;
+      const flapDefl = state.flaps * 0.09;
+      leftElevon.rotation.x = flapDefl + pitchDefl + rollDefl * 0.65;
+      rightElevon.rotation.x = flapDefl + pitchDefl - rollDefl * 0.65;
+      leftOuter.rotation.x = pitchDefl * 0.75 + rollDefl;
+      rightOuter.rotation.x = pitchDefl * 0.75 - rollDefl;
       for (const r of rudders) r.rotation.y = (input?.yaw ?? 0) * 0.35;
       dorsalStrobe.visible = !state.crashed && (elapsed % 1.2) < 0.08;
       if (dt > 0) {
@@ -3072,6 +3084,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let activeSolarBucket: StaticTimeOfDay = 'day';
   let activeDuskNightFrac = 0;
   let lastSolarBucketQuant = -1;
+  let lastSolarPhase = 0;
   const activeSolarPreset: TimePreset = {
     ...TIME_PRESETS.day,
     skySunDir: [...TIME_PRESETS.day.skySunDir],
@@ -3107,13 +3120,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     if (tod !== 'live') {
       const p = TIME_PRESETS[tod];
       const s = SIMPLE_SKY_COLORS[tod];
+      const { skySunDir, lightDir } = activeSolarPreset;
       Object.assign(activeSolarPreset, p);
-      activeSolarPreset.skySunDir[0] = p.skySunDir[0];
-      activeSolarPreset.skySunDir[1] = p.skySunDir[1];
-      activeSolarPreset.skySunDir[2] = p.skySunDir[2];
-      activeSolarPreset.lightDir[0] = p.lightDir[0];
-      activeSolarPreset.lightDir[1] = p.lightDir[1];
-      activeSolarPreset.lightDir[2] = p.lightDir[2];
+      activeSolarPreset.skySunDir = skySunDir;
+      activeSolarPreset.lightDir = lightDir;
+      for (let i = 0; i < 3; i++) {
+        skySunDir[i] = p.skySunDir[i];
+        lightDir[i] = p.lightDir[i];
+      }
       Object.assign(activeSimpleSpec, s);
       activeDuskNightFrac = tod === 'night' ? 1 : tod === 'sunset' ? 0.65 : 0;
       activeSolarBucket = tod;
@@ -3190,6 +3204,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     simpleSky.mesh.visible = isSimple;
     if (isSimple) {
+      sun.target.position.set(0, 0, 0);
+      sun.position.copy(lightDirVec).multiplyScalar(550);
       simpleSky.setColors(simpleSpec.zenith, simpleSpec.horizon, simpleSpec.nadir);
       simpleOceanMat.color.setHex(simpleSpec.ocean);
       if (adv) adv.sky.visible = false;
@@ -3280,7 +3296,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       pipeline.bloomPass.enabled = cfg.bloom;
     }
 
-    applyTimeOfDay(activeTod, true);
+    applyTimeOfDay(activeTod, true, lastSolarPhase);
   }
 
   function releaseActivePointer(): void {
@@ -3381,7 +3397,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         }
         scene.environment = null;
       }
-      applyTimeOfDay(activeTod, true);
+      applyTimeOfDay(activeTod, true, lastSolarPhase);
     },
     opts,
   );
@@ -3440,7 +3456,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         applyQuality(updateOpts.quality);
       }
       if (updateOpts?.timeOfDay) {
-        applyTimeOfDay(updateOpts.timeOfDay, false, updateOpts.solarPhase ?? 0);
+        lastSolarPhase = updateOpts.solarPhase ?? 0;
+        applyTimeOfDay(updateOpts.timeOfDay, false, lastSolarPhase);
       }
 
       elapsedVisualTime += dt;

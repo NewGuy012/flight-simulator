@@ -134,7 +134,6 @@ export interface WorldMapController {
   panByScreenDelta(dxPx: number, dyPx: number): void;
   zoomByFactor(factor: number): void;
   centerOnAircraft(state: FlightState): void;
-  fitWorld(): void;
 }
 
 export const MAP_CHART_HALF_SPAN_M = 10500;
@@ -685,6 +684,7 @@ export function createWorldMap(
     onPinWaypoint: (wp: MapWaypoint) => void;
     onClearWaypoint: () => void;
   },
+  signal?: AbortSignal,
 ): WorldMapController {
   const { canvas } = dom;
   let bitmapCanvas: HTMLCanvasElement | null = null;
@@ -699,6 +699,7 @@ export function createWorldMap(
   let lastState: FlightState | null = null;
   let lastLive: MapLiveData | null = null;
   let lastSidebarSignature = '';
+  let lastDrawSignature = '';
 
   let dragging = false;
   let dragMovedPx = 0;
@@ -1254,8 +1255,50 @@ export function createWorldMap(
     ctx.fillText(`${targetScaleNm} NM`, sx0 + 2, sy0 - 9);
   }
 
-  function redraw(): void {
+  function buildDrawSignature(state: FlightState, live: MapLiveData, w: number, h: number): string {
+    const wp = live.customWaypoint;
+    const car = live.carrier;
+    const obj = live.missionObjective;
+    const trk = live.ambient?.enabled
+      ? live.ambient.traffic.map((t) => `${t.alive ? 1 : 0}:${Math.round(t.position.x)},${Math.round(t.position.z)},${Math.round(t.headingRad * 50)}`).join(';')
+      : '';
+    const vsl = live.worldLife
+      ? `${live.worldLife.vessels.map((v) => `${Math.round(v.position.x)},${Math.round(v.position.z)}`).join(';')}/${live.worldLife.balloons.map((b) => `${b.active ? 1 : 0}:${Math.round(b.position.x)},${Math.round(b.position.z)}`).join(';')}`
+      : '';
+    const fires = live.firefighting?.active
+      ? live.firefighting.fires.map((f) => `${f.extinguished ? 1 : 0}:${Math.round(f.intensity * 10)}`).join(',')
+      : '';
+    return [
+      w,
+      h,
+      Math.round(vp.centerX),
+      Math.round(vp.centerZ),
+      Math.round(vp.halfSpanM),
+      `${layers.grid ? 1 : 0}${layers.weather ? 1 : 0}${layers.traffic ? 1 : 0}${layers.trail ? 1 : 0}`,
+      activeCategory,
+      selectedId ?? '',
+      customSpot ? `${Math.round(customSpot.x)}:${Math.round(customSpot.z)}` : '',
+      `${Math.round(state.position.x)}:${Math.round(state.position.z)}:${Math.round(state.headingDeg)}:${state.aircraftId}`,
+      getAirfieldAirportId(live.targetAirfield),
+      wp ? `${wp.id ?? ''}:${Math.round(wp.x)}:${Math.round(wp.z)}` : '',
+      obj ? `${Math.round(obj.x)}:${Math.round(obj.z)}` : '',
+      live.storm?.active ? `${Math.round(live.storm.centerX)}:${Math.round(live.storm.centerZ)}` : '',
+      fires,
+      car ? `${car.sunk ? 1 : 0}:${Math.round(car.position.x)}:${Math.round(car.position.z)}:${Math.round(car.headingRad * 100)}` : '',
+      vsl,
+      trk,
+      live.trail ? `${live.trail.count}:${live.trail.head}` : '',
+      live.ghostTrack?.samples.length ?? 0,
+      live.logbook.unlockedIds.size,
+    ].join('|');
+  }
+
+  function redraw(force = true): void {
     if (!isOpen || !lastState || !lastLive) return;
+    const { w, h } = getCanvasSize();
+    const sig = buildDrawSignature(lastState, lastLive, w, h);
+    if (!force && sig === lastDrawSignature) return;
+    lastDrawSignature = sig;
     updateSidebarDom(lastState, lastLive);
     drawChart(lastState, lastLive);
     updateCursorReadout();
@@ -1294,6 +1337,12 @@ export function createWorldMap(
     redraw();
   }
 
+  const zoomByFactor = (factor: number): void => {
+    const { w, h } = getCanvasSize();
+    zoomChartAtPoint(vp, factor, w * 0.5, h * 0.5, w, h);
+    redraw();
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     activePointerId = e.pointerId;
@@ -1304,7 +1353,7 @@ export function createWorldMap(
     dragStartY = e.clientY;
     lastPtrX = e.clientX;
     lastPtrY = e.clientY;
-  });
+  }, { signal });
 
   canvas.addEventListener('pointermove', (e) => {
     const rect = canvas.getBoundingClientRect();
@@ -1327,7 +1376,7 @@ export function createWorldMap(
       clampChartViewport(vp);
       redraw();
     }
-  });
+  }, { signal });
 
   const endDrag = (e: PointerEvent, allowClick: boolean): void => {
     if (!dragging || activePointerId !== e.pointerId) return;
@@ -1360,19 +1409,21 @@ export function createWorldMap(
     redraw();
   };
 
-  canvas.addEventListener('pointerup', (e) => endDrag(e, true));
-  canvas.addEventListener('pointercancel', (e) => endDrag(e, false));
+  canvas.addEventListener('pointerup', (e) => endDrag(e, true), { signal });
+  canvas.addEventListener('pointercancel', (e) => endDrag(e, false), { signal });
   canvas.addEventListener('pointerleave', () => {
     hoverWorld = null;
     updateCursorReadout();
-  });
+  }, { signal });
 
   canvas.addEventListener('dblclick', (e) => {
     const rect = canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
     const { w, h } = getCanvasSize();
-    const entries = resolveLiveLandmarkEntries(lastLive ?? undefined);
+    const entries = resolveLiveLandmarkEntries(lastLive ?? undefined).filter(
+      (entry) => activeCategory === 'all' || entry.category === activeCategory,
+    );
     const hit = hitTestChartLandmark(entries, sx, sy, vp, w, h);
     if (hit) {
       selectedId = hit.id;
@@ -1383,7 +1434,7 @@ export function createWorldMap(
       customSpot = { x: wp.x, z: wp.z, elevationM: getTerrainHeight(wp.x, wp.z) };
     }
     handlePinAction();
-  });
+  }, { signal });
 
   canvas.addEventListener(
     'wheel',
@@ -1395,7 +1446,7 @@ export function createWorldMap(
       zoomChartAtPoint(vp, factor, e.clientX - rect.left, e.clientY - rect.top, w, h);
       redraw();
     },
-    { passive: false },
+    { passive: false, signal },
   );
 
   dom.catsEl.addEventListener('click', (e) => {
@@ -1407,7 +1458,7 @@ export function createWorldMap(
     lastSidebarSignature = '';
     redraw();
     btn.blur();
-  });
+  }, { signal });
 
   dom.listEl.addEventListener('click', (e) => {
     const btn = (e.target as Element | null)?.closest('button');
@@ -1421,47 +1472,42 @@ export function createWorldMap(
     lastSidebarSignature = '';
     focusOn(entry.x, entry.z, Math.min(vp.halfSpanM, 3400));
     btn.blur();
-  });
+  }, { signal });
 
   dom.pinBtnEl.addEventListener('click', () => {
     handlePinAction();
     dom.pinBtnEl.blur();
-  });
+  }, { signal });
   dom.clearPinBtnEl.addEventListener('click', () => {
     callbacks.onClearWaypoint();
     lastSidebarSignature = '';
     redraw();
     dom.clearPinBtnEl.blur();
-  });
+  }, { signal });
   dom.focusBtnEl.addEventListener('click', () => {
     const sel = getSelectedTarget();
     const tx = sel.kind === 'custom' ? sel.x : sel.entry.x;
     const tz = sel.kind === 'custom' ? sel.z : sel.entry.z;
     focusOn(tx, tz, Math.min(vp.halfSpanM, 2600));
     dom.focusBtnEl.blur();
-  });
+  }, { signal });
 
   dom.zoomInBtnEl.addEventListener('click', () => {
-    zoomChartAtPoint(vp, 0.72, getCanvasSize().w * 0.5, getCanvasSize().h * 0.5, getCanvasSize().w, getCanvasSize().h);
-    redraw();
+    zoomByFactor(0.72);
     dom.zoomInBtnEl.blur();
-  });
+  }, { signal });
   dom.zoomOutBtnEl.addEventListener('click', () => {
-    zoomChartAtPoint(vp, 1.38, getCanvasSize().w * 0.5, getCanvasSize().h * 0.5, getCanvasSize().w, getCanvasSize().h);
-    redraw();
+    zoomByFactor(1.38);
     dom.zoomOutBtnEl.blur();
-  });
+  }, { signal });
   dom.fitBtnEl.addEventListener('click', () => {
-    vp.centerX = 0;
-    vp.centerZ = -300;
-    vp.halfSpanM = MAP_CHART_DEFAULT_HALF_SPAN_M;
-    redraw();
+    focusOn(0, -300, MAP_CHART_DEFAULT_HALF_SPAN_M);
     dom.fitBtnEl.blur();
-  });
+  }, { signal });
   dom.centerBtnEl.addEventListener('click', () => {
     if (lastState) focusOn(lastState.position.x, lastState.position.z, Math.min(vp.halfSpanM, 3600));
     dom.centerBtnEl.blur();
-  });
+  }, { signal });
 
   const bindLayerToggle = (btn: HTMLButtonElement, key: keyof MapLayerVisibility): void => {
     setBtnToggle(btn, layers[key]);
@@ -1470,7 +1516,7 @@ export function createWorldMap(
       setBtnToggle(btn, layers[key]);
       redraw();
       btn.blur();
-    });
+    }, { signal });
   };
   bindLayerToggle(dom.layerGridBtnEl, 'grid');
   bindLayerToggle(dom.layerWeatherBtnEl, 'weather');
@@ -1491,7 +1537,7 @@ export function createWorldMap(
     update(state: FlightState, live: MapLiveData): void {
       lastState = state;
       lastLive = live;
-      if (isOpen) redraw();
+      if (isOpen) redraw(false);
     },
     panByScreenDelta(dxPx: number, dyPx: number): void {
       const { w, h } = getCanvasSize();
@@ -1501,16 +1547,9 @@ export function createWorldMap(
       clampChartViewport(vp);
       redraw();
     },
-    zoomByFactor(factor: number): void {
-      const { w, h } = getCanvasSize();
-      zoomChartAtPoint(vp, factor, w * 0.5, h * 0.5, w, h);
-      redraw();
-    },
+    zoomByFactor,
     centerOnAircraft(state: FlightState): void {
       focusOn(state.position.x, state.position.z, Math.min(vp.halfSpanM, 3600));
-    },
-    fitWorld(): void {
-      focusOn(0, -300, MAP_CHART_DEFAULT_HALF_SPAN_M);
     },
   };
 }
