@@ -294,7 +294,6 @@ function main(): void {
   const pendingFireEvents: FirefightingEvent[] = [];
   const pendingRefuelEvents: RefuelEvent[] = [];
   const pendingStormEvents: StormEvent[] = [];
-  const pendingWorldStormEvents: StormEvent[] = [];
   const pendingWorldLifeEvents: WorldLifeEvent[] = [];
   const pendingEffectWorldLifeEvents: WorldLifeEvent[] = [];
   const pendingFailureEvents: FailureEvent[] = [];
@@ -462,7 +461,6 @@ function main(): void {
     pendingFireEvents.length = 0;
     pendingRefuelEvents.length = 0;
     pendingStormEvents.length = 0;
-    pendingWorldStormEvents.length = 0;
     pendingWorldLifeEvents.length = 0;
     pendingEffectWorldLifeEvents.length = 0;
     pendingFailureEvents.length = 0;
@@ -1414,7 +1412,6 @@ function main(): void {
         } else if (ev.type === 'lightning' && ev.distanceM < 1800) {
           sayRadio('storm', 'VLY APP', 'Severe thunderstorm cell active — wind shear & lightning!', 18000);
         } else if (ev.type === 'near-miss') {
-          pendingWorldStormEvents.push(ev);
           audio.playThunder(30, 1.0);
           compassGlitchTimerSec = 4.0;
           if (!failures.hydraulicsDegraded) {
@@ -1884,7 +1881,6 @@ function main(): void {
       fireEvents: replay.active ? undefined : pendingFireEvents,
       refuel: replay.active ? undefined : refuel,
       storm: replay.active ? undefined : storm,
-      stormEvents: replay.active ? undefined : pendingWorldStormEvents,
       failures: replay.active ? undefined : failures,
       smokeEnabled: renderSmoke,
       smokePalette: SMOKE_PALETTES[smokePaletteIdx],
@@ -1916,7 +1912,6 @@ function main(): void {
     });
     pendingWeaponEvents.length = 0;
     pendingWorldAmbientEvents.length = 0;
-    pendingWorldStormEvents.length = 0;
     pendingWorldLifeEvents.length = 0;
     pendingEffectWorldLifeEvents.length = 0;
     pendingFireEvents.length = 0;

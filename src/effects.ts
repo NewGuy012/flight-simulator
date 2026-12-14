@@ -9,7 +9,6 @@ import { clamp } from './math';
 import { disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
-import type { StormEvent } from './storm';
 import type { ProceduralTextures } from './textures';
 import type { WorldLifeEvent } from './worldLife';
 import {
@@ -155,16 +154,14 @@ interface EffectsEnvParams {
   simpleGraphics?: boolean;
   smokeEnabled?: boolean;
   smokePalette?: SmokePalette;
-  stormIntensity?: number;
   showThermals?: boolean;
   volcanoErupting?: boolean;
 }
 
 interface EffectsManager {
-  handleEvents(events: readonly WeaponEvent[], aircraftPos: THREE.Vector3): void;
+  handleEvents(events: readonly WeaponEvent[]): void;
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
-  handleStormEvents(events: readonly StormEvent[]): void;
   handleWorldLifeEvents(events: readonly WorldLifeEvent[]): void;
   triggerFireworks(origin: THREE.Vector3, count?: number): void;
   update(
@@ -180,7 +177,6 @@ interface EffectsManager {
     failures?: FailureState,
     renderLagSec?: number,
   ): void;
-  getCameraShakeOffset(dt: number, out: THREE.Vector3): void;
   reset(): void;
   dispose(): void;
 }
@@ -826,9 +822,6 @@ export function createEffectsManager(
     return { root: group, smokeAcc: 0 };
   }
 
-  let shakeIntensity = 0;
-  let continuousShake = 0;
-  let shakeTime = 0;
   let wasOnGround = true;
   let wasCrashed = false;
   let wasPilotLanded = false;
@@ -881,7 +874,7 @@ export function createEffectsManager(
     return true;
   };
 
-  function triggerExplosion(pos: THREE.Vector3, isWater: boolean, distToAircraft: number, scale = 1): void {
+  function triggerExplosion(pos: THREE.Vector3, isWater: boolean, scale = 1): void {
     let slot = explosions.find((e) => !e.active);
     if (!slot) slot = explosions[0];
 
@@ -905,8 +898,6 @@ export function createEffectsManager(
 
     slot.light.position.set(pos.x, pos.y + 4, pos.z);
     slot.light.intensity = isWater ? 0 : 28;
-
-    shakeIntensity = Math.max(shakeIntensity, clamp(1.35 / (1 + distToAircraft * 0.0045), 0.04, 0.75));
 
     if (isWater) {
       for (let i = 0; i < 20; i++) {
@@ -1007,10 +998,9 @@ export function createEffectsManager(
   }
 
   return {
-    handleEvents(events, aircraftPos): void {
+    handleEvents(events): void {
       for (const ev of events) {
         if (ev.type === 'launch') {
-          shakeIntensity = Math.max(shakeIntensity, ev.hostile ? 0.04 : 0.14);
           for (let i = 0; i < 8; i++) {
             spawnPuff({
               x: ev.position.x - ev.direction.x * (1.2 + i * 0.4),
@@ -1087,7 +1077,6 @@ export function createEffectsManager(
               });
             }
           } else {
-            const dist = ev.position.distanceTo(aircraftPos);
             const scale =
               ev.special === 'volcano'
                 ? 2.6
@@ -1104,10 +1093,7 @@ export function createEffectsManager(
                           ? 1.9
                           : 1.35
                         : 1.0;
-            triggerExplosion(ev.position, ev.kind === 'water', dist, scale);
-            if (ev.kind === 'player') {
-              shakeIntensity = Math.max(shakeIntensity, 0.95);
-            }
+            triggerExplosion(ev.position, ev.kind === 'water', scale);
           }
         }
       }
@@ -1170,14 +1156,6 @@ export function createEffectsManager(
             drag: 2.2,
             buoyancy: 1.0,
           });
-        }
-      }
-    },
-
-    handleStormEvents(events): void {
-      for (const ev of events) {
-        if (ev.type === 'near-miss') {
-          shakeIntensity = Math.max(shakeIntensity, 0.95);
         }
       }
     },
@@ -1436,7 +1414,7 @@ export function createEffectsManager(
       // Crash fireball on transition & continuous wreck fire/smoke
       if (!wasCrashed && state.crashed) {
         const isWater = state.onGround && getTerrainHeight(state.position.x, state.position.z) <= 0 && !state.onCarrier;
-        triggerExplosion(state.position, isWater, 0, 1.35);
+        triggerExplosion(state.position, isWater, 1.35);
       }
       wasCrashed = state.crashed;
       if (state.crashed && stepDt > 0 && consumeCadence(ACC_CRASH, stepDt, simple ? 0.18 : 0.08)) {
@@ -1841,23 +1819,6 @@ export function createEffectsManager(
         }
       }
 
-      // Continuous tactile airframe shake (stall buffet, rough turf, afterburner, catapult, storm)
-      if (stepDt > 0 && !state.crashed) {
-        let cont = 0;
-        if (state.stalling) cont = Math.max(cont, 0.085);
-        if (state.onGround && !state.onCarrier && state.onPaved === false && state.groundspeedKnots > 8) {
-          cont = Math.max(cont, clamp((state.groundspeedKnots - 8) / 48, 0.02, 0.095));
-        }
-        if (state.afterburner) cont = Math.max(cont, 0.026);
-        if (state.catapultTimer > 0) cont = Math.max(cont, 0.16);
-        if ((env?.stormIntensity ?? 0) > 0.25) {
-          cont = Math.max(cont, clamp((env!.stormIntensity! - 0.25) * 0.11, 0, 0.08));
-        }
-        continuousShake = cont;
-      } else {
-        continuousShake = 0;
-      }
-
       // Celebratory fireworks shells & starburst peonies
       if (stepDt > 0) {
         for (const fw of fireworks) {
@@ -2141,22 +2102,6 @@ export function createEffectsManager(
       }
     },
 
-    getCameraShakeOffset(dt, out): void {
-      const activeShake = Math.max(shakeIntensity, continuousShake);
-      if (activeShake <= 0.002 || dt <= 0) {
-        out.set(0, 0, 0);
-        if (shakeIntensity <= 0.002) shakeIntensity = 0;
-        return;
-      }
-      shakeTime += dt;
-      shakeIntensity = shakeIntensity > 0.002 ? shakeIntensity * Math.exp(-5.5 * dt) : 0;
-      out.set(
-        Math.sin(shakeTime * 57) * activeShake,
-        Math.cos(shakeTime * 71) * activeShake * 0.85,
-        Math.sin(shakeTime * 43) * activeShake * 0.5,
-      );
-    },
-
     reset(): void {
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;
@@ -2167,8 +2112,6 @@ export function createEffectsManager(
       flareCoreMesh.count = 0;
       for (const sp of flareHalos) sp.visible = false;
       for (const fw of fireworks) fw.active = false;
-      shakeIntensity = 0;
-      continuousShake = 0;
       wasOnGround = true;
       wasCrashed = false;
       wasPilotLanded = false;

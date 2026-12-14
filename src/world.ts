@@ -82,7 +82,7 @@ import {
 } from './terrain';
 import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
-import type { StormCellState, StormEvent } from './storm';
+import type { StormCellState } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 import type { WorldLifeEvent, WorldLifeState } from './worldLife';
 import { createWorldLifeVisuals } from './worldLifeVisuals';
@@ -150,11 +150,9 @@ interface WorldUpdateOptions {
   fireEvents?: readonly FirefightingEvent[];
   refuel?: RefuelState;
   storm?: StormCellState;
-  stormEvents?: readonly StormEvent[];
   failures?: FailureState;
   smokeEnabled?: boolean;
   smokePalette?: SmokePalette;
-  stormIntensity?: number;
   fogScale?: number;
   cloudDropM?: number;
   showThermals?: boolean;
@@ -3128,7 +3126,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const lightUpVec = new THREE.Vector3();
   const lightDirVec = new THREE.Vector3(0.52, 0.72, 0.38).normalize();
   const skySunVec = new THREE.Vector3();
-  const shakeVec = new THREE.Vector3();
   const projVec = new THREE.Vector3();
   const lightningFogColor = new THREE.Color(0xcbd5e1);
   const skyZenithCol = new THREE.Color();
@@ -3748,16 +3745,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures);
 
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
-        effects.handleEvents(updateOpts.weaponEvents, focusPos);
+        effects.handleEvents(updateOpts.weaponEvents);
       }
       if (updateOpts?.fireEvents && updateOpts.fireEvents.length > 0) {
         effects.handleFireEvents(updateOpts.fireEvents);
       }
       if (updateOpts?.ambientEvents && updateOpts.ambientEvents.length > 0) {
         effects.handleAmbientEvents(updateOpts.ambientEvents);
-      }
-      if (updateOpts?.stormEvents && updateOpts.stormEvents.length > 0) {
-        effects.handleStormEvents(updateOpts.stormEvents);
       }
       if (updateOpts?.worldLifeEvents && updateOpts.worldLifeEvents.length > 0) {
         effects.handleWorldLifeEvents(updateOpts.worldLifeEvents);
@@ -3775,7 +3769,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             simpleGraphics: isSimple,
             smokeEnabled: updateOpts.smokeEnabled,
             smokePalette: updateOpts.smokePalette,
-            stormIntensity: storm?.intensityAtPlayer ?? 0,
             showThermals: updateOpts.showThermals,
             volcanoErupting: updateOpts.volcanoErupting,
           },
@@ -4005,11 +3998,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           .applyQuaternion(state.quaternion);
         desiredLookAt.copy(state.position).add(lookOffset);
         applySmoothedCamera();
-      }
-
-      effects.getCameraShakeOffset(dt, shakeVec);
-      if (shakeVec.lengthSq() > 0 && cameraMode !== 'tower') {
-        camera.position.add(shakeVec);
       }
 
       // Keep sky dome and stars centered on camera, transitioning into stratosphere sky above 1,900 m
