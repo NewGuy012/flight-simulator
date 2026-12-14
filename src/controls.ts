@@ -1,5 +1,5 @@
 import { getAircraftDef, type AircraftDef } from './aircraft';
-import { clamp, DEG2RAD, moveToward } from './math';
+import { clamp, clampFinite, DEG2RAD, moveToward } from './math';
 import type { ControlInput, FlightState } from './physics';
 
 const PITCH_RAMP_IN_RATE = 3.4;
@@ -16,10 +16,6 @@ const ROLL_LEFT_KEYS = ['KeyA', 'ArrowLeft'] as const;
 const ROLL_RIGHT_KEYS = ['KeyD', 'ArrowRight'] as const;
 const THROTTLE_UP_KEYS = ['KeyX', 'ShiftLeft', 'ShiftRight', 'Equal', 'NumpadAdd', 'PageUp'] as const;
 const THROTTLE_DOWN_KEYS = ['KeyZ', 'ControlLeft', 'ControlRight', 'Minus', 'NumpadSubtract', 'PageDown'] as const;
-
-function sanitizeAxis(v: number, min = -1): number {
-  return Number.isFinite(v) ? clamp(v, min, 1) : 0;
-}
 
 export interface GamepadInput {
   roll: number;
@@ -146,6 +142,8 @@ export function createFlightController(): FlightController {
     const rollRad = state.rollDeg * DEG2RAD;
     const invertedGuard = Math.max(INVERTED_GUARD_RAD, aircraft.assistMaxBankRad + 12 * DEG2RAD);
 
+    const inVtolHover = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 35;
+
     // Suppress attitude hold while deeply inverted until auto-level recovers wings
     if (Math.abs(rollRad) > invertedGuard) {
       pitchHold = 'off';
@@ -155,13 +153,18 @@ export function createFlightController(): FlightController {
     if (kbPitchTarget !== 0) {
       pitchHold = 'settling';
       targetPitchRad = clampAssistPitch(pitchRad, aircraft);
-      return applySoftLimit(
+      let cmd = applySoftLimit(
         pitchOut,
         pitchRad,
         state.angularVel.x,
         aircraft.assistSoftPitchRad,
         aircraft.assistMaxPitchRad,
       );
+      if (!inVtolHover && kbPitchTarget > 0 && state.aoaDeg > aircraft.assistAoaProtectDeg) {
+        const excess = (state.aoaDeg - aircraft.assistAoaProtectDeg) / aircraft.assistAoaProtectSpanDeg;
+        cmd = Math.min(cmd, clamp(1 - excess, -0.35, 1));
+      }
+      return cmd;
     }
 
     if (pitchHold === 'settling') {
@@ -187,7 +190,6 @@ export function createFlightController(): FlightController {
     let holdCmd = clamp(2.8 * pitchErr * bankGain + turnLiftComp - 0.72 * state.angularVel.x, -0.65, 0.65);
 
     // AoA protection yields pitch hold near stall (suppressed during VTOL hover)
-    const inVtolHover = aircraft.vtolMaxNozzleDeg > 0 && (state.nozzleDeg ?? 0) >= 35;
     if (!inVtolHover && state.aoaDeg > aircraft.assistAoaProtectDeg) {
       holdCmd = Math.min(
         holdCmd,
@@ -217,7 +219,7 @@ export function createFlightController(): FlightController {
     },
 
     cycleNozzlePreset(maxDeg = 90): number {
-      if (maxDeg <= 0) {
+      if (!Number.isFinite(maxDeg) || maxDeg <= 0) {
         nozzleTargetDeg = 0;
       } else if (nozzleTargetDeg < 22) {
         nozzleTargetDeg = Math.min(45, maxDeg);
@@ -239,9 +241,9 @@ export function createFlightController(): FlightController {
     },
 
     reset(opts?: { throttle?: number; flaps?: number; nozzleTargetDeg?: number }): void {
-      const initThr = clamp(opts?.throttle ?? 0, 0, 1);
-      const initFlaps = clamp(opts?.flaps ?? 0, 0, 1);
-      const initNoz = clamp(opts?.nozzleTargetDeg ?? 0, 0, 90);
+      const initThr = clampFinite(opts?.throttle ?? 0, 0, 1, 0);
+      const initFlaps = clampFinite(opts?.flaps ?? 0, 0, 1, 0);
+      const initNoz = clampFinite(opts?.nozzleTargetDeg ?? 0, 0, 90, 0);
       input.pitch = 0;
       input.roll = 0;
       input.yaw = 0;
@@ -270,8 +272,8 @@ export function createFlightController(): FlightController {
 
       const thrUp = hasAnyKey(keys, THROTTLE_UP_KEYS) ? 1 : 0;
       const thrDown = hasAnyKey(keys, THROTTLE_DOWN_KEYS) ? 1 : 0;
-      const rawPadThrUp = pad ? sanitizeAxis(pad.throttleUp, 0) : 0;
-      const rawPadThrDown = pad ? sanitizeAxis(pad.throttleDown, 0) : 0;
+      const rawPadThrUp = pad ? clampFinite(pad.throttleUp, 0, 1, 0) : 0;
+      const rawPadThrDown = pad ? clampFinite(pad.throttleDown, 0, 1, 0) : 0;
       const padThrUp = rawPadThrUp > 0.1 ? rawPadThrUp : 0;
       const padThrDown = rawPadThrDown > 0.1 ? rawPadThrDown : 0;
       input.throttle = clamp(
@@ -293,9 +295,9 @@ export function createFlightController(): FlightController {
       input.flaps = moveToward(input.flaps, targetFlaps, 1.5 * dt);
       input.brake = keys.has('KeyB') || Boolean(pad?.brake);
 
-      const padPitch = pad ? sanitizeAxis(pad.pitch) : 0;
-      const padRoll = pad ? sanitizeAxis(pad.roll) : 0;
-      const padYaw = pad ? sanitizeAxis(pad.yaw) : 0;
+      const padPitch = pad ? clampFinite(pad.pitch, -1, 1, 0) : 0;
+      const padRoll = pad ? clampFinite(pad.roll, -1, 1, 0) : 0;
+      const padYaw = pad ? clampFinite(pad.yaw, -1, 1, 0) : 0;
 
       if (!pad || kbPitchTarget !== 0 || kbRollTarget !== 0 || kbYawTarget !== 0 || trimDir !== 0) {
         activeSource = 'keyboard';

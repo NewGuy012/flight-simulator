@@ -240,7 +240,18 @@ const BLIMP_BOXES: readonly LandmarkCollisionBox[] = [
     minZ: -BLIMP_HANGAR_SPEC.length * 0.5,
     maxZ: BLIMP_HANGAR_SPEC.length * 0.5,
   },
+  {
+    reason: 'CRASHED INTO BLIMP HANGAR',
+    minX: -BLIMP_HANGAR_SPEC.width * 0.5 - 5,
+    maxX: BLIMP_HANGAR_SPEC.width * 0.5 + 5,
+    minY: 2,
+    maxY: BLIMP_HANGAR_SPEC.floorY - 2,
+    minZ: -BLIMP_HANGAR_SPEC.length * 0.5 - 6,
+    maxZ: BLIMP_HANGAR_SPEC.length * 0.5 + 6,
+  },
 ];
+
+const LANDMARK_MAX_Y = Math.ceil(LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height) + 4;
 
 export function getLandmarkCollision(
   ax: number,
@@ -252,7 +263,7 @@ export function getLandmarkCollision(
   opts: { padXZ: number; padY: number; gearHeight: number },
 ): LandmarkCollision | null {
   const minY = Math.min(ay, by) - opts.gearHeight - opts.padY;
-  if (minY > 135) return null;
+  if (minY > LANDMARK_MAX_Y) return null;
 
   let bestT = Infinity;
   let bestReason = '';

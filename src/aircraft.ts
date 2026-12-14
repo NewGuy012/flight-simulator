@@ -1,4 +1,4 @@
-import { clamp, DEG2RAD } from './math';
+import { clampFinite, DEG2RAD } from './math';
 
 export type AircraftId = 'prop' | 'float' | 'jet' | 'vtol' | 'blackbird';
 
@@ -511,7 +511,7 @@ const AIRCRAFT_BY_ID: Record<AircraftId, AircraftDef> = {
 };
 
 export function getAircraftDef(id: AircraftId): AircraftDef {
-  return AIRCRAFT_BY_ID[id];
+  return Object.hasOwn(AIRCRAFT_BY_ID, id) ? AIRCRAFT_BY_ID[id] : DEFAULT_AIRCRAFT;
 }
 
 export function isJetClass(id: AircraftId): boolean {
@@ -531,11 +531,11 @@ export function computeThrottleSplit(
   aircraft: AircraftDef,
   throttle: number,
 ): { dryFrac: number; abFrac: number } {
-  const t = clamp(throttle, 0, 1);
+  const t = clampFinite(throttle, 0, 1, 0);
   if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold > 0 && aircraft.afterburnerThreshold < 1) {
     return {
-      dryFrac: clamp(t / aircraft.afterburnerThreshold, 0, 1),
-      abFrac: clamp((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1),
+      dryFrac: clampFinite(t / aircraft.afterburnerThreshold, 0, 1, 0),
+      abFrac: clampFinite((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1, 0),
     };
   }
   return { dryFrac: t, abFrac: 0 };

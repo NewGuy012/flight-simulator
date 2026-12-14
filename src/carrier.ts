@@ -142,7 +142,8 @@ export function provokeCarrier(carrier: CarrierState, durationSec = CARRIER_ALER
   if (carrier.alertTimer <= 0 && carrier.samCooldown <= 0) {
     carrier.samCooldown = 0.85;
   }
-  carrier.alertTimer = Math.max(carrier.alertTimer, durationSec);
+  const safeDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : CARRIER_ALERT_SEC;
+  carrier.alertTimer = Math.max(carrier.alertTimer, safeDur);
 }
 
 export function damageCarrier(carrier: CarrierState, amount = 1): { sunkNow: boolean } {
@@ -179,7 +180,7 @@ export function getCarrierHitboxCollision(
     deckTopMaxY?: number;
   },
 ): CarrierHitboxCollision | null {
-  if (carrier.sunk) return null;
+  if (carrier.sunk || !Number.isFinite(ax + ay + az + bx + by + bz)) return null;
 
   const padXZ = opts?.padXZ ?? 0;
   const padY = opts?.padY ?? 0;
@@ -188,8 +189,15 @@ export function getCarrierHitboxCollision(
   const includeDeck = opts?.includeDeck ?? true;
   const includeHull = opts?.includeHull ?? true;
 
-  const aLocal = getCarrierLocalCoords(ax, az, carrier);
-  const bLocal = getCarrierLocalCoords(bx, bz, carrier);
+  const midDx = (ax + bx) * 0.5 - carrier.position.x;
+  const midDz = (az + bz) * 0.5 - carrier.position.z;
+  const segHalf = Math.hypot(bx - ax, bz - az) * 0.5;
+  if (Math.hypot(midDx, midDz) > CARRIER_LENGTH * 0.6 + padXZ + segHalf) return null;
+
+  const sinH = Math.sin(carrier.headingRad);
+  const cosH = Math.cos(carrier.headingRad);
+  const aLocal = projectHeadingCoords(ax, az, carrier.position.x, carrier.position.z, sinH, cosH);
+  const bLocal = projectHeadingCoords(bx, bz, carrier.position.x, carrier.position.z, sinH, cosH);
 
   let bestT = Infinity;
 
@@ -375,7 +383,7 @@ export function computeMeatballOffset(
   gearHeight: number,
   carrier: CarrierState,
 ): MeatballView {
-  if (carrier.sunk) {
+  if (carrier.sunk || !Number.isFinite(acX + acY + acZ + gearHeight)) {
     return { visible: false, errorNorm: 0 };
   }
   const { along, lateral } = getCarrierLocalCoords(acX, acZ, carrier);
@@ -420,7 +428,7 @@ export function getRelativeDeckSpeedKt(
   },
   carrier?: CarrierState,
 ): number {
-  if (!state.onCarrier || !carrier) return state.groundspeedKnots;
+  if (!state.onCarrier || !carrier || carrier.sunk) return state.groundspeedKnots;
   getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _relDeckVel);
   return Math.hypot(state.velocity.x - _relDeckVel.x, state.velocity.z - _relDeckVel.z) * MPS_TO_KNOTS;
 }

@@ -134,6 +134,7 @@ export function segmentIntersectsBox(
     const end = axis === 0 ? bx : axis === 1 ? by : bz;
     const lo = axis === 0 ? minX : axis === 1 ? minY : minZ;
     const hi = axis === 0 ? maxX : axis === 1 ? maxY : maxZ;
+    if (!(lo <= hi)) return null;
     const delta = end - start;
     if (Math.abs(delta) < 1e-8) {
       if (!(start >= lo && start <= hi)) return null;
