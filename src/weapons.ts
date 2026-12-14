@@ -348,20 +348,11 @@ const TARGET_SPECS: readonly TargetSpec[] = [
   barge('barge-1', -1280, -2150, 80, 60, 0.045, 0.2),
   barge('barge-2', 1280, -2750, 90, 70, -0.04, 1.8),
   barge('barge-3', 2050, -320, 85, 75, 0.042, 3.4),
-  barge('barge-4', -2200, 1200, 100, 80, -0.044, 1.0),
-  barge('barge-5', 1900, 1400, 110, 85, 0.039, 2.6),
-  barge('barge-6', -2600, -800, 95, 75, 0.046, 4.3),
-  barge('barge-7', 1450, -3100, 95, 80, 0.043, 0.9),
-  barge('barge-8', 3550, -450, 100, 85, -0.041, 2.3),
   barge('barge-9', 250, 2450, 110, 80, 0.044, 3.7),
-  barge('barge-10', -1450, 2350, 95, 75, -0.042, 5.1),
 
   frigate('frigate-1', 0, -3600, 380, 190, 0.072, 0.3),
-  frigate('frigate-2', -2650, -1800, 260, 240, -0.068, 1.7),
   frigate('frigate-3', 2250, 500, 240, 240, 0.074, 2.9),
-  frigate('frigate-4', 650, 2850, 360, 200, -0.066, 4.1),
   frigate('frigate-5', -2350, 2150, 280, 240, 0.07, 5.2),
-  frigate('frigate-6', 3650, -550, 240, 220, -0.065, 1.1),
 
   radar('radar-1', -1175, -50, 0.9, 0.2),
   radar('radar-2', 1050, -575, -0.9, 1.4),
@@ -428,9 +419,9 @@ function syncTargetKinematics(t: TargetEntity): void {
 }
 
 export function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEntity[] {
-  const includeAirTargets = isArmedAircraft(aircraftId);
+  const armed = isArmedAircraft(aircraftId);
   return TARGET_SPECS
-    .filter((spec) => includeAirTargets || (spec.kind !== 'drone' && spec.kind !== 'bandit'))
+    .filter((spec) => armed || spec.kind === 'radar')
     .map((spec) => {
     const baseY =
       spec.kind === 'radar' ? getTerrainHeight(spec.centerX, spec.centerZ) + 4.0 : spec.baseY;
