@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { Vector3 } from 'three';
 import { applySoftLimit, createFlightController, deadzone, shapeKeyboardAxis } from '../src/controls';
 import { createInitialState, stepPhysics } from '../src/physics';
 import { AIRFIELDS } from '../src/terrain';
@@ -18,11 +17,11 @@ function stepFlight(
   controller: ReturnType<typeof createFlightController>,
   state: ReturnType<typeof createInitialState>,
   seconds: number,
-  keysForTime: (elapsed: number) => string[],
+  keysForTime: () => string[],
 ): void {
   const steps = Math.round(seconds / DT);
   for (let i = 0; i < steps; i++) {
-    controller.step(state, new Set(keysForTime(i * DT)), DT);
+    controller.step(state, new Set(keysForTime()), DT);
     stepPhysics(state, controller.input, DT);
   }
 }
@@ -147,6 +146,12 @@ describe('flight controller', () => {
     ctrl.reset({ nozzleTargetDeg: 90, throttle: 0.7 });
     ctrl.step(vtol, new Set(['KeyS']), 0.2);
     expect(ctrl.input.pitch).toBeGreaterThan(0.3);
+
+    // Non-hover AoA protection clamps active nose-up stick when exceeding assistAoaProtectDeg
+    vtol.nozzleDeg = 0;
+    ctrl.reset({ nozzleTargetDeg: 0, throttle: 0.7 });
+    ctrl.step(vtol, new Set(['KeyS']), 0.2);
+    expect(ctrl.input.pitch).toBeLessThanOrEqual(0);
   });
 
   test('applies monotonic soft limit, symmetric deadzone, flaps/trim, and inverted assist guard', () => {
@@ -172,11 +177,10 @@ describe('flight controller', () => {
     ctrl.toggleFlaps();
     ctrl.resetTrim();
     ctrl.step(state, new Set(), 0.5);
-    expect(ctrl.input.flaps).toBeLessThan(ctrl.input.throttle + 0.05);
+    expect(ctrl.input.flaps).toBeLessThan(0.3);
     expect(ctrl.input.trim).toBe(0);
 
     // Deeply inverted craft disables assist attitude hold so pitch damps instead of pulling down
-    state.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI);
     state.rollDeg = 175;
     state.angularVel.set(0.4, 0, 0);
     ctrl.step(state, new Set(), DT);

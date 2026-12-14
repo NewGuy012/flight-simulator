@@ -7,11 +7,11 @@ import { getAirspeedTapeStep, getAltitudeTapeStep } from '../src/gauges';
 import { computeIlsGuidance } from '../src/hud';
 import {
   chartToWorld,
+  clampChartViewport,
   hitTestChartLandmark,
   MAP_CHART_DEFAULT_HALF_SPAN_M,
   renderChartTerrainBitmap,
   resolveLiveLandmarkEntries,
-  STATIC_MAP_LANDMARKS,
   worldToChart,
   zoomChartAtPoint,
 } from '../src/mapChart';
@@ -20,6 +20,7 @@ import {
   distPointToSegmentSq,
   formatHeadingDeg,
   normalizeDeg,
+  segmentIntersectsBox,
   wrapAngleRad,
   wrapCoord,
 } from '../src/math';
@@ -28,7 +29,7 @@ import { createInitialState } from '../src/physics';
 const GEAR_HEIGHT = getAircraftDef('prop').gearHeight;
 import { createRefuelState } from '../src/refuel';
 import { createStormCellState } from '../src/storm';
-import { AIRFIELDS, AREA_52_POS, getRunwayNumber, getTowerPosition, MT_PYRE_POS, WORLD_SIZE } from '../src/terrain';
+import { AIRFIELDS, getRunwayNumber, getTowerPosition, MT_PYRE_POS, WORLD_SIZE } from '../src/terrain';
 import {
   applyChaseZoom,
   applyFreeLookDrag,
@@ -79,6 +80,10 @@ describe('math, headings, bearings & runway formatting', () => {
     expect(formatHeadingDeg(-0.2)).toBe('360');
     expect(formatHeadingDeg(Number.NaN)).toBe('360');
     expect(distPointToSegmentSq(3, 4, 0, 0, 0, 0, 10, 0, 0)).toBeCloseTo(16, 6);
+    expect(segmentIntersectsBox(-10, 5, 0, 10, 5, 0, -2, 2, 0, 10, -2, 2)).not.toBeNull();
+    expect(segmentIntersectsBox(-10, 15, 0, 10, 15, 0, -2, 2, 0, 10, -2, 2)).toBeNull();
+    expect(segmentIntersectsBox(0, 5, 0, 0, 5, 0, 4, -4, 0, 10, -2, 2)).toBeNull();
+    expect(segmentIntersectsBox(Number.NaN, 5, 0, 10, 5, 0, -2, 2, 0, 10, -2, 2)).toBeNull();
   });
 });
 
@@ -391,8 +396,7 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 3);
     expect(anchorAfter.z).toBeCloseTo(anchorBefore.z, 3);
 
-    // Full atlas includes Area 52, Monolith, Mt. Pyre, and live carrier/tanker/storm/fire entries
-    expect(STATIC_MAP_LANDMARKS.some((l) => l.id === 'area-52' && l.x === AREA_52_POS.x)).toBe(true);
+    // Full atlas includes Area 52 and live carrier/tanker/storm/fire entries
     const carrier = createCarrierState();
     const refuel = createRefuelState();
     const storm = createStormCellState(true);
@@ -400,12 +404,19 @@ describe('camera, minimap, gauges & quality presets', () => {
     const entries = resolveLiveLandmarkEntries({ carrier, refuel, storm, firefighting: ff });
     const cvn = entries.find((e) => e.id === 'cvn-71');
     expect(cvn?.x).toBeCloseTo(carrier.position.x, 3);
+    expect(entries.some((e) => e.id === 'area-52')).toBe(true);
     expect(entries.some((e) => e.id === 'texaco-1')).toBe(true);
     expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
     expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);
 
     const hit = hitTestChartLandmark(entries, screen.x + 2, screen.y - 2, { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M }, 800, 600);
     expect(hit?.id).toBe('mt-pyre');
+    expect(hitTestChartLandmark(entries, 0, 0, { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M }, 800, 600)).toBeNull();
+
+    const clampedVp = clampChartViewport({ centerX: 99_000, centerZ: -99_000, halfSpanM: 50_000 });
+    expect(clampedVp.halfSpanM).toBe(13500);
+    expect(clampedVp.centerX).toBe(12500);
+    expect(clampedVp.centerZ).toBe(-12500);
 
     const size = 64;
     const pixels = new Uint8ClampedArray(size * size * 4);

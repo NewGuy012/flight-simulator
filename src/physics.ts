@@ -227,10 +227,11 @@ export function crashAircraft(
   y: number,
   reason: string | null = null,
   keepAirborne = false,
+  keepOnCarrier = false,
 ): void {
   state.crashed = true;
   state.crashReason = reason ?? state.crashReason ?? null;
-  state.onCarrier = false;
+  state.onCarrier = keepOnCarrier;
   state.arrestingWire = null;
   state.catapultArmed = false;
   state.catapultTimer = 0;
@@ -563,7 +564,7 @@ export function stepPhysics(
           { padXZ: 0.4, gearHeight: aircraft.gearHeight, includeIsland: false, includeDeck: true, includeHull: false, deckTopMaxY: deckTopY },
         );
         if (hit && isOnCarrierDeck(state.position.x, state.position.z, carrier)) {
-          crashAircraft(state, deckTopY, state.crashReason ?? 'CRASHED INTO CVN-71');
+          crashAircraft(state, deckTopY, state.crashReason ?? 'CRASHED INTO CVN-71', false, true);
           syncTelemetry(state, wind, carrier);
           return;
         }
@@ -971,11 +972,11 @@ export function stepPhysics(
         );
 
     if (deckObstacleHit) {
-      crashAircraft(state, state.position.y, 'CRASHED INTO CVN-71');
+      crashAircraft(state, state.position.y, 'CRASHED INTO CVN-71', false, true);
     } else if (worldHit) {
       crashAircraft(state, state.position.y, worldHit.reason);
     } else if (isUnsafeAttitude(state.quaternion)) {
-      crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null);
+      crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null, false, onDeck);
     } else if ((state.onCarrier && !onDeck) || (onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
       state.onGround = false;
       state.onCarrier = false;

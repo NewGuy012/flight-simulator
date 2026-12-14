@@ -13,6 +13,7 @@ function installMockAudioWindow() {
   let masterGainParam: ReturnType<typeof makeParam> | null = null;
   const masterGainTargets: number[] = [];
   const subGainTargets: number[] = [];
+  const filterFreqs: number[] = [];
   const endedNodes: { onended: (() => void) | null }[] = [];
   let oscCount = 0;
   let isFirstGain = true;
@@ -63,7 +64,13 @@ function installMockAudioWindow() {
       return { gain, connect() {}, disconnect };
     }
     createBiquadFilter() {
-      return { type: 'lowpass', frequency: makeParam(0), Q: makeParam(0), connect() {}, disconnect };
+      const freq = makeParam(0);
+      const origSet = freq.setValueAtTime.bind(freq);
+      freq.setValueAtTime = (t: number) => {
+        origSet(t);
+        filterFreqs.push(t);
+      };
+      return { type: 'lowpass', frequency: freq, Q: makeParam(0), connect() {}, disconnect };
     }
     createOscillator() {
       oscCount++;
@@ -109,6 +116,7 @@ function installMockAudioWindow() {
     },
     masterGainTargets,
     subGainTargets,
+    filterFreqs,
     flushEnded() {
       for (const n of endedNodes) n.onended?.();
     },
@@ -157,6 +165,7 @@ describe('audio controller', () => {
     audio.playWaterDrop();
     audio.playFireExtinguished();
     audio.playThunder(1200, 0.8);
+    audio.playThunder(Number.NaN, Number.NaN);
     audio.playExplosion(Number.NaN, false);
     audio.playExplosion(200, true);
     audio.playBirdScatter();
@@ -234,22 +243,44 @@ describe('audio controller', () => {
     audio.playExplosion(120, false);
     mock.flushEnded();
     expect(mock.disconnectCount).toBeGreaterThan(discBefore);
+
+    // Muting mid-flight zeroes all sub-gains immediately so unmuting while paused doesn't pop
+    mock.subGainTargets.length = 0;
+    audio.update(jet, false, 0.05, weapons);
+    mock.subGainTargets.length = 0;
+    expect(audio.toggleMute()).toBe(true);
+    expect(mock.subGainTargets.length).toBeGreaterThanOrEqual(8);
+    expect(mock.subGainTargets.every((v) => v === 0)).toBe(true);
+    expect(audio.toggleMute()).toBe(false);
+
+    // Beaver Float water touchdown triggers splash filter (~920 Hz), not land tire chirp (2350 Hz)
+    const floatPlane = createInitialState(AIRFIELDS[0], 'float');
+    floatPlane.onGround = false;
+    floatPlane.position.set(0, 1.75, -2000);
+    audio.update(floatPlane, false, 0.02);
+    mock.filterFreqs.length = 0;
+    floatPlane.onGround = true;
+    audio.update(floatPlane, false, 0.02);
+    expect(mock.filterFreqs).toContain(920);
+    expect(mock.filterFreqs).not.toContain(2350);
+
     audio.dispose();
   });
 });
 
 describe('HTML, security & bundle contract', () => {
   test('DOM element IDs match HTML, strict CSP/no-innerHTML hold, and production build succeeds', async () => {
-    const [html, , hudSrc, mainSrc] = await Promise.all([
+    const [html, hudSrc, mainSrc] = await Promise.all([
       Bun.file('index.html').text(),
-      Bun.file('src/style.css').text(),
       Bun.file('src/hud.ts').text(),
       Bun.file('src/main.ts').text(),
     ]);
 
     const ids = new Set<string>();
     for (const m of hudSrc.matchAll(/getEl(?:<[^>]+>)?\('([^']+)'\)/g)) ids.add(m[1]);
-    for (const m of mainSrc.matchAll(/(?:getElementById|bindHudButton)\('([^']+)'/g)) ids.add(m[1]);
+    for (const m of mainSrc.matchAll(/(?:getElementById|bindHudButton)\('([^']+)'|\[\s*'(hud-[^']+)'/g)) {
+      ids.add(m[1] ?? m[2]);
+    }
 
     expect(ids.size).toBeGreaterThan(20);
     for (const id of ids) {

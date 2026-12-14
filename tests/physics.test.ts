@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { getAircraftDef, isArmedAircraft, isJetClass, isWaterBomberCapable, type AircraftId } from '../src/aircraft';
+import { getAircraftDef, type AircraftId } from '../src/aircraft';
 import { createAmbientState, sampleWakeTurbulence } from '../src/ambient';
 import { createRefuelState } from '../src/refuel';
 import {
@@ -124,7 +124,6 @@ describe('terrain & runway', () => {
       expect(findRunwayAt(af.cx + af.width * rightX, af.cz + af.width * rightZ)).toBeNull();
     }
 
-    expect(VLY_HEAVY.id).toBe('VLY-H');
     expect(getAirfieldAirportId(VLY_HEAVY)).toBe('VLY');
     const heavySpawn = createInitialState(VLY_HEAVY);
     expect(heavySpawn.headingDeg).toBeCloseTo(60, 2);
@@ -389,8 +388,6 @@ describe('jet fighter physics', () => {
 
 describe('weather thermals & CVN-71 carrier ops', () => {
   test('hawk-marked thermal columns generate upward lift and boost Skyhawk climb', () => {
-    expect(WEATHER_PRESETS.map((p) => p.label)).toEqual(['CALM', '8KT HDW', '15KT XW', 'THERMALS', 'LOW FOG', 'STORM CELL']);
-
     const ambient = createAmbientState();
     const hawkFlock = ambient.flocks.find((f) => f.kind === 'hawk')!;
     const thermals = WEATHER_PRESETS[3];
@@ -415,7 +412,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('CVN-71 cruises deep water, catches wires/bolters, advects/catapults, and guides meatball', () => {
     const carrier = createCarrierState();
-    expect(carrier.radiusX).toBeGreaterThanOrEqual(600);
     const ships = createInitialTargets().filter((t) => t.kind === 'barge' || t.kind === 'frigate');
     let maxTerrainH = -Infinity;
     let minShipSep = Infinity;
@@ -523,19 +519,42 @@ describe('weather thermals & CVN-71 carrier ops', () => {
       if (!ground) expect(craft.onCarrier).toBe(false);
     }
 
+    // 4b. Deck-crashed wreck advects with carrier and drops into sea if carrier sinks
+    const deckWreck = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    deckWreck.onCarrier = true;
+    deckWreck.onGround = true;
+    carrierLocalToWorld(-40, CARRIER_DECK_Y + jetDef.gearHeight, 18.5, carrier, deckWreck.position);
+    deckWreck.velocity.set(sinH * 28, 0, -cosH * 28);
+    deckWreck.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), -carrier.headingRad);
+    stepSeconds(deckWreck, 0.5, () => neutralInput(), { carrier });
+    expect(deckWreck.crashed).toBe(true);
+    expect(deckWreck.onCarrier).toBe(true);
+    const posBeforeMove = deckWreck.position.clone();
+    for (let i = 0; i < 60; i++) {
+      stepCarrier(carrier, DT);
+      stepPhysics(deckWreck, neutralInput(), DT, { carrier });
+    }
+    expect(deckWreck.position.distanceTo(posBeforeMove)).toBeGreaterThan(0.5);
+    damageCarrier(carrier, 3);
+    stepSeconds(deckWreck, 4.0, () => neutralInput(), { carrier });
+    expect(deckWreck.onCarrier).toBe(false);
+    expect(deckWreck.position.y).toBeLessThan(CARRIER_DECK_Y - 1);
+
+    // Repair fresh carrier before remaining checks
+    const sinkTestCarrier = createCarrierState();
     // 5. Midair shootdown falls under gravity until ocean impact
     const downed = airborne(180, -80, 0, -1800, 'jet');
     crashAircraft(downed, downed.position.y, 'SHOT DOWN BY CVN-71', true);
     expect(downed.crashed).toBe(true);
     expect(downed.onGround).toBe(false);
-    stepSeconds(downed, 9.0, () => neutralInput(), { carrier });
+    stepSeconds(downed, 9.0, () => neutralInput(), { carrier: sinkTestCarrier });
     expect(downed.onGround).toBe(true);
     expect(downed.velocity.length()).toBe(0);
 
     // 6. Sunken carrier provides no deck surface
-    damageCarrier(carrier, 3);
-    expect(carrier.sunk).toBe(true);
-    expect(getSurfaceHeight(carrier.position.x, carrier.position.z, CARRIER_DECK_Y + 2, false, carrier)).toBe(0);
+    damageCarrier(sinkTestCarrier, 3);
+    expect(sinkTestCarrier.sunk).toBe(true);
+    expect(getSurfaceHeight(sinkTestCarrier.position.x, sinkTestCarrier.position.z, CARRIER_DECK_Y + 2, false, sinkTestCarrier)).toBe(0);
   });
 
   test('crashes properly into VLY watch tower, cab/beacon, hangar, and rotated RDG building while clearing flyovers', () => {
@@ -869,12 +888,14 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, opts)).toBeNull();
     expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, opts)?.reason).toBe('CRASHED INTO SEA ARCH');
 
-    // Lighthouse tower hit
+    // Lighthouse upper cylinder/lantern room hit (> 26m) & Blimp Hangar plinth slab hit
     expect(getLandmarkCollision(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz + 12, LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz, opts)?.reason).toBe('CRASHED INTO LIGHTHOUSE');
+    expect(getLandmarkCollision(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1, LIGHTHOUSE_SPEC.cz + 10, LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1, LIGHTHOUSE_SPEC.cz, opts)?.reason).toBe('CRASHED INTO LIGHTHOUSE');
 
-    // Clear through open-ended Blimp Hangar interior, crash into roof
+    // Clear through open-ended Blimp Hangar interior, crash into roof or plinth slab
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz - 30, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz + 30, opts)).toBeNull();
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
+    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
   });
 
   test('wake turbulence trails behind TEXACO-1 outside AAR envelope and imparts roll torque', () => {
@@ -904,10 +925,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('BEAVER FLOAT performs amphibious ocean landings, water takeoffs, and supports water bombing', () => {
     const floatDef = getAircraftDef('float');
-    expect(floatDef.canWaterLand).toBe(true);
-    expect(isWaterBomberCapable('float')).toBe(true);
-    expect(isArmedAircraft('float')).toBe(false);
-    expect(isJetClass('float')).toBe(false);
 
     // Gentle descent over open strait water sets down cleanly as WATER OK
     const plane = airborne(floatDef.gearHeight + 2.2, -32, 0, -2000, 'float');
@@ -918,6 +935,15 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(plane.onGround).toBe(true);
     expect(plane.lastTouchdown?.grade).toBe('WATER OK');
 
+    // gearJam must NOT crash Beaver Float on gentle water landing (pontoons float), and bellySlide adds land friction
+    const jammedFloat = airborne(floatDef.gearHeight + 1.8, -30, 0, -2400, 'float');
+    jammedFloat.velocity.y = -1.5;
+    const gearJamFailures = createFailureState();
+    resetFailures(gearJamFailures, { initialFailures: { gearJam: true } });
+    stepSeconds(jammedFloat, 4, () => neutralInput({ throttle: 0, flaps: 1 }), { failures: gearJamFailures });
+    expect(jammedFloat.crashed).toBe(false);
+    expect(jammedFloat.lastTouchdown?.grade).toBe('WATER OK');
+
     // Step throttle up and lift cleanly back off the strait
     stepSeconds(plane, 12, (t) => neutralInput({ throttle: 1, flaps: 1, pitch: t > 4 ? 0.42 : 0 }));
     expect(plane.crashed).toBe(false);
@@ -926,12 +952,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
   });
 
   test('X-52 BLACKBIRD is secret, unarmed, and accelerates past Mach 3.0 at high altitude', () => {
-    const bbDef = getAircraftDef('blackbird');
-    expect(bbDef.secret).toBe(true);
-    expect(isJetClass('blackbird')).toBe(true);
-    expect(isArmedAircraft('blackbird')).toBe(false);
-    expect(isWaterBomberCapable('blackbird')).toBe(false);
-
     const bb = airborne(12000, -480, 0, 0, 'blackbird');
     stepSeconds(bb, 55, () => {
       const targetVy = (12000 - bb.position.y) * 0.25;

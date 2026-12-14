@@ -6,6 +6,7 @@ import {
   CARRIER_ID,
   createCarrierState,
   damageCarrier,
+  getCarrierDeckVelocity,
   getCarrierLocalCoords,
   stepCarrier,
 } from '../src/carrier';
@@ -39,7 +40,7 @@ import {
   SEA_ARCH_SPEC,
   stepLandmarksAndThreads,
 } from '../src/landmarks';
-import { DISCOVERY_CATALOG, parseLogbookJson, recordDiscovery } from '../src/logbook';
+import { DISCOVERY_CATALOG, getDiscoveryPoints, parseLogbookJson, recordDiscovery } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -756,6 +757,17 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       saveMissionGhosts(records, 'prop-island-hop');
       const saved = parseMissionGhostsJson([...stored.values()][0] ?? null);
       expect(Object.keys(saved)).toEqual(['prop-island-hop']);
+
+      // When localStorage.setItem fails (QuotaExceeded), caller records must remain intact
+      (globalThis as unknown as { localStorage: unknown }).localStorage = {
+        getItem: () => null,
+        setItem() {
+          throw new Error('QuotaExceededError');
+        },
+      };
+      const intactRecords = { 'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' }, 'prop-island-hop': track };
+      saveMissionGhosts(intactRecords, 'prop-island-hop');
+      expect(Object.keys(intactRecords).sort()).toEqual(['prop-coastal-recon', 'prop-island-hop']);
     } finally {
       (globalThis as unknown as { localStorage?: unknown }).localStorage = origStorage;
     }
@@ -822,6 +834,21 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(rec.playbackSec).toBeCloseTo(2.0, 2);
     scrubReplay(rec, -3.0);
     expect(rec.playbackSec).toBeGreaterThan(rec.durationSec - 1.5);
+
+    // Replay rollDeg wraps smoothly across ±180° instead of flipping through 0°, and skips pilotless frames
+    const rollRec = createReplayRecorder();
+    ship.pilotless = false;
+    ship.rollDeg = -175;
+    recordReplayFrame(rollRec, ship, false, 0.4, 0.1);
+    ship.rollDeg = 175;
+    recordReplayFrame(rollRec, ship, false, 0.4, 0.1);
+    ship.pilotless = true;
+    recordReplayFrame(rollRec, ship, false, 0.4, 0.1);
+    expect(rollRec.count).toBe(2);
+    startReplay(rollRec);
+    const rollOut = createInitialState(VLY, 'prop');
+    sampleReplayState(rollRec, rollRec.durationSec * 0.5, rollOut);
+    expect(Math.abs(rollOut.rollDeg)).toBeGreaterThan(170);
   });
 
   test('water bomber scoops over ocean, extinguishes wildfires, and completes firefighting missions', () => {
@@ -848,6 +875,18 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(ff.tankLoadFrac).toBe(1);
     expect(ff.extraMassKg).toBeCloseTo(350, 1);
     expect(fireEvents.some((e) => e.type === 'tank-full')).toBe(true);
+
+    // Beaver Float can scoop even while planing ON water (onGround === true)
+    resetFirefighting(ff, { active: true, initialLoadFrac: 0 });
+    const beaver = createInitialState(VLY, 'float');
+    beaver.onGround = true;
+    beaver.airspeedKnots = 45;
+    beaver.velocity.set(0, 0, -23);
+    beaver.position.set(900, getAircraftDef('float').gearHeight, -1900);
+    for (let i = 0; i < 20; i++) {
+      stepFirefighting(ff, beaver, 0.1, undefined, fireEvents);
+    }
+    expect(ff.tankLoadFrac).toBeGreaterThan(0.2);
 
     // Drop water right over fire-vly-west until extinguished
     const targetFire = ff.fires[0];
@@ -1034,6 +1073,19 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     );
     expect(step2.stepAdvanced).toBe(true);
     expect(formatMissionStepText(fireRt)).toContain('Belly-Land');
+
+    // Mayday glide fails cleanly if stopped below landing score threshold instead of soft-locking
+    const glideMsn = getMissionById('prop-mayday-glide')!;
+    const glideRt = createMissionRuntime(glideMsn);
+    const { state: glideState } = spawnMissionFlightState(glideMsn);
+    const glideFs = createFailureState();
+    resetFailures(glideFs, { initialFailures: glideMsn.initialFailures });
+    glideState.onGround = true;
+    glideState.position.set(VLY.cx, VLY.elevation + 1.35, VLY.cz);
+    glideState.groundspeedKnots = 0.5;
+    glideState.lastTouchdown = { fpm: 420, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, score: 35, grade: 'HARD' };
+    stepMission(glideRt, glideState, glideState.position.x, glideState.position.y, glideState.position.z, 0.2, [], ambient, undefined, undefined, glideFs);
+    expect(glideRt.failed).toBe(true);
   });
 
   test('ground service refuels & reloads only on runway/carrier, and aerial tanker TEXACO-1 refuels jets in flight', () => {
@@ -1222,6 +1274,8 @@ describe('logbook, combos & easter eggs', () => {
     expect(parsed.area52Unlocked).toBe(true);
     expect(recordDiscovery(parsed, 'polaroid', 450, 3).unlockedNew).toBe(true);
     expect(parsed.totalScore).toBe(1950);
+    expect(getDiscoveryPoints('wave-skimmer')).toBe(120);
+    expect(parseLogbookJson('{"unlockedIds":[]} '.repeat(1200)).unlockedIds.size).toBe(0);
 
     // Chained stunts multiply points (x1 -> x2), tower buzz 3x lights alert timer
     const tracker = createStuntTracker();
@@ -1266,6 +1320,19 @@ describe('logbook, combos & easter eggs', () => {
     c172.arrestingWire = 3;
     c172.groundspeedKnots = 2;
     stepStunts(tracker, c172, ambient, 0.05, events);
+
+    // Non-wire carrier stop (relative deck speed < 4 kt) unlocks Beaver on CVN-71 without wire catch
+    resetStuntTracker(tracker);
+    const deckEvents: StuntEvent[] = [];
+    const beaverDeck = createInitialState(VLY, 'float');
+    beaverDeck.onGround = true;
+    beaverDeck.onCarrier = true;
+    beaverDeck.arrestingWire = null;
+    beaverDeck.lastTouchdown = { fpm: 150, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1, score: 85, grade: 'GOOD' };
+    beaverDeck.position.copy(carrier.position);
+    getCarrierDeckVelocity(beaverDeck.position.x, beaverDeck.position.z, carrier, beaverDeck.velocity);
+    stepStunts(tracker, beaverDeck, ambient, 0.05, deckEvents, { carrier });
+    expect(deckEvents.find((e) => e.kind === 'c172-trap')?.detail).toBe('BEAVER ON CVN-71');
 
     c172.onCarrier = false;
     c172.position.set(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z);
@@ -1395,6 +1462,15 @@ describe('logbook, combos & easter eggs', () => {
     prop.altitudeFeet = 400;
     prop.position.set(wl.whales[0].x, 120, wl.whales[0].z);
 
+    // Submerged whale must NOT award whale-watcher
+    wl.whales[0].phase = 'submerged';
+    wl.whales[0].timerSec = 1;
+    const subEvents: StuntEvent[] = [];
+    const subTracker = createStuntTracker();
+    prop.position.set(wl.whales[0].x, 120, wl.whales[0].z);
+    stepWorldLife(wl, prop, 0.05, { eject, activeMission: false, isNight: false, stunts: subTracker, stuntEvents: subEvents }, lifeOut);
+    expect(subEvents.some((e) => e.kind === 'whale-watcher')).toBe(false);
+
     // Step 12s: whale 0 breaches, sleigh triggers on Dec night, vessels remain in deep ocean
     for (let i = 0; i < 60; i++) {
       stepWorldLife(
@@ -1475,5 +1551,13 @@ describe('logbook, combos & easter eggs', () => {
     }
     expect(drone.alive).toBe(false);
     expect(ambient.viperMode).toBe('wingman');
+
+    // VIPER-2 wingman formation banking aligns sign with positive player roll (right turn)
+    jet.rollDeg = 35;
+    for (let i = 0; i < 8; i++) {
+      jet.position.copy(viper.position).add(new Vector3(-28, 0, 18));
+      stepAmbient(ambient, jet, 0.1, events, null, false, weapons.targets);
+    }
+    expect(viper.bankRad).toBeGreaterThan(0.2);
   });
 });

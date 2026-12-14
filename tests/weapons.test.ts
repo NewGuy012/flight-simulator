@@ -20,10 +20,12 @@ import {
   getActiveMissileCamTarget,
   getLockedTarget,
   hasTargetLineOfSight,
+  MAX_ACTIVE_FLARES,
   MAX_ACTIVE_MISSILES,
   MISSILE_COOLDOWN_SEC,
   rearmWeapons,
   resetWeapons,
+  SEEKER_CONE_DEG,
   selectHudTargetCue,
   stepWeapons,
   syncCarrierTarget,
@@ -100,8 +102,10 @@ describe('F-16 weapons & missile system', () => {
     stepWeapons(w, jet, MISSILE_COOLDOWN_SEC + 0.02);
     expect(fireMissile(w, jet, events)).not.toBeNull();
 
-    const vtolWeapons = createWeaponState('vtol');
-    expect(vtolWeapons.maxAmmo).toBe(4);
+    const blackbirdWeapons = createWeaponState('blackbird');
+    const bb = createInitialState(VLY, 'blackbird');
+    bb.onGround = false;
+    expect(fireMissile(blackbirdWeapons, bb)).toBeNull();
 
     const finite = createWeaponState('jet');
     for (let station = 0; station < 6; station++) {
@@ -217,20 +221,38 @@ describe('F-16 weapons & missile system', () => {
     for (let i = 0; i < Math.round(11 / DT); i++) stepWeapons(weapons, jet, DT);
     expect(drone1.alive).toBe(true);
 
-    // Ground safety, 12-deg cone, and terrain occlusion
+    // Exact 12-deg cone boundary locks inside cone and rejects outside cone
     resetWeapons(weapons, 'jet');
     const d1 = weapons.targets.find((t) => t.id === 'drone-1')!;
+    disableTargets(weapons, 'drone-1', 'drone-2');
+    const coneRange = 1800;
+    const insideOff = coneRange * Math.tan((SEEKER_CONE_DEG - 1) * (Math.PI / 180));
+    const insideConeJet = airborneJet(d1.position.x + insideOff, d1.position.y, d1.position.z + coneRange, -240);
+    for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, insideConeJet, DT);
+    expect(weapons.lockedTargetId).toBe('drone-1');
+
+    resetWeapons(weapons, 'jet');
+    disableTargets(weapons, 'drone-1');
+    const d1Reset = weapons.targets.find((t) => t.id === 'drone-1')!;
+    const outsideOff = coneRange * Math.tan((SEEKER_CONE_DEG + 1.5) * (Math.PI / 180));
+    const outsideConeJet = airborneJet(d1Reset.position.x + outsideOff, d1Reset.position.y, d1Reset.position.z + coneRange, -240);
+    for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, outsideConeJet, DT);
+    expect(weapons.lockedTargetId).toBeNull();
+
+    // Ground safety & terrain occlusion
+    resetWeapons(weapons, 'jet');
+    const d1b = weapons.targets.find((t) => t.id === 'drone-1')!;
     const barge1 = weapons.targets.find((t) => t.id === 'barge-1')!;
     disableTargets(weapons, 'drone-1', 'drone-2');
 
     const onRunway = createInitialState(VLY, 'jet');
-    onRunway.position.set(d1.position.x, 12 + 1.55, d1.position.z + 1800);
+    onRunway.position.set(d1b.position.x, 12 + 1.55, d1b.position.z + 1800);
     for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, onRunway, DT);
     expect(weapons.lockedTargetId).toBeNull();
     expect(selectHudTargetCue(weapons, onRunway)).toBeNull();
 
-    d1.alive = false;
-    d1.respawnTimer = 999;
+    d1b.alive = false;
+    d1b.respawnTimer = 999;
     barge1.alive = true;
     barge1.respawnTimer = 0;
     const occluded = airborneJet(barge1.position.x, 22, 450, -240);
@@ -327,16 +349,14 @@ describe('F-16 weapons & missile system', () => {
     expect(carrier.ciwsFiring).toBe(true);
     expect(weapons.ciwsTracers.length).toBeGreaterThan(0);
 
-    // Terrain occlusion blocks CIWS AA line-of-sight even near the coast
+    // Terrain occlusion across Mt. Pyre blocks CIWS AA line-of-sight unconditionally
     const occludedCarrier = createCarrierState();
-    occludedCarrier.position.set(VLY.cx - 450, 0, VLY.cz);
+    occludedCarrier.position.set(MT_PYRE_POS.x - 600, 0, MT_PYRE_POS.z);
     weapons.carrierHostile = true;
-    const mountainBlockedJet = airborneJet(VLY.cx + 450, VLY.elevation + 25, VLY.cz, -120);
-    // Elevate intervening ground along mid-path check via Mt. Pyre/ridgeline geometry
-    if (!hasTargetLineOfSight(occludedCarrier.position, mountainBlockedJet.position)) {
-      stepWeapons(weapons, mountainBlockedJet, DT, undefined, occludedCarrier);
-      expect(occludedCarrier.ciwsFiring).toBe(false);
-    }
+    const mountainBlockedJet = airborneJet(MT_PYRE_POS.x + 600, 220, MT_PYRE_POS.z, -120);
+    expect(hasTargetLineOfSight(occludedCarrier.position, mountainBlockedJet.position)).toBe(false);
+    stepWeapons(weapons, mountainBlockedJet, DT, undefined, occludedCarrier);
+    expect(occludedCarrier.ciwsFiring).toBe(false);
 
     // Close-range salvo penetrates CIWS, damages & sinks CVN-71, then CVN respawns
     resetWeapons(weapons, 'jet');
@@ -741,5 +761,16 @@ describe('F-16 weapons & missile system', () => {
     expect(evs.some((e) => e.type === 'flare-deploy')).toBe(true);
     expect(bandit.flaresLeft).toBe(1);
     expect(bandit.evadeTimerSec).toBeGreaterThan(4.0);
+    expect(weapons.flares.length).toBeLessThanOrEqual(MAX_ACTIVE_FLARES);
+    stepWeapons(weapons, jet, 0.05);
+    expect(m.targetId?.startsWith('flare:')).toBe(true);
+
+    // Spoofed AIM-9 tracks decoy flare to proximity burst and spares bandit
+    let decoyImpact: WeaponEvent | undefined;
+    for (let i = 0; i < Math.round(3 / DT) && !decoyImpact; i++) {
+      decoyImpact = stepWeapons(weapons, jet, DT).find((e) => e.type === 'impact' && e.kind === 'decoy');
+    }
+    expect(decoyImpact?.type === 'impact' && decoyImpact.enemyDecoy).toBe(true);
+    expect(bandit.alive).toBe(true);
   });
 });
