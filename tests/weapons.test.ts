@@ -70,6 +70,8 @@ describe('F-16 weapons & missile system', () => {
     prop.onGround = false;
     const propWeapons = createWeaponState('prop');
     expect(propWeapons.maxAmmo).toBe(0);
+    expect(propWeapons.targets.some((t) => t.kind === 'drone' || t.kind === 'bandit')).toBe(false);
+    expect(propWeapons.targets.some((t) => t.kind === 'barge')).toBe(true);
     expect(fireMissile(propWeapons, prop)).toBeNull();
     expect(deployFlares(propWeapons, prop)).toBe(false);
     expect(cycleTarget(propWeapons, prop)).toBeNull();
@@ -105,6 +107,7 @@ describe('F-16 weapons & missile system', () => {
     const blackbirdWeapons = createWeaponState('blackbird');
     const bb = createInitialState(VLY, 'blackbird');
     bb.onGround = false;
+    expect(blackbirdWeapons.targets.some((t) => t.kind === 'drone' || t.kind === 'bandit')).toBe(false);
     expect(fireMissile(blackbirdWeapons, bb)).toBeNull();
 
     const finite = createWeaponState('jet');
@@ -141,7 +144,7 @@ describe('F-16 weapons & missile system', () => {
     const barges = weapons.targets.filter((t) => t.kind === 'barge');
     const frigates = weapons.targets.filter((t) => t.kind === 'frigate');
     const radars = weapons.targets.filter((t) => t.kind === 'radar');
-    expect([drones.length, bandits.length, barges.length, frigates.length, radars.length]).toEqual([12, 6, 10, 6, 6]);
+    expect([drones.length, bandits.length, barges.length, frigates.length, radars.length]).toEqual([6, 3, 10, 6, 6]);
 
     let minAirClearance = Infinity;
     for (const a of [...drones, ...bandits]) {

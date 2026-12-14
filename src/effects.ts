@@ -1348,6 +1348,9 @@ export function createEffectsManager(
       syncTracerInstancedMesh(playerBulletMesh, weapons.playerBullets, MAX_PLAYER_BULLETS, renderLagSec);
 
       // Sync target visuals (carrier is rendered by carrierVisuals.ts)
+      for (const slot of targetVisuals.values()) {
+        slot.root.visible = false;
+      }
       for (const t of weapons.targets) {
         if (t.kind === 'carrier') continue;
         let slot = targetVisuals.get(t.id);
@@ -1368,7 +1371,9 @@ export function createEffectsManager(
           }
           slot.smokeAcc += stepDt;
           const isBandit = t.kind === 'bandit';
-          if (slot.smokeAcc >= (simple ? 0.24 : isBandit ? 0.065 : 0.08)) {
+          const distressed = t.bulletHits > 0 || (t.evadeTimerSec ?? 0) > 0;
+          const smokeInterval = distressed ? (simple ? 0.2 : 0.07) : simple ? 0.44 : isBandit ? 0.2 : 0.24;
+          if (slot.smokeAcc >= smokeInterval) {
             slot.smokeAcc = 0;
             spawnPuff({
               x: slot.root.position.x,
@@ -1377,10 +1382,11 @@ export function createEffectsManager(
               vx: (Math.random() - 0.5) * 1.2,
               vy: 0.3,
               vz: (Math.random() - 0.5) * 1.2,
-              life: isBandit ? 3.5 : 3.0,
-              startScale: isBandit ? 0.65 : 0.55,
-              endScale: isBandit ? 3.0 : 2.2,
-              c0: isBandit ? [0.95, 0.88, 0.82] : [0.98, 0.98, 0.98],
+              life: distressed ? 3.2 : isBandit ? 1.25 : 0.95,
+              startScale: distressed ? 0.65 : isBandit ? 0.38 : 0.3,
+              endScale: distressed ? 3.0 : isBandit ? 1.35 : 0.95,
+              startAlpha: distressed ? 0.62 : 0.22,
+              c0: t.bulletHits > 0 ? [0.42, 0.44, 0.48] : isBandit ? [0.95, 0.88, 0.82] : [0.98, 0.98, 0.98],
               c1: [0.8, 0.85, 0.9],
               drag: 1.5,
               buoyancy: 0.4,

@@ -336,23 +336,14 @@ const radar = (
 const TARGET_SPECS: readonly TargetSpec[] = [
   drone('drone-1', 0, -2250, 460, 720, 480, 0.075, 0.4),
   drone('drone-2', 1200, -1150, 610, 620, 520, -0.082, 2.1),
-  drone('drone-3', 2150, -2450, 730, 680, 520, 0.078, 4.0),
   drone('drone-4', -1850, -700, 540, 580, 650, 0.085, 1.1),
   drone('drone-5', -350, 2050, 500, 760, 480, -0.076, 2.7),
   drone('drone-6', 3350, -1350, 840, 620, 560, 0.088, 0.9),
-  drone('drone-7', 750, 950, 1050, 880, 620, 0.095, 4.9),
   drone('drone-8', -1350, -3350, 680, 750, 520, -0.08, 3.3),
-  drone('drone-9', 900, 1750, 520, 620, 460, 0.082, 1.4),
-  drone('drone-10', -2600, -2200, 640, 680, 540, -0.079, 2.5),
-  drone('drone-11', 3200, -3200, 760, 640, 520, 0.084, 0.7),
-  drone('drone-12', -1800, 2500, 580, 700, 500, -0.077, 3.9),
 
   bandit('bandit-1', 'figure8', 100, -2100, 980, 1350, 820, 0.11, 0.5),
-  bandit('bandit-2', 'ellipse', 1450, -950, 880, 1150, 900, -0.115, 1.9),
   bandit('bandit-3', 'figure8', 2500, -2250, 1120, 1200, 850, 0.105, 3.2),
-  bandit('bandit-4', 'ellipse', -2300, 150, 920, 1100, 1050, 0.112, 4.5),
   bandit('bandit-5', 'figure8', -200, 2250, 860, 1400, 800, -0.108, 2.8),
-  bandit('bandit-6', 'ellipse', 450, -350, 1320, 1550, 1150, 0.098, 5.4),
 
   barge('barge-1', -1280, -2150, 80, 60, 0.045, 0.2),
   barge('barge-2', 1280, -2750, 90, 70, -0.04, 1.8),
@@ -436,8 +427,11 @@ function syncTargetKinematics(t: TargetEntity): void {
   t.headingRad = Math.atan2(vx, -vz);
 }
 
-export function createInitialTargets(): TargetEntity[] {
-  return TARGET_SPECS.map((spec) => {
+export function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEntity[] {
+  const includeAirTargets = isArmedAircraft(aircraftId);
+  return TARGET_SPECS
+    .filter((spec) => includeAirTargets || (spec.kind !== 'drone' && spec.kind !== 'bandit'))
+    .map((spec) => {
     const baseY =
       spec.kind === 'radar' ? getTerrainHeight(spec.centerX, spec.centerZ) + 4.0 : spec.baseY;
     const altAmp = spec.altAmp ?? (spec.kind === 'drone' ? 35 : 0);
@@ -538,7 +532,7 @@ export function createWeaponState(aircraftId: AircraftId = 'prop'): WeaponSystem
     flares: [],
     ciwsTracers: [],
     playerBullets: [],
-    targets: createInitialTargets(),
+    targets: createInitialTargets(aircraftId),
     turretMode: 'manual',
     turretYaw: 0,
     turretPitch: 0.02,
@@ -599,7 +593,7 @@ export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.flares.length = 0;
   weapons.ciwsTracers.length = 0;
   weapons.playerBullets.length = 0;
-  weapons.targets = createInitialTargets();
+  weapons.targets = createInitialTargets(aircraftId);
   weapons.turretYaw = 0;
   weapons.turretPitch = 0.02;
   weapons.turretTargetId = null;
