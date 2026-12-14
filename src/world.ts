@@ -178,6 +178,8 @@ interface WorldUpdateOptions {
   monolithAwake?: boolean;
   squawkEmergency?: boolean;
   towerAlert?: boolean;
+  showcaseMode?: boolean;
+  hideAircraft?: boolean;
 }
 
 interface WorldView {
@@ -301,6 +303,7 @@ const COCKPIT_MAX_YAW = 115 * DEG2RAD;
 const COCKPIT_MIN_PITCH = -35 * DEG2RAD;
 const COCKPIT_MAX_PITCH = 55 * DEG2RAD;
 const LOOK_SENSITIVITY = 0.0055;
+const SHOWCASE_DEFAULT_YAW = 2.35;
 const _towerCarrierTmp = new THREE.Vector3();
 
 const PAPI_OFF: readonly PapiLightState[] = ['off', 'off', 'off', 'off'];
@@ -3138,6 +3141,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const stormNadirCol = new THREE.Color(0x17202e);
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
+  const prefersReducedMotion =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   const SIMPLE_SKY_COLORS: Record<StaticTimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiBoost: number; sunBoost: number }> = {
     day: { zenith: 0x2f74c0, horizon: 0xa9d2ee, nadir: 0x3b5870, ocean: 0x105b84, exposure: 0.96, hemiBoost: 0.34, sunBoost: 0.25 },
@@ -3169,6 +3174,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let lastSkyQuant = -1;
   let wasEmergencyLights = false;
   let wasInAircraftCockpit = false;
+  let wasShowcaseMode = false;
+  let showcaseYaw = SHOWCASE_DEFAULT_YAW;
 
   function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
     const u = targetSky.material.uniforms;
@@ -3503,7 +3510,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   return {
     update(state: FlightState, cameraMode: CameraMode, dt: number, updateOpts?: WorldUpdateOptions): void {
       if (!Number.isFinite(dt) || dt < 0) dt = 0;
-      const snapCamera = updateOpts?.snapCamera ?? false;
+      const showcaseMode = Boolean(updateOpts?.showcaseMode);
+      const hideAircraft = Boolean(updateOpts?.hideAircraft);
+      const effectiveCamMode: CameraMode = showcaseMode ? 'chase' : cameraMode;
+      const snapCamera =
+        (updateOpts?.snapCamera ?? false) ||
+        showcaseMode !== wasShowcaseMode ||
+        (showcaseMode && state.aircraftId !== activeAircraftId);
+      wasShowcaseMode = showcaseMode;
       const input = updateOpts?.input;
       const acDef = getAircraftDef(state.aircraftId);
 
@@ -3511,13 +3525,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (aircraftSwitched) {
         aircraftModels[activeAircraftId].root.visible = false;
         activeAircraftId = state.aircraftId;
-        aircraftModels[activeAircraftId].root.visible = true;
       }
       const activeVisual = aircraftModels[activeAircraftId];
+      activeVisual.root.visible = !hideAircraft;
 
-      if (cameraMode !== activeCamMode) {
-        activeCamMode = cameraMode;
-        if (cameraMode === 'tower') {
+      if (effectiveCamMode !== activeCamMode) {
+        activeCamMode = effectiveCamMode;
+        if (effectiveCamMode === 'tower') {
           releaseActivePointer();
         }
         syncCanvasCursor();
@@ -3542,7 +3556,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const focusPos =
         updateOpts?.overrideCamLookAt ??
         (pilotOut && eject ? eject.pilotPos : state.position);
-      const liveTowerMode = cameraMode === 'tower' && !updateOpts?.overrideCamPos;
+      const liveTowerMode = effectiveCamMode === 'tower' && !updateOpts?.overrideCamPos;
       const onCarrierNow = Boolean(pilotOut && eject ? eject.onCarrier : state.onCarrier);
       const towerTarget = liveTowerMode
         ? resolveTowerCameraTarget(focusPos, onCarrierNow, updateOpts?.carrier, updateOpts?.targetAirfield)
@@ -3738,11 +3752,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       const renderLagSec = updateOpts?.renderLagSec ?? 0;
-      const inCockpit = cameraMode === 'cockpit';
+      const inCockpit = effectiveCamMode === 'cockpit';
       const inAircraftCockpit = inCockpit && !pilotOut;
-      activeVisual.root.position.copy(state.position);
-      activeVisual.root.quaternion.copy(state.quaternion);
-      activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures);
+      if (!hideAircraft) {
+        activeVisual.root.position.copy(state.position);
+        activeVisual.root.quaternion.copy(state.quaternion);
+        activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures);
+      }
 
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {
         effects.handleEvents(updateOpts.weaponEvents);
@@ -3756,7 +3772,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.worldLifeEvents && updateOpts.worldLifeEvents.length > 0) {
         effects.handleWorldLifeEvents(updateOpts.worldLifeEvents);
       }
-      if (updateOpts?.weapons) {
+      if (updateOpts?.weapons && !showcaseMode) {
         effects.update(
           updateOpts.weapons,
           state,
@@ -3842,7 +3858,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
       const groundY = getSurfaceHeight(focusPos.x, focusPos.z, focusPos.y, shadowCarrier, updateOpts?.carrier);
       const aglMeters = Math.max(0, focusPos.y - (pilotOut ? 0.9 : acDef.gearHeight) - groundY);
-      const showShadowBlob = isSimple || aglMeters > 35;
+      const showShadowBlob = !hideAircraft && (isSimple || aglMeters > 35);
       shadowDisc.visible = showShadowBlob;
       if (showShadowBlob) {
         shadowDisc.position.set(focusPos.x, groundY + 0.08, focusPos.z);
@@ -3882,7 +3898,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       wasInAircraftCockpit = inAircraftCockpit;
 
       const speedFovBoost =
-        !pilotOut && acDef.afterburnerThrust > 0
+        !showcaseMode && !pilotOut && acDef.afterburnerThrust > 0
           ? clamp((state.airspeedKnots - 220) / 500, 0, 1) * 9 + (state.afterburner ? 3 : 0)
           : 0;
       let desiredFov = baseFov + speedFovBoost;
@@ -3940,7 +3956,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           camera.up.set(0, 1, 0);
           camera.lookAt(desiredLookAt);
           currentLookAt.copy(desiredLookAt);
-        } else if (cameraMode === 'tower') {
+        } else if (effectiveCamMode === 'tower') {
           applyTowerCamera(eject.pilotPos);
         } else {
           const r = 13.5 * cameraLook.chaseZoom;
@@ -3978,25 +3994,42 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         camera.up.copy(upVec);
         camera.lookAt(desiredLookAt);
         currentLookAt.copy(desiredLookAt);
-      } else if (cameraMode === 'tower') {
+      } else if (effectiveCamMode === 'tower') {
         applyTowerCamera(state.position);
       } else {
-        const r = acDef.chaseDist * cameraLook.chaseZoom;
-        const elev = clamp(acDef.chaseElev - cameraLook.pitch, CHASE_MIN_ELEV, CHASE_MAX_ELEV);
-        const az = -cameraLook.yaw;
+        if (showcaseMode && !prefersReducedMotion && !isDragging && !cameraLook.recentering) {
+          showcaseYaw = wrapAngleRad(showcaseYaw + dt * 0.14);
+        }
+        const r = acDef.chaseDist * (showcaseMode ? 0.92 : 1) * cameraLook.chaseZoom;
+        const elev = clamp(
+          (showcaseMode ? acDef.chaseElev * 0.85 : acDef.chaseElev) - cameraLook.pitch,
+          showcaseMode ? 0.04 : CHASE_MIN_ELEV,
+          CHASE_MAX_ELEV,
+        );
+        const az = -(showcaseMode ? showcaseYaw + cameraLook.yaw : cameraLook.yaw);
         const cosE = Math.cos(elev);
         chaseOffset
           .set(r * cosE * Math.sin(az), r * Math.sin(elev), r * cosE * Math.cos(az))
           .applyQuaternion(state.quaternion);
         desiredCamPos.copy(state.position).add(chaseOffset);
-        const camTerrainY = Math.max(0, getTerrainHeight(desiredCamPos.x, desiredCamPos.z)) + 1.2;
-        if (desiredCamPos.y < camTerrainY) desiredCamPos.y = camTerrainY;
+        const camFloorY =
+          Math.max(
+            0,
+            showcaseMode
+              ? getSurfaceHeight(desiredCamPos.x, desiredCamPos.z, desiredCamPos.y, state.onCarrier, updateOpts?.carrier)
+              : getTerrainHeight(desiredCamPos.x, desiredCamPos.z),
+          ) + 1.2;
+        if (desiredCamPos.y < camFloorY) desiredCamPos.y = camFloorY;
 
-        const centerWeight = clamp(Math.hypot(cameraLook.yaw, cameraLook.pitch) / 0.35, 0, 1);
-        lookOffset
-          .set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight))
-          .applyQuaternion(state.quaternion);
-        desiredLookAt.copy(state.position).add(lookOffset);
+        if (showcaseMode) {
+          desiredLookAt.set(0, 0.35, 0).applyQuaternion(state.quaternion).add(state.position);
+        } else {
+          const centerWeight = clamp(Math.hypot(cameraLook.yaw, cameraLook.pitch) / 0.35, 0, 1);
+          lookOffset
+            .set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight))
+            .applyQuaternion(state.quaternion);
+          desiredLookAt.copy(state.position).add(lookOffset);
+        }
         applySmoothedCamera();
       }
 
@@ -4070,7 +4103,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       let projDirty = false;
-      const desiredNear = cameraMode === 'cockpit' ? 0.18 : 0.85;
+      const desiredNear = effectiveCamMode === 'cockpit' ? 0.18 : 0.85;
       if (camera.near !== desiredNear) {
         camera.near = desiredNear;
         projDirty = true;
@@ -4105,6 +4138,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     resetCameraLook(immediate = true): void {
       recenterFreeLook(cameraLook, immediate);
+      if (immediate) showcaseYaw = SHOWCASE_DEFAULT_YAW;
     },
 
     resetEffects(): void {
