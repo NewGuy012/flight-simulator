@@ -35,20 +35,20 @@ bun run dev
 | `W` / `S` or `↑` / `↓` | Pitch down / up | `B` | Brakes / Airbrake (CVN catapult: hold + throttle, release) |
 | `A` / `D` or `←` / `→` | Roll left / right | `Space` / `Enter` · `/` / `4` | Fire AIM-9 / Water drop (`C172`/`Beaver`) · Dorsal turret (`F-16`/`F-35B`) |
 | `Q` / `E` | Rudder left / right | `5` / `.` · `Backspace` | Deploy flares · Landed ground refuel/rearm (`TEXACO-1` aerial at 4,800 ft) |
-| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgDn` / `PgUp`, Num `-` / `+` | Throttle (`>80%` Afterburner) | `;` / `'` / `9` | Vector VTOL nozzle (`F-35B`) / Cycle `0°`/`45°`/`90°` |
+| `Z` / `X`, `Ctrl` / `Shift`, `-` / `=`, `PgDn` / `PgUp`, Num `-` / `+` | Throttle (`>80%` AB; `X-52 >72%`) | `;` / `'` / `9` | Vector VTOL nozzle (`F-35B`) / Cycle `0°`/`45°`/`90°` |
 | `[` / `]` (`\`) | Pitch trim (reset / level) | `8` · `0`×2 | Water bomber toggle/drop (`C172`/`Beaver`) · Zero-zero eject (`W`/`A`/`D`/`S`, `Space` chute) |
 | `Drag` / `Scroll` · `Dbl`/`Right`/`Mid-Click` | Free-look / Zoom · Recenter | `J` / `U` (`Shift+U`) / `L` / `Y` (`Shift+Y`) | Aircraft (`C172`/`Beaver`/`F-16`/`F-35B`/`X-52`) / Traffic & `VIPER-2` / Assist / Smoke & Palette |
 | `C` / `1-3` / `6` | Cam (`Chase`/`Cockpit`/`Tower`) / Missile Cam | `T` (`Shift+T`) / `V` / `N` | Time (`Day`/`Sunset`/`Night`/`Live`) / Weather & Storm / Airfield & `CVN-71` |
 | `F` / `R` / `P` (`Esc`) / `H` | Flaps / Reset / Pause / Help | `K` / `M` / `7` / `` ` `` | Graphics (`Simple` default) / Sound / Ghost & Trail / Emergency Drills |
-| `O` / `Tab` / `G` (`Shift+G`) / `F1` / `F2` | Missions / Target (`Shift+Tab` clear) / World Map (Radar) / Clean View / Logbook & `SQK` | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
+| `O` / `Tab` / `G` (`Shift+G`, `+`/`-`, Arrows, `C`) / `F1` / `F2` | Missions / Target (`Shift+Tab` clear) / World Map (zoom, pan, center) / Clean View / Logbook (`SQK` in HUD dock) | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `Right Stick X` rudder yaw, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `LB` flares, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
 ## Highlights
 
-- **5 Distinct Aircraft**: Piston `C172 Skyhawk`, amphibious ocean-landing `Beaver Float`, Mach 2+ armed `F-16 Viper`, carrier/hover `F-35B Lightning`, and secret Mach 3.2 `X-52 Blackbird` (unlocked via Area 52 discovery or Transponder `SQK 0051`).
+- **5 Distinct Aircraft**: Piston `C172 Skyhawk`, amphibious ocean-landing `Beaver Float`, supersonic Mach 1.25+ armed `F-16 Viper`, carrier/hover `F-35B Lightning`, and secret Mach 3+ `X-52 Blackbird` (unlocked via Area 52 discovery or Transponder `SQK 0051`).
 - **27-Entry Discovery Logbook & Stunt Combos (`F2`)**: Chain aerobatics up to `×5`, thread coastal bridges/sea arches/blimp hangars, trigger volcano steam or AIM-9 eruptions at Mt. Pyre Caldera, wake the Area 52 Obsidian Monolith at night, and enter special transponder squawks (`7700`, `7600`, `0051`, `1986`).
-- **Living Archipelago & Dynamic Skies**: Cruising cargo/yacht/pilot boats, breaching strait whales, Coast Guard SAR helicopter rescues, seasonal dispatches, `LIVE` solar cycle, glowing cockpit charms & celebratory fireworks, and Aurora Borealis under night/clear skies.
+- **Living Archipelago & Dynamic Skies**: Cruising ferry, freighter & sailboats, breaching strait whales, Coast Guard SAR helicopter rescues, free-flight dispatches (plus a December-night sleigh cameo), `LIVE` solar cycle, G-squashing cockpit charms & celebratory fireworks, and Aurora Borealis under night/clear skies.
 
 ## Scripts
 

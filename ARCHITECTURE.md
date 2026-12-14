@@ -109,8 +109,8 @@ flowchart TB
 | [src/weather.ts](src/weather.ts) | Wind presets (`CALM`, `8KT HDW`, `15KT XW`, `THERMALS`, `LOW FOG`, `STORM CELL`), gusts, hawk-flock & volcano crater thermals, high-altitude jet stream, Bermuda magnetic anomaly, and wildfire updraft sampling (`sampleLocalWind`). |
 | [src/storm.ts](src/storm.ts) | Moving localized thunderstorm cell plus offshore cyclone & perimeter squall line: downdrafts/wind shear, visibility fog boost, lightning strikes, and delayed thunder events. |
 | [src/ambient.ts](src/ambient.ts) | Ambient civilian air traffic circuits, `VIPER-2` formation/wingman commands (`Shift+U`), Valley airport AI, yielding service vehicles, bird flocks, wake turbulence sampling, offshore UFO flyby, and TCAS proximity advisories. |
-| [src/landmarks.ts](src/landmarks.ts) | Pure geometry/collision/sensor zones for coastal landmarks: East Strait Suspension Bridge, Ridge Sea Arch, Coastal Lighthouse (+ foghorn), Harbor Village, SW Blimp Hangar, Bermuda `CVN-99` ghost phantom, and `VLY` Aldis signal lamp. |
-| [src/worldLife.ts](src/worldLife.ts) | Living ocean and strait traffic: 4 deep-water vessels (freighters, mega yacht, pilot boat), 10 drifting hot air balloons, 2 breaching humpback whale pods, Coast Guard SAR helicopter rescue, December sleigh, and Free-Flight radio dispatches. |
+| [src/landmarks.ts](src/landmarks.ts) | Pure geometry/collision/sensor zones for coastal landmarks: East Strait Suspension Bridge, Ridge Sea Arch, Coastal Lighthouse (+ foghorn), Harbor Village, SW Blimp Hangar, Bermuda ghost carrier phantom, and `VLY` Aldis signal lamp. |
+| [src/worldLife.ts](src/worldLife.ts) | Living ocean and strait traffic: 4 deep-water vessels (ferry, freighter, 2 sailboats), 10 drifting hot air balloons, 2 breaching humpback whale pods, Coast Guard SAR helicopter rescue, year-round Free-Flight dispatches, and December-night sleigh cameo. |
 
 #### Combat, Missions & Special Systems
 | File | Role |
@@ -118,7 +118,7 @@ flowchart TB
 | [src/weapons.ts](src/weapons.ts) | IR seeker cone lock, AIM-9 missiles, dorsal turret (manual/auto), evasive flare-popping bandits, countermeasure flares, hostile `CVN-71` SAM/Phalanx CIWS defenses, Monolith deflection & volcano impacts, and targets. |
 | [src/missions.ts](src/missions.ts) | 19 missions (`MISSIONS`) spanning prop, jet, and VTOL scenarios; handles mission spawning and step progression (`gate`, `land`, `kills`, `altitude`, `formation`, `extinguish`, `clear-fire`). |
 | [src/firefighting.ts](src/firefighting.ts) | Water bomber mechanics (`C172` & `Beaver Float`): ocean skimming refill, water drop ballistics, volcano steam & tower window-wash interactions, wildfire suppression, and thermal updrafts. |
-| [src/refuel.ts](src/refuel.ts) | `TEXACO-1` aerial tanker racetrack orbit, boom/drogue contact envelope, fuel transfer, and landed ground refuel/rearm servicing. |
+| [src/refuel.ts](src/refuel.ts) | `TEXACO-1` aerial tanker racetrack orbit, probe-and-drogue contact envelope, fuel transfer & warning thresholds (`getFuelColor`), and landed runway/`CVN-71` refuel/rearm servicing. |
 | [src/failures.ts](src/failures.ts) | Emergency drills & random bird-strike failures (`engineOut`, `engineFire`, `gearJam`, `flapJam`, `hydraulicsDegraded`), Halon fire bottle discharge, and belly-landing handling. |
 | [src/ejection.ts](src/ejection.ts) | Zero-zero double-tap ejection sequence (`armed` -> `canopy` -> `rocket` -> steerable `chute` -> `landed`), plus pilotless aircraft ballistics. |
 | [src/stunts.ts](src/stunts.ts) | Real-time detection & `×1`–`×5` combo multiplier across all 27 aerobatic, expedition, and secret stunts (bridge/arch/hangar threads, whale watching, volcano diver/steam/eruption, monolith awakening, Bermuda survivor, C172 trap, Polaroid). |
@@ -131,16 +131,16 @@ flowchart TB
 | File | Role |
 | :--- | :--- |
 | [src/world.ts](src/world.ts) | Three.js WebGL scene manager, `simple` vs. `advanced` quality pipelines, cameras, `LIVE` solar cycle, terrain/trees/clouds/airfields, and all 5 aircraft 3D models. |
-| [src/cockpit.ts](src/cockpit.ts) | Per-aircraft interactive 3D cockpits with `CanvasTexture` dials, HUD/MFDs, animated stick/throttle, magnetic compass ball, bobblehead, and mission dogtags. |
+| [src/cockpit.ts](src/cockpit.ts) | Three interactive 3D cockpit templates (`createPropCockpit` for prop/float, `createJetCockpit` for F-16/X-52, `createVtolCockpit` for F-35B) with `CanvasTexture` dials/MFDs (including `TEXACO-1` radar marker), animated stick/throttle, decorative compass ball, and G-squashing dashboard/canopy charms. |
 | [src/effects.ts](src/effects.ts) | Pooled particle puffs (multi-palette airshow smoke, water spray, contrails, explosions, splashes, fire, water drops, fireworks, deck catapult steam), `InstancedMesh` tracers/bullets/flares, and missile slots. |
 | [src/shaders.ts](src/shaders.ts) | Custom GLSL shaders for animated ocean waves (`createOceanShader`), elevation/slope terrain tinting, stars/moon/meteors/Aurora Borealis night sky, and transonic Mach cone. |
 | [src/textures.ts](src/textures.ts) | Offscreen 2D canvas generators for runway albedo/bump/skids, aircraft panels, cloud/smoke sprites, glow halos, and target barge bullseye textures. |
 | [src/meshUtils.ts](src/meshUtils.ts) | Shared Three.js geometry extrusion (`createExtrudedShape`), shared aircraft/halo/nav helpers, quaternion orientation (`setCraftOrientation`), and recursive GPU disposal (`disposeObjectTree`). |
 | [src/airportVisuals.ts](src/airportVisuals.ts), [src/carrierVisuals.ts](src/carrierVisuals.ts), [src/refuelVisuals.ts](src/refuelVisuals.ts), [src/ambientVisuals.ts](src/ambientVisuals.ts), [src/landmarkVisuals.ts](src/landmarkVisuals.ts), [src/worldLifeVisuals.ts](src/worldLifeVisuals.ts) | Dedicated 3D mesh builders & per-frame updaters for airfields, `CVN-71` (with JBD & deck fighters), `TEXACO-1`, ambient traffic/birds, coastal landmarks & ghost carrier, and ships/balloons/whales/SAR helo. |
-| [src/hud.ts](src/hud.ts) | DOM/SVG HUD controller: top bar, mission selector/cards, `F2` Logbook + `SQK` transponder keypad, G-strain vignette, emergency drill drawer, target/waypoint cues, ILS needles, and rain overlay. |
-| [src/gauges.ts](src/gauges.ts) | 2D canvas circular HSI compass rose (ADF/waypoint & tanker markers), dual scrolling-tape flight clusters (airspeed, engine, AoA, fuel, flaps/nozzle, trim, altitude, VSI). |
-| [src/minimap.ts](src/minimap.ts) | 2D moving-map radar (`heading`-up / `north`-up, `1.5`/`3`/`6` NM zoom) with a cached terrain elevation bitmap. |
-| [src/mapChart.ts](src/mapChart.ts) | Interactive full-world aviation chart modal (`G`): cached relief/bathymetry bitmap, landmark catalog & live overlays, pan/zoom, and HUD/HSI waypoint pinning. |
+| [src/hud.ts](src/hud.ts) | DOM/SVG HUD controller: top bar, mission selector/cards, `F2` Logbook, `SQK` transponder drawer, G-strain vignette, emergency drill drawer, target/waypoint cues, ILS needles, and rain overlay. |
+| [src/gauges.ts](src/gauges.ts) | 2D canvas circular HSI compass rose (ADF/waypoint markers), dual scrolling-tape flight clusters (airspeed, engine, AoA, fuel, flaps/nozzle, trim, altitude, VSI). |
+| [src/minimap.ts](src/minimap.ts) | 2D moving-map radar (`heading`-up / `north`-up, `1.5`/`3`/`6` NM zoom) with live traffic/tanker/ghost markers and a cached terrain elevation bitmap. |
+| [src/mapChart.ts](src/mapChart.ts) | Interactive full-world aviation chart modal (`G`; `+`/`-` zoom, Arrow pan, `C` center): cached relief/bathymetry bitmap, landmark catalog & live overlays (including `TEXACO-1`), and HUD/HSI waypoint pinning. |
 | [src/audio.ts](src/audio.ts) | Web Audio API procedural synthesizer for continuous engine/jet/afterburner/wind/rain/stall/seeker tones and one-shot SFX. |
 
 ---
@@ -163,11 +163,12 @@ sequenceDiagram
   Main->>Main: Sample gamepad & check pause / replay state
   alt Active Flight (!paused && !replay.active)
     loop while accumulator >= 1/120 s
-      Main->>Sim: stepCarrier, stepStormCell, sampleLocalWind
+      Main->>Sim: stepCarrier, stepStormCell, sampleLocalWind, sampleWakeTurbulence
       Main->>Sim: controller.step (controls.ts)
       Main->>Sim: stepPhysics (physics.ts)
       Main->>Sim: stepFailures, stepFirefighting, stepEjection, stepRefuel
-      Main->>Sim: stepWeapons, stepAmbient, stepStunts, stepMission
+      Main->>Sim: stepWeapons, stepAmbient, stepLandmarksAndThreads, stepWorldLife
+      Main->>Sim: stepStunts, stepMission
       Main->>Sim: recordReplayFrame, recordTrailPoint, recordGhostFrame
       Sim-->>Main: Push typed events into pending*Events[]
     end
@@ -206,7 +207,7 @@ Rather than letting `weapons.ts` or `ejection.ts` call `audio` or `hud` directly
 
 ### 5.4 HUD, Cockpits & Procedural Audio
 - **2D HUD ([src/hud.ts](src/hud.ts))**: Manipulates pre-declared elements in [index.html](index.html) via `textContent`/`classList`/`hidden` (never `innerHTML`), projects 3D target/waypoint cues to CSS coordinates, and updates 2D canvas gauges ([src/gauges.ts](src/gauges.ts)) and moving-map radar ([src/minimap.ts](src/minimap.ts)).
-- **3D Cockpits ([src/cockpit.ts](src/cockpit.ts))**: Each aircraft builds an interior mesh group with `CanvasTexture` instrument panels redrawn in real time when in `cockpit` camera mode.
+- **3D Cockpits ([src/cockpit.ts](src/cockpit.ts))**: Builds 3 shared cockpit templates (`createPropCockpit` for prop/float, `createJetCockpit` for F-16/X-52 with per-aircraft eye offset, and `createVtolCockpit`) with `CanvasTexture` instrument panels redrawn in real time when in `cockpit` camera mode.
 - **Procedural Sound ([src/audio.ts](src/audio.ts))**: Builds an internal Web Audio graph on user unlock (`M` unmutes/mutes; starts muted per browser autoplay rules) using oscillators, filtered noise buffers, and smooth parameter ramping.
 
 ---
@@ -215,7 +216,7 @@ Rather than letting `weapons.ts` or `ejection.ts` call `audio` or `hud` directly
 
 New contributors should keep these existing patterns intact:
 
-1. **Zero-allocation hot loops**: `physics.ts`, `effects.ts`, `weapons.ts`, and `world.ts` reuse module-scoped scratch `Vector3`/`Quaternion` instances (e.g., `_vAirWorld`, `_qInv`) and fixed-size `InstancedMesh` / particle pools (`MAX_PUFFS = 960`) to avoid GC frame hitches.
+1. **Zero-allocation hot loops**: `physics.ts`, `effects.ts`, `weapons.ts`, and `world.ts` reuse module-scoped scratch `Vector3`/`Quaternion` instances (e.g., `_vAirWorld`, `_qInv`) and fixed-size `InstancedMesh` / particle pools (`MAX_PUFFS = 1280`) to avoid GC frame hitches.
 2. **Lifecycle & HMR cleanup**: Event listeners bind through an `AbortController` (`ac.signal`), and `main.ts` registers `import.meta.hot.dispose(cleanup)` so GPU geometries/materials (`disposeObjectTree`) and `AudioContext` tear down cleanly during `bun --hot` reloads.
 3. **Strict CSP & XSS posture**: [index.html](index.html) forbids inline scripts, inline styles, and `eval`. Never introduce `innerHTML`, `outerHTML`, `insertAdjacentHTML`, or inline `style="..."` — [tests/app.test.ts](tests/app.test.ts) will fail CI if any appear.
 4. **Validated `localStorage` persistence**: Mission best times (`flight-sim-mission-records` JSON), discovery logbook progress (`flight-sim-logbook` JSON), and ghost tracks (`ghost.ts` JSON with quota eviction) sanitize structured payloads with strict key/type/range checks, best landing scores (`hud.ts`) validate plain integer strings (`0`–`100`), and all storage accesses ignore restriction errors.
@@ -250,9 +251,9 @@ Because simulation logic is decoupled from WebGL/DOM, tests run fast under `bun 
 
 | Test File | What It Verifies |
 | :--- | :--- |
-| [tests/physics.test.ts](tests/physics.test.ts) | Terrain heightmap, runways, building/landmark/vehicle collisions, prop/float/jet/VTOL/X-52 envelopes, wake turbulence, G-strain, thermals, failures/belly landings, fuel burn, and `CVN-71` deck/wire/catapult ops. |
-| [tests/controls.test.ts](tests/controls.test.ts) | Progressive keyboard curves, `applySoftLimit` monotonicity, deadzones, inverted assist guard, `assist`/`manual`/gamepad modes, flaps, trim, and VTOL nozzles. |
-| [tests/weapons.test.ts](tests/weapons.test.ts) | Seeker lock cones, AIM-9 guidance, evasive flare-popping bandits, Monolith/volcano impacts, pilotless/prop lockouts, turret lead, flares, CIWS/SAM threats, ambient friendly fire, missile cam linger switching, and carrier/target damage. |
-| [tests/gameplay.test.ts](tests/gameplay.test.ts) | All 19 missions, ambient airport/vehicle yield/flocks, `VIPER-2` wingman commands, 27-entry logbook & combos, coastal landmarks, `worldLife` ships/whales/SAR/dispatches, firefighting, refuel/rearm, failures, ejection, replay, ghost, storage parsers, and radio sequences. |
-| [tests/navigation.test.ts](tests/navigation.test.ts) | Aviation math/bearings (`-0`/`NaN` guards), bidirectional ILS/PAPI guidance, tower/chase cameras, minimap projection, gauges, and quality presets. |
-| [tests/app.test.ts](tests/app.test.ts) | Web Audio mixer/pause silence/`NaN` clamping/`onended` cleanup, HTML/HUD element ID parity, strict CSP & unsafe-sink checks, and production `Bun.build` verification. |
+| [tests/physics.test.ts](tests/physics.test.ts) | Terrain heightmap, runways, building/landmark (plinths & upper towers)/vehicle collisions, prop/float (`gearJam` water landings)/jet/VTOL/X-52 envelopes, wake turbulence, G-strain, thermals, failures/belly landings, fuel burn, and `CVN-71` deck wreck advection/wire/catapult ops. |
+| [tests/controls.test.ts](tests/controls.test.ts) | Progressive keyboard curves, `applySoftLimit` monotonicity, deadzones, inverted and non-hover AoA assist guards, `assist`/`manual`/gamepad modes, flaps, trim, and VTOL nozzles. |
+| [tests/weapons.test.ts](tests/weapons.test.ts) | Seeker lock cones (`12°`), AIM-9 PN guidance, evasive flare-popping bandits (`enemyDecoy` spoofing), Monolith/volcano impacts, pilotless/prop/X-52 lockouts, turret lead, countermeasure flares (`MAX_ACTIVE_FLARES`), CIWS/SAM LOS & threats, ambient friendly fire, missile cam linger switching, and carrier/target damage. |
+| [tests/gameplay.test.ts](tests/gameplay.test.ts) | All 19 missions, ambient airport/vehicle yield/flocks, `VIPER-2` wingman commands, 27-entry logbook & combos, coastal landmarks, `worldLife` ships/whales/SAR/dispatches, firefighting, refuel/rearm, failures, ejection, replay, ghost tracks (`QuotaExceededError`), storage parsers, and radio sequences. |
+| [tests/navigation.test.ts](tests/navigation.test.ts) | Aviation math/bearings (`-0`/`NaN` guards), `segmentIntersectsBox`, bidirectional ILS/PAPI guidance, tower/chase cameras, minimap & full-world chart projections/viewport clamping/landmark hits, gauges, and quality presets. |
+| [tests/app.test.ts](tests/app.test.ts) | Web Audio mixer/pause/mute sub-gain silence/Beaver water splash/`NaN` clamping/`onended` cleanup, HTML/HUD element ID parity, strict CSP & unsafe-sink checks, and production `Bun.build` verification. |
