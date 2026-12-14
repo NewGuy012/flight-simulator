@@ -104,6 +104,14 @@ const FAILURE_TRIGGER_MESSAGES: Record<FailureKind, string> = {
   hydraulicsDegraded: 'HYDRAULICS DEGRADED — Reduced flight control authority & slight roll drift!',
 };
 
+const FAILURE_CLEAR_LABELS: Record<FailureKind, string> = {
+  engineOut: 'Engine failure',
+  engineFire: 'Engine fire',
+  flapJam: 'Flap jam',
+  gearJam: 'Landing gear jam',
+  hydraulicsDegraded: 'Hydraulics degraded',
+};
+
 export function triggerFailure(
   fs: FailureState,
   kind: FailureKind,
@@ -123,7 +131,7 @@ export function triggerFailure(
 
   outEvents?.push({
     type: next ? 'triggered' : 'cleared',
-    message: next ? FAILURE_TRIGGER_MESSAGES[kind] : `${kind.toUpperCase()} cleared.`,
+    message: next ? FAILURE_TRIGGER_MESSAGES[kind] : `${FAILURE_CLEAR_LABELS[kind]} cleared.`,
   });
   return next;
 }
@@ -234,7 +242,9 @@ export function stepFailures(
     fs.wasBellySliding = true;
     outEvents?.push({
       type: 'belly-landing',
-      message: 'GEAR-UP BELLY LANDING — Fuselage sliding safely down runway!',
+      message: state.onCarrier
+        ? 'GEAR-UP BELLY LANDING — Fuselage sliding safely on CVN-71 deck!'
+        : 'GEAR-UP BELLY LANDING — Fuselage sliding safely down runway!',
     });
   } else if (!state.onGround) {
     fs.wasBellySliding = false;

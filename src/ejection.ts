@@ -9,10 +9,14 @@ import {
 } from './carrier';
 import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM } from './math';
 import type { FlightState } from './physics';
-import { AIRFIELDS, findRunwayAt, getTerrainHeight, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
+import { AIRFIELDS, findRunwayAt, getTerrainHeight, getTowerPosition } from './terrain';
+import type { TargetEntity } from './weapons';
 
 type EjectionPhase = 'none' | 'canopy' | 'rocket' | 'chute' | 'landed';
-export type ChuteLandingSurface = 'runway' | 'carrier' | 'land' | 'water';
+export type ChuteLandingSurface = 'runway' | 'carrier' | 'frigate' | 'land' | 'water';
+
+const FRIGATE_DECK_Y = 4.7;
+const TOWER_POS = getTowerPosition(AIRFIELDS[0]);
 
 const EJECT_ARM_WINDOW_MS = 1500;
 const CANOPY_STAGE_SEC = 0.18;
@@ -60,6 +64,7 @@ export interface EjectionState {
   seatVel: Vector3;
   seatQuat: Quaternion;
   onCarrier: boolean;
+  landedFrigateId: string | null;
   landedSurface: ChuteLandingSurface | null;
   aircraftImpacted: boolean;
 }
@@ -90,6 +95,7 @@ export function createEjectionState(): EjectionState {
     seatVel: new Vector3(),
     seatQuat: new Quaternion(),
     onCarrier: false,
+    landedFrigateId: null,
     landedSurface: null,
     aircraftImpacted: false,
   };
@@ -108,6 +114,7 @@ export function resetEjection(eject: EjectionState): void {
   eject.canopyActive = false;
   eject.seatActive = false;
   eject.onCarrier = false;
+  eject.landedFrigateId = null;
   eject.landedSurface = null;
   eject.aircraftImpacted = false;
 }
@@ -139,6 +146,7 @@ export function armOrTriggerEject(
   eject.timerSec = 0;
   eject.chuteDeployFrac = 0;
   eject.onCarrier = false;
+  eject.landedFrigateId = null;
   eject.landedSurface = null;
   eject.aircraftImpacted = false;
 
@@ -208,19 +216,37 @@ function stepDebrisBody(
   return pos.y > surfaceY + 0.15;
 }
 
+function findAliveFrigateAt(
+  x: number,
+  z: number,
+  targets?: readonly TargetEntity[],
+): TargetEntity | null {
+  if (!targets) return null;
+  for (const t of targets) {
+    if (t.kind === 'frigate' && t.alive && Math.hypot(x - t.position.x, z - t.position.z) <= 26) {
+      return t;
+    }
+  }
+  return null;
+}
+
 function getPilotSurfaceInfo(
   x: number,
   z: number,
   carrier?: CarrierState,
-): { overCarrier: boolean; terrainY: number; groundY: number } {
+  targets?: readonly TargetEntity[],
+): { overCarrier: boolean; frigate: TargetEntity | null; terrainY: number; groundY: number } {
   const overCarrier = carrier !== undefined && isOnCarrierDeck(x, z, carrier);
+  const frigate = overCarrier ? null : findAliveFrigateAt(x, z, targets);
   const terrainY = getTerrainHeight(x, z);
-  const vly = AIRFIELDS[0];
-  const onTowerRoof =
-    Math.abs(x - (vly.cx + TOWER_LOCAL_X)) <= 6.2 && Math.abs(z - (vly.cz + TOWER_LOCAL_Z)) <= 6.2;
-  const roofY = onTowerRoof ? vly.elevation + 26.8 : 0;
-  const groundY = overCarrier ? Math.max(CARRIER_DECK_Y, terrainY) : Math.max(0, terrainY, roofY);
-  return { overCarrier, terrainY, groundY };
+  const onTowerRoof = Math.abs(x - TOWER_POS[0]) <= 6.2 && Math.abs(z - TOWER_POS[2]) <= 6.2;
+  const roofY = onTowerRoof ? TOWER_POS[1] - 0.2 : 0;
+  const groundY = overCarrier
+    ? Math.max(CARRIER_DECK_Y, terrainY)
+    : frigate
+      ? Math.max(FRIGATE_DECK_Y, terrainY)
+      : Math.max(0, terrainY, roofY);
+  return { overCarrier, frigate, terrainY, groundY };
 }
 
 export function stepEjection(
@@ -228,13 +254,14 @@ export function stepEjection(
   state: FlightState,
   keys: ReadonlySet<string>,
   dt: number,
-  env?: { wind?: Vector3; carrier?: CarrierState },
+  env?: { wind?: Vector3; carrier?: CarrierState; targets?: readonly TargetEntity[] },
   outEvents?: EjectionEvent[],
 ): void {
   if (eject.phase === 'none' || !Number.isFinite(dt) || dt <= 0) return;
 
   const carrier = env?.carrier;
   const wind = env?.wind;
+  const targets = env?.targets;
 
   if (state.crashed && !eject.aircraftImpacted) {
     eject.aircraftImpacted = true;
@@ -304,7 +331,7 @@ export function stepEjection(
     eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
-    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier).groundY + 0.9;
+    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets).groundY + 0.9;
     if (eject.pilotPos.y < floorY) {
       eject.pilotPos.y = floorY;
       eject.pilotVel.y = Math.max(0, eject.pilotVel.y);
@@ -349,7 +376,7 @@ export function stepEjection(
     eject.pilotVel.y += (-sinkRate + wy - eject.pilotVel.y) * velAlpha;
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
 
-    const { overCarrier, terrainY, groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier);
+    const { overCarrier, frigate, terrainY, groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets);
 
     if (eject.pilotPos.y <= groundY + 0.9) {
       eject.pilotPos.y = groundY + 0.9;
@@ -361,18 +388,27 @@ export function stepEjection(
       if (overCarrier && carrier) {
         surface = 'carrier';
         eject.onCarrier = true;
+        eject.landedFrigateId = null;
         getCarrierDeckVelocity(eject.pilotPos.x, eject.pilotPos.z, carrier, eject.pilotVel);
+      } else if (frigate) {
+        surface = 'frigate';
+        eject.onCarrier = false;
+        eject.landedFrigateId = frigate.id;
+        eject.pilotVel.copy(frigate.velocity);
       } else if (terrainY <= 0) {
         surface = 'water';
         eject.onCarrier = false;
+        eject.landedFrigateId = null;
         eject.pilotVel.set(0, 0, 0);
       } else if (findRunwayAt(eject.pilotPos.x, eject.pilotPos.z) !== null) {
         surface = 'runway';
         eject.onCarrier = false;
+        eject.landedFrigateId = null;
         eject.pilotVel.set(0, 0, 0);
       } else {
         surface = 'land';
         eject.onCarrier = false;
+        eject.landedFrigateId = null;
         eject.pilotVel.set(0, 0, 0);
       }
 
@@ -387,7 +423,7 @@ export function stepEjection(
     return;
   }
 
-  // Landed state: stay deck-locked (translate + rotate) if riding CVN-71
+  // Landed state: stay deck-locked (translate + rotate) if riding CVN-71 or a frigate
   if (eject.phase === 'landed' && eject.onCarrier && carrier) {
     if (carrier.sunk) {
       eject.onCarrier = false;
@@ -399,15 +435,27 @@ export function stepEjection(
       eject.pilotPos.addScaledVector(eject.pilotVel, dt);
       eject.pilotYawRad = (eject.pilotYawRad + getCarrierYawRateRad(carrier) * dt + Math.PI * 2) % (Math.PI * 2);
     }
+  } else if (eject.phase === 'landed' && eject.landedFrigateId) {
+    const frigate = targets?.find((t) => t.id === eject.landedFrigateId && t.alive);
+    if (!frigate) {
+      eject.landedFrigateId = null;
+      eject.landedSurface = 'water';
+      eject.pilotPos.y = 0.9;
+      eject.pilotVel.set(0, 0, 0);
+    } else {
+      eject.pilotVel.copy(frigate.velocity);
+      eject.pilotPos.addScaledVector(frigate.velocity, dt);
+    }
   }
 }
 
 export function getEjectionTelemetry(
   eject: EjectionState,
   carrier?: CarrierState,
+  targets?: readonly TargetEntity[],
 ): EjectionTelemetry {
-  const onDeck = eject.onCarrier || (carrier !== undefined && isOnCarrierDeck(eject.pilotPos.x, eject.pilotPos.z, carrier));
-  const surfaceY = onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(eject.pilotPos.x, eject.pilotPos.z));
+  const { groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets);
+  const surfaceY = eject.onCarrier ? CARRIER_DECK_Y : groundY;
   const aglMeters = Math.max(0, eject.pilotPos.y - 0.9 - surfaceY);
   const fpm = Math.round(eject.pilotVel.y * MPS_TO_FPM);
   return {

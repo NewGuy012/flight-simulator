@@ -931,7 +931,7 @@ export function stepMission(
         stepAdvanced = true;
       }
     } else if (step.kind === 'clear-fire') {
-      if (!failures?.engineFire) {
+      if (failures && !failures.engineFire && !failures.engineOut) {
         rt.stepIndex++;
         stepAdvanced = true;
       }
@@ -952,6 +952,18 @@ export function stepMission(
           rt.stepIndex++;
           rt.completionScore = td.score;
           stepAdvanced = true;
+        } else if (
+          speedKt <= 1.2 &&
+          failures?.engineOut &&
+          landedId !== null &&
+          step.airfieldIds.includes(landedId) &&
+          td !== null &&
+          td.onRunway &&
+          td.score < minScore
+        ) {
+          rt.failed = true;
+          rt.failReason = `LANDING SCORE ${td.score} < ${minScore}`;
+          return { stepAdvanced: false, justCompleted: false, justFailed: true };
         }
       }
     }
@@ -1097,8 +1109,8 @@ export function getMissionObjectiveView(
     if (!best || dist < best.dist) best = { ...cand, dist };
   }
   if (best) return makeObjective(best.label, best.x, best.y, best.z, state);
-  if (step.airfieldIds.includes(CARRIER_ID) && carrier) {
-    return makeObjective(`TRAP ${CARRIER_ID}`, carrier.position.x, CARRIER_DECK_Y + 24, carrier.position.z, state);
+  if (step.airfieldIds.includes(CARRIER_ID)) {
+    return null;
   }
   const fallbackAf = getAirfieldById(step.airfieldIds[0]) ?? AIRFIELDS[0];
   return makeObjective(`LAND ${fallbackAf.id}`, fallbackAf.cx, fallbackAf.elevation + 28, fallbackAf.cz, state);

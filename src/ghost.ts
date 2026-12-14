@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import type { AircraftId } from './aircraft';
+import { AIRCRAFT, type AircraftId } from './aircraft';
 import { clamp, clampFinite, findTimeSampleBracket, lerp } from './math';
 import { getMissionById } from './missions';
 import type { FlightState } from './physics';
@@ -90,8 +90,8 @@ export function recordGhostFrame(rec: GhostRecorder, state: FlightState, dt: num
   if (!Number.isFinite(dt) || dt <= 0 || state.crashed || state.pilotless) return;
   rec.clockSec += dt;
   rec.sampleAcc += dt;
-  if (rec.samples.length > 0 && rec.sampleAcc < 1 / GHOST_SAMPLE_HZ) return;
-  rec.sampleAcc = 0;
+  if (rec.samples.length > 0 && rec.sampleAcc + 1e-6 < 1 / GHOST_SAMPLE_HZ) return;
+  rec.sampleAcc = rec.samples.length === 0 ? 0 : Math.max(0, rec.sampleAcc - 1 / GHOST_SAMPLE_HZ);
   if (rec.samples.length < GHOST_MAX_SAMPLES) {
     rec.samples.push(buildSample(rec.clockSec, state));
   }
@@ -176,8 +176,10 @@ export function computeGhostSplitSec(
   return elapsedSec - list[bestIdx].t;
 }
 
+const VALID_AIRCRAFT_IDS = new Set<string>(AIRCRAFT.map((a) => a.id));
+
 function isValidAircraftId(v: unknown): v is AircraftId {
-  return v === 'prop' || v === 'float' || v === 'jet' || v === 'vtol' || v === 'blackbird';
+  return typeof v === 'string' && VALID_AIRCRAFT_IDS.has(v);
 }
 
 function isFiniteNum(v: unknown): v is number {
@@ -258,24 +260,29 @@ export function loadMissionGhosts(): Record<string, GhostTrack> {
 }
 
 export function saveMissionGhosts(records: Record<string, GhostTrack>, keepKey?: string): void {
-  const evictOrder = Object.keys(records).filter((k) => k !== keepKey);
+  if (typeof localStorage === 'undefined') return;
+  const staged = Object.assign(Object.create(null) as Record<string, GhostTrack>, records);
+  const evictOrder = Object.keys(staged).filter((k) => k !== keepKey);
   try {
-    let payload = JSON.stringify(records);
+    let payload = JSON.stringify(staged);
     while (payload.length > MAX_STORAGE_BYTES && evictOrder.length > 0) {
       const oldestKey = evictOrder.shift();
-      if (oldestKey) delete records[oldestKey];
-      payload = JSON.stringify(records);
+      if (oldestKey) delete staged[oldestKey];
+      payload = JSON.stringify(staged);
     }
     if (payload.length > MAX_STORAGE_BYTES) return;
     while (true) {
       try {
         localStorage.setItem(GHOST_STORAGE_KEY, payload);
+        for (const k of Object.keys(records)) {
+          if (!(k in staged)) delete records[k];
+        }
         return;
       } catch (err) {
         if (evictOrder.length === 0) throw err;
         const oldestKey = evictOrder.shift();
-        if (oldestKey) delete records[oldestKey];
-        payload = JSON.stringify(records);
+        if (oldestKey) delete staged[oldestKey];
+        payload = JSON.stringify(staged);
       }
     }
   } catch {
@@ -301,8 +308,8 @@ export function resetTrail(trail: TrailRecorder): void {
 export function recordTrailPoint(trail: TrailRecorder, state: FlightState, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0 || state.crashed || state.pilotless) return;
   trail.sampleAcc += dt;
-  if (trail.count > 0 && trail.sampleAcc < 1 / GHOST_SAMPLE_HZ) return;
-  trail.sampleAcc = 0;
+  if (trail.count > 0 && trail.sampleAcc + 1e-6 < 1 / GHOST_SAMPLE_HZ) return;
+  trail.sampleAcc = trail.count === 0 ? 0 : Math.max(0, trail.sampleAcc - 1 / GHOST_SAMPLE_HZ);
 
   const slot = trail.points[trail.head];
   slot.x = state.position.x;

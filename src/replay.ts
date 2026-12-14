@@ -127,7 +127,7 @@ export function recordReplayFrame(
   carrierPhase: number,
   dt: number,
 ): void {
-  if (rec.active || state.crashed || !Number.isFinite(dt) || dt <= 0) return;
+  if (rec.active || state.crashed || state.pilotless || !Number.isFinite(dt) || dt <= 0) return;
 
   rec.clockSec += dt;
   rec.sampleAcc += dt;
@@ -266,6 +266,12 @@ export function sampleReplayState(
   outState.airbrake = alpha < 0.5 ? a.airbrake : b.airbrake;
   outState.onGround = alpha < 0.5 ? a.onGround : b.onGround;
   outState.onCarrier = alpha < 0.5 ? a.onCarrier : b.onCarrier;
+  outState.onPaved = outState.onGround;
+  outState.arrestingWire = null;
+  outState.catapultArmed = false;
+  outState.catapultTimer = 0;
+  outState.pilotless = false;
+  outState.lastTouchdown = null;
   outState.crashed = false;
   outState.stalling = false;
   outState.airspeedKnots = lerp(a.airspeedKnots, b.airspeedKnots, alpha);
@@ -275,7 +281,7 @@ export function sampleReplayState(
   outState.vsiFpm = lerp(a.vsiFpm, b.vsiFpm, alpha);
   outState.headingDeg = normalizeDeg(a.headingDeg + wrapDeltaDeg(a.headingDeg, b.headingDeg) * alpha);
   outState.pitchDeg = lerp(a.pitchDeg, b.pitchDeg, alpha);
-  outState.rollDeg = lerp(a.rollDeg, b.rollDeg, alpha);
+  outState.rollDeg = wrapDeltaDeg(0, a.rollDeg + wrapDeltaDeg(a.rollDeg, b.rollDeg) * alpha);
   outState.aoaDeg = lerp(a.aoaDeg, b.aoaDeg, alpha);
   outState.gForce = lerp(a.gForce, b.gForce, alpha);
   outState.gStrain = lerp(a.gStrain, b.gStrain, alpha);

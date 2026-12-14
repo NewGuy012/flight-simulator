@@ -3,7 +3,7 @@ import { getAircraftDef, isWaterBomberCapable } from './aircraft';
 import { CARRIER_DECK_Y, carrierLocalToWorld, type CarrierState } from './carrier';
 import { clamp, compactActive, GRAVITY } from './math';
 import type { FlightState } from './physics';
-import { AIRFIELDS, getTerrainHeight, MT_PYRE_POS, TOWER_LOCAL_X, TOWER_LOCAL_Z } from './terrain';
+import { AIRFIELDS, getTerrainHeight, getTowerPosition, MT_PYRE_POS } from './terrain';
 
 export const WATER_TANK_CAPACITY_KG = 350;
 const SCOOP_MAX_AGL_M = 4.6;
@@ -17,6 +17,7 @@ const DROP_RELEASE_SEC = 1.4;
 const DROP_PACKET_INTERVAL_SEC = 0.055;
 const FIRE_HIT_RADIUS_PAD_M = 48;
 
+const TOWER_POS = getTowerPosition(AIRFIELDS[0]);
 const _dropFwd = new Vector3();
 const _dropOffset = new Vector3();
 
@@ -179,18 +180,19 @@ export function stepFirefighting(
   }
   ff.specialEventCooldownSec = Math.max(0, ff.specialEventCooldownSec - dt);
 
-  // 1. Ocean water scooping check for C172 skimming just above water
+  // 1. Ocean water scooping check for water bombers skimming on or just above water
   const acDef = getAircraftDef(state.aircraftId);
   const terrainY = getTerrainHeight(state.position.x, state.position.z);
   const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
+  const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && terrainY < 0 && !state.onCarrier;
   const canScoop =
     isWaterBomberCapable(state.aircraftId) &&
     !state.crashed &&
     !state.pilotless &&
-    !state.onGround &&
+    (!state.onGround || onWaterSurface) &&
     !ff.dropping &&
     terrainY <= 0 &&
-    aglMeters >= 0 &&
+    aglMeters >= -0.25 &&
     aglMeters <= SCOOP_MAX_AGL_M &&
     state.airspeedKnots >= SCOOP_MIN_KT &&
     state.airspeedKnots <= SCOOP_MAX_KT &&
@@ -265,7 +267,7 @@ export function stepFirefighting(
     if (
       p.position.y >= vly.elevation + 14 &&
       p.position.y <= vly.elevation + 36 &&
-      Math.hypot(p.position.x - (vly.cx + TOWER_LOCAL_X), p.position.z - (vly.cz + TOWER_LOCAL_Z)) <= 22
+      Math.hypot(p.position.x - TOWER_POS[0], p.position.z - TOWER_POS[2]) <= 22
     ) {
       p.active = false;
       if (ff.specialEventCooldownSec <= 0) {

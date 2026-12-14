@@ -233,6 +233,7 @@ export interface WeaponSystemState {
   turretTargetId: string | null;
   turretCooldown: number;
   turretFiring: boolean;
+  turretShotSeq: number;
   carrierBulletHits: number;
   playerFlakHits: number;
   playerFlakDecay: number;
@@ -418,10 +419,15 @@ function syncTargetKinematics(t: TargetEntity): void {
   const evade = t.evadeTimerSec ?? 0;
   if (t.kind === 'bandit' && evade > 0) {
     const dir = t.evadeDir ?? 1;
-    const ePhase = (4.5 - evade) * 3.2;
-    const jink = Math.sin(ePhase) * 65 * dir;
-    t.position.set(x + jink, yBase + Math.sin(ePhase * 1.4) * 32, z - jink * 0.6);
-    t.velocity.set(vx + dir * 45, vyBase + 18, vz);
+    const eElapsed = 4.5 - evade;
+    const ePhase = eElapsed * 3.2;
+    const env = Math.min(1, eElapsed / 0.45) * Math.min(1, evade / 0.65);
+    const jink = Math.sin(ePhase) * 65 * dir * env;
+    const dy = Math.sin(ePhase * 1.4) * 32 * env;
+    const dJinkDt = Math.cos(ePhase) * 3.2 * 65 * dir * env;
+    const dDyDt = Math.cos(ePhase * 1.4) * 1.4 * 3.2 * 32 * env;
+    t.position.set(x + jink, yBase + dy, z - jink * 0.6);
+    t.velocity.set(vx + dJinkDt, vyBase + dDyDt, vz - dJinkDt * 0.6);
     t.headingRad = Math.atan2(t.velocity.x, -t.velocity.z);
     return;
   }
@@ -540,6 +546,7 @@ export function createWeaponState(aircraftId: AircraftId = 'prop'): WeaponSystem
     turretTargetId: null,
     turretCooldown: 0,
     turretFiring: false,
+    turretShotSeq: 0,
     carrierBulletHits: 0,
     playerFlakHits: 0,
     playerFlakDecay: 0,
@@ -598,6 +605,7 @@ export function resetWeapons(weapons: WeaponSystemState, aircraftId: AircraftId)
   weapons.turretPitch = 0.02;
   weapons.turretTargetId = null;
   weapons.turretFiring = false;
+  weapons.turretShotSeq = 0;
   weapons.carrierBulletHits = 0;
   weapons.playerFlakHits = 0;
   weapons.playerFlakDecay = 0;
@@ -735,7 +743,7 @@ export function selectHudTargetCue(
   state: FlightState,
   suppressCarrierAutoLock = false,
 ): TargetHudSelection | null {
-  if (state.crashed || state.onGround || !isArmedAircraft(state.aircraftId)) {
+  if (state.crashed || state.pilotless || state.onGround || !isArmedAircraft(state.aircraftId)) {
     return null;
   }
 
@@ -852,7 +860,9 @@ export function fireMissile(
   events?: WeaponEvent[],
 ): MissileState | null {
   if (weapons.aircraftId !== state.aircraftId) {
+    const carrierTarget = weapons.targets.find((t) => t.kind === 'carrier');
     resetWeapons(weapons, state.aircraftId);
+    if (carrierTarget) weapons.targets.push(carrierTarget);
   }
   if (
     state.crashed ||
@@ -1024,7 +1034,7 @@ function findDecoyFlareForSam(
   let bestDist = Infinity;
 
   for (const f of weapons.flares) {
-    if (!f.active || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) continue;
+    if (!f.active || f.decoyTargetId || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) continue;
     _toTarget.copy(f.position).sub(m.position);
     const dist = _toTarget.length();
     if (dist < 1 || dist > maxRange) continue;
@@ -1781,10 +1791,10 @@ function updateTurretAndBullets(
           TURRET_BULLET_SPEED_MPS,
           TURRET_BULLET_LIFE_SEC,
           TURRET_SPREAD_RAD,
-          weapons.nextMissileId + weapons.playerBullets.length * 17 + weapons.turretYaw * 90 + state.position.x * 0.3,
+          weapons.turretShotSeq + weapons.playerBullets.length * 17 + weapons.turretYaw * 90 + state.position.x * 0.3,
           state.velocity,
         );
-        weapons.nextMissileId++;
+        weapons.turretShotSeq++;
         events.push({
           type: 'turret-fire',
           position: _mountPos.clone(),
@@ -1906,7 +1916,9 @@ export function stepWeapons(
   if (!Number.isFinite(dt) || dt <= 0) return events;
 
   if (weapons.aircraftId !== state.aircraftId) {
+    const carrierTarget = weapons.targets.find((t) => t.kind === 'carrier');
     resetWeapons(weapons, state.aircraftId);
+    if (carrierTarget) weapons.targets.push(carrierTarget);
   }
 
   if (carrier) {
@@ -1931,6 +1943,9 @@ export function stepWeapons(
             t.evadeTimerSec = 4.5;
             t.evadeDir = t.flaresLeft % 2 === 0 ? 1 : -1;
             for (const side of [-1, 0, 1]) {
+              if (weapons.flares.length >= MAX_ACTIVE_FLARES) {
+                weapons.flares.shift();
+              }
               weapons.flares.push({
                 id: weapons.nextMissileId++,
                 position: t.position.clone(),
@@ -1994,49 +2009,67 @@ export function stepWeapons(
     stepMissileKinematics(m, MISSILE_THRUST_ACCEL, MISSILE_DRAG_COEFF, wind, dt);
 
     // Proportional navigation steering after brief pylon clearance
+    let decoyFlare: FlareEntity | null = null;
     if (m.age > 0.08) {
-      const target = findAliveTargetById(weapons.targets, m.targetId);
-      if (!target) {
-        m.targetId = null;
-        if (ambient?.enabled) {
-          const speedNow = m.velocity.length();
-          if (speedNow > 1) {
-            _velDir.copy(m.velocity).divideScalar(speedNow);
-            let boreTraffic: TrafficAircraftBase | null = null;
-            let bestCos = BORE_TRAFFIC_MISSILE_COS;
-            for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
-              for (const t of list) {
-                if (!t.alive) continue;
-                const cosAngle = scoreConeCos(m.position, _velDir, t.position, 15, 1800, bestCos);
-                if (cosAngle > bestCos) {
-                  bestCos = cosAngle;
-                  boreTraffic = t;
-                }
-              }
-            }
-            if (boreTraffic) {
-              guideMissileToward(m, boreTraffic.position, boreTraffic.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
-            }
-          }
+      if (m.targetId?.startsWith(FLARE_TARGET_PREFIX)) {
+        decoyFlare = findActiveFlareById(weapons.flares, Number(m.targetId.slice(FLARE_TARGET_PREFIX.length)));
+        if (decoyFlare) {
+          guideMissileToward(m, decoyFlare.position, decoyFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+        } else {
+          m.targetId = null;
         }
       } else {
-        const spoofFlare =
-          target.kind === 'bandit' && m.id % 5 < 2
-            ? weapons.flares.find(
-                (f) => f.active && f.decoyTargetId === target.id && m.position.distanceTo(target.position) > 220,
-              )
-            : undefined;
-        if (spoofFlare) {
+        const target = findAliveTargetById(weapons.targets, m.targetId);
+        if (!target) {
           m.targetId = null;
-          guideMissileToward(m, spoofFlare.position, spoofFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
-          events.push({ type: 'impact', kind: 'decoy', position: spoofFlare.position.clone(), enemyDecoy: true });
+          if (ambient?.enabled) {
+            const speedNow = m.velocity.length();
+            if (speedNow > 1) {
+              _velDir.copy(m.velocity).divideScalar(speedNow);
+              let boreTraffic: TrafficAircraftBase | null = null;
+              let bestCos = BORE_TRAFFIC_MISSILE_COS;
+              for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
+                for (const t of list) {
+                  if (!t.alive) continue;
+                  const cosAngle = scoreConeCos(m.position, _velDir, t.position, 15, 1800, bestCos);
+                  if (cosAngle > bestCos) {
+                    bestCos = cosAngle;
+                    boreTraffic = t;
+                  }
+                }
+              }
+              if (boreTraffic) {
+                guideMissileToward(m, boreTraffic.position, boreTraffic.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+              }
+            }
+          }
         } else {
-          guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+          const spoofFlare =
+            target.kind === 'bandit' && m.id % 5 < 2
+              ? weapons.flares.find(
+                  (f) => f.active && f.decoyTargetId === target.id && m.position.distanceTo(target.position) > 220,
+                )
+              : undefined;
+          if (spoofFlare) {
+            m.targetId = `${FLARE_TARGET_PREFIX}${spoofFlare.id}`;
+            decoyFlare = spoofFlare;
+            guideMissileToward(m, decoyFlare.position, decoyFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+          } else {
+            guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+          }
         }
       }
     }
 
     syncMissileOrientationAndAdvance(m, dt);
+
+    if (decoyFlare && withinSegmentRadius(decoyFlare.position, _prevPos, m.position, 28)) {
+      m.active = false;
+      decoyFlare.active = false;
+      noteTrackedMissileImpact(weapons, m.id, decoyFlare.position);
+      events.push({ type: 'impact', kind: 'decoy', position: decoyFlare.position.clone(), enemyDecoy: true });
+      continue;
+    }
 
     // 1. Check CVN-71 3D hull/deck/island collision (with deck launch clearance guard)
     const canHitCarrier = carrier !== undefined && !carrier.sunk && (m.age > 0.08 || m.position.y < CARRIER_DECK_Y - 0.2);

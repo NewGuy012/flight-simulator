@@ -927,6 +927,7 @@ function hasForwardGroundConflict(
   groundVehicles: readonly GroundVehicle[],
   rangeM: number,
   includeGroundOnly: boolean,
+  isGroundVehicle = false,
 ): boolean {
   const fwdX = Math.sin(headingRad);
   const fwdZ = -Math.cos(headingRad);
@@ -938,7 +939,7 @@ function hasForwardGroundConflict(
     const dist = Math.hypot(dx, dz);
     if (dist > rangeM || dist < 1e-3) return false;
     const dot = (dx * fwdX + dz * fwdZ) / dist;
-    return dot > 0.42 || dist < 14;
+    return isGroundVehicle ? dot > 0.25 || (dist < 14 && dot > -0.2) : dot > 0.52;
   };
 
   if (!player.crashed && !player.pilotless && checkPoint(player.position.x, player.position.y, player.position.z)) {
@@ -1413,6 +1414,7 @@ function stepGroundVehicle(
     ambient.groundVehicles,
     28,
     false,
+    true,
   );
   const desiredSpeed = v.yielding ? 0 : v.maxSpeedMps;
   v.speedMps = moveToward(v.speedMps, desiredSpeed, (v.yielding ? 14 : 6) * dt);
@@ -1949,20 +1951,33 @@ export function stepAmbient(
         const fwdZ = -Math.cos(hdg);
         const rightX = Math.cos(hdg);
         const rightZ = Math.sin(hdg);
-        _viperGoal.set(
-          state.position.x + rightX * 28 - fwdX * 18,
-          Math.max(30, state.position.y + 1),
-          state.position.z + rightZ * 28 - fwdZ * 18,
-        );
-        const followAlpha = 1 - Math.exp(-3.8 * safeDt);
-        t.position.lerp(_viperGoal, followAlpha);
-        t.velocity.lerp(state.velocity, followAlpha);
-        t.headingRad = hdg;
-        t.pitchRad = state.pitchDeg * DEG2RAD;
-        t.bankRad += (-state.rollDeg * DEG2RAD - t.bankRad) * followAlpha;
-        t.speedMps = Math.max(90, state.velocity.length());
+        const goalX = state.position.x + rightX * 28 - fwdX * 18;
+        const goalZ = state.position.z + rightZ * 28 - fwdZ * 18;
+        const minGoalY = Math.max(30, Math.max(0, getTerrainHeight(goalX, goalZ)) + 28);
+        _viperGoal.set(goalX, Math.max(minGoalY, state.position.y + 1), goalZ);
+        const followAlpha = 1 - Math.exp(-3.8 * dt);
+        const gap = t.position.distanceTo(_viperGoal);
+        if (gap > 160) {
+          _viperDelta.copy(_viperGoal).sub(t.position).divideScalar(gap);
+          t.velocity.copy(_viperDelta).multiplyScalar(360);
+          t.position.addScaledVector(t.velocity, dt);
+          const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
+          if (t.position.y < minPosY) t.position.y = minPosY;
+          t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
+          t.pitchRad = clamp(Math.asin(clamp(_viperDelta.y, -1, 1)), -0.5, 0.5);
+          t.bankRad = 0;
+          t.speedMps = 360;
+        } else {
+          t.position.lerp(_viperGoal, followAlpha);
+          t.velocity.lerp(state.velocity, followAlpha);
+          t.headingRad = hdg;
+          t.pitchRad = state.pitchDeg * DEG2RAD;
+          t.bankRad += (state.rollDeg * DEG2RAD - t.bankRad) * followAlpha;
+          t.speedMps = Math.max(90, state.velocity.length());
+        }
         ambient.viperSmokeOn = smokeEnabled;
       }
+      syncBeaconAndStrobe(t, ambient.elapsedSec, t.basePhase * 0.21, t.basePhase);
     } else {
       syncTrafficKinematics(t, ambient.elapsedSec);
       if (t.callsign === 'VIPER-2') {

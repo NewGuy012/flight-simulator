@@ -220,14 +220,13 @@ export function resetWorldLife(wl: WorldLifeState): void {
     b.active = !b.festivalOnly;
     b.position.set(b.cx, b.baseAltM, b.cz);
   }
-  wl.whales[0].phase = 'submerged';
-  wl.whales[0].timerSec = 8;
-  wl.whales[0].breachFrac = 0;
-  wl.whales[0].breachPeakEmitted = false;
-  wl.whales[1].phase = 'submerged';
-  wl.whales[1].timerSec = 21;
-  wl.whales[1].breachFrac = 0;
-  wl.whales[1].breachPeakEmitted = false;
+  for (let i = 0; i < wl.whales.length; i++) {
+    const w = wl.whales[i];
+    w.phase = 'submerged';
+    w.timerSec = i === 0 ? 8 : 21;
+    w.breachFrac = 0;
+    w.breachPeakEmitted = false;
+  }
   wl.sar.phase = 'dormant';
   wl.sar.hoverTimerSec = 0;
   wl.sar.hoistTimerSec = 0;
@@ -305,6 +304,7 @@ export function stepWorldLife(
     }
 
     if (
+      w.phase === 'breaching' &&
       opts.stunts &&
       !state.onGround &&
       !state.crashed &&
@@ -326,7 +326,10 @@ export function stepWorldLife(
     wl.sar.rotorPhase = (wl.sar.rotorPhase + dt * 28) % (Math.PI * 2);
     if (wl.sar.phase === 'dormant' && eject.phase === 'landed') {
       wl.sar.phase = 'inbound';
-      wl.sar.position.set(eject.pilotPos.x + 620, eject.pilotPos.y + 85, eject.pilotPos.z + 580);
+      const sx = eject.pilotPos.x + 620;
+      const sz = eject.pilotPos.z + 580;
+      const minStartY = Math.max(0, getTerrainHeight(sx, sz)) + 25;
+      wl.sar.position.set(sx, Math.max(minStartY, eject.pilotPos.y + 85), sz);
       wl.sar.hoverTimerSec = 0;
       wl.sar.hoistTimerSec = 0;
       wl.sar.hoistFrac = 0;
@@ -345,6 +348,8 @@ export function stepWorldLife(
         const speed = dist > 120 ? 64 : Math.max(12, dist * 0.75);
         _sarDelta.set(dx, dy, dz).divideScalar(dist);
         wl.sar.position.addScaledVector(_sarDelta, Math.min(dist, speed * dt));
+        const minClearY = Math.max(0, getTerrainHeight(wl.sar.position.x, wl.sar.position.z)) + 16;
+        if (wl.sar.position.y < minClearY) wl.sar.position.y = minClearY;
       }
     } else if (wl.sar.phase === 'hovering') {
       wl.sar.position.set(eject.pilotPos.x, eject.pilotPos.y + 18, eject.pilotPos.z);
@@ -368,6 +373,8 @@ export function stepWorldLife(
       wl.sar.position.x += Math.sin(wl.sar.headingRad) * 28 * dt;
       wl.sar.position.y += 6 * dt;
       wl.sar.position.z -= Math.cos(wl.sar.headingRad) * 28 * dt;
+      const minDepY = Math.max(0, getTerrainHeight(wl.sar.position.x, wl.sar.position.z)) + 20;
+      if (wl.sar.position.y < minDepY) wl.sar.position.y = minDepY;
     }
   }
 
@@ -394,8 +401,18 @@ export function stepWorldLife(
   }
 
   // 6. Spontaneous Free-Flight Dispatches
-  if (opts.activeMission || state.crashed || state.pilotless) {
+  const clearActiveDispatch = (): void => {
+    if (wl.dispatch?.kind === 'spot-fire' && opts.firefighting?.active) {
+      resetFirefighting(opts.firefighting, { active: false });
+    }
+    if (wl.dispatch?.kind === 'balloon-festival') {
+      wl.balloonFestivalTimerSec = 0;
+    }
     wl.dispatch = null;
+  };
+
+  if (opts.activeMission || state.crashed || state.pilotless) {
+    clearActiveDispatch();
     return;
   }
 
@@ -419,13 +436,13 @@ export function stepWorldLife(
     } else if (wl.dispatch.kind === 'spot-fire') {
       if ((opts.firefighting?.extinguishedCount ?? 0) >= 1) {
         const label = wl.dispatch.label;
-        wl.dispatch = null;
+        clearActiveDispatch();
         wl.dispatchCooldownSec = 95;
         outEvents?.push({ type: 'dispatch-completed', kind: 'spot-fire', label });
         return;
       }
     } else if (wl.dispatch.kind === 'balloon-festival') {
-      if (!state.onGround && Math.hypot(state.position.x - 680, state.position.z + 400) <= 650) {
+      if (!state.onGround && Math.hypot(state.position.x - wl.dispatch.position.x, state.position.z - wl.dispatch.position.z) <= 650) {
         const label = wl.dispatch.label;
         wl.dispatch = null;
         wl.dispatchCooldownSec = 95;
@@ -435,7 +452,7 @@ export function stepWorldLife(
     }
 
     if (wl.dispatch && wl.dispatch.timerSec <= 0) {
-      wl.dispatch = null;
+      clearActiveDispatch();
       wl.dispatchCooldownSec = 85;
     }
     return;
