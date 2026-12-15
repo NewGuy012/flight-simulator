@@ -684,12 +684,12 @@ function setElevationColor(y: number, x: number, z: number, normalY: number, col
     color.lerp(_terrTargetCol.setHex(0x416e3a), meadowBlend);
     color.lerp(_terrTargetCol.setHex(0x325c2f), meadowBlend * nMacro * 0.65);
     color.lerp(_terrTargetCol.setHex(0x234825), smoothstep(42, 98, hVar));
-    color.lerp(_terrTargetCol.setHex(0x5b5d54), smoothstep(190, 275, hVar));
+    color.lerp(_terrTargetCol.setHex(0x666d5c), smoothstep(185, 265, hVar));
 
-    const cliffMix = smoothstep(0.11, 0.32, slope) * smoothstep(3.0, 14, y);
-    color.lerp(_terrTargetCol.setHex(0x52565f), cliffMix);
+    const cliffMix = smoothstep(0.14, 0.36, slope) * smoothstep(24.0, 82.0, y);
+    color.lerp(_terrTargetCol.setHex(0x767a80), cliffMix);
 
-    const snowAlt = smoothstep(285, 365, hVar) * (1 - smoothstep(0.15, 0.34, slope));
+    const snowAlt = smoothstep(255, 320, hVar) * (1 - smoothstep(0.18, 0.4, slope));
     color.lerp(_terrTargetCol.setHex(0xe5eef6), snowAlt);
 
     const wet = 1 - smoothstep(0, 1.7, y);

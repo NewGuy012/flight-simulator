@@ -413,23 +413,23 @@ if (tPyreDist < 950.0 && tH > 16.0) {
   vec3 meadowRich = vec3(0.036, 0.112, 0.030);
   vec3 meadowCol = mix(meadowRich, meadowWarm, smoothstep(0.28, 0.74, tMacro));
   vec3 forestCol = vec3(0.022, 0.072, 0.024);
-  vec3 alpineCol = mix(vec3(0.095, 0.092, 0.070), vec3(0.145, 0.142, 0.132), smoothstep(230.0, 320.0, hVar));
+  vec3 alpineCol = mix(vec3(0.11, 0.12, 0.085), vec3(0.175, 0.172, 0.16), smoothstep(215.0, 295.0, hVar));
   vec3 snowCol = mix(vec3(0.76, 0.84, 0.93), vec3(0.88, 0.91, 0.96), smoothstep(0.35, 0.85, tWorldNorm.y));
 
   vec3 col = mix(sandCol, meadowCol, smoothstep(1.2, 5.2, tH + (tMid - 0.5) * 1.8));
   col = mix(col, forestCol, smoothstep(42.0, 96.0, hVar));
-  col = mix(col, alpineCol, smoothstep(185.0, 265.0, hVar));
+  col = mix(col, alpineCol, smoothstep(185.0, 260.0, hVar));
 
   float strata = 0.72 + 0.34 * sin(tH * 0.22 + tMacro * 5.2 + tMid * 1.6);
   float ribShade = 0.78 + 0.32 * couloir;
-  vec3 graniteDark = vec3(0.105, 0.112, 0.125);
-  vec3 graniteWarm = vec3(0.165, 0.152, 0.142);
+  vec3 graniteDark = vec3(0.155, 0.162, 0.175);
+  vec3 graniteWarm = vec3(0.24, 0.225, 0.205);
   vec3 rockLinear = mix(graniteDark, graniteWarm, smoothstep(0.3, 0.75, tMid)) * strata * ribShade;
-  tCliffMix = smoothstep(0.11, 0.30, tSlope) * smoothstep(3.0, 14.0, tH);
+  tCliffMix = smoothstep(0.14, 0.36, tSlope) * smoothstep(24.0, 82.0, tH);
   col = mix(col, rockLinear, tCliffMix);
 
-  float snowAlt = smoothstep(285.0, 365.0, hVar + (couloir - 0.5) * 28.0);
-  float snowSlopeKeep = 1.0 - smoothstep(0.15, 0.33, tSlope);
+  float snowAlt = smoothstep(255.0, 320.0, hVar + (couloir - 0.5) * 24.0);
+  float snowSlopeKeep = 1.0 - smoothstep(0.18, 0.40, tSlope);
   tSnowMask = snowAlt * snowSlopeKeep;
   col = mix(col, snowCol, tSnowMask);
 

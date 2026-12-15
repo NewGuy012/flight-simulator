@@ -190,8 +190,8 @@ const ELK_HERD_SPECS: readonly [number, number, number, number][] = [
 ];
 
 const GOAT_BAND_SPECS: readonly [number, number, number, number][] = [
-  [-665, 285, 42, 4],
-  [790, -765, 44, 4],
+  [-880, -680, 42, 4],
+  [720, -1120, 44, 4],
 ];
 
 const BEAR_SPECS: readonly [number, number, number][] = [

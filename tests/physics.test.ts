@@ -174,14 +174,24 @@ describe('terrain & runway', () => {
     expect(getTerrainHeight(AREA_52_POS.x, AREA_52_POS.z)).toBe(AREA_52_POS.elevation);
     expect(getTerrainHeight(AREA_52_POS.x + 12, AREA_52_POS.z - 120)).toBe(AREA_52_POS.elevation);
 
-    // Sculpted alpine mountain ranges (> 450 m peaks) and carved tarns/creeks below water surface
+    // Rolling coastal ridges (moderate peaks without sheer cliffs) and carved tarns/creeks below water surface
     let maxVlyPeak = -Infinity;
+    let maxVlyNorthPeak = -Infinity;
+    let maxSlopeGrad = 0;
     for (let x = -1600; x <= 1600; x += 60) {
       for (let z = -1600; z <= 1600; z += 60) {
-        maxVlyPeak = Math.max(maxVlyPeak, getTerrainHeight(x, z));
+        const h = getTerrainHeight(x, z);
+        maxVlyPeak = Math.max(maxVlyPeak, h);
+        if (z <= 0) maxVlyNorthPeak = Math.max(maxVlyNorthPeak, h);
+        const hx = (getTerrainHeight(x + 10, z) - getTerrainHeight(x - 10, z)) / 20;
+        const hz = (getTerrainHeight(x, z + 10) - getTerrainHeight(x, z - 10)) / 20;
+        maxSlopeGrad = Math.max(maxSlopeGrad, Math.hypot(hx, hz));
       }
     }
-    expect(maxVlyPeak).toBeGreaterThan(450);
+    expect(maxVlyPeak).toBeGreaterThan(270);
+    expect(maxVlyPeak).toBeLessThan(360);
+    expect(maxVlyNorthPeak).toBeLessThan(280);
+    expect(maxSlopeGrad).toBeLessThan(1.4);
 
     for (const tarn of ALPINE_TARNS) {
       expect(sampleAlpineWater(tarn.cx, tarn.cz)).toBe(tarn.waterY);
