@@ -142,6 +142,7 @@ import {
   createWorld,
   DEFAULT_GRAPHICS_QUALITY,
   interpolateFlightPose,
+  parseGraphicsQuality,
   type CameraMode,
   type GraphicsQuality,
   type ProjectedScreenPoint,
@@ -181,6 +182,7 @@ const PREVENT_DEFAULT_CODES = new Set([
 
 const NON_MAC_CTRL_SAFE_CODES = new Set(['KeyM', 'Backslash']);
 const MISSION_RECORDS_KEY = 'flight-sim-mission-records';
+const GRAPHICS_QUALITY_KEY = 'flight-sim-graphics-quality';
 const IS_MAC_PLATFORM =
   typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
@@ -196,6 +198,22 @@ function loadMissionRecords(): Record<string, number> {
 function saveMissionRecords(records: Record<string, number>): void {
   try {
     localStorage.setItem(MISSION_RECORDS_KEY, JSON.stringify(records));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function loadGraphicsQuality(): GraphicsQuality {
+  try {
+    return parseGraphicsQuality(localStorage.getItem(GRAPHICS_QUALITY_KEY));
+  } catch {
+    return DEFAULT_GRAPHICS_QUALITY;
+  }
+}
+
+function saveGraphicsQuality(quality: GraphicsQuality): void {
+  try {
+    localStorage.setItem(GRAPHICS_QUALITY_KEY, quality);
   } catch {
     // Ignore storage restriction errors
   }
@@ -293,7 +311,7 @@ function main(): void {
   let windIdx = 0;
   let preStormWindIdx = 0;
   let airfieldIdx = 0;
-  let quality: GraphicsQuality = DEFAULT_GRAPHICS_QUALITY;
+  let quality: GraphicsQuality = loadGraphicsQuality();
   let minimapVisible = true;
   let minimapRangeIdx = DEFAULT_MINIMAP_RANGE_IDX;
   let minimapOrient: MinimapOrient = 'heading';
@@ -734,6 +752,11 @@ function main(): void {
     startMission(nextMission.id);
   }
 
+  function toggleGraphicsQuality(): void {
+    quality = quality === 'simple' ? 'advanced' : 'simple';
+    saveGraphicsQuality(quality);
+  }
+
   function setCameraModeIndex(idx: number): void {
     cameraIdx = ((idx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
     world.resetCameraLook(true);
@@ -928,7 +951,7 @@ function main(): void {
     ['hud-tod', (e: MouseEvent) => cycleTimeOfDay(e.shiftKey)],
     ['hud-storm', toggleStormMode],
     ['hud-sfx', () => audio.toggleMute()],
-    ['hud-gfx', () => { quality = quality === 'simple' ? 'advanced' : 'simple'; }],
+    ['hud-gfx', toggleGraphicsQuality],
     ['hud-traffic', () => { ambient.enabled = !ambient.enabled; }],
     ['hud-smoke', (e: MouseEvent) => toggleOrCycleSmoke(e.shiftKey)],
     ['hud-water', () => { audio.unlock(); toggleOrTriggerWaterOps(); }],
@@ -1112,7 +1135,7 @@ function main(): void {
             audio.toggleMute();
             break;
           case 'KeyK':
-            quality = quality === 'simple' ? 'advanced' : 'simple';
+            toggleGraphicsQuality();
             break;
           case 'KeyO':
             setActiveModal('mission');
@@ -1222,7 +1245,7 @@ function main(): void {
           break;
         }
         case 'KeyK':
-          quality = quality === 'simple' ? 'advanced' : 'simple';
+          toggleGraphicsQuality();
           break;
         case 'KeyG':
           if (e.shiftKey) {

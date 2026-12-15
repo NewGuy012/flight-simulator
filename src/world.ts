@@ -104,6 +104,10 @@ export type GraphicsQuality = 'simple' | 'advanced';
 
 export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
 
+export function parseGraphicsQuality(raw: string | null): GraphicsQuality {
+  return raw === 'advanced' ? 'advanced' : DEFAULT_GRAPHICS_QUALITY;
+}
+
 interface QualityRenderConfig {
   pixelRatio: number;
   shadows: boolean;

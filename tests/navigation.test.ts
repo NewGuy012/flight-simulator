@@ -42,6 +42,7 @@ import {
   encodeTerrainHeightByte,
   getQualityRenderConfig,
   interpolateFlightPose,
+  parseGraphicsQuality,
   recenterFreeLook,
   resolveTowerCameraTarget,
   stepCameraLook,
@@ -273,6 +274,10 @@ describe('camera, minimap, gauges & quality presets', () => {
 
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
+    expect(parseGraphicsQuality('advanced')).toBe('advanced');
+    expect(parseGraphicsQuality('simple')).toBe('simple');
+    expect(parseGraphicsQuality('ultra')).toBe('simple');
+    expect(parseGraphicsQuality(null)).toBe('simple');
 
     expect(computeAdaptiveShadowExtent(0)).toBe(125);
     expect(computeAdaptiveShadowExtent(-5)).toBe(125);
