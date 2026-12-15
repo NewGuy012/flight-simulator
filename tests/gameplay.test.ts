@@ -12,6 +12,7 @@ import {
 } from '../src/carrier';
 import {
   AIRCRAFT,
+  AIRCRAFT_GROUPS,
   getAircraftBriefing,
   getAircraftDef,
   resolveDefaultDepartureIndex,
@@ -1593,7 +1594,9 @@ describe('logbook, combos & easter eggs', () => {
   });
 
   test('generates aircraft hangar briefings, redacts locked secret jet, and resolves default departures', () => {
+    const groupIds = new Set(AIRCRAFT_GROUPS.map((g) => g.id));
     for (const ac of AIRCRAFT) {
+      expect(groupIds.has(ac.group)).toBe(true);
       const b = getAircraftBriefing(ac, true);
       expect(b.locked).toBe(false);
       expect(b.specs.length).toBe(4);

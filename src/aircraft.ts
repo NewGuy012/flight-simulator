@@ -1,6 +1,18 @@
 import { clampFinite, DEG2RAD, RAD2DEG } from './math';
 
 export type AircraftId = 'prop' | 'float' | 'jet' | 'hornet' | 'vtol' | 'blackbird';
+export type AircraftGroupId = 'prop' | 'fighter' | 'special';
+
+export interface AircraftGroup {
+  readonly id: AircraftGroupId;
+  readonly label: string;
+}
+
+export const AIRCRAFT_GROUPS: readonly AircraftGroup[] = [
+  { id: 'prop', label: 'PROP & BUSH' },
+  { id: 'fighter', label: 'FIGHTER JETS' },
+  { id: 'special', label: 'AREA 52' },
+];
 
 export interface AircraftRatings {
   readonly speed: number; // 0..100
@@ -39,6 +51,7 @@ interface WeaponHardpoint {
 
 export interface AircraftDef {
   readonly id: AircraftId;
+  readonly group: AircraftGroupId;
   readonly hudLabel: string;
   readonly defaultAirfieldId?: string;
   readonly vtolMaxNozzleDeg: number;
@@ -122,6 +135,7 @@ export interface AircraftDef {
 export const AIRCRAFT: readonly AircraftDef[] = [
   {
     id: 'prop',
+    group: 'prop',
     hudLabel: 'C172 PROP',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,
@@ -207,6 +221,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'float',
+    group: 'prop',
     hudLabel: 'BEAVER FLOAT',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,
@@ -293,6 +308,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'jet',
+    group: 'fighter',
     hudLabel: 'F-16 JET',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,
@@ -388,6 +404,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'hornet',
+    group: 'fighter',
     hudLabel: 'F/A-18E',
     defaultAirfieldId: 'CVN',
     vtolMaxNozzleDeg: 0,
@@ -484,6 +501,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'vtol',
+    group: 'fighter',
     hudLabel: 'F-35B VTOL',
     defaultAirfieldId: 'CVN',
     vtolMaxNozzleDeg: 90,
@@ -578,6 +596,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
   },
   {
     id: 'blackbird',
+    group: 'special',
     hudLabel: 'X-52 BLACKBIRD',
     vtolMaxNozzleDeg: 0,
     vtolHoverThrust: 0,

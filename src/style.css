@@ -1488,24 +1488,24 @@ body.gfx-advanced .panel {
   position: absolute;
   inset: 0;
   z-index: 19;
-  padding: 14px 18px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
 }
 
 .hangar-console {
   pointer-events: auto;
   width: min(1120px, 100%);
-  max-height: calc(100vh - 96px);
+  max-height: calc(100vh - 100px);
   overflow-y: auto;
-  padding: 11px 14px 12px;
+  padding: 8px 12px 9px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
@@ -1516,7 +1516,7 @@ body.gfx-advanced .panel {
   flex-wrap: wrap;
   gap: 6px 12px;
   border-bottom: 1px solid rgba(148, 197, 255, 0.16);
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 
 .hangar-console-title {
@@ -1533,7 +1533,7 @@ body.gfx-advanced .panel {
   flex-wrap: wrap;
   gap: 7px;
   width: 100%;
-  padding-bottom: 6px;
+  padding-bottom: 5px;
   border-bottom: 1px solid rgba(148, 197, 255, 0.14);
 }
 
@@ -1564,10 +1564,10 @@ body.gfx-advanced .panel {
 }
 
 .hangar-count {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 4px;
   background: rgba(103, 232, 249, 0.12);
   border: 1px solid rgba(103, 232, 249, 0.3);
@@ -1575,25 +1575,78 @@ body.gfx-advanced .panel {
 }
 
 .hangar-fleet-list {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.hangar-fleet-group {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px 5px;
+  border-radius: 7px;
+  background: rgba(148, 197, 255, 0.04);
+  border: 1px solid rgba(148, 197, 255, 0.14);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.hangar-fleet-group.active {
+  border-color: rgba(103, 232, 249, 0.42);
+  background: rgba(103, 232, 249, 0.06);
+}
+
+.hangar-fleet-group.locked {
+  border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.hangar-fleet-group.locked.active {
+  border-color: rgba(251, 191, 36, 0.52);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.hangar-fleet-group-label {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.hangar-fleet-group.active .hangar-fleet-group-label {
+  color: var(--cyan);
+}
+
+.hangar-fleet-group.locked.active .hangar-fleet-group-label {
+  color: var(--amber);
+}
+
+.hangar-fleet-group-items {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
 }
 
 .hangar-fleet-item {
   pointer-events: auto;
   cursor: pointer;
   text-align: left;
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
   background: rgba(148, 197, 255, 0.06);
   border: 1px solid rgba(148, 197, 255, 0.18);
   color: var(--text);
   font: inherit;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   transition: border-color 0.12s, background 0.12s;
 }
 
@@ -1609,7 +1662,7 @@ body.gfx-advanced .panel {
 }
 
 .hangar-fleet-item.locked {
-  opacity: 0.78;
+  opacity: 0.82;
   border-style: dashed;
   border-color: rgba(251, 191, 36, 0.36);
 }
@@ -1617,15 +1670,8 @@ body.gfx-advanced .panel {
 .hangar-fleet-item.locked.active {
   opacity: 1;
   border-color: var(--amber);
-  background: rgba(251, 191, 36, 0.12);
+  background: rgba(251, 191, 36, 0.14);
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.3);
-}
-
-.hangar-fleet-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
 }
 
 .hangar-fleet-name {
@@ -1640,7 +1686,7 @@ body.gfx-advanced .panel {
 
 .hangar-fleet-tag {
   flex-shrink: 0;
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.06em;
   padding: 1px 5px;
@@ -1652,14 +1698,6 @@ body.gfx-advanced .panel {
 .hangar-fleet-item.locked .hangar-fleet-tag {
   background: rgba(251, 191, 36, 0.18);
   color: var(--amber);
-}
-
-.hangar-fleet-sub {
-  font-size: 9px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hangar-keys-hint {
@@ -1680,9 +1718,9 @@ body.gfx-advanced .panel {
 
 .hangar-profile-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.95fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
   align-items: start;
-  gap: 14px 18px;
+  gap: 8px 16px;
   padding-top: 2px;
 }
 
@@ -1690,7 +1728,7 @@ body.gfx-advanced .panel {
 .hangar-profile-metrics {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -1702,7 +1740,7 @@ body.gfx-advanced .panel {
 }
 
 .hangar-name {
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--text);
@@ -1710,10 +1748,10 @@ body.gfx-advanced .panel {
 }
 
 .hangar-role {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--cyan);
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .hangar-profile-panel.locked .hangar-role {
@@ -1722,10 +1760,10 @@ body.gfx-advanced .panel {
 
 .hangar-class-badge {
   flex-shrink: 0;
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 5px;
   background: rgba(103, 232, 249, 0.14);
   border: 1px solid rgba(103, 232, 249, 0.4);
@@ -1745,34 +1783,34 @@ body.gfx-advanced .panel {
 }
 
 .hangar-tagline {
-  font-size: 10.5px;
-  line-height: 1.4;
+  font-size: 10px;
+  line-height: 1.32;
   color: #cbd5e1;
 }
 
 .hangar-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+  padding-top: 1px;
 }
 
 .hangar-bar-row {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) 24px;
+  grid-template-columns: 54px minmax(0, 1fr) 22px;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
 }
 
 .hangar-bar-label {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.07em;
   color: var(--muted);
 }
 
 .hangar-bar-track {
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: rgba(148, 197, 255, 0.14);
   overflow: hidden;
@@ -1797,7 +1835,7 @@ body.gfx-advanced .panel {
 }
 
 .hangar-bar-val {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   text-align: right;
   color: var(--text);
@@ -1805,31 +1843,35 @@ body.gfx-advanced .panel {
 
 .hangar-specs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 
 .hangar-spec-cell {
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 3px 6px;
+  border-radius: 5px;
   background: rgba(148, 197, 255, 0.06);
   border: 1px solid rgba(148, 197, 255, 0.15);
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
 }
 
 .hangar-spec-label {
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--muted);
 }
 
 .hangar-spec-val {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hangar-badges {
@@ -1839,10 +1881,10 @@ body.gfx-advanced .panel {
 }
 
 .hangar-badge {
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.05em;
-  padding: 2px 6px;
+  padding: 1px 5px;
   border-radius: 4px;
   background: rgba(74, 222, 128, 0.14);
   border: 1px solid rgba(74, 222, 128, 0.35);
@@ -1856,10 +1898,10 @@ body.gfx-advanced .panel {
 }
 
 .hangar-tip {
-  font-size: 9.5px;
-  line-height: 1.38;
+  font-size: 9px;
+  line-height: 1.32;
   color: var(--amber);
-  padding-top: 5px;
+  padding-top: 4px;
   border-top: 1px solid rgba(148, 197, 255, 0.14);
 }
 
@@ -1867,11 +1909,11 @@ body.gfx-advanced .panel {
   pointer-events: auto;
   width: fit-content;
   max-width: min(1120px, 100%);
-  padding: 8px 14px;
+  padding: 6px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -1927,27 +1969,25 @@ body.gfx-advanced .panel {
 
 @media (max-width: 960px) {
   .hangar-screen {
-    padding: 10px 12px;
+    padding: 8px 10px;
     gap: 8px;
   }
   .hangar-console {
-    max-height: 52vh;
-    padding: 9px 11px;
-    gap: 8px;
+    max-height: 48vh;
+    padding: 8px 10px;
+    gap: 6px;
   }
   .hangar-fleet-list {
-    display: flex;
     overflow-x: auto;
     padding-bottom: 2px;
   }
+  .hangar-fleet-group,
   .hangar-fleet-item {
-    min-width: 152px;
-    width: auto;
     flex-shrink: 0;
   }
   .hangar-profile-panel {
     grid-template-columns: 1fr;
-    gap: 9px;
+    gap: 7px;
   }
   .hangar-keys-hint {
     display: none;
@@ -1958,17 +1998,22 @@ body.gfx-advanced .panel {
   }
 }
 
+@media (max-width: 560px) {
+  .hangar-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-height: 680px) {
   .hangar-screen {
-    padding: 10px 14px;
-    gap: 8px;
+    padding: 8px 12px;
+    gap: 6px;
   }
   .hangar-console {
-    padding: 9px 12px;
-    gap: 7px;
+    padding: 7px 10px 8px;
+    gap: 5px;
   }
-  .hangar-tagline,
-  .hangar-tip {
+  .hangar-tagline {
     font-size: 9.5px;
   }
 }

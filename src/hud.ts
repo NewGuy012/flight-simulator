@@ -1,5 +1,6 @@
 import {
   AIRCRAFT,
+  AIRCRAFT_GROUPS,
   DEFAULT_AIRCRAFT,
   getAircraftBriefing,
   getAircraftDef,
@@ -1159,35 +1160,64 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
         let unlockedCount = 0;
         const fleetFrag = document.createDocumentFragment();
-        for (let i = 0; i < AIRCRAFT.length; i++) {
-          const ac = AIRCRAFT[i];
-          const unlocked = !ac.secret || ((view.unlockedMask >> i) & 1) === 1;
-          if (unlocked) unlockedCount++;
-          const b = getAircraftBriefing(ac, unlocked);
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = `hangar-fleet-item${i === safeIdx ? ' active' : ''}${b.locked ? ' locked' : ''}`;
-          btn.setAttribute('role', 'option');
-          btn.setAttribute('aria-selected', String(i === safeIdx));
+        for (const group of AIRCRAFT_GROUPS) {
+          const groupIndices: number[] = [];
+          for (let i = 0; i < AIRCRAFT.length; i++) {
+            if (AIRCRAFT[i].group === group.id) groupIndices.push(i);
+          }
+          if (groupIndices.length === 0) continue;
 
-          const top = makeDiv('hangar-fleet-top');
-          top.append(
-            makeDiv('hangar-fleet-name', b.hudLabel),
-            makeDiv(
-              'hangar-fleet-tag',
-              b.locked ? 'LOCKED' : isJetClass(ac.id) ? 'JET' : ac.canWaterLand ? 'FLOAT' : 'PROP',
-            ),
+          const groupHasActive = groupIndices.includes(safeIdx);
+          const groupAllLocked = groupIndices.every((idx) => {
+            const ac = AIRCRAFT[idx];
+            return Boolean(ac.secret) && ((view.unlockedMask >> idx) & 1) === 0;
+          });
+          const groupEl = makeDiv(
+            `hangar-fleet-group${groupHasActive ? ' active' : ''}${groupAllLocked ? ' locked' : ''}`,
           );
-          btn.append(top, makeDiv('hangar-fleet-sub', b.locked ? 'AREA 52 · CLEARANCE' : b.role));
-          btn.addEventListener(
-            'click',
-            () => {
-              callbacks.onSelectHangarAircraft(i);
-              btn.blur();
-            },
-            { signal },
-          );
-          fleetFrag.appendChild(btn);
+          groupEl.setAttribute('role', 'group');
+          groupEl.setAttribute('aria-label', group.label);
+          groupEl.appendChild(makeDiv('hangar-fleet-group-label', group.label));
+
+          const itemsRow = makeDiv('hangar-fleet-group-items');
+          for (const i of groupIndices) {
+            const ac = AIRCRAFT[i];
+            const unlocked = !ac.secret || ((view.unlockedMask >> i) & 1) === 1;
+            if (unlocked) unlockedCount++;
+            const b = getAircraftBriefing(ac, unlocked);
+            const fleetTag = b.locked
+              ? 'LOCKED'
+              : ac.id === 'blackbird'
+                ? 'MACH 3+'
+                : ac.vtolMaxNozzleDeg > 0
+                  ? 'STOVL'
+                  : ac.defaultAirfieldId === 'CVN'
+                    ? 'CVN'
+                    : isJetClass(ac.id)
+                      ? 'JET'
+                      : ac.canWaterLand
+                        ? 'FLOAT'
+                        : 'PROP';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `hangar-fleet-item${i === safeIdx ? ' active' : ''}${b.locked ? ' locked' : ''}`;
+            btn.setAttribute('role', 'option');
+            btn.setAttribute('aria-selected', String(i === safeIdx));
+            btn.title = b.locked ? 'AREA 52 · CLEARANCE' : b.role;
+            btn.append(makeDiv('hangar-fleet-name', b.hudLabel), makeDiv('hangar-fleet-tag', fleetTag));
+            btn.addEventListener(
+              'click',
+              () => {
+                callbacks.onSelectHangarAircraft(i);
+                btn.blur();
+              },
+              { signal },
+            );
+            itemsRow.appendChild(btn);
+          }
+          groupEl.appendChild(itemsRow);
+          fleetFrag.appendChild(groupEl);
         }
         hangarCountEl.textContent = `${unlockedCount} / ${AIRCRAFT.length}`;
         hangarFleetEl.replaceChildren(fleetFrag);
