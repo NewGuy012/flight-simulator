@@ -12,7 +12,7 @@ import {
   SEA_ARCH_SPEC,
 } from './landmarks';
 import { DISCOVERY_CATALOG, type LogbookState } from './logbook';
-import { clamp, computeBearingDeg, DEG2RAD, formatHeadingDeg, M_TO_FEET, NM_TO_METERS } from './math';
+import { clamp, clampFinite, computeBearingDeg, DEG2RAD, formatHeadingDeg, M_TO_FEET, NM_TO_METERS } from './math';
 import { drawOwnAircraft } from './minimap';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
@@ -426,9 +426,14 @@ export function chartToWorld(
 }
 
 export function clampChartViewport(vp: ChartViewport): ChartViewport {
-  vp.halfSpanM = clamp(vp.halfSpanM, MAP_CHART_MIN_HALF_SPAN_M, MAP_CHART_MAX_HALF_SPAN_M);
-  vp.centerX = clamp(vp.centerX, -MAP_PAN_LIMIT_M, MAP_PAN_LIMIT_M);
-  vp.centerZ = clamp(vp.centerZ, -MAP_PAN_LIMIT_M, MAP_PAN_LIMIT_M);
+  vp.halfSpanM = clampFinite(
+    vp.halfSpanM,
+    MAP_CHART_MIN_HALF_SPAN_M,
+    MAP_CHART_MAX_HALF_SPAN_M,
+    MAP_CHART_DEFAULT_HALF_SPAN_M,
+  );
+  vp.centerX = clampFinite(vp.centerX, -MAP_PAN_LIMIT_M, MAP_PAN_LIMIT_M, 0);
+  vp.centerZ = clampFinite(vp.centerZ, -MAP_PAN_LIMIT_M, MAP_PAN_LIMIT_M, 0);
   return vp;
 }
 
@@ -441,11 +446,21 @@ export function zoomChartAtPoint(
   widthPx: number,
   heightPx: number,
 ): ChartViewport {
-  const before = chartToWorld(anchorSx, anchorSy, vp, widthPx, heightPx);
-  vp.halfSpanM = clamp(vp.halfSpanM * factor, MAP_CHART_MIN_HALF_SPAN_M, MAP_CHART_MAX_HALF_SPAN_M);
+  if (!Number.isFinite(factor) || factor <= 0 || !(widthPx > 0) || !(heightPx > 0)) {
+    return clampChartViewport(vp);
+  }
+  const sx = Number.isFinite(anchorSx) ? anchorSx : widthPx * 0.5;
+  const sy = Number.isFinite(anchorSy) ? anchorSy : heightPx * 0.5;
+  const before = chartToWorld(sx, sy, vp, widthPx, heightPx);
+  vp.halfSpanM = clampFinite(
+    vp.halfSpanM * factor,
+    MAP_CHART_MIN_HALF_SPAN_M,
+    MAP_CHART_MAX_HALF_SPAN_M,
+    MAP_CHART_DEFAULT_HALF_SPAN_M,
+  );
   const pxPerM = getChartPxPerMeter(vp, widthPx, heightPx);
-  vp.centerX = before.x - (anchorSx - widthPx * 0.5) / pxPerM;
-  vp.centerZ = before.z - (anchorSy - heightPx * 0.5) / pxPerM;
+  vp.centerX = before.x - (sx - widthPx * 0.5) / pxPerM;
+  vp.centerZ = before.z - (sy - heightPx * 0.5) / pxPerM;
   return clampChartViewport(vp);
 }
 
@@ -483,7 +498,7 @@ export function resolveLiveLandmarkEntries(
     z: tkr ? tkr.position.z : TANKER_CENTER_Z,
     elevationM: Math.round(TANKER_ALT_M),
     summary: 'KC-135 refueling tanker orbiting an elongated racetrack at 4,800 ft MSL (~205 kt).',
-    tip: 'Jets (F-16, F-35B, X-52): close behind the trailing drogue at ~205 kt for aerial refueling.',
+    tip: 'Jets (F-16, F/A-18E, F-35B, X-52): close behind the trailing drogue at ~205 kt for aerial refueling.',
     color: '#38bdf8',
     isDynamic: true,
   });
@@ -726,12 +741,32 @@ export function createWorldMap(
     return bitmapCanvas;
   }
 
-  function getCanvasSize(): { w: number; h: number } {
+  function getCanvasMetrics(): { left: number; top: number; rectW: number; rectH: number; w: number; h: number } {
     const rect = canvas.getBoundingClientRect();
+    const w = Math.max(240, Math.round(rect.width || 640));
+    const h = Math.max(220, Math.round(rect.height || 520));
     return {
-      w: Math.max(240, Math.round(rect.width || 640)),
-      h: Math.max(220, Math.round(rect.height || 520)),
+      left: rect.left,
+      top: rect.top,
+      rectW: rect.width > 0 ? rect.width : w,
+      rectH: rect.height > 0 ? rect.height : h,
+      w,
+      h,
     };
+  }
+
+  function getCanvasSize(): { w: number; h: number } {
+    const { w, h } = getCanvasMetrics();
+    return { w, h };
+  }
+
+  function reconcileSelectedEntry(entries: readonly MapLandmarkEntry[]): MapLandmarkEntry {
+    if (selectedId !== null) {
+      const exact = entries.find((e) => e.id === selectedId);
+      if (exact) return exact;
+      selectedId = entries[0]?.id ?? null;
+    }
+    return entries[0];
   }
 
   function buildCategoryButtons(): void {
@@ -766,12 +801,12 @@ export function createWorldMap(
       return { kind: 'custom', ...customSpot };
     }
     const entries = resolveLiveLandmarkEntries(lastLive ?? undefined);
-    const found = entries.find((e) => e.id === selectedId) ?? entries[0];
-    return { kind: 'landmark', entry: found };
+    return { kind: 'landmark', entry: reconcileSelectedEntry(entries) };
   }
 
   function updateSidebarDom(state: FlightState, live: MapLiveData): void {
     const entries = resolveLiveLandmarkEntries(live);
+    if (!(customSpot && selectedId === null)) reconcileSelectedEntry(entries);
     const filtered = activeCategory === 'all' ? entries : entries.filter((e) => e.category === activeCategory);
     const unlockedCount = live.logbook.unlockedIds.size;
     const pinSig = live.customWaypoint
@@ -794,6 +829,8 @@ export function createWorldMap(
         (!live.customWaypoint && item.airfieldId !== undefined && getAirfieldAirportId(live.targetAirfield) === item.airfieldId);
       btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
       btn.dataset.mapId = item.id;
+      btn.setAttribute('role', 'listitem');
+      if (isSelected) btn.setAttribute('aria-current', 'true');
 
       const left = document.createElement('span');
       left.className = 'map-dir-name';
@@ -1383,21 +1420,20 @@ export function createWorldMap(
   }, { signal });
 
   canvas.addEventListener('pointermove', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const { w, h } = getCanvasSize();
-    const worldPt = chartToWorld(sx, sy, vp, w, h);
+    const m = getCanvasMetrics();
+    const sx = (e.clientX - m.left) * (m.w / m.rectW);
+    const sy = (e.clientY - m.top) * (m.h / m.rectH);
+    const worldPt = chartToWorld(sx, sy, vp, m.w, m.h);
     hoverWorld = { x: worldPt.x, z: worldPt.z, elevationM: getTerrainHeight(worldPt.x, worldPt.z) };
     updateCursorReadout();
 
     if (dragging && activePointerId === e.pointerId) {
-      const dx = e.clientX - lastPtrX;
-      const dy = e.clientY - lastPtrY;
+      const dx = (e.clientX - lastPtrX) * (m.w / m.rectW);
+      const dy = (e.clientY - lastPtrY) * (m.h / m.rectH);
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragMovedPx = Math.max(dragMovedPx, Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY));
-      const pxPerM = getChartPxPerMeter(vp, w, h);
+      const pxPerM = getChartPxPerMeter(vp, m.w, m.h);
       vp.centerX -= dx / pxPerM;
       vp.centerZ -= dy / pxPerM;
       clampChartViewport(vp);
@@ -1409,22 +1445,21 @@ export function createWorldMap(
     if (!dragging || activePointerId !== e.pointerId) return;
     dragging = false;
     activePointerId = null;
-    canvas.releasePointerCapture?.(e.pointerId);
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture?.(e.pointerId);
     if (!allowClick || dragMovedPx >= 5) return;
 
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const { w, h } = getCanvasSize();
+    const m = getCanvasMetrics();
+    const sx = (e.clientX - m.left) * (m.w / m.rectW);
+    const sy = (e.clientY - m.top) * (m.h / m.rectH);
     const entries = resolveLiveLandmarkEntries(lastLive ?? undefined).filter(
       (entry) => activeCategory === 'all' || entry.category === activeCategory,
     );
-    const hit = hitTestChartLandmark(entries, sx, sy, vp, w, h);
+    const hit = hitTestChartLandmark(entries, sx, sy, vp, m.w, m.h);
     if (hit) {
       selectedId = hit.id;
       customSpot = null;
     } else {
-      const worldPt = chartToWorld(sx, sy, vp, w, h);
+      const worldPt = chartToWorld(sx, sy, vp, m.w, m.h);
       selectedId = null;
       customSpot = {
         x: worldPt.x,
@@ -1444,19 +1479,18 @@ export function createWorldMap(
   }, { signal });
 
   canvas.addEventListener('dblclick', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const { w, h } = getCanvasSize();
+    const m = getCanvasMetrics();
+    const sx = (e.clientX - m.left) * (m.w / m.rectW);
+    const sy = (e.clientY - m.top) * (m.h / m.rectH);
     const entries = resolveLiveLandmarkEntries(lastLive ?? undefined).filter(
       (entry) => activeCategory === 'all' || entry.category === activeCategory,
     );
-    const hit = hitTestChartLandmark(entries, sx, sy, vp, w, h);
+    const hit = hitTestChartLandmark(entries, sx, sy, vp, m.w, m.h);
     if (hit) {
       selectedId = hit.id;
       customSpot = null;
     } else {
-      const wp = chartToWorld(sx, sy, vp, w, h);
+      const wp = chartToWorld(sx, sy, vp, m.w, m.h);
       selectedId = null;
       customSpot = { x: wp.x, z: wp.z, elevationM: getTerrainHeight(wp.x, wp.z) };
     }
@@ -1467,10 +1501,9 @@ export function createWorldMap(
     'wheel',
     (e) => {
       e.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const { w, h } = getCanvasSize();
+      const m = getCanvasMetrics();
       const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0014);
-      zoomChartAtPoint(vp, factor, e.clientX - rect.left, e.clientY - rect.top, w, h);
+      zoomChartAtPoint(vp, factor, (e.clientX - m.left) * (m.w / m.rectW), (e.clientY - m.top) * (m.h / m.rectH), m.w, m.h);
       redraw();
     },
     { passive: false, signal },
@@ -1555,11 +1588,16 @@ export function createWorldMap(
       isOpen = open;
       if (state) lastState = state;
       if (live) lastLive = live;
-      if (open) {
-        lastSidebarSignature = '';
-        ensureTerrainBitmap();
-        redraw();
+      if (!open) {
+        dragging = false;
+        activePointerId = null;
+        hoverWorld = null;
+        updateCursorReadout();
+        return;
       }
+      lastSidebarSignature = '';
+      ensureTerrainBitmap();
+      redraw();
     },
     update(state: FlightState, live: MapLiveData): void {
       lastState = state;

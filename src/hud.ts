@@ -166,6 +166,7 @@ interface HudController {
   panMap(dxPx: number, dyPx: number): void;
   zoomMap(factor: number): void;
   centerMapOnAircraft(state: FlightState): void;
+  cycleModalFocus(shiftHeld: boolean): boolean;
   reset(): void;
 }
 
@@ -178,23 +179,23 @@ function getEl<T extends Element = HTMLElement>(id: string): T {
 export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuidance {
   const distMeters = Math.hypot(af.cx - state.position.x, af.cz - state.position.z);
   const active = getActiveRunwayEnd(state.position.x, state.position.z, state.headingDeg, af);
-  if (state.onGround || distMeters >= 5556) {
+  if (state.onGround || !Number.isFinite(distMeters) || distMeters >= 5556) {
     return { visible: false, showGlideslope: false, runwayNumber: active.runwayNumber, locPx: 0, gsPx: 0 };
   }
 
   // Localizer antenna at departure end keeps lateral guidance smooth through touchdown
   const distToLoc = Math.max(150, active.departureEndAlong - active.activeAlong);
   const locAngleDeg = Math.atan2(active.activeLateral, distToLoc) * RAD2DEG;
-  const locPx = clamp((-locAngleDeg / 3.5) * 38, -38, 38);
+  const locPx = Number.isFinite(locAngleDeg) ? clamp((-locAngleDeg / 3.5) * 38, -38, 38) : 0;
 
   const approachDist = active.aimAlong - active.activeAlong;
-  const showGlideslope = approachDist >= 15;
+  const showGlideslope = Number.isFinite(approachDist) && approachDist >= 15;
   let gsPx = 0;
   if (showGlideslope) {
     const gearHeight = getAircraftDef(state.aircraftId).gearHeight;
     const heightAbove = Math.max(0, state.position.y - gearHeight - af.elevation);
     const gsErrDeg = Math.atan2(heightAbove, approachDist) * RAD2DEG - 3.0;
-    gsPx = clamp((gsErrDeg / 1.5) * 38, -38, 38);
+    gsPx = Number.isFinite(gsErrDeg) ? clamp((gsErrDeg / 1.5) * 38, -38, 38) : 0;
   }
 
   return { visible: true, showGlideslope, runwayNumber: active.runwayNumber, locPx, gsPx };
@@ -470,10 +471,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           makeDiv('mission-item-desc', m.summary),
           makeDiv('mission-item-meta', `${craftPrefix}${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}`),
         );
-        btn.addEventListener('click', () => {
-          onSelectMission(m.id);
-          btn.blur();
-        });
+        btn.dataset.missionId = m.id;
         fragment.appendChild(btn);
       }
       container.replaceChildren(fragment);
@@ -483,8 +481,48 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
     populate(missionsVtolEl, 'vtol');
   }
 
+  missionModalEl.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button[data-mission-id]');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      const missionId = btn.dataset.missionId;
+      btn.blur();
+      if (missionId) onSelectMission(missionId);
+    },
+    { signal },
+  );
+
+  hangarGroupsEl.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button[data-group-target-idx]');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      const targetIdx = Number(btn.dataset.groupTargetIdx);
+      btn.blur();
+      if (btn.dataset.groupActive !== '1' && Number.isInteger(targetIdx)) {
+        callbacks.onSelectHangarAircraft(targetIdx);
+      }
+    },
+    { signal },
+  );
+
+  hangarFleetEl.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button[data-aircraft-idx]');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      const idx = Number(btn.dataset.aircraftIdx);
+      btn.blur();
+      if (Number.isInteger(idx)) {
+        callbacks.onSelectHangarAircraft(idx);
+      }
+    },
+    { signal },
+  );
+
   function buildLogbookCards(logbook: LogbookState): void {
-    logbookStatsEl.textContent = `${logbook.unlockedIds.size} / ${DISCOVERY_CATALOG.length} DISCOVERIES · BEST COMBO ×${Math.max(1, logbook.bestCombo)} · TOTAL ${logbook.totalScore} PTS`;
+    logbookStatsEl.textContent = `${logbook.unlockedIds.size} / ${DISCOVERY_CATALOG.length} DISCOVERIES · BEST COMBO ×${logbook.bestCombo} · TOTAL ${logbook.totalScore} PTS`;
     const populate = (container: Element, category: DiscoveryCategory) => {
       const fragment = document.createDocumentFragment();
       for (const entry of DISCOVERY_CATALOG) {
@@ -522,6 +560,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       for (const el of allModals) {
         if (el !== modalEl) el.hidden = true;
       }
+      hangarEl.hidden = true;
       modalEl.hidden = false;
       closeBtnEl.focus?.();
       return;
@@ -692,6 +731,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       logbookBtnEl.textContent = `LOGBOOK ${logbookCount}/${DISCOVERY_CATALOG.length}`;
       squawkBtnEl.textContent = `SQK ${squawkCode}`;
       squawkBtnEl.className = `hud-btn compact${squawkCode === '7700' || squawkCode === '7600' ? ' empty' : squawkCode === '0051' || squawkCode === '1986' ? ' on' : ''}`;
+      squawkBtnEl.setAttribute('aria-expanded', String(squawkPanelOpen));
       squawkPanelEl.hidden = !squawkPanelOpen;
       if (squawkPanelOpen) {
         squawkEntryEl.textContent = squawkEntry.padEnd(4, '-');
@@ -1149,6 +1189,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         lastHangarDockSig = '';
         return;
       }
+      hudEl.classList.remove('lightning-flash');
 
       document.body.classList.toggle('gfx-advanced', view.quality === 'advanced');
 
@@ -1185,19 +1226,11 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           groupBtn.className = `hangar-group-btn${isActiveGroup ? ' active' : ''}${groupAllLocked ? ' locked' : ''}`;
           groupBtn.textContent = group.label;
           groupBtn.setAttribute('aria-pressed', String(isActiveGroup));
-          groupBtn.addEventListener(
-            'click',
-            () => {
-              if (!isActiveGroup) {
-                const remembered = lastIdxByGroup.get(group.id);
-                const targetIdx =
-                  remembered !== undefined && groupIndices.includes(remembered) ? remembered : groupIndices[0];
-                callbacks.onSelectHangarAircraft(targetIdx);
-              }
-              groupBtn.blur();
-            },
-            { signal },
-          );
+          const remembered = lastIdxByGroup.get(group.id);
+          const targetIdx =
+            remembered !== undefined && groupIndices.includes(remembered) ? remembered : groupIndices[0];
+          groupBtn.dataset.groupTargetIdx = String(targetIdx);
+          groupBtn.dataset.groupActive = isActiveGroup ? '1' : '0';
           groupsFrag.appendChild(groupBtn);
 
           if (!isActiveGroup) continue;
@@ -1234,15 +1267,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
             btn.setAttribute('role', 'option');
             btn.setAttribute('aria-selected', String(i === safeIdx));
             btn.title = b.locked ? 'AREA 52 · CLEARANCE' : b.role;
+            btn.dataset.aircraftIdx = String(i);
             btn.append(makeDiv('hangar-fleet-name', b.hudLabel), makeDiv('hangar-fleet-tag', fleetTag));
-            btn.addEventListener(
-              'click',
-              () => {
-                callbacks.onSelectHangarAircraft(i);
-                btn.blur();
-              },
-              { signal },
-            );
             itemsRow.appendChild(btn);
           }
           groupEl.appendChild(itemsRow);
@@ -1294,7 +1320,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         hangarTodEl.textContent = `TIME: ${view.timeLabel}`;
         hangarTodEl.classList.toggle('on', view.timeLabel.startsWith('LIVE'));
         hangarWeatherEl.textContent = `WX: ${view.weatherLabel}`;
-        hangarWeatherEl.classList.toggle('active', view.weatherLabel !== 'CALM');
+        hangarWeatherEl.classList.toggle('on', view.weatherLabel !== 'CALM');
         setToggleBtn(hangarOrbitEl, view.autoRotate, view.autoRotate ? 'ORBIT: ON' : 'ORBIT: OFF');
         setToggleBtn(hangarSfxEl, !view.muted, view.muted ? 'SOUND: OFF' : 'SOUND: ON');
         hangarResumeEl.hidden = view.initialLaunch;
@@ -1364,6 +1390,27 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
     centerMapOnAircraft(state: FlightState): void {
       worldMap.centerOnAircraft(state);
+    },
+
+    cycleModalFocus(shiftHeld: boolean): boolean {
+      const modal = [missionModalEl, logbookModalEl, mapModalEl].find((el) => !el.hidden);
+      if (!modal) return false;
+      const focusables = Array.from(
+        modal.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      ).filter((el) => !el.hidden && el.closest('[hidden]') === null);
+      if (focusables.length === 0) return true;
+      const curIdx =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? focusables.indexOf(document.activeElement)
+          : -1;
+      const nextIdx =
+        curIdx < 0
+          ? shiftHeld
+            ? focusables.length - 1
+            : 0
+          : (curIdx + (shiftHeld ? -1 : 1) + focusables.length) % focusables.length;
+      focusables[nextIdx].focus();
+      return true;
     },
 
     reset(): void {

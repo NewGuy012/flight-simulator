@@ -821,8 +821,8 @@ function main(): void {
     el.addEventListener(
       'click',
       (e) => {
-        onClick(e);
         el.blur();
+        onClick(e);
       },
       { signal: ac.signal },
     );
@@ -1041,10 +1041,47 @@ function main(): void {
     (e) => {
       if (e.metaKey || e.altKey) return;
       audio.unlock();
-      if (PREVENT_DEFAULT_CODES.has(e.code)) {
-        e.preventDefault();
+
+      const openModal = getOpenModal();
+      if (openModal !== null) {
+        if (e.code === 'Tab') {
+          if (hud.cycleModalFocus(e.shiftKey)) e.preventDefault();
+          return;
+        }
+        if (
+          openModal === 'map' &&
+          (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown')
+        ) {
+          e.preventDefault();
+        }
+        if (e.repeat) return;
+        if (e.ctrlKey && !IS_MAC_PLATFORM && !NON_MAC_CTRL_SAFE_CODES.has(e.code)) return;
+        if (e.code === 'Escape') {
+          setActiveModal(null);
+        } else if (openModal === 'mission' && e.code === 'KeyO') {
+          setActiveModal(null);
+        } else if (openModal === 'logbook' && e.code === 'F2') {
+          setActiveModal(null);
+        } else if (openModal === 'map') {
+          if (e.code === 'KeyG' && !e.shiftKey) setActiveModal(null);
+          else if (e.code === 'Equal' || e.code === 'NumpadAdd') hud.zoomMap(0.75);
+          else if (e.code === 'Minus' || e.code === 'NumpadSubtract') hud.zoomMap(1.33);
+          else if (e.code === 'ArrowLeft') hud.panMap(-80, 0);
+          else if (e.code === 'ArrowRight') hud.panMap(80, 0);
+          else if (e.code === 'ArrowUp') hud.panMap(0, -80);
+          else if (e.code === 'ArrowDown') hud.panMap(0, 80);
+          else if (e.code === 'KeyC') hud.centerMapOnAircraft(state);
+        }
+        if (e.ctrlKey) e.preventDefault();
+        return;
       }
-      keys.add(e.code);
+
+      if (!hangar.open) {
+        if (PREVENT_DEFAULT_CODES.has(e.code) || (!replay.active && e.code === 'Enter')) {
+          e.preventDefault();
+        }
+        keys.add(e.code);
+      }
 
       if (replay.active) {
         if (e.code === 'ArrowLeft') {
@@ -1073,28 +1110,6 @@ function main(): void {
           stepReplaySpeed(replay, 1);
           return;
         }
-      }
-
-      const openModal = getOpenModal();
-      if (openModal !== null) {
-        if (e.code === 'Escape') {
-          setActiveModal(null);
-        } else if (openModal === 'mission' && e.code === 'KeyO') {
-          setActiveModal(null);
-        } else if (openModal === 'logbook' && e.code === 'F2') {
-          setActiveModal(null);
-        } else if (openModal === 'map') {
-          if (e.code === 'KeyG' && !e.shiftKey) setActiveModal(null);
-          else if (e.code === 'Equal' || e.code === 'NumpadAdd') hud.zoomMap(0.75);
-          else if (e.code === 'Minus' || e.code === 'NumpadSubtract') hud.zoomMap(1.33);
-          else if (e.code === 'ArrowLeft') hud.panMap(-80, 0);
-          else if (e.code === 'ArrowRight') hud.panMap(80, 0);
-          else if (e.code === 'ArrowUp') hud.panMap(0, -80);
-          else if (e.code === 'ArrowDown') hud.panMap(0, 80);
-          else if (e.code === 'KeyC') hud.centerMapOnAircraft(state);
-        }
-        if (e.ctrlKey) e.preventDefault();
-        return;
       }
 
       if (hangar.open) {
@@ -1147,7 +1162,7 @@ function main(): void {
             hangarHandled = false;
             break;
         }
-        if (hangarHandled && e.ctrlKey) e.preventDefault();
+        if (hangarHandled && (PREVENT_DEFAULT_CODES.has(e.code) || e.ctrlKey)) e.preventDefault();
         return;
       }
 

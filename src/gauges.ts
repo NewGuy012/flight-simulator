@@ -1,5 +1,5 @@
 import { getAircraftDef, isJetClass } from './aircraft';
-import { clamp, DEG2RAD, formatHeadingDeg, normalizeDeg } from './math';
+import { clamp, clampFinite, DEG2RAD, formatHeadingDeg, normalizeDeg, RAD2DEG } from './math';
 import type { FlightState } from './physics';
 import { getFuelColor, type RefuelMode } from './refuel';
 import type { IlsGuidance } from './hud';
@@ -64,6 +64,7 @@ export function ensureCanvasSize(
   cssW: number,
   cssH: number,
 ): CanvasRenderingContext2D | null {
+  if (!(cssW > 0) || !(cssH > 0)) return null;
   let ctx = canvasCtxCache.get(canvas);
   if (!ctx) {
     const next = canvas.getContext('2d');
@@ -392,8 +393,10 @@ export function createMsfsGauges(
     ctx.fillText(formatHeadingDeg(hdgDeg), 24, 11);
 
     ctx.textAlign = 'right';
+    const brg = Number.isFinite(waypoint.bearingDeg) ? waypoint.bearingDeg : 0;
+    const distNm = Number.isFinite(waypoint.distNm) ? waypoint.distNm : 0;
     ctx.fillStyle = '#e879f9';
-    ctx.fillText(formatHeadingDeg(waypoint.bearingDeg), size - 4, 11);
+    ctx.fillText(formatHeadingDeg(brg), size - 4, 11);
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('BRG', size - 25, 11);
 
@@ -404,7 +407,7 @@ export function createMsfsGauges(
     ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.fillText(`${waypoint.label} · ${waypoint.distNm.toFixed(1)}NM`, cx, size - 7.5, 84);
+    ctx.fillText(`${waypoint.label} · ${distNm.toFixed(1)}NM`, cx, size - 7.5, 84);
   }
 
   function drawLeftCluster(state: FlightState, refuelMode: RefuelMode): void {
@@ -413,6 +416,7 @@ export function createMsfsGauges(
     const ctx = ensureCanvasSize(leftCanvas, w, h);
     if (!ctx) return;
 
+    const acDef = getAircraftDef(state.aircraftId);
     const isJet = isJetClass(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
@@ -458,7 +462,7 @@ export function createMsfsGauges(
     const endA = Math.PI * 2.18;
     const spanA = endA - startA;
     const fuelOut = state.fuel <= 0;
-    const thrFrac = fuelOut ? 0 : clamp(state.throttle, 0, 1);
+    const thrFrac = fuelOut ? 0 : clampFinite(state.throttle, 0, 1, 0);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '700 9px ui-monospace, monospace';
@@ -475,7 +479,7 @@ export function createMsfsGauges(
 
     // Zone ticks on outer arc
     if (isJet) {
-      const abStart = startA + spanA * getAircraftDef(state.aircraftId).afterburnerThreshold;
+      const abStart = startA + spanA * acDef.afterburnerThreshold;
       ctx.beginPath();
       ctx.arc(engCx, engCy, engR + 5, abStart, endA);
       ctx.strokeStyle = 'rgba(249, 115, 22, 0.75)';
@@ -493,6 +497,7 @@ export function createMsfsGauges(
       ctx.lineCap = 'round';
       ctx.stroke();
     }
+    ctx.lineCap = 'butt';
 
     // Needle
     const needleA = startA + spanA * thrFrac;
@@ -515,7 +520,9 @@ export function createMsfsGauges(
     const aoaX = 192;
     const aoaTop = 24;
     const aoaH = 82;
-    const aoaFrac = clamp(state.aoaDeg / 24, 0, 1);
+    const aoaDeg = Number.isFinite(state.aoaDeg) ? state.aoaDeg : 0;
+    const aoaMaxDeg = Math.max(12, acDef.stallAoaRad * RAD2DEG);
+    const aoaFrac = clamp(aoaDeg / aoaMaxDeg, 0, 1);
 
     drawVerticalBarFrame(
       ctx,
@@ -525,7 +532,7 @@ export function createMsfsGauges(
       aoaH,
       h,
       'AOA',
-      `${Math.round(state.aoaDeg)}°`,
+      `${Math.round(aoaDeg)}°`,
       state.stalling ? '#f87171' : '#94a3b8',
     );
 
@@ -546,7 +553,7 @@ export function createMsfsGauges(
     // 4. FUEL vertical bar gauge
     const fuelX = 234;
     const fuelW = 16;
-    const fuelFrac = clamp(state.fuel, 0, 1);
+    const fuelFrac = clampFinite(state.fuel, 0, 1, 0);
     const fuelColor = getFuelColor(fuelFrac, refuelMode !== 'none');
 
     drawVerticalBarFrame(
@@ -605,8 +612,11 @@ export function createMsfsGauges(
     const barTop = 24;
     const barH = 82;
     const hasNoz = acDef.vtolMaxNozzleDeg > 0;
-    const nozDeg = Math.round(state.nozzleDeg ?? 0);
-    const barActive = hasNoz ? nozDeg > 15 : state.flaps > 0.5;
+    const nozRaw = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
+    const nozDeg = Math.round(nozRaw);
+    const flaps = clampFinite(state.flaps, 0, 1, 0);
+    const trim = clampFinite(state.trim, -1, 1, 0);
+    const barActive = hasNoz ? nozDeg > 15 : flaps > 0.5;
     const barColor = hasNoz ? (barActive ? '#67e8f9' : '#4ade80') : barActive ? '#fbbf24' : '#4ade80';
     drawVerticalBarFrame(
       ctx,
@@ -616,16 +626,16 @@ export function createMsfsGauges(
       barH,
       h,
       hasNoz ? 'NOZ' : 'FLAPS',
-      hasNoz ? `${nozDeg}°` : `${Math.round(state.flaps * 30)}°`,
+      hasNoz ? `${nozDeg}°` : `${Math.round(flaps * 30)}°`,
       barActive ? (hasNoz ? '#67e8f9' : '#fbbf24') : '#94a3b8',
     );
-    const barFrac = clamp(hasNoz ? nozDeg / acDef.vtolMaxNozzleDeg : state.flaps, 0, 1);
+    const barFrac = clampFinite(hasNoz ? nozRaw / acDef.vtolMaxNozzleDeg : flaps, 0, 1, 0);
     ctx.fillStyle = barColor;
     ctx.fillRect(flpX - 2, barTop + 5 + barFrac * (barH - 10) - 2, 14, 4);
 
     // 2. TRIM slim vertical center-zero bar
     const trmX = 58;
-    drawVerticalBarFrame(ctx, trmX, barTop, 10, barH, h, 'TRIM', `${Math.round(state.trim * 100)}%`, '#94a3b8');
+    drawVerticalBarFrame(ctx, trmX, barTop, 10, barH, h, 'TRIM', `${Math.round(trim * 100)}%`, '#94a3b8');
 
     const trmMidY = barTop + barH * 0.5;
     ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
@@ -634,7 +644,7 @@ export function createMsfsGauges(
     ctx.lineTo(trmX + 13, trmMidY);
     ctx.stroke();
 
-    const trmY = trmMidY + clamp(state.trim, -1, 1) * (barH * 0.5 - 5);
+    const trmY = trmMidY + trim * (barH * 0.5 - 5);
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(trmX - 2, trmY - 2, 14, 4);
 
@@ -674,7 +684,8 @@ export function createMsfsGauges(
     const vsX = 196;
     const vsW = 46;
     const vsScaleMax = isJet ? 6000 : 2000;
-    const vsNorm = clamp(state.vsiFpm / vsScaleMax, -1, 1);
+    const vsiFpm = Number.isFinite(state.vsiFpm) ? state.vsiFpm : 0;
+    const vsNorm = clamp(vsiFpm / vsScaleMax, -1, 1);
     const vsMidY = tapeTop + tapeH * 0.5;
 
     ctx.fillStyle = '#cbd5e1';
@@ -712,7 +723,7 @@ export function createMsfsGauges(
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(vsX + vsW - 12, vsMidY - vsBarH - 1.5, 10, 3);
 
-    const vsRound = Math.round(state.vsiFpm / 10) * 10;
+    const vsRound = Math.round(vsiFpm / 10) * 10;
     ctx.fillStyle = vsRound >= 0 ? '#4ade80' : '#fbbf24';
     ctx.font = '700 9px ui-monospace, monospace';
     ctx.textAlign = 'center';

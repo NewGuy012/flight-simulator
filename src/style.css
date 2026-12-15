@@ -641,6 +641,7 @@ body.gfx-advanced .panel {
   background: rgba(185, 28, 28, 0.88);
   border: 1px solid #fecaca;
   color: #fef2f2;
+  animation: rwr-pulse 0.85s ease-in-out infinite;
 }
 
 .hud-rwr.ciws {
@@ -1400,6 +1401,9 @@ body.gfx-advanced .panel {
   }
   .hud-banner {
     bottom: 148px;
+  }
+  .mission-done-bar {
+    bottom: 120px;
   }
 }
 
