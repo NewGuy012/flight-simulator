@@ -188,7 +188,15 @@ declare module 'three' {
     constructor(radius?: number, detail?: number);
   }
   export class SphereGeometry extends BufferGeometry {
-    constructor(radius?: number, widthSegments?: number, heightSegments?: number);
+    constructor(
+      radius?: number,
+      widthSegments?: number,
+      heightSegments?: number,
+      phiStart?: number,
+      phiLength?: number,
+      thetaStart?: number,
+      thetaLength?: number,
+    );
   }
   export class CircleGeometry extends BufferGeometry {
     constructor(radius?: number, segments?: number);

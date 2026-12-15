@@ -34,10 +34,12 @@ import {
   applyChaseZoom,
   applyFreeLookDrag,
   applyTowerZoom,
+  computeAdaptiveShadowExtent,
   computePapiLights,
   computeTowerFov,
   createCameraLookState,
   createPoseSnapshot,
+  encodeTerrainHeightByte,
   getQualityRenderConfig,
   interpolateFlightPose,
   recenterFreeLook,
@@ -271,6 +273,21 @@ describe('camera, minimap, gauges & quality presets', () => {
 
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
+
+    expect(computeAdaptiveShadowExtent(0)).toBe(125);
+    expect(computeAdaptiveShadowExtent(-5)).toBe(125);
+    expect(computeAdaptiveShadowExtent(NaN)).toBe(125);
+    expect(computeAdaptiveShadowExtent(75)).toBe(190);
+    expect(computeAdaptiveShadowExtent(160)).toBe(280);
+    expect(computeAdaptiveShadowExtent(260)).toBe(360);
+    expect(computeAdaptiveShadowExtent(500)).toBe(420);
+
+    expect(encodeTerrainHeightByte(-12)).toBe(0);
+    expect(encodeTerrainHeightByte(-30)).toBe(0);
+    expect(encodeTerrainHeightByte(NaN)).toBe(0);
+    expect(encodeTerrainHeightByte(0)).toBe(191);
+    expect(encodeTerrainHeightByte(4)).toBe(255);
+    expect(encodeTerrainHeightByte(25)).toBe(255);
   });
 
   test('shifts terrain grid incrementally to match full rebuild and chunks minimap terrain rows', () => {
@@ -288,12 +305,13 @@ describe('camera, minimap, gauges & quality presets', () => {
       heights: new Float32Array(pos.count),
       colors: new Float32Array(pos.count * 3),
       normals: new Float32Array(pos.count * 3),
+      heightBytes: new Uint8Array(pos.count),
     });
     const inc = makeBuffers();
     const ref = makeBuffers();
     const tmpColor = new Color();
 
-    updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, 0, 0, tmpColor);
+    updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, 0, 0, tmpColor, inc.heightBytes);
     const steps: readonly [number, number][] = [
       [1, 0],
       [2, -1],
@@ -305,15 +323,17 @@ describe('camera, minimap, gauges & quality presets', () => {
     for (const [dx, dz] of steps) {
       ax += dx * TERRAIN_CELL;
       az += dz * TERRAIN_CELL;
-      updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, dx, dz, ax, az, tmpColor);
+      updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, dx, dz, ax, az, tmpColor, inc.heightBytes);
     }
-    updateTerrainGrid(ref.heights, ref.colors, ref.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, ax, az, tmpColor);
+    updateTerrainGrid(ref.heights, ref.colors, ref.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, ax, az, tmpColor, ref.heightBytes);
 
     let maxHeightDiff = 0;
     let maxColorDiff = 0;
     let maxNormalDiff = 0;
+    let maxByteDiff = 0;
     for (let i = 0; i < pos.count; i++) {
       maxHeightDiff = Math.max(maxHeightDiff, Math.abs(inc.heights[i] - ref.heights[i]));
+      maxByteDiff = Math.max(maxByteDiff, Math.abs(inc.heightBytes[i] - ref.heightBytes[i]));
       for (let k = 0; k < 3; k++) {
         maxColorDiff = Math.max(maxColorDiff, Math.abs(inc.colors[i * 3 + k] - ref.colors[i * 3 + k]));
         maxNormalDiff = Math.max(maxNormalDiff, Math.abs(inc.normals[i * 3 + k] - ref.normals[i * 3 + k]));
@@ -322,6 +342,7 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(maxHeightDiff).toBeLessThan(2e-4);
     expect(maxColorDiff).toBeLessThan(1e-5);
     expect(maxNormalDiff).toBeLessThan(1e-5);
+    expect(maxByteDiff).toBeLessThanOrEqual(1);
 
     const fullPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);
     const chunkedPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);
