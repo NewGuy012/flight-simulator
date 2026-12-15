@@ -190,9 +190,6 @@ declare module 'three' {
   export class ConeGeometry extends BufferGeometry {
     constructor(radius?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean);
   }
-  export class IcosahedronGeometry extends BufferGeometry {
-    constructor(radius?: number, detail?: number);
-  }
   export class SphereGeometry extends BufferGeometry {
     constructor(
       radius?: number,

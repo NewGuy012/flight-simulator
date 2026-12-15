@@ -356,6 +356,10 @@ function main(): void {
 
   const keys = new Set<string>();
   const pendingWeaponEvents: WeaponEvent[] = [];
+  const stepWeaponEvents: WeaponEvent[] = [];
+  const wakeSample = { intensity: 0, rollTorque: 0, senderCallsign: null as string | null };
+  const renderStormEnv = { rainIntensity: 0, fogBoost: 1 };
+  let wasHangarOpenInHud = true;
   const pendingAmbientEvents: AmbientEvent[] = [];
   const pendingWorldAmbientEvents: AmbientEvent[] = [];
   const pendingStuntEvents: StuntEvent[] = [];
@@ -1423,6 +1427,7 @@ function main(): void {
       });
       snapNextCamera = false;
       audio.update(previewState, true, 0, previewWeapons);
+      wasHangarOpenInHud = true;
       hud.setHangarView({
         open: true,
         initialLaunch: hangar.initialLaunch,
@@ -1438,18 +1443,21 @@ function main(): void {
       return;
     }
 
-    hud.setHangarView({
-      open: false,
-      initialLaunch: false,
-      selectedIdx: aircraftIdx,
-      unlockedMask: getUnlockedAircraftMask(),
-      airfieldLabel: getAirfieldShortLabel(airfieldIdx),
-      timeLabel: '',
-      weatherLabel: '',
-      autoRotate: false,
-      muted: audio.isMuted(),
-      quality,
-    });
+    if (wasHangarOpenInHud) {
+      wasHangarOpenInHud = false;
+      hud.setHangarView({
+        open: false,
+        initialLaunch: false,
+        selectedIdx: aircraftIdx,
+        unlockedMask: getUnlockedAircraftMask(),
+        airfieldLabel: '',
+        timeLabel: '',
+        weatherLabel: '',
+        autoRotate: false,
+        muted: audio.isMuted(),
+        quality,
+      });
+    }
 
     const cameraMode = CAMERA_MODES[cameraIdx];
     const timeOfDay = TIME_MODES[timeIdx];
@@ -1495,7 +1503,7 @@ function main(): void {
         controller.step(state, keys, FIXED_DT, padInput);
         const wake =
           !state.onGround && !state.crashed && !state.pilotless
-            ? sampleWakeTurbulence(ambient, refuel, state.position)
+            ? sampleWakeTurbulence(ambient, refuel, state.position, wakeSample)
             : null;
         if (wake?.senderCallsign) pendingWakeCallsign = wake.senderCallsign;
         stepPhysics(state, controller.input, FIXED_DT, {
@@ -1526,6 +1534,7 @@ function main(): void {
           suppressCarrierAutoLock,
           turretFireHeld && !sortieFailed && !state.pilotless,
           ambient,
+          stepWeaponEvents,
         );
         let stepBlastPos: Vector3 | null = null;
         for (const ev of stepEvents) {
@@ -2183,7 +2192,7 @@ function main(): void {
     const solarPhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
     const liveIsNight = solarPhaseNow >= 0.54 && solarPhaseNow <= 0.88;
     const activeDt = paused ? 0 : frameDt;
-    const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec);
+    const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec, undefined, renderStormEnv);
     world.update(renderState, cameraMode, activeDt, {
       input: replay.active ? undefined : controller.input,
       timeOfDay,

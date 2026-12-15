@@ -13,7 +13,7 @@ import { createAfterburnerMaterial, createLandingBeamMaterial, createMachCone } 
 import type { ProceduralTextures } from './textures';
 import type { WeaponSystemState } from './weapons';
 
-export interface LandingLightAssembly {
+interface LandingLightAssembly {
   setPower(intensity: number, showBeam: boolean): void;
 }
 
@@ -35,7 +35,7 @@ export interface AircraftVisual {
   ): void;
 }
 
-export interface FuselageStation {
+interface FuselageStation {
   readonly z: number;
   readonly y: number;
   readonly rx: number;
@@ -227,7 +227,7 @@ export function createLandingLight(
   };
 }
 
-export function createWingtipVaporVisual(
+function createWingtipVaporVisual(
   root: THREE.Object3D,
   mounts: readonly (readonly [number, number, number, number])[],
 ): { update(state: FlightState): void } {
@@ -296,7 +296,7 @@ export function createWingtipVaporVisual(
   };
 }
 
-export function mountSidewinders(
+function mountSidewinders(
   root: THREE.Object3D,
   hardpoints: readonly { offset: readonly [number, number, number] }[],
   bodyMat: THREE.Material,
@@ -312,7 +312,7 @@ export function mountSidewinders(
   });
 }
 
-export function createRetractableGear(
+function createRetractableGear(
   root: THREE.Object3D,
   gearHeight: number,
   mat: THREE.Material,
@@ -353,7 +353,7 @@ export function createRetractableGear(
   return group;
 }
 
-export function createAfterburnerAssembly(
+function createAfterburnerAssembly(
   parent: THREE.Object3D,
   cfg: {
     glowRadius: number;
@@ -363,7 +363,6 @@ export function createAfterburnerAssembly(
     flameLen: number;
     innerLen: number;
     lightPos: readonly [number, number, number];
-    withDiamonds?: boolean;
   },
 ): {
   update(
@@ -490,7 +489,7 @@ interface AircraftTurretVisual {
   muzzleFlash: THREE.Group;
 }
 
-export function createAircraftTurretVisual(
+function createAircraftTurretVisual(
   parent: THREE.Object3D,
   mount: readonly [number, number, number],
   housingMat: THREE.Material,
@@ -539,7 +538,7 @@ export function createAircraftTurretVisual(
   return { yawPivot, pitchPivot, muzzleFlash };
 }
 
-export function updateAircraftTurretVisual(
+function updateAircraftTurretVisual(
   turret: AircraftTurretVisual,
   weapons: WeaponSystemState | undefined,
   crashed: boolean,
@@ -673,7 +672,6 @@ export function createBlackbirdModel(
     addMesh(finPivot, tailGeo, black, 0, 0, 0, true, true);
     addBox(finPivot, 0.12, 0.22, 1.0, redTrim, 0, 2.02, 1.22);
     const rud = createHingedBox(finPivot, 0.08, 1.75, 0.4, 0, 1.15, 1.48, slate);
-    finPivot.add(rud);
     root.add(finPivot);
     rudders.push(rud);
 
@@ -685,7 +683,6 @@ export function createBlackbirdModel(
         outerR: 0.45,
         flameLen: 4.6,
         innerLen: 2.6,
-        withDiamonds: true,
         lightPos: [nx, 0.1, 6.5],
       }),
     );
@@ -892,7 +889,6 @@ export function createJetModel(
     flameLen: 4.9,
     innerLen: 3.1,
     lightPos: [0, 0.1, 7.2],
-    withDiamonds: true,
   });
 
   const machCone = createMachCone();
@@ -1106,7 +1102,6 @@ export function createHornetModel(
         flameLen: 4.5,
         innerLen: 2.8,
         lightPos: [nx, 0.08, 6.4],
-        withDiamonds: true,
       }),
     );
   }

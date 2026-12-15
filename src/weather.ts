@@ -77,6 +77,8 @@ export function sampleMagneticAnomaly(x: number, z: number): number {
   return 1 - smoothstep(320, BERMUDA_CENTER.radiusM, d);
 }
 
+const _stormEnvScratch = { rainIntensity: 0, fogBoost: 1 };
+
 export function sampleLocalWind(
   preset: WeatherPreset,
   elapsedSec: number,
@@ -143,7 +145,7 @@ export function sampleLocalWind(
   }
 
   if (storm && (storm.active || storm.offshoreActive)) {
-    sampleStormWindAndFog(storm, pos, elapsedSec, outWind);
+    sampleStormWindAndFog(storm, pos, elapsedSec, outWind, _stormEnvScratch);
   }
 
   return Math.max(thermalStrength, fireUpdraft, volcanoUpdraft);

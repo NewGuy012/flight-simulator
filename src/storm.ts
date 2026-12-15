@@ -188,20 +188,24 @@ function addSwirlAndTurb(
   outWind.z += (swirlZ * swirlSpeed + turbZ * turbScale) * strength;
 }
 
-function evalHomeStormStrength(
-  storm: StormCellState,
-  x: number,
-  y: number,
-  z: number,
-): {
-  dx: number;
-  dz: number;
-  dist: number;
-  intensity: number;
-  altFade: number;
-  inRain: boolean;
-  inCore: boolean;
-} {
+const _homeEval = { dx: 0, dz: 0, dist: 0, intensity: 0, altFade: 0, inRain: false, inCore: false };
+const _cycloneEval = { dist: 0, wallStrength: 0, inEye: false, inWall: false };
+const _offshoreEval = {
+  cyDx: 0,
+  cyDz: 0,
+  cy: _cycloneEval,
+  cycloneRain: false,
+  originDist: 0,
+  squallFactor: 0,
+  squallRain: false,
+};
+
+export interface StormEnvSample {
+  rainIntensity: number;
+  fogBoost: number;
+}
+
+function evalHomeStormStrength(storm: StormCellState, x: number, y: number, z: number) {
   const dx = x - storm.centerX;
   const dz = z - storm.centerZ;
   const dist = Math.hypot(dx, dz);
@@ -209,58 +213,56 @@ function evalHomeStormStrength(
   const radial = clamp(1 - (dist - innerStart) / Math.max(1, storm.outerRadiusM - innerStart), 0, 1);
   const altFade = clamp((storm.baseAltM + 800 - y) / 280, 0, 1);
   const intensity = radial * altFade;
-  return {
-    dx,
-    dz,
-    dist,
-    intensity,
-    altFade,
-    inRain: intensity > 0.12 && y <= storm.baseAltM + 420,
-    inCore: dist <= storm.coreRadiusM && y <= storm.baseAltM + 480,
-  };
+  _homeEval.dx = dx;
+  _homeEval.dz = dz;
+  _homeEval.dist = dist;
+  _homeEval.intensity = intensity;
+  _homeEval.altFade = altFade;
+  _homeEval.inRain = intensity > 0.12 && y <= storm.baseAltM + 420;
+  _homeEval.inCore = dist <= storm.coreRadiusM && y <= storm.baseAltM + 480;
+  return _homeEval;
 }
 
-function evalCycloneWallStrength(dx: number, dz: number, y: number): {
-  dist: number;
-  wallStrength: number;
-  inEye: boolean;
-  inWall: boolean;
-} {
+function evalCycloneWallStrength(dx: number, dz: number, y: number) {
   const dist = Math.hypot(dx, dz);
+  _cycloneEval.dist = dist;
   if (dist >= CYCLONE_OUTER_RADIUS_M || y > CYCLONE_CEILING_M) {
-    return { dist, wallStrength: 0, inEye: false, inWall: false };
+    _cycloneEval.wallStrength = 0;
+    _cycloneEval.inEye = false;
+    _cycloneEval.inWall = false;
+    return _cycloneEval;
   }
   const altFade = clamp((CYCLONE_CEILING_M - y) / 550, 0, 1);
   if (dist < CYCLONE_EYEWALL_IN_M) {
     const innerRamp = smoothstep(760, CYCLONE_EYEWALL_IN_M, dist);
-    return {
-      dist,
-      wallStrength: innerRamp * 0.45 * altFade,
-      inEye: dist <= 760,
-      inWall: false,
-    };
+    _cycloneEval.wallStrength = innerRamp * 0.45 * altFade;
+    _cycloneEval.inEye = dist <= 760;
+    _cycloneEval.inWall = false;
+    return _cycloneEval;
   }
   const outerFade = 1 - smoothstep(CYCLONE_EYEWALL_OUT_M, CYCLONE_OUTER_RADIUS_M, dist);
   const peakBand = smoothstep(CYCLONE_EYEWALL_IN_M, CYCLONE_EYEWALL_IN_M + 350, dist);
-  const wallStrength = outerFade * (0.45 + 0.55 * peakBand) * altFade;
-  return {
-    dist,
-    wallStrength,
-    inEye: false,
-    inWall: dist >= CYCLONE_EYEWALL_IN_M && dist <= CYCLONE_EYEWALL_OUT_M && altFade > 0.2,
-  };
+  _cycloneEval.wallStrength = outerFade * (0.45 + 0.55 * peakBand) * altFade;
+  _cycloneEval.inEye = false;
+  _cycloneEval.inWall = dist >= CYCLONE_EYEWALL_IN_M && dist <= CYCLONE_EYEWALL_OUT_M && altFade > 0.2;
+  return _cycloneEval;
 }
 
 function evalOffshoreStorm(storm: StormCellState, x: number, y: number, z: number) {
   const cyDx = x - storm.cycloneX;
   const cyDz = z - storm.cycloneZ;
   const cy = evalCycloneWallStrength(cyDx, cyDz, y);
-  const cycloneRain = !cy.inEye && cy.wallStrength > 0.14 && y <= CYCLONE_CEILING_M - 300;
   const originDist = Math.hypot(x, z);
   const squallAltFade = clamp((CYCLONE_CEILING_M - y) / 550, 0, 1);
   const squallFactor = smoothstep(SQUALL_START_RADIUS_M, SQUALL_FULL_RADIUS_M, originDist) * squallAltFade;
-  const squallRain = squallFactor > 0.16 && y <= CYCLONE_CEILING_M - 350;
-  return { cyDx, cyDz, cy, cycloneRain, originDist, squallFactor, squallRain };
+  _offshoreEval.cyDx = cyDx;
+  _offshoreEval.cyDz = cyDz;
+  _offshoreEval.cy = cy;
+  _offshoreEval.cycloneRain = !cy.inEye && cy.wallStrength > 0.14 && y <= CYCLONE_CEILING_M - 300;
+  _offshoreEval.originDist = originDist;
+  _offshoreEval.squallFactor = squallFactor;
+  _offshoreEval.squallRain = squallFactor > 0.16 && y <= CYCLONE_CEILING_M - 350;
+  return _offshoreEval;
 }
 
 export function stepStormCell(
@@ -423,9 +425,13 @@ export function sampleStormWindAndFog(
   pos: Vector3,
   elapsedSec: number,
   outWind?: Vector3,
-): { rainIntensity: number; fogBoost: number } {
+  outEnv?: StormEnvSample,
+): StormEnvSample {
+  const res = outEnv ?? { rainIntensity: 0, fogBoost: 1 };
   if (!storm || (!storm.active && !storm.offshoreActive)) {
-    return { rainIntensity: 0, fogBoost: 1 };
+    res.rainIntensity = 0;
+    res.fogBoost = 1;
+    return res;
   }
 
   let rainIntensity = 0;
@@ -474,6 +480,7 @@ export function sampleStormWindAndFog(
     }
   }
 
-  const fogBoost = 1 + rainIntensity * 3.1;
-  return { rainIntensity, fogBoost };
+  res.rainIntensity = rainIntensity;
+  res.fogBoost = 1 + rainIntensity * 3.1;
+  return res;
 }

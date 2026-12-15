@@ -11,11 +11,6 @@ interface OceanEnvUniforms {
   fogDensity: number;
   sunColor: number;
   sunGlitterScale: number;
-  waveScale?: number;
-  foamScale?: number;
-  sunInScatter?: number;
-  cloudCoverage?: number;
-  cloudShadowStrength?: number;
 }
 
 interface OceanController {
@@ -299,19 +294,12 @@ export function createOceanShader(): OceanController {
         (material.uniforms.uFogDensity.value as number) = env.fogDensity;
         (material.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColor);
         (material.uniforms.uSunGlitterScale.value as number) = env.sunGlitterScale;
-        if (env.waveScale !== undefined) (material.uniforms.uWaveScale.value as number) = env.waveScale;
-        if (env.foamScale !== undefined) (material.uniforms.uFoamScale.value as number) = env.foamScale;
-        if (env.sunInScatter !== undefined) (material.uniforms.uSunInScatter.value as number) = env.sunInScatter;
-        if (env.cloudCoverage !== undefined) (material.uniforms.uCloudCoverage.value as number) = env.cloudCoverage;
-        if (env.cloudShadowStrength !== undefined) {
-          (material.uniforms.uCloudShadowStrength.value as number) = env.cloudShadowStrength;
-        }
       }
     },
   };
 }
 
-export interface TerrainShaderController {
+interface TerrainShaderController {
   update(env: {
     sunDir: THREE.Vector3;
     sunColor: number;
@@ -514,7 +502,7 @@ export function createCumulusCloudMaterial(cloudPuff: THREE.Texture): THREE.Shad
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
-      attribute vec4 aPuffData;
+      attribute vec2 aPuffData;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying vec3 vRight;

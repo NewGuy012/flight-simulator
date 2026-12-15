@@ -44,7 +44,6 @@ export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
 ];
 
 const DISCOVERY_POINTS = new Map<string, number>(DISCOVERY_CATALOG.map((d) => [d.id, d.points]));
-const VALID_DISCOVERY_IDS = new Set<string>(DISCOVERY_CATALOG.map((d) => d.id));
 const LOGBOOK_STORAGE_KEY = 'flight-sim-logbook';
 const MAX_LOGBOOK_JSON_BYTES = 16_384;
 
@@ -74,7 +73,7 @@ export function recordDiscovery(
   points: number,
   combo = 1,
 ): { unlockedNew: boolean } {
-  if (!VALID_DISCOVERY_IDS.has(id)) {
+  if (!DISCOVERY_POINTS.has(id)) {
     return { unlockedNew: false };
   }
   const safePts = Number.isFinite(points) && points > 0 ? Math.min(100000, Math.round(points)) : 0;
@@ -102,7 +101,7 @@ export function parseLogbookJson(raw: string | null): LogbookState {
       const limit = Math.min(rawIds.length, DISCOVERY_CATALOG.length * 2);
       for (let i = 0; i < limit; i++) {
         const item = rawIds[i];
-        if (typeof item === 'string' && VALID_DISCOVERY_IDS.has(item)) {
+        if (typeof item === 'string' && DISCOVERY_POINTS.has(item)) {
           out.unlockedIds.add(item);
         }
       }

@@ -76,7 +76,6 @@ interface MapLandmarkEntry {
   readonly tip: string;
   readonly stuntId?: string;
   readonly color: string;
-  readonly isDynamic?: boolean;
 }
 
 interface ChartViewport {
@@ -180,7 +179,7 @@ function computeHarborCenter(predicate: (h: (typeof HARBOR_STRUCTURES)[number]) 
 const SOUTH_HARBOR_CENTER = computeHarborCenter((h) => h.z > 0);
 const EAST_HARBOR_CENTER = computeHarborCenter((h) => h.z < 0);
 
-export const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
+const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
   {
     id: 'vly',
     name: 'Valley Intl Airport (VLY)',
@@ -485,7 +484,6 @@ export function resolveLiveLandmarkEntries(
     tip: 'Land & stop a piston C172 on deck for "Wait... A Cessna?!" (600 pts), or buzz Pri-Fly >= 260 kt ("Pri-Fly Spill").',
     stuntId: 'c172-trap',
     color: '#38bdf8',
-    isDynamic: true,
   });
 
   const tkr = live?.refuel?.tanker;
@@ -500,7 +498,6 @@ export function resolveLiveLandmarkEntries(
     summary: 'KC-135 refueling tanker orbiting an elongated racetrack at 4,800 ft MSL (~205 kt).',
     tip: 'Jets (F-16, F/A-18E, F-35B, X-52): close behind the trailing drogue at ~205 kt for aerial refueling.',
     color: '#38bdf8',
-    isDynamic: true,
   });
 
   if (live?.storm?.active) {
@@ -515,7 +512,6 @@ export function resolveLiveLandmarkEntries(
       summary: 'Moving severe thunderstorm cell with heavy rain, lightning strikes, and microburst downdrafts.',
       tip: 'Expect wind shear and potential lightning avionics glitch inside the red core.',
       color: '#facc15',
-      isDynamic: true,
     });
   }
 
@@ -534,7 +530,6 @@ export function resolveLiveLandmarkEntries(
         summary: 'Active island wildfire emitting strong thermal updrafts.',
         tip: 'Skim the strait in C172 or Beaver Float to scoop water, then drop overhead (Space / 8).',
         color: '#f97316',
-        isDynamic: true,
       });
     }
   }
@@ -552,7 +547,6 @@ export function resolveLiveLandmarkEntries(
       summary: 'Live Free-Flight coastal radio dispatch event active in the strait.',
       tip: 'Fly low over distress flares or balloon festivals, or extinguish spot brushfires to complete.',
       color: '#f43f5e',
-      isDynamic: true,
     });
   }
 

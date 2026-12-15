@@ -73,8 +73,6 @@ body {
 .hud:is(.clean-view, .hangar-open) .hud-rwr,
 .hud:is(.clean-view, .hangar-open) .hud-stall,
 .hud:is(.clean-view, .hangar-open) .hud-top-stack,
-.hud:is(.clean-view, .hangar-open) .hud-stunt,
-.hud:is(.clean-view, .hangar-open) .hud-radio,
 .hud:is(.clean-view, .hangar-open) .emerg-panel,
 .hud:is(.clean-view, .hangar-open) .squawk-panel,
 .hud:is(.clean-view, .hangar-open) .mission-done-bar,
@@ -92,13 +90,11 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
 }
 
 .hud-g-vignette {
   position: absolute;
   inset: 0;
-  pointer-events: none;
   opacity: 0;
   transition: opacity 0.08s linear;
 }
@@ -282,7 +278,6 @@ body.gfx-advanced .panel {
   position: absolute;
   top: 14px;
   left: 16px;
-  pointer-events: none;
 }
 
 #hud-compass-canvas,
@@ -380,7 +375,6 @@ body.gfx-advanced .panel {
   display: flex;
   flex-direction: column;
   align-items: center;
-  pointer-events: none;
 }
 
 .waypoint-tag {
@@ -427,7 +421,6 @@ body.gfx-advanced .panel {
   font-size: 10.5px;
   color: var(--muted);
   white-space: nowrap;
-  pointer-events: none;
 }
 
 .quick-hint b {
@@ -581,7 +574,6 @@ body.gfx-advanced .panel {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  pointer-events: none;
 }
 
 .target-reticle {
@@ -718,7 +710,6 @@ body.gfx-advanced .panel {
   align-items: center;
   gap: 6px;
   max-width: calc(100vw - 352px);
-  pointer-events: none;
 }
 
 .hud-stunt {
@@ -990,7 +981,6 @@ body.gfx-advanced .panel {
 }
 
 .mission-item {
-  pointer-events: auto;
   cursor: pointer;
   text-align: left;
   background: rgba(148, 197, 255, 0.06);
@@ -1171,7 +1161,6 @@ body.gfx-advanced .panel {
 }
 
 .map-dir-item {
-  pointer-events: auto;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1499,7 +1488,6 @@ body.gfx-advanced .panel {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  pointer-events: none;
 }
 
 .hangar-console {
@@ -1592,7 +1580,6 @@ body.gfx-advanced .panel {
 }
 
 .hangar-group-btn {
-  pointer-events: auto;
   cursor: pointer;
   padding: 2px 7px;
   border-radius: 4px;
@@ -1649,22 +1636,13 @@ body.gfx-advanced .panel {
   gap: 4px;
   padding: 4px 6px 5px;
   border-radius: 7px;
-  background: rgba(148, 197, 255, 0.04);
-  border: 1px solid rgba(148, 197, 255, 0.14);
-  transition: border-color 0.12s, background 0.12s;
-}
-
-.hangar-fleet-group.active {
-  border-color: rgba(103, 232, 249, 0.42);
   background: rgba(103, 232, 249, 0.06);
+  border: 1px solid rgba(103, 232, 249, 0.42);
+  transition: border-color 0.12s, background 0.12s;
 }
 
 .hangar-fleet-group.locked {
   border-style: dashed;
-  border-color: rgba(251, 191, 36, 0.28);
-}
-
-.hangar-fleet-group.locked.active {
   border-color: rgba(251, 191, 36, 0.52);
   background: rgba(251, 191, 36, 0.08);
 }
@@ -1673,15 +1651,11 @@ body.gfx-advanced .panel {
   font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.09em;
-  color: var(--muted);
+  color: var(--cyan);
   line-height: 1;
 }
 
-.hangar-fleet-group.active .hangar-fleet-group-label {
-  color: var(--cyan);
-}
-
-.hangar-fleet-group.locked.active .hangar-fleet-group-label {
+.hangar-fleet-group.locked .hangar-fleet-group-label {
   color: var(--amber);
 }
 
@@ -1693,7 +1667,6 @@ body.gfx-advanced .panel {
 }
 
 .hangar-fleet-item {
-  pointer-events: auto;
   cursor: pointer;
   text-align: left;
   flex: 1 1 auto;

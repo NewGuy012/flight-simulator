@@ -3,7 +3,7 @@ import { clampFinite, DEG2RAD, RAD2DEG } from './math';
 export type AircraftId = 'prop' | 'float' | 'jet' | 'hornet' | 'vtol' | 'blackbird';
 export type AircraftGroupId = 'prop' | 'fighter' | 'special';
 
-export interface AircraftGroup {
+interface AircraftGroup {
   readonly id: AircraftGroupId;
   readonly label: string;
 }
@@ -14,14 +14,14 @@ export const AIRCRAFT_GROUPS: readonly AircraftGroup[] = [
   { id: 'special', label: 'AREA 52' },
 ];
 
-export interface AircraftRatings {
+interface AircraftRatings {
   readonly speed: number; // 0..100
   readonly agility: number; // 0..100
   readonly thrust: number; // 0..100
   readonly range: number; // 0..100
 }
 
-export interface AircraftProfile {
+interface AircraftProfile {
   readonly fullName: string;
   readonly role: string;
   readonly classTag: string;
@@ -30,7 +30,7 @@ export interface AircraftProfile {
   readonly ratings: AircraftRatings;
 }
 
-export interface AircraftBriefing {
+interface AircraftBriefing {
   readonly id: AircraftId;
   readonly locked: boolean;
   readonly hudLabel: string;

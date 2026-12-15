@@ -8,7 +8,6 @@ import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
 import { findRunwayAt, getTerrainHeight, sampleAlpineWater } from './terrain';
 
 interface VesselState {
-  readonly id: string;
   readonly kind: 'ferry' | 'freighter' | 'sailboat';
   readonly cx: number;
   readonly cz: number;
@@ -145,8 +144,9 @@ export interface WorldLifeState {
   balloonFestivalTimerSec: number;
 }
 
+const CURRENT_MONTH_ZERO_INDEXED = new Date().getMonth();
+
 const VESSEL_SPECS: readonly {
-  id: string;
   kind: VesselState['kind'];
   cx: number;
   cz: number;
@@ -155,10 +155,10 @@ const VESSEL_SPECS: readonly {
   speed: number;
   phase: number;
 }[] = [
-  { id: 'ferry-1', kind: 'ferry', cx: 2020, cz: 220, rx: 110, rz: 950, speed: 0.016, phase: 0.4 },
-  { id: 'freighter-1', kind: 'freighter', cx: 1400, cz: 2100, rx: 900, rz: 380, speed: -0.011, phase: 1.9 },
-  { id: 'sail-1', kind: 'sailboat', cx: 350, cz: 1950, rx: 320, rz: 160, speed: 0.024, phase: 0.8 },
-  { id: 'sail-2', kind: 'sailboat', cx: -1450, cz: 1650, rx: 320, rz: 220, speed: -0.022, phase: 3.6 },
+  { kind: 'ferry', cx: 2020, cz: 220, rx: 110, rz: 950, speed: 0.016, phase: 0.4 },
+  { kind: 'freighter', cx: 1400, cz: 2100, rx: 900, rz: 380, speed: -0.011, phase: 1.9 },
+  { kind: 'sailboat', cx: 350, cz: 1950, rx: 320, rz: 160, speed: 0.024, phase: 0.8 },
+  { kind: 'sailboat', cx: -1450, cz: 1650, rx: 320, rz: 220, speed: -0.022, phase: 3.6 },
 ];
 
 const BALLOON_SPECS: readonly [number, number, number, number, boolean][] = [
@@ -226,7 +226,7 @@ function syncGroundedRoam(
   alertFrac: number,
   fleeHeadingRad: number,
   outPos: Vector3,
-): { headingRad: number; x: number; z: number } {
+): number {
   const ox = Math.cos(phase) * span + Math.sin(phase * 1.7) * span * 0.35;
   const oz = Math.sin(phase * 0.85) * span + Math.cos(phase * 1.4) * span * 0.35;
   const dx = -Math.sin(phase) * span + Math.cos(phase * 1.7) * span * 0.6;
@@ -239,8 +239,7 @@ function syncGroundedRoam(
   }
   const y = Math.max(0.5, getTerrainHeight(x, z));
   outPos.set(x, y, z);
-  const h = alertFrac > 0.25 ? fleeHeadingRad : wrapAngleRad(Math.atan2(dx, -dz));
-  return { headingRad: h, x, z };
+  return alertFrac > 0.25 ? fleeHeadingRad : wrapAngleRad(Math.atan2(dx, -dz));
 }
 
 function syncVesselPose(v: VesselState): void {
@@ -257,7 +256,6 @@ const _sarDelta = new Vector3();
 export function createWorldLifeState(): WorldLifeState {
   const vessels: VesselState[] = VESSEL_SPECS.map((s) => {
     const v: VesselState = {
-      id: s.id,
       kind: s.kind,
       cx: s.cx,
       cz: s.cz,
@@ -323,7 +321,7 @@ export function createWorldLifeState(): WorldLifeState {
         headingRad: 0,
         stridePhase: i * 1.3,
       };
-      item.headingRad = syncGroundedRoam(item.homeX, item.homeZ, item.radiusM, item.phase, 0, 0, item.position).headingRad;
+      item.headingRad = syncGroundedRoam(item.homeX, item.homeZ, item.radiusM, item.phase, 0, 0, item.position);
       elk.push(item);
     }
   });
@@ -343,7 +341,7 @@ export function createWorldLifeState(): WorldLifeState {
         headingRad: 0,
         stridePhase: i * 1.1,
       };
-      g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position).headingRad;
+      g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
       goats.push(g);
     }
   });
@@ -358,7 +356,7 @@ export function createWorldLifeState(): WorldLifeState {
       headingRad: 0,
       stridePhase: i * 0.9,
     };
-    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position).headingRad;
+    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
     return b;
   });
 
@@ -431,18 +429,18 @@ export function resetWorldLife(wl: WorldLifeState): void {
     e.stridePhase = e.baseStridePhase;
     e.alertSec = 0;
     e.fleeHeadingRad = 0;
-    e.headingRad = syncGroundedRoam(e.homeX, e.homeZ, e.radiusM, e.phase, 0, 0, e.position).headingRad;
+    e.headingRad = syncGroundedRoam(e.homeX, e.homeZ, e.radiusM, e.phase, 0, 0, e.position);
   }
   for (const g of wl.goats) {
     g.phase = g.basePhase;
     g.stridePhase = g.baseStridePhase;
-    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position).headingRad;
+    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
   }
   for (let i = 0; i < wl.bears.length; i++) {
     const b = wl.bears[i];
     b.phase = i * 2.2;
     b.stridePhase = i * 0.9;
-    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position).headingRad;
+    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
   }
   wl.sar.phase = 'dormant';
   wl.sar.position.set(0, 0, 0);
@@ -458,6 +456,16 @@ export function resetWorldLife(wl: WorldLifeState): void {
   wl.dispatch = null;
   wl.dispatchCooldownSec = 65;
   wl.balloonFestivalTimerSec = 0;
+}
+
+function clearActiveDispatch(wl: WorldLifeState, firefighting?: FirefightingState): void {
+  if (wl.dispatch?.kind === 'spot-fire' && firefighting?.active) {
+    resetFirefighting(firefighting, { active: false });
+  }
+  if (wl.dispatch?.kind === 'balloon-festival') {
+    wl.balloonFestivalTimerSec = 0;
+  }
+  wl.dispatch = null;
 }
 
 export function stepWorldLife(
@@ -560,7 +568,7 @@ export function stepWorldLife(
     const prevX = k.position.x;
     const prevY = k.position.y;
     const prevZ = k.position.z;
-    const res = syncGroundedRoam(
+    const hdg = syncGroundedRoam(
       k.homeX,
       k.homeZ,
       k.radiusM,
@@ -569,21 +577,21 @@ export function stepWorldLife(
       k.fleeHeadingRad,
       k.position,
     );
-    if (findRunwayAt(res.x, res.z) !== null || sampleAlpineWater(res.x, res.z) !== null) {
+    if (findRunwayAt(k.position.x, k.position.z) !== null || sampleAlpineWater(k.position.x, k.position.z) !== null) {
       k.position.set(prevX, prevY, prevZ);
     } else {
-      k.headingRad = res.headingRad;
+      k.headingRad = hdg;
     }
   }
   for (const g of wl.goats) {
     g.phase += dt * 0.095;
     g.stridePhase += dt * 3.0;
-    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position).headingRad;
+    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
   }
   for (const b of wl.bears) {
     b.phase += dt * 0.065;
     b.stridePhase += dt * 2.2;
-    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position).headingRad;
+    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
   }
 
   // 4. Coast Guard SAR Rescue Helicopter
@@ -648,7 +656,7 @@ export function stepWorldLife(
   }
 
   // 5. December night sleigh cameo
-  const month = opts.monthZeroIndexed ?? new Date().getMonth();
+  const month = opts.monthZeroIndexed ?? CURRENT_MONTH_ZERO_INDEXED;
   if (month === 11 && opts.isNight) {
     if (!wl.sleigh.active && !wl.sleigh.emittedThisNight && !state.onGround && !state.crashed) {
       wl.sleigh.active = true;
@@ -670,18 +678,8 @@ export function stepWorldLife(
   }
 
   // 6. Spontaneous Free-Flight Dispatches
-  const clearActiveDispatch = (): void => {
-    if (wl.dispatch?.kind === 'spot-fire' && opts.firefighting?.active) {
-      resetFirefighting(opts.firefighting, { active: false });
-    }
-    if (wl.dispatch?.kind === 'balloon-festival') {
-      wl.balloonFestivalTimerSec = 0;
-    }
-    wl.dispatch = null;
-  };
-
   if (opts.activeMission || state.crashed || state.pilotless) {
-    clearActiveDispatch();
+    clearActiveDispatch(wl, opts.firefighting);
     return;
   }
 
@@ -705,7 +703,7 @@ export function stepWorldLife(
     } else if (wl.dispatch.kind === 'spot-fire') {
       if ((opts.firefighting?.extinguishedCount ?? 0) >= 1) {
         const label = wl.dispatch.label;
-        clearActiveDispatch();
+        clearActiveDispatch(wl, opts.firefighting);
         wl.dispatchCooldownSec = 95;
         outEvents?.push({ type: 'dispatch-completed', kind: 'spot-fire', label });
         return;
@@ -721,7 +719,7 @@ export function stepWorldLife(
     }
 
     if (wl.dispatch && wl.dispatch.timerSec <= 0) {
-      clearActiveDispatch();
+      clearActiveDispatch(wl, opts.firefighting);
       wl.dispatchCooldownSec = 85;
     }
     return;

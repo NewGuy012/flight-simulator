@@ -930,7 +930,6 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
     map: terrainDetail,
   });
   const advancedMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
     roughness: 0.9,
     metalness: 0.0,
     envMapIntensity: 0.55,
@@ -1047,7 +1046,6 @@ function isClearGroundSpot(x: number, z: number): boolean {
 
 interface MeshAccumulator {
   pos: number[];
-  norm: number[];
   col: number[];
   idx: number[];
 }
@@ -1071,11 +1069,9 @@ function appendConeLayer(
     const px = ox + Math.cos(a) * radius * jitter;
     const pz = oz + Math.sin(a) * radius * jitter;
     acc.pos.push(px, yBase, pz);
-    acc.norm.push(Math.cos(a) * 0.85, 0.45, Math.sin(a) * 0.85);
     acc.col.push(colBase, colBase, colBase);
   }
   acc.pos.push(ox, yBase + height, oz);
-  acc.norm.push(0, 1, 0);
   acc.col.push(colTip, colTip, colTip);
   for (let i = 0; i < segs; i++) {
     const next = (i + 1) % segs;
@@ -1112,7 +1108,6 @@ function appendBlobCluster(
       const [vx, vy, vz] = octVerts[v];
       const k = 1 + jagged * ((((v * 17 + Math.round((cx + cz) * 19)) % 7) - 3) / 6);
       acc.pos.push(cx + vx * sx * k, cy + vy * sy * k, cz + vz * sz * k);
-      acc.norm.push(vx, vy, vz);
       const b = clamp(shade * (vy > 0 ? 1.06 : vy < 0 ? 0.72 : 0.92), 0.45, 1.15);
       acc.col.push(b, b, b);
     }
@@ -1125,7 +1120,6 @@ function appendBlobCluster(
 function finalizeCustomGeo(acc: MeshAccumulator): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(acc.norm, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
   geo.setIndex(acc.idx);
   geo.computeVertexNormals();
@@ -1133,7 +1127,7 @@ function finalizeCustomGeo(acc: MeshAccumulator): THREE.BufferGeometry {
 }
 
 function createPineCrownGeo(): THREE.BufferGeometry {
-  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
   appendConeLayer(acc, 0.0, 2.75, 3.6, 7, 0.0, 0.0, 0.56, 0.84);
   appendConeLayer(acc, 2.1, 2.25, 3.5, 7, 0.08, -0.06, 0.68, 0.94);
   appendConeLayer(acc, 4.1, 1.55, 3.4, 7, -0.05, 0.05, 0.78, 1.05);
@@ -1141,7 +1135,7 @@ function createPineCrownGeo(): THREE.BufferGeometry {
 }
 
 function createBroadCrownGeo(): THREE.BufferGeometry {
-  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
   appendBlobCluster(
     acc,
     [
@@ -1156,7 +1150,7 @@ function createBroadCrownGeo(): THREE.BufferGeometry {
 }
 
 function createBushGeo(): THREE.BufferGeometry {
-  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
   appendBlobCluster(
     acc,
     [
@@ -1170,7 +1164,7 @@ function createBushGeo(): THREE.BufferGeometry {
 }
 
 function createCragRockGeo(): THREE.BufferGeometry {
-  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
   appendBlobCluster(
     acc,
     [
@@ -1843,8 +1837,8 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
   const WRAP_SPAN = 4200;
 
   const puffGeo = new THREE.PlaneGeometry(2, 2);
-  const puffData = new Float32Array(TOTAL_PUFFS * 4);
-  const puffAttr = new THREE.InstancedBufferAttribute(puffData, 4);
+  const puffData = new Float32Array(TOTAL_PUFFS * 2);
+  const puffAttr = new THREE.InstancedBufferAttribute(puffData, 2);
   puffGeo.setAttribute('aPuffData', puffAttr);
 
   const material = createCumulusCloudMaterial(cloudPuff);
@@ -1890,11 +1884,9 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
       const sy = (32 + rand() * 28) * 0.5;
       cl.puffs.push({ idx, dx, dy: yOff, dz, sx, sy });
 
-      const o = idx * 4;
+      const o = idx * 2;
       puffData[o] = (rand() - 0.5) * 0.6;
       puffData[o + 1] = clamp((yOff + 14) / 30, 0, 1);
-      puffData[o + 2] = rand();
-      puffData[o + 3] = 1;
 
       dummy.position.set(cl.x + dx, cl.y + yOff, cl.z + dz);
       dummy.scale.set(sx, sy, 1);
@@ -2975,9 +2967,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     haloMaterials.red.opacity = p.haloOpacity;
 
     wasEmergencyLights = false;
-    for (const v of aircraftModelValues) {
-      v.landingLight.setPower(p.landingLight, !isSimple);
-    }
   }
 
   applyTimeOfDay('day', true);

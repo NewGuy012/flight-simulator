@@ -704,7 +704,6 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.translate(tpt.x, tpt.y);
           ctx.rotate(tkr.headingRad + mapRotRad);
           ctx.strokeStyle = tkrColor;
-          ctx.fillStyle = tkrColor;
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(0, -6);

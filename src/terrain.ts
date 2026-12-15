@@ -575,7 +575,7 @@ export function getNearestAirfield(x: number, z: number): AirfieldDef {
   return best;
 }
 
-export interface AlpineTarnDef {
+interface AlpineTarnDef {
   readonly id: string;
   readonly name: string;
   readonly cx: number;
@@ -586,7 +586,7 @@ export interface AlpineTarnDef {
   readonly bedDepth: number;
 }
 
-export interface AlpineCreekDef {
+interface AlpineCreekDef {
   readonly id: string;
   readonly name: string;
   readonly widthM: number;

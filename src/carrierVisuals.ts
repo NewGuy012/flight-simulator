@@ -20,7 +20,7 @@ interface CarrierVisuals {
   dispose(): void;
 }
 
-export function createCarrierVisuals(scene: THREE.Scene, textures?: ProceduralTextures): CarrierVisuals {
+export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTextures): CarrierVisuals {
   const root = new THREE.Group();
   scene.add(root);
 
@@ -29,8 +29,8 @@ export function createCarrierVisuals(scene: THREE.Scene, textures?: ProceduralTe
   const bootMat = new THREE.MeshStandardMaterial({ color: 0x881d1d, roughness: 0.82, metalness: 0.15 });
   const deckEdgeMat = new THREE.MeshStandardMaterial({ color: 0x293241, roughness: 0.88, metalness: 0.1 });
   const deckTopMat = new THREE.MeshStandardMaterial({
-    color: textures ? 0xffffff : 0x1e2530,
-    map: textures?.carrierDeck,
+    color: 0xffffff,
+    map: textures.carrierDeck,
     roughness: 0.9,
     metalness: 0.08,
     polygonOffset: true,
@@ -53,8 +53,8 @@ export function createCarrierVisuals(scene: THREE.Scene, textures?: ProceduralTe
   const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.62, metalness: 0.34 });
   const radomeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.1 });
   const emblem71Mat = new THREE.MeshStandardMaterial({
-    color: textures ? 0xffffff : 0x334155,
-    map: textures?.carrierIsland71,
+    color: 0xffffff,
+    map: textures.carrierIsland71,
     roughness: 0.55,
   });
   const windowMat = new THREE.MeshStandardMaterial({

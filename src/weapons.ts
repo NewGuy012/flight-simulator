@@ -178,7 +178,6 @@ export type WeaponEvent =
       type: 'launch';
       position: Vector3;
       direction: Vector3;
-      stationIndex: number;
       hostile?: boolean;
     }
   | {
@@ -809,19 +808,26 @@ function updateSeeker(
   let bestId: string | null = null;
   let bestScore = SEEKER_CONE_COS;
 
-  const candidates = designated ? [designated] : weapons.targets;
-  for (const t of candidates) {
-    if (!t.alive) continue;
-    if (!designated && suppressCarrierAutoLock && t.kind === 'carrier') continue;
+  const evalSeekerCandidate = (t: TargetEntity, isDesignated: boolean): void => {
+    if (!t.alive) return;
+    if (!isDesignated && suppressCarrierAutoLock && t.kind === 'carrier') return;
     const cosAngle = scoreConeCos(state.position, _fwd, t.position, 25, SEEKER_MAX_RANGE_M, SEEKER_CONE_COS);
-    if (cosAngle === -Infinity) continue;
+    if (cosAngle === -Infinity) return;
     // Prefer hostile drones/ships/sites over CVN-71 unless aiming directly at CVN, plus lock hysteresis
-    const nonCarrierBias = !designated && t.kind !== 'carrier' ? 0.015 : 0;
-    const lockBias = !designated && t.id === weapons.lockedTargetId ? 0.04 : 0;
+    const nonCarrierBias = !isDesignated && t.kind !== 'carrier' ? 0.015 : 0;
+    const lockBias = !isDesignated && t.id === weapons.lockedTargetId ? 0.04 : 0;
     const score = cosAngle + nonCarrierBias + lockBias;
     if (score > bestScore) {
       bestScore = score;
       bestId = t.id;
+    }
+  };
+
+  if (designated) {
+    evalSeekerCandidate(designated, true);
+  } else {
+    for (const t of weapons.targets) {
+      evalSeekerCandidate(t, false);
     }
   }
 
@@ -909,7 +915,6 @@ export function fireMissile(
       type: 'launch',
       position: position.clone(),
       direction: _fwd.clone(),
-      stationIndex,
     });
   }
 
@@ -1579,7 +1584,6 @@ function stepCarrierDefense(
           type: 'launch',
           position: _mountPos.clone(),
           direction: samDir.clone(),
-          stationIndex: 0,
           hostile: true,
         });
       }
@@ -1594,6 +1598,14 @@ function stepCarrierDefense(
 
 const MANUAL_TRAFFIC_CONE_COS = Math.cos(24 * DEG2RAD);
 const BORE_TRAFFIC_MISSILE_COS = Math.cos(14 * DEG2RAD);
+const _aimSol = { dist: 0, yaw: 0, pitch: 0 };
+const _turretTargetMatch: { target: TargetEntity | null; dist: number; yaw: number; pitch: number } = {
+  target: null,
+  dist: 0,
+  yaw: 0,
+  pitch: 0,
+};
+const _manualAimMatch = { dist: 0, yaw: 0, pitch: 0 };
 
 function solveTurretAimSolution(
   targetPos: Vector3,
@@ -1601,10 +1613,10 @@ function solveTurretAimSolution(
   state: FlightState,
   minPitchRad: number,
   maxForwardCos = -1,
-): { dist: number; yaw: number; pitch: number } | null {
+): boolean {
   const dist = targetPos.distanceTo(state.position);
-  if (dist < 12 || dist > TURRET_MAX_RANGE_M) return null;
-  if (!hasTargetLineOfSight(state.position, targetPos)) return null;
+  if (dist < 12 || dist > TURRET_MAX_RANGE_M) return false;
+  if (!hasTargetLineOfSight(state.position, targetPos)) return false;
 
   const rvx = targetVel.x - state.velocity.x;
   const rvy = targetVel.y - state.velocity.y;
@@ -1632,12 +1644,29 @@ function solveTurretAimSolution(
     .addScaledVector(state.velocity, -leadT);
   _localDir.copy(_leadPos).sub(state.position).applyQuaternion(_qInv);
   const len = _localDir.length();
-  if (len < 1e-3) return null;
+  if (len < 1e-3) return false;
   _localDir.divideScalar(len);
-  if (maxForwardCos > -1 && -_localDir.z < maxForwardCos) return null;
+  if (maxForwardCos > -1 && -_localDir.z < maxForwardCos) return false;
   const pitch = Math.asin(clamp(_localDir.y, -1, 1));
-  if (pitch < minPitchRad || pitch > TURRET_MAX_PITCH) return null;
-  return { dist, yaw: Math.atan2(_localDir.x, -_localDir.z), pitch };
+  if (pitch < minPitchRad || pitch > TURRET_MAX_PITCH) return false;
+  _aimSol.dist = dist;
+  _aimSol.yaw = Math.atan2(_localDir.x, -_localDir.z);
+  _aimSol.pitch = pitch;
+  return true;
+}
+
+function solveCandidateTarget(
+  t: TargetEntity | null,
+  state: FlightState,
+  minPitchRad: number,
+  out: typeof _turretTargetMatch,
+): boolean {
+  if (!t || !t.alive || !solveTurretAimSolution(t.position, t.velocity, state, minPitchRad)) return false;
+  out.target = t;
+  out.dist = _aimSol.dist;
+  out.yaw = _aimSol.yaw;
+  out.pitch = _aimSol.pitch;
+  return true;
 }
 
 function findTurretTarget(
@@ -1648,51 +1677,65 @@ function findTurretTarget(
 ): { target: TargetEntity; dist: number; yaw: number; pitch: number } | null {
   _qInv.copy(state.quaternion).invert();
 
-  const tryTarget = (t: TargetEntity | null) => {
-    if (!t || !t.alive) return null;
-    const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad);
-    return sol ? { target: t, ...sol } : null;
-  };
-
   const designated = getDesignatedTarget(weapons);
   if (designated) {
-    return tryTarget(designated);
+    return solveCandidateTarget(designated, state, minPitchRad, _turretTargetMatch)
+      ? (_turretTargetMatch as { target: TargetEntity; dist: number; yaw: number; pitch: number })
+      : null;
   }
   const locked = getLockedTarget(weapons);
-  if (locked) {
-    const res = tryTarget(locked);
-    if (res) return res;
+  if (locked && solveCandidateTarget(locked, state, minPitchRad, _turretTargetMatch)) {
+    return _turretTargetMatch as { target: TargetEntity; dist: number; yaw: number; pitch: number };
   }
 
-  let best: { target: TargetEntity; dist: number; yaw: number; pitch: number } | null = null;
+  let found = false;
+  let bestDist = Infinity;
+  let bestTarget: TargetEntity | null = null;
+  let bestYaw = 0;
+  let bestPitch = 0;
   for (const t of weapons.targets) {
     if (!t.alive) continue;
     if (suppressCarrierAutoLock && t.kind === 'carrier') continue;
-    const candidate = tryTarget(t);
-    if (candidate && (!best || candidate.dist < best.dist)) {
-      best = candidate;
+    if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad)) continue;
+    if (!found || _aimSol.dist < bestDist) {
+      found = true;
+      bestTarget = t;
+      bestDist = _aimSol.dist;
+      bestYaw = _aimSol.yaw;
+      bestPitch = _aimSol.pitch;
     }
   }
-  return best;
+  if (!found || !bestTarget) return null;
+  _turretTargetMatch.target = bestTarget;
+  _turretTargetMatch.dist = bestDist;
+  _turretTargetMatch.yaw = bestYaw;
+  _turretTargetMatch.pitch = bestPitch;
+  return _turretTargetMatch as { target: TargetEntity; dist: number; yaw: number; pitch: number };
 }
 
 function findManualTrafficAim(
   state: FlightState,
   ambient: AmbientState,
   minPitchRad: number,
-): { dist: number; yaw: number; pitch: number } | null {
+): typeof _manualAimMatch | null {
   _qInv.copy(state.quaternion).invert();
-  let best: { dist: number; yaw: number; pitch: number } | null = null;
-  for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
+  let found = false;
+  let bestDist = Infinity;
+  for (let pass = 0; pass < 2; pass++) {
+    const list = pass === 0 ? ambient.traffic : ambient.airportTraffic;
     for (const t of list) {
       if (!t.alive) continue;
-      const sol = solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS);
-      if (sol && (!best || sol.dist < best.dist)) {
-        best = sol;
+      if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS)) continue;
+      if (!found || _aimSol.dist < bestDist) {
+        found = true;
+        bestDist = _aimSol.dist;
+        _manualAimMatch.dist = _aimSol.dist;
+        _manualAimMatch.yaw = _aimSol.yaw;
+        _manualAimMatch.pitch = _aimSol.pitch;
       }
     }
   }
-  return best;
+  return found ? _manualAimMatch : null;
 }
 
 function updateTurretAndBullets(
@@ -1895,8 +1938,10 @@ export function stepWeapons(
   suppressCarrierAutoLock = false,
   turretFireHeld = false,
   ambient?: AmbientState,
+  outEvents?: WeaponEvent[],
 ): WeaponEvent[] {
-  const events: WeaponEvent[] = [];
+  const events = outEvents ?? [];
+  events.length = 0;
   if (!Number.isFinite(dt) || dt <= 0) return events;
 
   if (weapons.aircraftId !== state.aircraftId) {

@@ -138,7 +138,7 @@ export interface IlsGuidance {
   gsPx: number;
 }
 
-export interface HangarViewState {
+interface HangarViewState {
   open: boolean;
   initialLaunch: boolean;
   selectedIdx: number;
@@ -1313,7 +1313,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         hangarTipEl.textContent = selectedBriefing.handlingTip;
       }
 
-      const dockSig = `${modalCovering}:${view.initialLaunch}:${selectedBriefing.locked}:${view.airfieldLabel}:${view.timeLabel}:${view.weatherLabel}:${view.autoRotate}:${view.muted}:${view.quality}`;
+      const dockSig = `${view.initialLaunch}:${selectedBriefing.locked}:${view.airfieldLabel}:${view.timeLabel}:${view.weatherLabel}:${view.autoRotate}:${view.muted}`;
       if (dockSig !== lastHangarDockSig) {
         lastHangarDockSig = dockSig;
         hangarAirfieldEl.textContent = `DEP: ${view.airfieldLabel}`;

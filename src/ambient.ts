@@ -80,7 +80,6 @@ export interface TrafficAircraftBase {
 interface TrafficAircraft extends TrafficAircraftBase {
   phase: number;
   readonly basePhase: number;
-  readonly trackType: 'ellipse' | 'figure8';
   readonly centerX: number;
   readonly centerZ: number;
   readonly baseAlt: number;
@@ -215,7 +214,6 @@ interface TrafficSpec {
   id: string;
   callsign: string;
   kind: TrafficKind;
-  trackType: 'ellipse' | 'figure8';
   centerX: number;
   centerZ: number;
   baseAlt: number;
@@ -245,7 +243,6 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     id: 'tfc-skyhawk-vly',
     callsign: 'N172V',
     kind: 'ga-prop',
-    trackType: 'ellipse',
     centerX: 1650,
     centerZ: -1150,
     baseAlt: 460,
@@ -262,7 +259,6 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     id: 'tfc-airliner',
     callsign: 'A320',
     kind: 'airliner',
-    trackType: 'ellipse',
     centerX: 400,
     centerZ: -700,
     baseAlt: 1850,
@@ -279,7 +275,6 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     id: 'tfc-patrol',
     callsign: 'VIPER-2',
     kind: 'patrol-jet',
-    trackType: 'ellipse',
     centerX: 450,
     centerZ: -1850,
     baseAlt: 860,
@@ -653,47 +648,25 @@ function evalTrafficTrack(
   outAcc: Vector3,
 ): void {
   const w = t.angularSpeed;
-  if (t.trackType === 'figure8') {
-    const s1 = Math.sin(phase);
-    const c1 = Math.cos(phase);
-    const s2 = Math.sin(phase * 2);
-    const c2 = Math.cos(phase * 2);
-    outPos.set(
-      t.centerX + t.radiusX * s1,
-      t.baseAlt + t.altAmp * Math.sin(phase * 2 + 0.5),
-      t.centerZ + t.radiusZ * 0.65 * s2,
-    );
-    outVel.set(
-      t.radiusX * w * c1,
-      t.altAmp * 2 * w * Math.cos(phase * 2 + 0.5),
-      t.radiusZ * 1.3 * w * c2,
-    );
-    outAcc.set(
-      -t.radiusX * w * w * s1,
-      -t.altAmp * 4 * w * w * Math.sin(phase * 2 + 0.5),
-      -t.radiusZ * 2.6 * w * w * s2,
-    );
-  } else {
-    const c = Math.cos(phase);
-    const s = Math.sin(phase);
-    const s2 = Math.sin(phase * 2);
-    const c2 = Math.cos(phase * 2);
-    outPos.set(
-      t.centerX + t.radiusX * c,
-      t.baseAlt + t.altAmp * s2,
-      t.centerZ + t.radiusZ * s,
-    );
-    outVel.set(
-      -t.radiusX * w * s,
-      t.altAmp * 2 * w * c2,
-      t.radiusZ * w * c,
-    );
-    outAcc.set(
-      -t.radiusX * w * w * c,
-      -t.altAmp * 4 * w * w * s2,
-      -t.radiusZ * w * w * s,
-    );
-  }
+  const c = Math.cos(phase);
+  const s = Math.sin(phase);
+  const s2 = Math.sin(phase * 2);
+  const c2 = Math.cos(phase * 2);
+  outPos.set(
+    t.centerX + t.radiusX * c,
+    t.baseAlt + t.altAmp * s2,
+    t.centerZ + t.radiusZ * s,
+  );
+  outVel.set(
+    -t.radiusX * w * s,
+    t.altAmp * 2 * w * c2,
+    t.radiusZ * w * c,
+  );
+  outAcc.set(
+    -t.radiusX * w * w * c,
+    -t.altAmp * 4 * w * w * s2,
+    -t.radiusZ * w * w * s,
+  );
 }
 
 const _tmpAcc = new Vector3();
@@ -1794,49 +1767,75 @@ export function commandViperWingman(
   return false;
 }
 
+export interface WakeTurbulenceSample {
+  intensity: number;
+  rollTorque: number;
+  senderCallsign: string | null;
+}
+
+function evalWakeEmitter(
+  playerPos: Vector3,
+  pos: Vector3,
+  hdgRad: number,
+  callsign: string,
+  minAftM: number,
+  out: WakeTurbulenceSample,
+): void {
+  const fwdX = Math.sin(hdgRad);
+  const fwdZ = -Math.cos(hdgRad);
+  const rightX = Math.cos(hdgRad);
+  const rightZ = Math.sin(hdgRad);
+  const dx = playerPos.x - pos.x;
+  const dz = playerPos.z - pos.z;
+  const aftAlong = -(dx * fwdX + dz * fwdZ);
+  if (aftAlong < minAftM || aftAlong > 450) return;
+  const lat = dx * rightX + dz * rightZ;
+  if (Math.abs(lat) > 28) return;
+  const dy = playerPos.y - pos.y;
+  if (dy < -18 || dy > 8) return;
+  const alongFrac = (aftAlong - minAftM) / (450 - minAftM);
+  const latFrac = 1 - Math.abs(lat) / 28;
+  const intensity = (1 - alongFrac * 0.72) * latFrac;
+  if (intensity > out.intensity) {
+    out.intensity = intensity;
+    out.rollTorque = (lat >= 0 ? 1 : -1) * intensity * 1.45;
+    out.senderCallsign = callsign;
+  }
+}
+
 export function sampleWakeTurbulence(
   ambient: AmbientState | undefined,
   refuel: RefuelState | undefined,
   playerPos: Vector3,
-): { intensity: number; rollTorque: number; senderCallsign: string | null } {
-  let maxInt = 0;
-  let bestTorque = 0;
-  let senderCallsign: string | null = null;
-
-  const checkEmitter = (pos: Vector3, hdgRad: number, callsign: string, minAftM: number) => {
-    const fwdX = Math.sin(hdgRad);
-    const fwdZ = -Math.cos(hdgRad);
-    const rightX = Math.cos(hdgRad);
-    const rightZ = Math.sin(hdgRad);
-    const dx = playerPos.x - pos.x;
-    const dz = playerPos.z - pos.z;
-    const aftAlong = -(dx * fwdX + dz * fwdZ);
-    if (aftAlong < minAftM || aftAlong > 450) return;
-    const lat = dx * rightX + dz * rightZ;
-    if (Math.abs(lat) > 28) return;
-    const dy = playerPos.y - pos.y;
-    if (dy < -18 || dy > 8) return;
-    const alongFrac = (aftAlong - minAftM) / (450 - minAftM);
-    const latFrac = 1 - Math.abs(lat) / 28;
-    const intensity = (1 - alongFrac * 0.72) * latFrac;
-    if (intensity > maxInt) {
-      maxInt = intensity;
-      bestTorque = (lat >= 0 ? 1 : -1) * intensity * 1.45;
-      senderCallsign = callsign;
-    }
-  };
+  out?: WakeTurbulenceSample,
+): WakeTurbulenceSample {
+  const res = out ?? { intensity: 0, rollTorque: 0, senderCallsign: null };
+  res.intensity = 0;
+  res.rollTorque = 0;
+  res.senderCallsign = null;
 
   if (ambient?.enabled) {
     for (const apt of ambient.airportTraffic) {
       if (!apt.alive || (apt.kind !== 'airliner' && apt.kind !== 'widebody-airliner')) continue;
       if (isAirportGroundPhase(apt.airportPhase)) continue;
-      checkEmitter(apt.position, apt.headingRad, apt.callsign, 45);
+      evalWakeEmitter(playerPos, apt.position, apt.headingRad, apt.callsign, 45, res);
     }
   }
   if (refuel?.tanker) {
-    checkEmitter(refuel.tanker.position, refuel.tanker.headingRad, 'TEXACO-1', 58);
+    evalWakeEmitter(playerPos, refuel.tanker.position, refuel.tanker.headingRad, 'TEXACO-1', 58, res);
   }
-  return { intensity: maxInt, rollTorque: bestTorque, senderCallsign };
+  return res;
+}
+
+const _nearestSlotCache = new WeakMap<
+  AmbientState,
+  { aircraft: TrafficAircraftBase; distanceM: number; relAltFt: number; clockPos: number; isFormation: boolean }
+>();
+
+function testCloserTraffic(t: TrafficAircraftBase, playerPos: Vector3, bestDistSq: number): number {
+  if (Math.abs((t.position.y - playerPos.y) * M_TO_FEET) > TRAFFIC_ADVISORY_ALT_FT) return -1;
+  const dSq = t.position.distanceToSquared(playerPos);
+  return dSq < bestDistSq ? dSq : -1;
 }
 
 export function stepAmbient(
@@ -1857,18 +1856,10 @@ export function stepAmbient(
     return;
   }
 
-  const safeDt = dt;
-  ambient.elapsedSec += safeDt;
+  ambient.elapsedSec += dt;
 
   let bestTraffic: TrafficAircraftBase | null = null;
   let bestDistSq = Infinity;
-  const isCloserTraffic = (t: TrafficAircraftBase): boolean => {
-    if (Math.abs((t.position.y - state.position.y) * M_TO_FEET) > TRAFFIC_ADVISORY_ALT_FT) return false;
-    const dSq = t.position.distanceToSquared(state.position);
-    if (dSq >= bestDistSq) return false;
-    bestDistSq = dSq;
-    return true;
-  };
 
   for (const t of ambient.traffic) {
     if (!t.alive) {
@@ -1880,8 +1871,8 @@ export function stepAmbient(
       }
       continue;
     }
-    t.phase += t.angularSpeed * safeDt;
-    t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * safeDt;
+    t.phase += t.angularSpeed * dt;
+    t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * dt;
 
     if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
       if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
@@ -1891,7 +1882,7 @@ export function stepAmbient(
         outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Lead maneuvering hard — breaking back to patrol orbit!' });
         syncTrafficKinematics(t, ambient.elapsedSec);
       } else if (ambient.viperMode === 'engaging') {
-        ambient.viperEngageTimerSec -= safeDt;
+        ambient.viperEngageTimerSec -= dt;
         const tgt = targets?.find((tgtItem) => tgtItem.id === ambient.viperTargetId && tgtItem.alive);
         if (!tgt || ambient.viperEngageTimerSec <= 0) {
           ambient.viperMode = 'wingman';
@@ -1914,7 +1905,7 @@ export function stepAmbient(
           } else {
             _viperDelta.divideScalar(dist);
             t.velocity.copy(_viperDelta).multiplyScalar(320);
-            t.position.addScaledVector(t.velocity, safeDt);
+            t.position.addScaledVector(t.velocity, dt);
             const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
             if (t.position.y < minPosY) t.position.y = minPosY;
             t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
@@ -1962,26 +1953,30 @@ export function stepAmbient(
       if (t.callsign === 'VIPER-2') {
         ambient.viperSmokeOn = false;
         if (!state.onGround && !state.crashed && !state.pilotless && isInFormationWith(state, t)) {
-          ambient.viperRejoinSec += safeDt;
+          ambient.viperRejoinSec += dt;
           if (ambient.viperRejoinSec >= 3.0) {
             ambient.viperRejoinSec = 0;
             ambient.viperMode = 'wingman';
             outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Rejoined on your right wing — lead, you have the flight!', urgent: true });
           }
         } else {
-          ambient.viperRejoinSec = Math.max(0, ambient.viperRejoinSec - safeDt * 0.5);
+          ambient.viperRejoinSec = Math.max(0, ambient.viperRejoinSec - dt * 0.5);
         }
       }
     }
 
-    if (isCloserTraffic(t)) bestTraffic = t;
+    const dSq = testCloserTraffic(t, state.position, bestDistSq);
+    if (dSq >= 0) {
+      bestDistSq = dSq;
+      bestTraffic = t;
+    }
   }
 
   for (const apt of ambient.airportTraffic) {
-    stepAirportAircraft(apt, ambient, state, safeDt, outEvents);
+    stepAirportAircraft(apt, ambient, state, dt, outEvents);
   }
   for (const gv of ambient.groundVehicles) {
-    stepGroundVehicle(gv, ambient, state, safeDt);
+    stepGroundVehicle(gv, ambient, state, dt);
   }
 
   for (const apt of ambient.airportTraffic) {
@@ -1989,7 +1984,11 @@ export function stepAmbient(
     if (isAirportGroundPhase(apt.airportPhase) && apt.airportPhase !== 'takeoff-roll' && apt.airportPhase !== 'rollout') {
       continue;
     }
-    if (isCloserTraffic(apt)) bestTraffic = apt;
+    const dSq = testCloserTraffic(apt, state.position, bestDistSq);
+    if (dSq >= 0) {
+      bestDistSq = dSq;
+      bestTraffic = apt;
+    }
   }
 
   if (bestTraffic) {
@@ -2002,14 +2001,24 @@ export function stepAmbient(
       bestTraffic.position.z,
     );
     const isFormation = isInFormationWith(state, bestTraffic);
-
-    ambient.nearestTraffic = {
-      aircraft: bestTraffic,
-      distanceM,
-      relAltFt,
-      clockPos: computeClockPosition(state.headingDeg, bearingDeg),
-      isFormation,
-    };
+    let slot = _nearestSlotCache.get(ambient);
+    if (!slot) {
+      slot = {
+        aircraft: bestTraffic,
+        distanceM,
+        relAltFt,
+        clockPos: computeClockPosition(state.headingDeg, bearingDeg),
+        isFormation,
+      };
+      _nearestSlotCache.set(ambient, slot);
+    } else {
+      slot.aircraft = bestTraffic;
+      slot.distanceM = distanceM;
+      slot.relAltFt = relAltFt;
+      slot.clockPos = computeClockPosition(state.headingDeg, bearingDeg);
+      slot.isFormation = isFormation;
+    }
+    ambient.nearestTraffic = slot;
   } else {
     ambient.nearestTraffic = null;
   }
@@ -2018,9 +2027,9 @@ export function stepAmbient(
   const blastRadiusSq = BIRD_EXPLOSION_SCATTER_RADIUS_M * BIRD_EXPLOSION_SCATTER_RADIUS_M;
 
   for (const flock of ambient.flocks) {
-    flock.phase += flock.orbitSpeed * safeDt;
-    flock.scatterTimer = Math.max(0, flock.scatterTimer - safeDt);
-    flock.scatterCooldown = Math.max(0, flock.scatterCooldown - safeDt);
+    flock.phase += flock.orbitSpeed * dt;
+    flock.scatterTimer = Math.max(0, flock.scatterTimer - dt);
+    flock.scatterCooldown = Math.max(0, flock.scatterCooldown - dt);
     syncFlockCenter(flock);
 
     const playerNear = !state.crashed && flock.center.distanceToSquared(state.position) <= playerRadiusSq;
@@ -2035,23 +2044,23 @@ export function stepAmbient(
     }
 
     for (const bird of flock.birds) {
-      syncBirdKinematics(flock, bird, safeDt, ambient.elapsedSec);
+      syncBirdKinematics(flock, bird, dt, ambient.elapsedSec);
     }
   }
 
   const ufo = ambient.ufo;
   if (ufo.cooldownSec > 0) {
-    ufo.cooldownSec = Math.max(0, ufo.cooldownSec - safeDt);
+    ufo.cooldownSec = Math.max(0, ufo.cooldownSec - dt);
   }
   if (ufo.active) {
-    ufo.position.addScaledVector(ufo.velocity, safeDt);
-    ufo.timerSec -= safeDt;
+    ufo.position.addScaledVector(ufo.velocity, dt);
+    ufo.timerSec -= dt;
     if (ufo.timerSec <= 0) {
       ufo.active = false;
       ufo.timerSec = 0;
     }
   } else if (
-    safeDt > 0 &&
+    dt > 0 &&
     ufo.cooldownSec <= 0 &&
     !state.crashed &&
     !state.onGround &&
