@@ -11,12 +11,94 @@ interface OceanEnvUniforms {
   fogDensity: number;
   sunColor: number;
   sunGlitterScale: number;
+  waveScale?: number;
+  foamScale?: number;
+  sunInScatter?: number;
+  cloudCoverage?: number;
+  cloudShadowStrength?: number;
 }
 
 interface OceanController {
   material: THREE.ShaderMaterial;
+  setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number): void;
+  setCloudDrift(driftX: number, driftZ: number): void;
   update(time: number, sunDir: THREE.Vector3, env?: OceanEnvUniforms): void;
 }
+
+const SHADER_NOISE_GLSL = /* glsl */ `
+float shHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float shNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(shHash(i), shHash(i + vec2(1.0, 0.0)), u.x),
+    mix(shHash(i + vec2(0.0, 1.0)), shHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+vec3 shNoiseGrad(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = shHash(i);
+  float b = shHash(i + vec2(1.0, 0.0));
+  float c = shHash(i + vec2(0.0, 1.0));
+  float d = shHash(i + vec2(1.0, 1.0));
+  float k1 = b - a;
+  float k2 = c - a;
+  float k3 = a - b - c + d;
+  return vec3(
+    a + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
+    du.x * (k1 + k3 * u.y),
+    du.y * (k2 + k3 * u.x)
+  );
+}
+`;
+
+const CLOUD_SHADOW_GLSL = /* glsl */ `
+float sampleCloudShadow(vec2 worldXZ, vec3 sunDir, vec2 drift, float coverage, float strength) {
+  if (strength <= 0.001 || coverage <= 0.01) return 1.0;
+  vec2 projXZ = worldXZ + sunDir.xz * (320.0 / max(sunDir.y, 0.24));
+  vec2 p = projXZ * 0.00115 - drift;
+  float n = shNoise(p) * 0.65 + shNoise(p * 2.15 + vec2(4.7, -2.3)) * 0.35;
+  float threshold = mix(0.76, 0.34, clamp(coverage, 0.0, 1.0));
+  float cloudMask = smoothstep(threshold, threshold + 0.16, n);
+  return 1.0 - cloudMask * strength;
+}
+`;
+
+const AERIAL_HAZE_GLSL = /* glsl */ `
+vec3 applyAerialPerspective(
+  vec3 col,
+  vec3 worldPos,
+  vec3 camPos,
+  vec3 sunDir,
+  vec3 fogCol,
+  vec3 sunCol,
+  float fogDensity,
+  float sunInScatter
+) {
+  vec3 viewVec = worldPos - camPos;
+  float dist = length(viewVec);
+  vec3 viewDir = viewVec / max(dist, 0.001);
+  float avgY = max(0.0, 0.5 * (camPos.y + worldPos.y));
+  float altScale = mix(1.0, 0.42, clamp(avgY / 2600.0, 0.0, 1.0));
+  float effDensity = fogDensity * altScale;
+  float fogFactor = clamp(1.0 - exp(-effDensity * effDensity * dist * dist), 0.0, 1.0);
+  float sunAlign = pow(max(dot(viewDir, sunDir), 0.0), 6.0);
+  vec3 hazeCol = fogCol + sunCol * (sunAlign * sunInScatter * 0.42);
+  return mix(col, hazeCol, fogFactor);
+}
+`;
+
+const FALLBACK_HEIGHT_TEX = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+FALLBACK_HEIGHT_TEX.needsUpdate = true;
 
 export function createOceanShader(): OceanController {
   const material = new THREE.ShaderMaterial({
@@ -31,6 +113,16 @@ export function createOceanShader(): OceanController {
       uFogColor: { value: new THREE.Color(0x9fcce5) },
       uFogDensity: { value: 0.00032 },
       uSunGlitterScale: { value: 1.0 },
+      uWaveScale: { value: 1.0 },
+      uFoamScale: { value: 0.25 },
+      uSunInScatter: { value: 0.5 },
+      uHeightTex: { value: FALLBACK_HEIGHT_TEX },
+      uTerrainAnchor: { value: new THREE.Vector2(0, 0) },
+      uWorldSize: { value: 4400 },
+      uHeightGrid: { value: 169 },
+      uCloudDrift: { value: new THREE.Vector2(0, 0) },
+      uCloudCoverage: { value: 0.32 },
+      uCloudShadowStrength: { value: 0.36 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -51,30 +143,61 @@ export function createOceanShader(): OceanController {
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform float uSunGlitterScale;
+      uniform float uWaveScale;
+      uniform float uFoamScale;
+      uniform float uSunInScatter;
+      uniform sampler2D uHeightTex;
+      uniform vec2 uTerrainAnchor;
+      uniform float uWorldSize;
+      uniform float uHeightGrid;
+      uniform vec2 uCloudDrift;
+      uniform float uCloudCoverage;
+      uniform float uCloudShadowStrength;
 
       varying vec3 vWorldPos;
 
-      // Multi-directional Gerstner-inspired surface slope sum (analytic, zero texture fetch)
-      vec2 waveGrad(vec2 p, float t) {
+      ${SHADER_NOISE_GLSL}
+      ${CLOUD_SHADOW_GLSL}
+      ${AERIAL_HAZE_GLSL}
+
+      // 6-component directional slope sum + fBM micro-ripples scaled by sea state
+      vec2 waveGrad(vec2 p, float t, float chop) {
         vec2 g = vec2(0.0);
 
         vec2 d1 = normalize(vec2(0.82, 0.57));
-        float p1 = dot(p, d1) * 0.085 + t * 1.15;
-        g += d1 * cos(p1) * 0.042;
+        g += d1 * cos(dot(p, d1) * 0.072 + t * 1.1) * 0.042;
 
         vec2 d2 = normalize(vec2(-0.64, 0.77));
-        float p2 = dot(p, d2) * 0.17 - t * 1.45;
-        g += d2 * cos(p2) * 0.032;
+        g += d2 * cos(dot(p, d2) * 0.145 - t * 1.42) * 0.032;
 
         vec2 d3 = normalize(vec2(0.31, -0.95));
-        float p3 = dot(p, d3) * 0.42 + t * 2.1;
-        g += d3 * cos(p3) * 0.022;
+        g += d3 * cos(dot(p, d3) * 0.34 + t * 2.05) * 0.022;
 
         vec2 d4 = normalize(vec2(-0.92, -0.39));
-        float p4 = dot(p, d4) * 1.05 - t * 2.9;
-        g += d4 * cos(p4) * 0.015;
+        g += d4 * cos(dot(p, d4) * 0.78 - t * 2.75) * 0.015;
 
-        return g;
+        vec2 d5 = normalize(vec2(0.48, 0.88));
+        g += d5 * cos(dot(p, d5) * 1.65 + t * 3.4) * 0.010;
+
+        vec2 d6 = normalize(vec2(-0.36, -0.93));
+        g += d6 * cos(dot(p, d6) * 3.1 - t * 4.1) * 0.006;
+
+        vec3 mic = shNoiseGrad(p * 0.55 + vec2(t * 0.45, -t * 0.32));
+        g += mic.yz * 0.012;
+
+        return g * chop;
+      }
+
+      float sampleDepthMeters(vec2 worldXZ) {
+        vec2 rel = (worldXZ - uTerrainAnchor) / uWorldSize + 0.5;
+        float edge =
+          smoothstep(0.0, 0.035, rel.x) * (1.0 - smoothstep(0.965, 1.0, rel.x)) *
+          smoothstep(0.0, 0.035, rel.y) * (1.0 - smoothstep(0.965, 1.0, rel.y));
+        if (edge <= 0.001) return 12.0;
+        vec2 uv = (clamp(rel, 0.0, 1.0) * (uHeightGrid - 1.0) + 0.5) / uHeightGrid;
+        float normH = texture2D(uHeightTex, uv).r;
+        float seabedY = normH * 16.0 - 12.0;
+        return mix(12.0, max(0.0, -seabedY), edge);
       }
 
       void main() {
@@ -82,41 +205,87 @@ export function createOceanShader(): OceanController {
         float dist = length(viewVec);
         vec3 V = viewVec / max(dist, 0.001);
 
-        // Gently damp high-frequency ripples at long range to prevent horizon shimmer
-        float detailFade = 1.0 / (1.0 + dist * 0.0009);
-        vec2 grad = waveGrad(vWorldPos.xz, uTime) * detailFade;
+        float depth = sampleDepthMeters(vWorldPos.xz);
+        float shallowMask = 1.0 - smoothstep(0.4, 9.5, depth);
+        float shoreDamp = mix(1.0, 0.55, shallowMask);
+
+        float detailFade = 1.0 / (1.0 + dist * 0.00085);
+        vec2 grad = waveGrad(vWorldPos.xz, uTime, uWaveScale * shoreDamp) * detailFade;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
         float NdotV = max(dot(N, V), 0.0);
-        float fresnel = mix(0.035, 0.94, pow(1.0 - NdotV, 5.0));
+        float fresnel = mix(0.032, 0.94, pow(1.0 - NdotV, 5.0));
 
         vec3 R = reflect(-V, N);
-        vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.55, max(R.y, 0.0)));
+        float horizonGlow = pow(max(dot(normalize(vec3(R.x, max(R.y, 0.02), R.z)), uSunDir), 0.0), 6.0);
+        vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.52, max(R.y, 0.0)));
+        skyRefl += uSunColor * (horizonGlow * uSunInScatter * 0.35);
 
-        // Subsurface scatter & directional wave shading
+        float cloudShadow = sampleCloudShadow(
+          vWorldPos.xz,
+          uSunDir,
+          uCloudDrift,
+          uCloudCoverage,
+          uCloudShadowStrength
+        );
+
+        // Coastal turquoise lagoon tint + subsurface wave scatter
         float sunWrap = max(dot(N, uSunDir) * 0.5 + 0.5, 0.0);
-        float sss = pow(max(dot(V, normalize(-uSunDir + N * 0.35)), 0.0), 4.0) * 0.22 * uSunGlitterScale;
-        vec3 waterBase = mix(uDeepColor, uShallowColor, 0.18 + 0.42 * sunWrap) + uShallowColor * sss;
+        float sss = pow(max(dot(V, normalize(-uSunDir + N * 0.38)), 0.0), 4.0) * 0.24 * uSunGlitterScale;
+        vec3 lagoonCol = mix(uShallowColor, vec3(0.05, 0.44, 0.47), 0.45);
+        vec3 baseTone = mix(uDeepColor, lagoonCol, shallowMask * 0.82);
+        vec3 waterBase = mix(baseTone, uShallowColor, 0.14 + 0.40 * sunWrap * cloudShadow) + uShallowColor * sss * cloudShadow;
 
-        // Dual-lobe sun glitter path (HDR peak blooms subtly via UnrealBloomPass)
+        // Animated shoreline surf waves & frothy swash foam
+        float surfNoise = shNoise(vWorldPos.xz * 0.14 + vec2(uTime * 0.18, -uTime * 0.12));
+        float surfBand = sin(depth * 3.8 - uTime * 2.5 + surfNoise * 3.4);
+        float surfLine = smoothstep(0.45, 0.96, surfBand) * (1.0 - smoothstep(0.3, 3.2, depth));
+        float swashEdge = (1.0 - smoothstep(0.0, 0.65, depth)) * (0.45 + 0.55 * surfNoise);
+
+        // Open-water whitecaps on energetic crests
+        float slopeSteep = length(grad) / max(0.001, detailFade);
+        float capNoise = shNoise(vWorldPos.xz * 0.26 - vec2(uTime * 0.35, uTime * 0.22));
+        float whitecap = smoothstep(0.095, 0.165, slopeSteep + capNoise * 0.05) * uFoamScale * detailFade;
+        float foam = clamp(max(surfLine * 0.72 + swashEdge * 0.65, whitecap), 0.0, 0.92);
+        vec3 foamColor = mix(uHorizonColor * 0.85, vec3(0.92, 0.96, 1.0), 0.78) * (0.55 + 0.45 * cloudShadow);
+
+        // Dual-lobe sun glitter path modulated by cloud shadow
         vec3 H = normalize(uSunDir + V);
         float NdotH = max(dot(N, H), 0.0);
         float specTight = pow(NdotH, 320.0) * 4.5;
         float specBroad = pow(NdotH, 34.0) * 0.24;
-        vec3 specular = uSunColor * (specTight + specBroad) * uSunGlitterScale;
+        vec3 specular = uSunColor * (specTight + specBroad) * uSunGlitterScale * cloudShadow * (1.0 - foam * 0.8);
 
-        vec3 color = mix(waterBase, skyRefl, fresnel) + specular;
-
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-        color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+        vec3 color = mix(waterBase, skyRefl, fresnel * (1.0 - foam * 0.75)) + specular;
+        color = mix(color, foamColor, foam);
+        color = applyAerialPerspective(
+          color,
+          vWorldPos,
+          cameraPosition,
+          uSunDir,
+          uFogColor,
+          uSunColor,
+          uFogDensity,
+          uSunInScatter
+        );
 
         gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
 
   return {
     material,
+    setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number): void {
+      material.uniforms.uHeightTex.value = tex;
+      (material.uniforms.uTerrainAnchor.value as THREE.Vector2).set(anchorX, anchorZ);
+      (material.uniforms.uWorldSize.value as number) = worldSize;
+    },
+    setCloudDrift(driftX: number, driftZ: number): void {
+      (material.uniforms.uCloudDrift.value as THREE.Vector2).set(driftX, driftZ);
+    },
     update(time: number, sunDir: THREE.Vector3, env?: OceanEnvUniforms): void {
       (material.uniforms.uTime.value as number) = time;
       (material.uniforms.uSunDir.value as THREE.Vector3).copy(sunDir).normalize();
@@ -129,14 +298,48 @@ export function createOceanShader(): OceanController {
         (material.uniforms.uFogDensity.value as number) = env.fogDensity;
         (material.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColor);
         (material.uniforms.uSunGlitterScale.value as number) = env.sunGlitterScale;
+        if (env.waveScale !== undefined) (material.uniforms.uWaveScale.value as number) = env.waveScale;
+        if (env.foamScale !== undefined) (material.uniforms.uFoamScale.value as number) = env.foamScale;
+        if (env.sunInScatter !== undefined) (material.uniforms.uSunInScatter.value as number) = env.sunInScatter;
+        if (env.cloudCoverage !== undefined) (material.uniforms.uCloudCoverage.value as number) = env.cloudCoverage;
+        if (env.cloudShadowStrength !== undefined) {
+          (material.uniforms.uCloudShadowStrength.value as number) = env.cloudShadowStrength;
+        }
       }
     },
   };
 }
 
-export function enhanceTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
-  mat.customProgramCacheKey = () => 'terrain-pbr-v1';
+export interface TerrainShaderController {
+  update(env: {
+    sunDir: THREE.Vector3;
+    sunColor: number;
+    fogColor: number;
+    fogDensity: number;
+    cloudDriftX: number;
+    cloudDriftZ: number;
+    cloudCoverage: number;
+    cloudShadowStrength: number;
+    sunInScatter: number;
+  }): void;
+}
+
+export function enhanceTerrainMaterial(mat: THREE.MeshStandardMaterial): TerrainShaderController {
+  const uniforms = {
+    uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
+    uSunColor: { value: new THREE.Color(0xfff5e4) },
+    uFogColor: { value: new THREE.Color(0x9ac8e4) },
+    uFogDensity: { value: 0.00023 },
+    uCloudDrift: { value: new THREE.Vector2(0, 0) },
+    uCloudCoverage: { value: 0.32 },
+    uCloudShadowStrength: { value: 0.36 },
+    uSunInScatter: { value: 0.5 },
+  };
+
+  mat.customProgramCacheKey = () => 'terrain-pbr-v2';
   mat.onBeforeCompile = (shader) => {
+    Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, uniforms);
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -155,45 +358,401 @@ vTerrWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
       .replace(
         '#include <common>',
         `#include <common>
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform vec2 uCloudDrift;
+uniform float uCloudCoverage;
+uniform float uCloudShadowStrength;
+uniform float uSunInScatter;
 varying vec3 vTerrWorldPos;
 varying vec3 vTerrWorldNormal;
-float terrHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float terrNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(terrHash(i), terrHash(i + vec2(1.0, 0.0)), u.x),
-    mix(terrHash(i + vec2(0.0, 1.0)), terrHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}`,
+${SHADER_NOISE_GLSL}
+${CLOUD_SHADOW_GLSL}
+${AERIAL_HAZE_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-float terrSlope = 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0);
-float tN1 = terrNoise(vTerrWorldPos.xz * 0.035);
-float tN2 = terrNoise(vTerrWorldPos.xz * 0.22);
-float tN3 = terrNoise(vTerrWorldPos.xz * 1.1);
-float cliffMix = smoothstep(0.14, 0.40, terrSlope) * smoothstep(2.0, 9.5, vTerrWorldPos.y);
-float strata = 0.78 + 0.30 * sin(vTerrWorldPos.y * 0.36 + tN1 * 4.2);
-vec3 rockLinear = vec3(0.17, 0.18, 0.20) * strata;
-diffuseColor.rgb = mix(diffuseColor.rgb, rockLinear, cliffMix);
-float wetSand = 1.0 - smoothstep(0.0, 1.8, vTerrWorldPos.y);
-diffuseColor.rgb *= mix(1.0, 0.56, wetSand);
-diffuseColor.rgb *= 0.85 + 0.30 * (0.55 * tN1 + 0.30 * tN2 + 0.15 * tN3);`,
+vec3 tWorldNorm = normalize(vTerrWorldNormal);
+float tSlope = 1.0 - clamp(tWorldNorm.y, 0.0, 1.0);
+float tH = vTerrWorldPos.y;
+vec3 tGradMacro = shNoiseGrad(vTerrWorldPos.xz * 0.018);
+vec3 tGradMid = shNoiseGrad(vTerrWorldPos.xz * 0.085);
+vec3 tGradFine = shNoiseGrad(vTerrWorldPos.xz * 0.48);
+float tMacro = tGradMacro.x;
+float tMid = tGradMid.x;
+float tFine = tGradFine.x;
+float tViewDist = length(cameraPosition - vTerrWorldPos);
+float tPyreDist = length(vTerrWorldPos.xz - vec2(4800.0, 4800.0));
+float tWetSand = 1.0 - smoothstep(0.0, 1.6, tH);
+float tCliffMix = 0.0;
+float tSnowMask = 0.0;
+
+if (tPyreDist < 950.0 && tH > 16.0) {
+  vec3 basaltCol = vec3(0.042, 0.055, 0.078) * (0.85 + 0.3 * tMid);
+  vec3 ashCol = vec3(0.11, 0.085, 0.075);
+  vec3 pyreGreen = vec3(0.042, 0.115, 0.040);
+  vec3 pyreBase = mix(pyreGreen, basaltCol, smoothstep(55.0, 115.0, tH));
+  pyreBase = mix(pyreBase, ashCol, smoothstep(0.16, 0.36, tSlope) * 0.6);
+  if (tPyreDist < 210.0 && tH < 275.0) {
+    float lavaMask = 1.0 - smoothstep(145.0, 215.0, tH);
+    vec3 lavaCol = mix(vec3(0.32, 0.05, 0.008), vec3(0.95, 0.21, 0.015), lavaMask);
+    pyreBase = mix(pyreBase, lavaCol, smoothstep(275.0, 185.0, tH));
+    totalEmissiveRadiance += vec3(2.2, 0.48, 0.06) * lavaMask * (0.65 + 0.35 * tMid);
+  }
+  diffuseColor.rgb = pyreBase;
+  tCliffMix = smoothstep(0.16, 0.42, tSlope) * 0.65;
+} else {
+  float hVar = tH + (tMacro - 0.5) * 14.0 + (tMid - 0.5) * 4.5;
+  vec3 sandCol = vec3(0.54, 0.43, 0.25);
+  vec3 meadowWarm = vec3(0.068, 0.175, 0.042);
+  vec3 meadowRich = vec3(0.038, 0.125, 0.032);
+  vec3 meadowCol = mix(meadowRich, meadowWarm, smoothstep(0.3, 0.72, tMacro));
+  vec3 forestCol = vec3(0.028, 0.088, 0.028);
+  vec3 alpineCol = vec3(0.125, 0.122, 0.105);
+  vec3 snowCol = vec3(0.84, 0.89, 0.95);
+
+  vec3 col = mix(sandCol, meadowCol, smoothstep(1.2, 5.2, tH + (tMid - 0.5) * 1.8));
+  col = mix(col, forestCol, smoothstep(26.0, 56.0, hVar));
+  col = mix(col, alpineCol, smoothstep(94.0, 134.0, hVar));
+
+  float strata = 0.78 + 0.30 * sin(tH * 0.38 + tMacro * 4.2);
+  vec3 rockLinear = vec3(0.135, 0.142, 0.155) * strata;
+  tCliffMix = smoothstep(0.13, 0.36, tSlope) * smoothstep(2.0, 9.5, tH);
+  col = mix(col, rockLinear, tCliffMix);
+
+  float snowAlt = smoothstep(162.0, 198.0, hVar);
+  float snowSlopeKeep = 1.0 - smoothstep(0.16, 0.36, tSlope);
+  tSnowMask = snowAlt * snowSlopeKeep;
+  col = mix(col, snowCol, tSnowMask);
+
+  col *= mix(1.0, 0.54, tWetSand);
+  diffuseColor.rgb = col;
+}
+diffuseColor.rgb *= 0.86 + 0.28 * (0.50 * tMacro + 0.32 * tMid + 0.18 * tFine);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-float wetFactor = 1.0 - smoothstep(0.0, 1.4, vTerrWorldPos.y);
-roughnessFactor = mix(roughnessFactor, 0.24, wetFactor);`,
+roughnessFactor = mix(roughnessFactor, 0.78, tCliffMix);
+roughnessFactor = mix(roughnessFactor, 0.42, tSnowMask);
+roughnessFactor = mix(roughnessFactor, 0.18, tWetSand);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float tNormFade = 1.0 / (1.0 + tViewDist * 0.0024);
+vec2 tWorldGrad = (tGradMid.yz * 0.085 * 1.4 + tGradFine.yz * 0.48 * 0.42) * mix(0.28, 0.85, tCliffMix);
+vec3 tPerturbWorld = normalize(vec3(tWorldNorm.x - tWorldGrad.x, tWorldNorm.y, tWorldNorm.z - tWorldGrad.y));
+vec3 tPerturbView = normalize((viewMatrix * vec4(tPerturbWorld, 0.0)).xyz);
+normal = normalize(mix(normal, tPerturbView, 0.65 * tNormFade));`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `float tCloudShadow = sampleCloudShadow(
+  vTerrWorldPos.xz,
+  uSunDir,
+  uCloudDrift,
+  uCloudCoverage,
+  uCloudShadowStrength
+);
+reflectedLight.directDiffuse *= tCloudShadow;
+reflectedLight.directSpecular *= tCloudShadow;
+#include <lights_fragment_end>`,
+      )
+      .replace(
+        '#include <fog_fragment>',
+        `gl_FragColor.rgb = applyAerialPerspective(
+  gl_FragColor.rgb,
+  vTerrWorldPos,
+  cameraPosition,
+  uSunDir,
+  uFogColor,
+  uSunColor,
+  uFogDensity,
+  uSunInScatter
+);`,
       );
+  };
+
+  return {
+    update(env): void {
+      uniforms.uSunDir.value.copy(env.sunDir).normalize();
+      uniforms.uSunColor.value.setHex(env.sunColor);
+      uniforms.uFogColor.value.setHex(env.fogColor);
+      uniforms.uFogDensity.value = env.fogDensity;
+      uniforms.uCloudDrift.value.set(env.cloudDriftX, env.cloudDriftZ);
+      uniforms.uCloudCoverage.value = env.cloudCoverage;
+      uniforms.uCloudShadowStrength.value = env.cloudShadowStrength;
+      uniforms.uSunInScatter.value = env.sunInScatter;
+    },
+  };
+}
+
+export function createCumulusCloudMaterial(cloudPuff: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: cloudPuff },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff5e4) },
+      uCloudTop: { value: new THREE.Color(0xffffff) },
+      uCloudMid: { value: new THREE.Color(0xe2ecf6) },
+      uCloudBase: { value: new THREE.Color(0xb0c4d8) },
+      uFogColor: { value: new THREE.Color(0x9ac8e4) },
+      uFogDensity: { value: 0.00023 },
+      uSunInScatter: { value: 0.5 },
+      uOpacity: { value: 0.72 },
+      uSimple: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      attribute vec4 aPuffData;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vRight;
+      varying vec3 vUp;
+      varying vec3 vToCam;
+      varying float vLayer;
+      varying float vViewDist;
+      void main() {
+        vUv = uv;
+        vLayer = aPuffData.y;
+        #ifdef USE_INSTANCING
+          vec4 wpCenter = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sx = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+          float sy = length((modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        #else
+          vec4 wpCenter = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sx = 1.0;
+          float sy = 1.0;
+        #endif
+        vec3 toCam = cameraPosition - wpCenter.xyz;
+        float dist = length(toCam);
+        vec3 viewDir = toCam / max(dist, 0.001);
+        vec3 refUp = abs(viewDir.y) > 0.995 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        vec3 right = normalize(cross(refUp, viewDir));
+        vec3 up = cross(viewDir, right);
+        float ca = cos(aPuffData.x);
+        float sa = sin(aPuffData.x);
+        vec2 rot = vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca);
+        vec3 worldPos = wpCenter.xyz + right * (rot.x * sx) + up * (rot.y * sy);
+        vWorldPos = worldPos;
+        vRight = right;
+        vUp = up;
+        vToCam = viewDir;
+        vViewDist = dist;
+        gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uCloudTop;
+      uniform vec3 uCloudMid;
+      uniform vec3 uCloudBase;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uSunInScatter;
+      uniform float uOpacity;
+      uniform float uSimple;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vRight;
+      varying vec3 vUp;
+      varying vec3 vToCam;
+      varying float vLayer;
+      varying float vViewDist;
+
+      ${AERIAL_HAZE_GLSL}
+
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float flyFade = smoothstep(14.0, 72.0, vViewDist);
+        float alpha = tex.a * uOpacity * flyFade;
+        if (alpha < 0.015) discard;
+
+        vec2 p = vUv * 2.0 - 1.0;
+        float zDome = sqrt(max(0.05, 1.0 - clamp(dot(p, p), 0.0, 1.0) * 0.72));
+        vec3 puffNormal = normalize(vRight * p.x + vUp * (p.y + (vLayer - 0.35) * 0.45) + vToCam * zDome);
+
+        float sunWrap = clamp(dot(puffNormal, uSunDir) * 0.52 + 0.54, 0.0, 1.0);
+        float heightShade = clamp(vLayer * 0.65 + (vUv.y - 0.5) * 0.35 + sunWrap * 0.45, 0.0, 1.0);
+        vec3 cloudCol = mix(uCloudBase, uCloudMid, smoothstep(0.05, 0.55, heightShade));
+        cloudCol = mix(cloudCol, uCloudTop, smoothstep(0.52, 0.95, heightShade));
+
+        if (uSimple < 0.5) {
+          float forwardDot = max(dot(-vToCam, uSunDir), 0.0);
+          float silver = pow(forwardDot, 7.0) * (1.0 - tex.a * 0.68) * 0.95 * uSunInScatter;
+          cloudCol += uSunColor * silver;
+          cloudCol = applyAerialPerspective(
+            cloudCol,
+            vWorldPos,
+            cameraPosition,
+            uSunDir,
+            uFogColor,
+            uSunColor,
+            uFogDensity * 0.82,
+            uSunInScatter
+          );
+        } else {
+          float simpleFog = clamp(1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist), 0.0, 1.0);
+          cloudCol = mix(cloudCol, uFogColor, simpleFog * 0.85);
+        }
+
+        gl_FragColor = vec4(cloudCol, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+export function createAfterburnerMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uPower: { value: 1 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uPower;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 V = normalize(vViewPos);
+        float rim = clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0);
+        float radial = pow(rim, 1.15);
+        float axial = smoothstep(0.0, 0.08, vUv.y) * pow(1.0 - vUv.y, 1.35);
+        float diamonds = 0.55 + 0.45 * sin(vUv.y * 24.0 - uTime * 36.0);
+        float flicker = 0.9 + 0.1 * sin(uTime * 88.0 + vUv.x * 12.56);
+        float coreMask = smoothstep(0.55, 0.08, vUv.y) * pow(rim, 2.2);
+        vec3 outerCol = vec3(5.8, 2.1, 0.35);
+        vec3 innerCol = vec3(4.8, 6.8, 9.2);
+        vec3 col = mix(outerCol, innerCol, coreMask * (0.65 + 0.35 * diamonds));
+        float alpha = axial * radial * (0.45 + 0.55 * diamonds) * flicker * clamp(0.4 + 0.6 * uPower, 0.0, 1.0);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+export function createLandingBeamMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uIntensity: { value: 0 },
+      uColor: { value: new THREE.Color(0xfff4d6) },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIntensity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 V = normalize(vViewPos);
+        float edge = pow(abs(dot(normalize(vNormalView), V)), 1.55);
+        float axial = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
+        float alpha = edge * axial * uIntensity;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(uColor * (1.2 + uIntensity * 1.4), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+export function createAtmosphericPostShader(): {
+  uniforms: {
+    tDiffuse: { value: THREE.Texture | null };
+    uSunScreenPos: { value: THREE.Vector2 };
+    uSunColor: { value: THREE.Color };
+    uSunGlare: { value: number };
+    uAspect: { value: number };
+    uVignette: { value: number };
+  };
+  vertexShader: string;
+  fragmentShader: string;
+} {
+  return {
+    uniforms: {
+      tDiffuse: { value: null },
+      uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
+      uSunColor: { value: new THREE.Color(0xfff5e4) },
+      uSunGlare: { value: 0 },
+      uAspect: { value: 16 / 9 },
+      uVignette: { value: 0.16 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uSunScreenPos;
+      uniform vec3 uSunColor;
+      uniform float uSunGlare;
+      uniform float uAspect;
+      uniform float uVignette;
+      varying vec2 vUv;
+      void main() {
+        vec4 base = texture2D(tDiffuse, vUv);
+        if (uSunGlare > 0.001) {
+          vec2 d = (vUv - uSunScreenPos) * vec2(uAspect, 1.0);
+          float r = length(d);
+          float halo = exp(-r * 4.4) * 0.28 + exp(-r * 15.0) * 0.45;
+          float streak = exp(-abs(d.y) * 28.0) * exp(-abs(d.x) * 3.8) * 0.22;
+          base.rgb += uSunColor * (halo + streak) * uSunGlare;
+        }
+        vec2 vc = vUv - 0.5;
+        float vig = 1.0 - dot(vc, vc) * uVignette;
+        base.rgb *= clamp(vig, 0.74, 1.0);
+        gl_FragColor = base;
+      }
+    `,
   };
 }
 
