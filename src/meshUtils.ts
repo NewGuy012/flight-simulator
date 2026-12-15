@@ -294,15 +294,24 @@ export function buildSharedCraftAirframe(
       addPartLocal(podGeo, mats.accent, sx, -1.45, sz);
     }
   } else {
-    addPartLocal(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 10), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPartLocal(new THREE.ConeGeometry(0.6, 2.8, 10), mats.dark, 0, -0.04, -6.7, -Math.PI / 2);
-    const canopy = addPartLocal(new THREE.SphereGeometry(0.55, 10, 8), mats.glass, 0, 0.55, -2.5, 0, 0, false);
-    canopy.scale.set(0.9, 0.75, 2.6);
+    addPartLocal(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 12), mats.livery, 0, 0, 0, Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(0.6, 2.8, 12), mats.dark, 0, -0.04, -6.7, -Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(1.75, 0.28, 3.8), mats.livery, 0, -0.05, -1.6);
+    const canopy = addPartLocal(new THREE.SphereGeometry(0.55, 12, 8), mats.glass, 0, 0.56, -2.5, 0, 0, false);
+    canopy.scale.set(0.9, 0.75, 2.7);
     addPartLocal(geos.patrolWing, mats.livery, 0, 0.02, 0);
-    addPartLocal(new THREE.BoxGeometry(0.14, 2.35, 1.9), mats.accent, 0, 1.35, 4.1, 0.24);
-    addPartLocal(new THREE.BoxGeometry(4.8, 0.1, 1.2), mats.livery, 0, 0.0, 4.4);
-    if (mats.exhaust) {
-      addPartLocal(new THREE.ConeGeometry(0.34, 1.4, 8), mats.exhaust, 0, -0.02, 6.0, Math.PI / 2, 0, false);
+    const tailGeo = createExtrudedShape([[0.25, 0], [1.1, 2.15], [1.9, 2.15], [1.85, 0]], 0.1, 'vertical');
+    const railGeo = new THREE.BoxGeometry(0.08, 0.12, 1.65);
+    const stabGeo = new THREE.BoxGeometry(2.1, 0.09, 1.2);
+    const intakeGeo = new THREE.BoxGeometry(0.45, 0.52, 3.2);
+    for (const side of [-1, 1] as const) {
+      addPartLocal(intakeGeo, mats.dark, side * 0.78, -0.1, -0.4);
+      addPartLocal(railGeo, mats.dark, side * 5.05, 0.02, 1.15);
+      addPartLocal(tailGeo, mats.accent, side * 0.65, 0.25, 2.85, 0, -side * 0.28);
+      addPartLocal(stabGeo, mats.livery, side * 1.6, 0.0, 4.45, 0, -side * 0.22);
+      if (mats.exhaust) {
+        addPartLocal(new THREE.ConeGeometry(0.28, 1.4, 8), mats.exhaust, side * 0.42, -0.02, 5.95, Math.PI / 2, 0, false);
+      }
     }
   }
   return props;

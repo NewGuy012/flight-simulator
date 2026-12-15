@@ -656,6 +656,49 @@ export const MISSIONS: readonly MissionDef[] = [
     ],
   },
 
+  // --- Naval Strike Fighter (F/A-18E Super Hornet) Top Gun Mission ---
+  {
+    id: 'hornet-maverick-canyon',
+    title: 'Maverick Canyon Strike',
+    aircraftId: 'hornet',
+    badge: 'TOP GUN',
+    summary: 'Launch off CVN-71, thread the alpine cirque tarn & pass at low level, knock out 2 radars + a 5th-gen bandit, and trap back aboard.',
+    timeOfDay: 'day',
+    windIndex: 1,
+    spawn: { airfieldId: CARRIER_ID },
+    targetAirfieldId: CARRIER_ID,
+    steps: [
+      {
+        kind: 'gate',
+        gate: { label: 'GATE 1 · FJORD MOUTH', x: 0, y: 260, z: -1350, radius: 165, headingDeg: 185 },
+      },
+      {
+        kind: 'gate',
+        gate: { label: 'GATE 2 · CIRQUE TARN', x: -760, y: 465, z: 680, radius: 175, headingDeg: 205 },
+      },
+      {
+        kind: 'gate',
+        gate: { label: 'GATE 3 · VALLEY EXIT', x: 0, y: 210, z: -300, radius: 160, headingDeg: 15 },
+      },
+      {
+        kind: 'kills',
+        targetKind: 'radar',
+        count: 2,
+      },
+      {
+        kind: 'kills',
+        targetKind: 'bandit',
+        count: 1,
+      },
+      {
+        kind: 'land',
+        airfieldIds: [CARRIER_ID],
+        maxSpeedKt: 24,
+        label: 'Catch Wire on CVN-71 Deck',
+      },
+    ],
+  },
+
   // --- STOVL Jump Jet (Lightning F-35B) Missions ---
   {
     id: 'vtol-carrier-stovl',

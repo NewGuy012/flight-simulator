@@ -1614,9 +1614,20 @@ describe('logbook, combos & easter eggs', () => {
 
     const carrierIdx = AIRFIELDS.length;
     expect(resolveDefaultDepartureIndex(getAircraftDef('vtol'), 0, carrierIdx)).toBe(carrierIdx);
+    expect(resolveDefaultDepartureIndex(getAircraftDef('hornet'), 0, carrierIdx)).toBe(carrierIdx);
     expect(resolveDefaultDepartureIndex(getAircraftDef('prop'), carrierIdx, carrierIdx)).toBe(0);
     expect(resolveDefaultDepartureIndex(getAircraftDef('float'), carrierIdx, carrierIdx)).toBe(0);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), carrierIdx, carrierIdx)).toBe(carrierIdx);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), 1, carrierIdx)).toBe(1);
+
+    // Maverick Canyon Strike mission gates clear mountain terrain safely
+    const maverick = MISSIONS.find((m) => m.id === 'hornet-maverick-canyon')!;
+    expect(maverick).toBeDefined();
+    expect(maverick.aircraftId).toBe('hornet');
+    for (const step of maverick.steps) {
+      if (step.kind === 'gate') {
+        expect(step.gate.y).toBeGreaterThan(getTerrainHeight(step.gate.x, step.gate.z) + 45);
+      }
+    }
   });
 });

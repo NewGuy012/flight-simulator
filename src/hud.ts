@@ -427,10 +427,10 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
     activeMissionId: string | null,
     records: Readonly<Record<string, number>>,
   ): void {
-    const populate = (container: Element, aircraftId: AircraftId) => {
+    const populate = (container: Element, ...aircraftIds: AircraftId[]) => {
       const fragment = document.createDocumentFragment();
       for (const m of MISSIONS) {
-        if (m.aircraftId !== aircraftId) continue;
+        if (!aircraftIds.includes(m.aircraftId)) continue;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `mission-item${m.id === activeMissionId ? ' active' : ''}`;
@@ -460,10 +460,11 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           : m.spawn.airfieldId === 'CVN'
             ? 'CARRIER'
             : 'RUNWAY';
+        const craftPrefix = m.aircraftId === 'hornet' ? 'F/A-18E · ' : '';
         btn.append(
           top,
           makeDiv('mission-item-desc', m.summary),
-          makeDiv('mission-item-meta', `${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}`),
+          makeDiv('mission-item-meta', `${craftPrefix}${startType} · ${m.timeOfDay.toUpperCase()} · ${windName}`),
         );
         btn.addEventListener('click', () => {
           onSelectMission(m.id);
@@ -474,7 +475,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       container.replaceChildren(fragment);
     };
     populate(missionsPropEl, 'prop');
-    populate(missionsJetEl, 'jet');
+    populate(missionsJetEl, 'jet', 'hornet');
     populate(missionsVtolEl, 'vtol');
   }
 

@@ -1,6 +1,6 @@
 import { clampFinite, DEG2RAD, RAD2DEG } from './math';
 
-export type AircraftId = 'prop' | 'float' | 'jet' | 'vtol' | 'blackbird';
+export type AircraftId = 'prop' | 'float' | 'jet' | 'hornet' | 'vtol' | 'blackbird';
 
 export interface AircraftRatings {
   readonly speed: number; // 0..100
@@ -387,6 +387,102 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     },
   },
   {
+    id: 'hornet',
+    hudLabel: 'F/A-18E',
+    defaultAirfieldId: 'CVN',
+    vtolMaxNozzleDeg: 0,
+    vtolHoverThrust: 0,
+    vtolRcsPitchAuth: 0,
+    vtolRcsRollAuth: 0,
+    vtolRcsYawAuth: 0,
+    mass: 14600,
+    wingArea: 46.5,
+    groundEffectSpan: 13.6,
+    gearHeight: 1.72,
+    maxThrust: 106000,
+    afterburnerThrust: 90000,
+    afterburnerThreshold: 0.8,
+    thrustSpeedFalloff: 0.07,
+    thrustSpeedRef: 430,
+    thrustFactorMin: 0.86,
+    thrustFactorMax: 1.15,
+    thrustAltitudeExp: 0.62,
+    cl0: 0.04,
+    clAlpha: 4.1,
+    clFlaps: 0.72,
+    stallAoaRad: 32 * DEG2RAD,
+    stallFalloffRate: 1.4,
+    stallMinFactor: 0.36,
+    stallDragCoeff: 0.38,
+    cd0: 0.026,
+    cdFlaps: 0.068,
+    cdAirbrake: 0.13,
+    inducedK: 0.095,
+    sideForceCoeff: 0.9,
+    waveDragMachStart: 0.82,
+    waveDragCoeff: 0.028,
+    qDynRef: 1850,
+    groundElevSpeedStart: 34,
+    groundElevSpeedSpan: 24,
+    groundPitchTorque: 2.3,
+    groundMaxPitchRad: 0.23,
+    alphaTrimBase: 0.01,
+    alphaTrimSpan: 0.08,
+    pitchAuth: 3.4,
+    pitchStab: 2.8,
+    pitchDamp: 3.9,
+    rollAuth: 5.8,
+    dihedral: 0.03,
+    rollDamp: 4.5,
+    yawAuth: 1.75,
+    yawStab: 3.6,
+    bankYawCoupling: 0.2,
+    yawDamp: 3.8,
+    maxG: 8.0,
+    brakeMu: 0.62,
+    maxSafeDescentMps: 10.5,
+    assistSoftBankRad: 54 * DEG2RAD,
+    assistMaxBankRad: 70 * DEG2RAD,
+    assistSoftPitchRad: 30 * DEG2RAD,
+    assistMaxPitchRad: 44 * DEG2RAD,
+    assistAoaProtectDeg: 26,
+    assistAoaProtectSpanDeg: 5,
+    chaseDist: Math.hypot(3.9, 16.5),
+    chaseElev: Math.atan2(3.9, 16.5),
+    cockpitEye: [0, 0.84, -3.1],
+    cockpitBasePitch: -3.6 * DEG2RAD,
+    shadowRadius: 6.2,
+    windAudioRefKt: 430,
+    missileHardpoints: [
+      { offset: [-6.3, 0.04, 1.35], railDrop: false },
+      { offset: [6.3, 0.04, 1.35], railDrop: false },
+      { offset: [-4.1, -0.24, 1.05], railDrop: true },
+      { offset: [4.1, -0.24, 1.05], railDrop: true },
+      { offset: [-2.75, -0.26, 0.72], railDrop: true },
+      { offset: [2.75, -0.26, 0.72], railDrop: true },
+    ],
+    turretMount: [0, 0.68, -0.55],
+    gunCapacity: 240,
+    flareCapacity: 16,
+    flareDispensers: [
+      [-0.68, -0.28, 3.85],
+      [0.68, -0.28, 3.85],
+    ],
+    fuelCapacityKg: 6780,
+    fuelBurnIdleKgPerSec: 0.4,
+    fuelBurnMaxDryKgPerSec: 16.0,
+    fuelBurnAbKgPerSec: 28.5,
+    canAerialRefuel: true,
+    profile: {
+      fullName: 'F/A-18E Super Hornet',
+      role: 'Carrier Strike Fighter · Top Gun',
+      classTag: 'CARRIER · STRIKE',
+      tagline: 'Twin-engine naval strike fighter with extreme high-AoA authority, carrier tailhook, 6 AIM-9 rails, and dual F414 afterburners.',
+      handlingTip: 'Launch off CVN-71 with full afterburner. High-AoA LERX powers through steep canyon turns; drop flaps on final for 3-wire traps.',
+      ratings: { speed: 88, agility: 94, thrust: 92, range: 76 },
+    },
+  },
+  {
     id: 'vtol',
     hudLabel: 'F-35B VTOL',
     defaultAirfieldId: 'CVN',
@@ -577,8 +673,9 @@ const AIRCRAFT_BY_ID: Record<AircraftId, AircraftDef> = {
   prop: AIRCRAFT[0],
   float: AIRCRAFT[1],
   jet: AIRCRAFT[2],
-  vtol: AIRCRAFT[3],
-  blackbird: AIRCRAFT[4],
+  hornet: AIRCRAFT[3],
+  vtol: AIRCRAFT[4],
+  blackbird: AIRCRAFT[5],
 };
 
 export function getAircraftDef(id: AircraftId): AircraftDef {
@@ -586,7 +683,7 @@ export function getAircraftDef(id: AircraftId): AircraftDef {
 }
 
 export function isJetClass(id: AircraftId): boolean {
-  return id === 'jet' || id === 'vtol' || id === 'blackbird';
+  return id === 'jet' || id === 'hornet' || id === 'vtol' || id === 'blackbird';
 }
 
 export function isWaterBomberCapable(id: AircraftId): boolean {

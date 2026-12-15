@@ -984,4 +984,51 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(bb.crashed).toBe(false);
     expect(bb.mach).toBeGreaterThanOrEqual(3.0);
   });
+
+  test('F/A-18E SUPER HORNET launches via CVN-71 catapult, breaks Mach 1, pulls high-AoA, and traps', () => {
+    const hornetDef = getAircraftDef('hornet');
+    expect(hornetDef.defaultAirfieldId).toBe('CVN');
+    expect(hornetDef.missileHardpoints.length).toBe(6);
+
+    const carrier = createCarrierState();
+    const shipAf = carrierToAirfieldDef(carrier);
+    const hornet = createInitialState(shipAf, 'hornet');
+    hornet.position.y = CARRIER_DECK_Y + hornetDef.gearHeight;
+    getCarrierDeckVelocity(hornet.position.x, hornet.position.z, carrier, hornet.velocity);
+    hornet.onCarrier = true;
+    stepPhysics(hornet, neutralInput({ throttle: 1, flaps: 1, brake: true }), DT, { carrier });
+    expect(hornet.catapultArmed).toBe(true);
+    for (let i = 0; i < 420; i++) {
+      stepCarrier(carrier, DT);
+      stepPhysics(hornet, neutralInput({ pitch: 0.22, throttle: 1, flaps: 1 }), DT, { carrier });
+    }
+    expect(hornet.crashed).toBe(false);
+    expect(hornet.onCarrier).toBe(false);
+    expect(hornet.position.y).toBeGreaterThan(CARRIER_DECK_Y + 10);
+
+    // Full AB acceleration breaks Mach 1.0 & subsonic high-AoA pull retains full control
+    const sup = airborne(1800, -250, 0, -500, 'hornet');
+    stepSeconds(sup, 16, () => neutralInput({ throttle: 1.0, pitch: 0.02 }));
+    expect(sup.crashed).toBe(false);
+    expect(sup.mach).toBeGreaterThanOrEqual(1.0);
+    const highAoa = airborne(1600, -95, 0, -500, 'hornet');
+    stepSeconds(highAoa, 1.5, () => neutralInput({ throttle: 0.55, pitch: 1.0 }));
+    expect(highAoa.crashed).toBe(false);
+    expect(highAoa.aoaDeg).toBeGreaterThan(14);
+
+    // Arrested carrier wire trap aboard CVN-71
+    const trap = createInitialState(shipAf, 'hornet');
+    carrierLocalToWorld(-58, CARRIER_DECK_Y + hornetDef.gearHeight + 0.4, 0, carrier, trap.position);
+    trap.velocity.set(
+      carrier.velocity.x + Math.sin(carrier.headingRad) * 65,
+      -1.8,
+      carrier.velocity.z - Math.cos(carrier.headingRad) * 65,
+    );
+    trap.onGround = false;
+    trap.onCarrier = false;
+    stepSeconds(trap, 2.5, () => neutralInput({ throttle: 0, brake: true, flaps: 1 }), { carrier });
+    expect(trap.crashed).toBe(false);
+    expect(trap.onCarrier).toBe(true);
+    expect(trap.lastTouchdown?.grade?.startsWith('WIRE ')).toBe(true);
+  });
 });

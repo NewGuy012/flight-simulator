@@ -6,7 +6,7 @@ import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
 import { clamp } from './math';
-import { disposeObjectTree, makeHaloMat } from './meshUtils';
+import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import type { ProceduralTextures } from './textures';
@@ -636,14 +636,41 @@ export function createEffectsManager(
   const droneBeaconGeo = new THREE.SphereGeometry(0.22, 8, 8);
   const dronePropGeo = new THREE.BoxGeometry(1.6, 0.12, 0.05);
 
-  const banditFuseGeo = new THREE.CylinderGeometry(0.5, 0.38, 10.5, 10);
+  const banditFuseGeo = new THREE.CylinderGeometry(0.62, 0.52, 10.6, 10);
   banditFuseGeo.rotateX(-Math.PI / 2);
-  const banditNoseGeo = new THREE.ConeGeometry(0.5, 2.4, 10);
+  banditFuseGeo.scale(1.45, 0.68, 1);
+  const banditNoseGeo = new THREE.ConeGeometry(0.56, 2.8, 10);
   banditNoseGeo.rotateX(-Math.PI / 2);
-  const banditWingGeo = new THREE.BoxGeometry(9.2, 0.14, 2.8);
-  const banditTailGeo = new THREE.BoxGeometry(0.14, 1.9, 1.6);
-  const banditCanopyGeo = new THREE.BoxGeometry(0.65, 0.45, 2.1);
-  const banditBurnerGeo = new THREE.CylinderGeometry(0.32, 0.26, 0.6, 8);
+  banditNoseGeo.scale(1.25, 0.72, 1);
+  const banditWingGeo = createExtrudedShape(
+    [
+      [-0.85, -3.2],
+      [-5.1, 1.0],
+      [-5.1, 2.25],
+      [-1.0, 2.7],
+      [1.0, 2.7],
+      [5.1, 2.25],
+      [5.1, 1.0],
+      [0.85, -3.2],
+    ],
+    0.14,
+  );
+  const banditStabGeo = new THREE.BoxGeometry(2.3, 0.1, 1.45);
+  const banditTailGeo = createExtrudedShape(
+    [
+      [-0.5, 0],
+      [0.45, 1.9],
+      [1.35, 1.9],
+      [1.25, 0],
+    ],
+    0.11,
+    'vertical',
+  );
+  const banditCanopyGeo = new THREE.SphereGeometry(0.5, 10, 8);
+  banditCanopyGeo.scale(0.9, 0.65, 2.6);
+  const banditNacelleGeo = new THREE.CylinderGeometry(0.4, 0.42, 6.2, 8);
+  banditNacelleGeo.rotateX(-Math.PI / 2);
+  const banditBurnerGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.75, 8);
   banditBurnerGeo.rotateX(-Math.PI / 2);
 
   const bargeHullGeo = new THREE.BoxGeometry(11, 2.2, 26);
@@ -714,26 +741,30 @@ export function createEffectsManager(
       fuse.castShadow = true;
 
       const nose = new THREE.Mesh(banditNoseGeo, banditAccentMat);
-      nose.position.set(0, 0, -6.4);
+      nose.position.set(0, -0.02, -6.6);
 
       const wing = new THREE.Mesh(banditWingGeo, banditBodyMat);
-      wing.position.set(0, 0, 0.6);
+      wing.position.set(0, 0.0, 0.4);
       wing.castShadow = true;
 
       const canopy = new THREE.Mesh(banditCanopyGeo, droneDarkMat);
-      canopy.position.set(0, 0.55, -2.5);
+      canopy.position.set(0, 0.48, -2.55);
 
-      const tailL = new THREE.Mesh(banditTailGeo, banditAccentMat);
-      tailL.position.set(-0.85, 1.0, 4.2);
-      tailL.rotation.z = 0.28;
-      const tailR = new THREE.Mesh(banditTailGeo, banditAccentMat);
-      tailR.position.set(0.85, 1.0, 4.2);
-      tailR.rotation.z = -0.28;
+      group.add(fuse, nose, wing, canopy);
+      for (const side of [-1, 1] as const) {
+        const nac = new THREE.Mesh(banditNacelleGeo, banditBodyMat);
+        nac.position.set(side * 0.68, -0.04, 1.8);
+        const tail = new THREE.Mesh(banditTailGeo, banditAccentMat);
+        tail.position.set(side * 1.15, 0.35, 3.85);
+        tail.rotation.z = -side * 0.34;
+        const stab = new THREE.Mesh(banditStabGeo, banditBodyMat);
+        stab.position.set(side * 2.05, -0.02, 4.4);
+        stab.rotation.y = -side * 0.32;
+        const burner = new THREE.Mesh(banditBurnerGeo, banditGlowMat);
+        burner.position.set(side * 0.68, -0.04, 5.2);
+        group.add(nac, tail, stab, burner);
+      }
 
-      const burner = new THREE.Mesh(banditBurnerGeo, banditGlowMat);
-      burner.position.set(0, 0, 5.5);
-
-      group.add(fuse, nose, wing, canopy, tailL, tailR, burner);
       root.add(group);
       return { root: group, smokeAcc: 0 };
     }
@@ -2154,7 +2185,7 @@ export function createEffectsManager(
       // Dispose shared target template resources in case slots were never lazily instantiated
       for (const r of [
         droneFuseGeo, droneNoseGeo, droneWingGeo, droneTipGeo, droneVTailGeo, droneHTailGeo, droneBeaconGeo, dronePropGeo,
-        banditFuseGeo, banditNoseGeo, banditWingGeo, banditTailGeo, banditCanopyGeo, banditBurnerGeo,
+        banditFuseGeo, banditNoseGeo, banditWingGeo, banditStabGeo, banditTailGeo, banditCanopyGeo, banditNacelleGeo, banditBurnerGeo,
         bargeHullGeo, bargeDeckGeo, bargeTowerGeo, bargeBeaconGeo,
         frigateHullGeo, frigateBowGeo, frigateDeckGeo, frigateBridgeGeo, frigateMastGeo, frigateRadarBarGeo, frigateTurretGeo, frigateBarrelGeo, frigateWakeGeo,
         radarPadGeo, radarShelterGeo, radarTowerGeo, radarDishGeo, radarBeaconGeo,
