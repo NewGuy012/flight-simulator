@@ -316,13 +316,13 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const fwdX = Math.sin(k.headingRad);
         const fwdZ = -Math.cos(k.headingRad);
         _wDummy.position.set(k.position.x + fwdX * 0.92, k.position.y + 1.48 + bob, k.position.z + fwdZ * 0.92);
-        _wDummy.rotation.set(-0.22, -k.headingRad, 0);
+        _wDummy.rotation.set(-0.22, -k.headingRad, 0, 'YXZ');
         _wDummy.updateMatrix();
         elkHeadMesh.setMatrixAt(i, _wDummy.matrix);
 
         if (k.isStag) {
           _wDummy.position.set(k.position.x + fwdX * 0.88, k.position.y + 2.02 + bob, k.position.z + fwdZ * 0.88);
-          _wDummy.rotation.set(-0.18, -k.headingRad, 0);
+          _wDummy.rotation.set(-0.18, -k.headingRad, 0, 'YXZ');
           _wDummy.updateMatrix();
           elkAntlerMesh.setMatrixAt(stagCount++, _wDummy.matrix);
         }
@@ -349,7 +349,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const fwdX = Math.sin(g.headingRad);
         const fwdZ = -Math.cos(g.headingRad);
         _wDummy.position.set(g.position.x + fwdX * 0.45, g.position.y + 1.0 + hop, g.position.z + fwdZ * 0.45);
-        _wDummy.rotation.set(-0.35, -g.headingRad, 0);
+        _wDummy.rotation.set(-0.35, -g.headingRad, 0, 'YXZ');
         _wDummy.updateMatrix();
         goatHornMesh.setMatrixAt(i, _wDummy.matrix);
       }
@@ -373,7 +373,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const fwdX = Math.sin(b.headingRad);
         const fwdZ = -Math.cos(b.headingRad);
         _wDummy.position.set(b.position.x + fwdX * 1.15, b.position.y + 0.92, b.position.z + fwdZ * 1.15);
-        _wDummy.rotation.set(0.1, -b.headingRad, 0);
+        _wDummy.rotation.set(0.1, -b.headingRad, 0, 'YXZ');
         _wDummy.updateMatrix();
         bearHeadMesh.setMatrixAt(i, _wDummy.matrix);
       }

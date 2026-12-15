@@ -495,7 +495,7 @@ export function createCarrierVisuals(scene: THREE.Scene, textures?: ProceduralTe
       sternFoamLeft.scale.z = foamPulse;
       sternFoamRight.scale.z = foamPulse;
 
-      const jbdAngle = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? -0.58 : 0;
+      const jbdAngle = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? 0.58 : 0;
       for (const jbdPivot of jbdPivots) {
         jbdPivot.rotation.x = jbdAngle;
       }

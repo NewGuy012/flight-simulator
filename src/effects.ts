@@ -914,7 +914,9 @@ export function createEffectsManager(
   const ACC_BELLY_SPARK = 12;
   const ACC_VOLCANO = 13;
   const ACC_CAT_STEAM = 14;
-  const acc = new Float32Array(15);
+  const ACC_VTOL_WASH = 15;
+  const ACC_FLOAT_SPRAY = 16;
+  const acc = new Float32Array(17);
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
@@ -1525,9 +1527,10 @@ export function createEffectsManager(
         consumeCadence(ACC_CONTRAIL, stepDt, simple ? 0.14 : 0.045)
       ) {
         const isBlackbird = state.aircraftId === 'blackbird';
-        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : ([0] as const);
-        const exhaustY = isBlackbird ? 0.04 : -0.02;
-        const exhaustZ = isBlackbird ? 5.05 : 6.2;
+        const isHornet = state.aircraftId === 'hornet';
+        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : isHornet ? ([-0.5, 0.5] as const) : ([0] as const);
+        const exhaustY = isBlackbird ? 0.04 : isHornet ? -0.01 : -0.02;
+        const exhaustZ = isBlackbird ? 5.05 : isHornet ? 5.18 : 6.2;
         for (const nx of nacXs) {
           _tmpVec.set(nx, exhaustY, exhaustZ).applyQuaternion(state.quaternion).add(state.position);
           spawnPuff({
@@ -1695,36 +1698,36 @@ export function createEffectsManager(
         (state.nozzleDeg ?? 0) >= 35 &&
         state.throttle > 0.3 &&
         state.aglFeet < 70 &&
-        stepDt > 0
+        stepDt > 0 &&
+        consumeCadence(ACC_VTOL_WASH, stepDt, simple ? 0.065 : 0.028)
       ) {
         const overWater = !state.onCarrier && getTerrainHeight(state.position.x, state.position.z) <= 0;
-        if (Math.random() < (simple ? 0.35 : 0.75)) {
-          const ang = Math.random() * Math.PI * 2;
-          const spd = 8 + Math.random() * 10;
-          const surfaceY = state.onCarrier
-            ? CARRIER_DECK_Y + 0.3
-            : Math.max(0.3, getTerrainHeight(state.position.x, state.position.z) + 0.3);
-          spawnPuff({
-            x: state.position.x + Math.cos(ang) * 2.2,
-            y: surfaceY,
-            z: state.position.z + Math.sin(ang) * 2.2,
-            vx: Math.cos(ang) * spd,
-            vy: 1.2 + Math.random() * 2.2,
-            vz: Math.sin(ang) * spd,
-            life: 0.75,
-            startScale: 0.85,
-            endScale: 3.6,
-            startAlpha: 0.48,
-            c0: overWater ? [0.95, 0.99, 1.0] : [0.85, 0.84, 0.8],
-            c1: overWater ? [0.76, 0.89, 0.97] : [0.68, 0.68, 0.7],
-            drag: 2.1,
-            buoyancy: 0.6,
-          });
-        }
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 8 + Math.random() * 10;
+        const surfaceY = state.onCarrier
+          ? CARRIER_DECK_Y + 0.3
+          : Math.max(0.3, getTerrainHeight(state.position.x, state.position.z) + 0.3);
+        spawnPuff({
+          x: state.position.x + Math.cos(ang) * 2.2,
+          y: surfaceY,
+          z: state.position.z + Math.sin(ang) * 2.2,
+          vx: Math.cos(ang) * spd,
+          vy: 1.2 + Math.random() * 2.2,
+          vz: Math.sin(ang) * spd,
+          life: 0.75,
+          startScale: 0.85,
+          endScale: 3.6,
+          startAlpha: 0.48,
+          c0: overWater ? [0.95, 0.99, 1.0] : [0.85, 0.84, 0.8],
+          c1: overWater ? [0.76, 0.89, 0.97] : [0.68, 0.68, 0.7],
+          drag: 2.1,
+          buoyancy: 0.6,
+        });
       }
 
       if (env?.smokeEnabled && !state.crashed && stepDt > 0 && consumeCadence(ACC_AIRSHOW, stepDt, simple ? 0.08 : 0.032)) {
         const isJet = isJetClass(state.aircraftId);
+        const isHornet = state.aircraftId === 'hornet';
         const palette = env.smokePalette ?? 'default';
         const nozzles: readonly (readonly [number, number, number])[] =
           state.aircraftId === 'blackbird'
@@ -1732,18 +1735,29 @@ export function createEffectsManager(
                 [-2.65, 0.04, 5.1],
                 [2.65, 0.04, 5.1],
               ]
-            : isJet && palette === 'tricolor'
+            : isHornet && palette === 'tricolor'
               ? [
-                  [-4.95, 0.02, 1.85],
-                  [0, 0.04, 5.6],
-                  [4.95, 0.02, 1.85],
+                  [-6.24, 0.04, 2.15],
+                  [0, 0.04, 5.3],
+                  [6.24, 0.04, 2.15],
                 ]
-              : isJet
+              : isHornet
                 ? [
-                    [-4.95, 0.02, 1.85],
-                    [4.95, 0.02, 1.85],
+                    [-6.24, 0.04, 2.15],
+                    [6.24, 0.04, 2.15],
                   ]
-                : [[0, 0.05, 3.3]];
+                : isJet && palette === 'tricolor'
+                  ? [
+                      [-4.95, 0.02, 1.85],
+                      [0, 0.04, 5.6],
+                      [4.95, 0.02, 1.85],
+                    ]
+                  : isJet
+                    ? [
+                        [-4.95, 0.02, 1.85],
+                        [4.95, 0.02, 1.85],
+                      ]
+                    : [[0, 0.05, 3.3]];
         for (let ni = 0; ni < nozzles.length; ni++) {
           const [nx, ny, nz] = nozzles[ni];
           let c0: [number, number, number];
@@ -1818,7 +1832,7 @@ export function createEffectsManager(
         !state.crashed &&
         state.groundspeedKnots > 6 &&
         getTerrainHeight(state.position.x, state.position.z) < 0 &&
-        Math.random() < (simple ? 0.35 : 0.72)
+        consumeCadence(ACC_FLOAT_SPRAY, stepDt, simple ? 0.065 : 0.028)
       ) {
         for (const side of [-1, 1]) {
           _tmpVec.set(side * 1.15, -1.55, -2.0).applyQuaternion(state.quaternion).add(state.position);
@@ -1931,9 +1945,10 @@ export function createEffectsManager(
       if (failures?.engineFire && !state.crashed && stepDt > 0 && consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)) {
         const isJet = isJetClass(state.aircraftId);
         const isBlackbird = state.aircraftId === 'blackbird';
-        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : ([0] as const);
-        const localZ = isBlackbird ? 5.05 : isJet ? 4.9 : -1.2;
-        const localY = isBlackbird ? 0.04 : -0.05;
+        const isHornet = state.aircraftId === 'hornet';
+        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : isHornet ? ([-0.5, 0.5] as const) : ([0] as const);
+        const localZ = isBlackbird ? 5.05 : isHornet ? 5.18 : isJet ? 4.9 : -1.2;
+        const localY = isBlackbird ? 0.04 : isHornet ? -0.01 : -0.05;
         for (const nx of nacXs) {
           _tmpVec.set(nx, localY, localZ).applyQuaternion(state.quaternion).add(state.position);
           const hot = Math.random() < 0.45;
@@ -2181,7 +2196,7 @@ export function createEffectsManager(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root);
+      disposeObjectTree(root, undefined, new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos)));
       // Dispose shared target template resources in case slots were never lazily instantiated
       for (const r of [
         droneFuseGeo, droneNoseGeo, droneWingGeo, droneTipGeo, droneVTailGeo, droneHTailGeo, droneBeaconGeo, dronePropGeo,

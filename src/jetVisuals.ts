@@ -258,7 +258,7 @@ export function createWingtipVaporVisual(
       void main() {
         vec3 V = normalize(vViewPos);
         float rim = pow(clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0), 1.15);
-        float axial = smoothstep(0.0, 0.55, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+        float axial = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
         float alpha = uOpacity * rim * axial;
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(0.95, 0.97, 1.0, alpha);
@@ -620,7 +620,7 @@ export function createBlackbirdModel(
   cabinHideable.push(addBox(root, 0.14, 0.16, 1.2, darkMetal, 0, 0.72, -4.45));
   addCockpitCrew(root, cabinHideable, 0.68, -3.45, -4.05, darkMetal);
   cabinHideable.push(addBox(root, 0.85, 0.26, 3.8, black, 0, 0.46, -1.5));
-  addBox(root, 0.22, 0.07, 4.8, redTrim, 0, 0.56, 1.0);
+  cabinHideable.push(addBox(root, 0.22, 0.07, 4.8, redTrim, 0, 0.56, 1.0));
 
   // Double-swept Darkstar delta wings & chine strakes
   const wingGeo = createAeroSurface(
@@ -1010,7 +1010,7 @@ export function createHornetModel(
   radome.rotation.x = -Math.PI / 2;
   const dorsalSpine = addBox(root, 0.58, 0.34, 5.8, maverickBlack, 0, 0.54, 1.15, true, true);
   cabinHideable.push(dorsalSpine);
-  addBox(root, 0.28, 0.08, 4.9, maverickBlue, 0, 0.72, 1.35);
+  cabinHideable.push(addBox(root, 0.28, 0.08, 4.9, maverickBlue, 0, 0.72, 1.35));
 
   // Twin rectangular angled caret intakes & wide LERX strakes + centerline drop tank
   for (const side of [-1, 1] as const) {
@@ -1173,7 +1173,7 @@ export function createHornetModel(
         const wantHook = state.flaps > 0.25 || (state.onCarrier && state.aglFeet < 40);
         hookDeploy += ((wantHook ? 1 : 0) - hookDeploy) * (1 - Math.exp(-6 * stepDt));
       }
-      hookPivot.rotation.x = -hookDeploy * 0.62;
+      hookPivot.rotation.x = hookDeploy * 0.62;
       landingGear.visible = gearDeploy > 0.03;
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
 
@@ -1371,8 +1371,8 @@ export function createVtolModel(
 
       const nozDeg = clamp(state.nozzleDeg ?? 0, 0, 90);
       const nozFrac = clamp(nozDeg / 90, 0, 1);
-      liftFanDoorPivot.rotation.x = nozFrac * 1.15;
-      nozzlePivot.rotation.x = -nozDeg * DEG2RAD;
+      liftFanDoorPivot.rotation.x = -nozFrac * 1.15;
+      nozzlePivot.rotation.x = nozDeg * DEG2RAD;
 
       const engineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
       if (nozDeg > 15 && !engineDead && state.throttle > 0.1) {

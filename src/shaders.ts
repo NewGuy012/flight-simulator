@@ -213,7 +213,7 @@ export function createOceanShader(): OceanController {
         vec2 grad = waveGrad(vWorldPos.xz, uTime, uWaveScale * shoreDamp) * detailFade;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
-        float NdotV = max(dot(N, V), 0.0);
+        float NdotV = clamp(dot(N, V), 0.0, 1.0);
         float fresnel = mix(0.032, 0.94, pow(1.0 - NdotV, 5.0));
 
         vec3 R = reflect(-V, N);
@@ -400,7 +400,7 @@ if (tPyreDist < 950.0 && tH > 16.0) {
   if (tPyreDist < 210.0 && tH < 275.0) {
     float lavaMask = 1.0 - smoothstep(145.0, 215.0, tH);
     vec3 lavaCol = mix(vec3(0.32, 0.05, 0.008), vec3(0.95, 0.21, 0.015), lavaMask);
-    pyreBase = mix(pyreBase, lavaCol, smoothstep(275.0, 185.0, tH));
+    pyreBase = mix(pyreBase, lavaCol, 1.0 - smoothstep(185.0, 275.0, tH));
     totalEmissiveRadiance += vec3(2.2, 0.48, 0.06) * lavaMask * (0.65 + 0.35 * tMid);
   }
   diffuseColor.rgb = pyreBase;
@@ -648,10 +648,10 @@ export function createAfterburnerMaterial(): THREE.ShaderMaterial {
         vec3 V = normalize(vViewPos);
         float rim = clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0);
         float radial = pow(rim, 1.15);
-        float axial = smoothstep(0.0, 0.08, vUv.y) * pow(1.0 - vUv.y, 1.35);
+        float axial = smoothstep(0.0, 0.08, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.35);
         float diamonds = 0.55 + 0.45 * sin(vUv.y * 24.0 - uTime * 36.0);
         float flicker = 0.9 + 0.1 * sin(uTime * 88.0 + vUv.x * 12.56);
-        float coreMask = smoothstep(0.55, 0.08, vUv.y) * pow(rim, 2.2);
+        float coreMask = (1.0 - smoothstep(0.08, 0.55, vUv.y)) * pow(rim, 2.2);
         vec3 outerCol = vec3(5.8, 2.1, 0.35);
         vec3 innerCol = vec3(4.8, 6.8, 9.2);
         vec3 col = mix(outerCol, innerCol, coreMask * (0.65 + 0.35 * diamonds));
@@ -695,8 +695,8 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
       varying vec3 vViewPos;
       void main() {
         vec3 V = normalize(vViewPos);
-        float edge = pow(abs(dot(normalize(vNormalView), V)), 1.55);
-        float axial = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
+        float edge = pow(clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0), 1.55);
+        float axial = smoothstep(0.0, 0.85, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
         float alpha = edge * axial * uIntensity;
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(uColor * (1.2 + uIntensity * 1.4), alpha);
@@ -776,7 +776,9 @@ export function createMountainWaterMaterial(): THREE.ShaderMaterial {
       ${AERIAL_HAZE_GLSL}
 
       void main() {
-        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 viewVec = cameraPosition - vWorldPos;
+        float viewLen = length(viewVec);
+        vec3 V = viewVec / max(viewLen, 0.001);
         vec3 N = normalize(vWorldNormal);
         float flowSpeed = mix(0.25, 3.6, vSlope);
         vec2 flowUv = vec2(vUv.x * 2.4, vUv.y * 0.14 - uTime * flowSpeed);
@@ -784,7 +786,7 @@ export function createMountainWaterMaterial(): THREE.ShaderMaterial {
         vec3 n2 = shNoiseGrad(flowUv * 11.0 - vec2(0.0, uTime * flowSpeed * 1.4));
 
         vec3 pertN = normalize(N + vec3(n1.y + n2.y * 0.5, 0.0, n1.z + n2.z * 0.5) * mix(0.09, 0.24, vSlope));
-        float fresnel = mix(0.08, 0.88, pow(1.0 - max(dot(pertN, V), 0.0), 4.0));
+        float fresnel = mix(0.08, 0.88, pow(clamp(1.0 - max(dot(pertN, V), 0.0), 0.0, 1.0), 4.0));
 
         vec3 R = reflect(-V, pertN);
         vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.6, max(R.y, 0.0)));
@@ -801,8 +803,10 @@ export function createMountainWaterMaterial(): THREE.ShaderMaterial {
         float bankFoam = smoothstep(0.40, 0.50, abs(vUv.x - 0.5)) * smoothstep(0.08, 0.4, vSlope) * 0.55;
         float foam = clamp(max(max(rapids, cascade), bankFoam), 0.0, 0.94);
 
-        vec3 H = normalize(uSunDir + V);
-        float spec = min(pow(max(dot(pertN, H), 0.0), 180.0) * 1.8, 1.5);
+        vec3 halfVec = uSunDir + V;
+        float halfLen = length(halfVec);
+        vec3 H = halfLen > 0.001 ? halfVec / halfLen : pertN;
+        float spec = min(pow(clamp(dot(pertN, H), 0.0, 1.0), 180.0) * 1.8, 1.5);
         vec3 waterCol = mix(baseWater, skyRefl, fresnel * 0.68) + uSunColor * spec * (1.0 - foam);
         vec3 foamCol = mix(uHorizonColor * 0.88, vec3(0.92, 0.96, 1.0), 0.82);
         vec3 col = mix(waterCol, foamCol, foam);
@@ -1010,6 +1014,8 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
         float alpha = edgeX * vertFade * ray * uOpacity * 0.36;
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(col * 1.4, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1157,11 +1163,13 @@ export function createMachCone(): MachConeVisual {
       varying vec3 vViewPos;
       void main() {
         vec3 V = normalize(vViewPos);
-        float rim = 1.0 - abs(dot(normalize(vNormalView), V));
-        float axialFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.35, vUv.y);
+        float rim = clamp(1.0 - abs(dot(normalize(vNormalView), V)), 0.0, 1.0);
+        float axialFade = smoothstep(0.0, 0.32, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y));
         float shimmer = 0.85 + 0.15 * sin(vUv.x * 38.0 + uTime * 28.0);
         float alpha = uOpacity * axialFade * pow(rim, 1.35) * shimmer;
         gl_FragColor = vec4(0.92, 0.96, 1.0, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });

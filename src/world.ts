@@ -1520,7 +1520,6 @@ function createAlpineWaterFeatures(): {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('aFlowSlope', new THREE.Float32BufferAttribute(slopeAttr, 1));
     geo.setIndex(idx);
-    geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, material);
     group.add(mesh);
     geos.push(geo);
@@ -2916,6 +2915,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       sun.target.position.set(0, 0, 0);
       sun.position.copy(lightDirVec).multiplyScalar(550);
       simpleSky.setColors(simpleSpec.zenith, simpleSpec.horizon, simpleSpec.nadir);
+      lastSkyQuant =
+        Math.max(0, lastSolarBucketQuant) * 100000 +
+        (bucket === 'day' ? 0 : bucket === 'sunset' ? 10000 : 20000);
       simpleOceanMat.color.setHex(simpleSpec.ocean);
       if (adv) adv.sky.visible = false;
       scene.environment = null;
@@ -3003,7 +3005,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       sun.shadow.mapPass = null;
     } else {
       const pipeline = ensureAdvancedPipeline();
-      pipeline.composer.setPixelRatio(cfg.pixelRatio);
       pipeline.bloomPass.enabled = cfg.bloom;
     }
 
@@ -3394,7 +3395,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const localWindAngle = windDirRad + av.def.headingDeg * DEG2RAD;
         av.windsockPivot.rotation.y = windSpeed > 0.3 ? localWindAngle : 0;
         const droop = clamp(1 - windSpeed / 9, 0.1, 0.85);
-        av.windsockCone.rotation.x = -droop + Math.sin(elapsedVisualTime * (4 + windSpeed)) * 0.08;
+        av.windsockCone.rotation.x = droop + Math.sin(elapsedVisualTime * (4 + windSpeed)) * 0.08;
         if (av.rabbitStrobes.length > 0) {
           const n = av.rabbitStrobes.length;
           const active = n - 1 - (Math.floor(elapsedVisualTime * 10) % n);
@@ -3914,22 +3915,25 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       releaseActivePointer();
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
-      for (const v of aircraftModelValues) v.cockpit.dispose();
+      for (const v of aircraftModelValues) {
+        v.root.remove(v.cockpit.group);
+        v.cockpit.dispose();
+      }
       effects.dispose();
       airportVisuals.dispose();
       ambientVisuals.dispose();
-      sharedCraftGeos.airlinerWing.dispose();
-      sharedCraftGeos.widebodyWing.dispose();
-      sharedCraftGeos.patrolWing.dispose();
-      sharedCraftGeos.strutGeo.dispose();
-      sharedCraftGeos.tireGeo.dispose();
+      for (const g of Object.values(sharedCraftGeos)) g.dispose();
       carrierVisuals.dispose();
       refuelVisuals.dispose();
       landmarkVisuals.dispose();
       worldLifeVisuals.dispose();
       disposeAdvancedPipeline();
       sun.dispose();
-      disposeObjectTree(scene);
+      scene.remove(terrain.mesh, scatter.group, alpineWater.group, clouds.group, nightSky.group, ocean);
+      const sidewinderGeoSet = new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos));
+      disposeObjectTree(scene, undefined, sidewinderGeoSet);
+      for (const g of sidewinderGeoSet) g.dispose();
+      oceanGeo.dispose();
       oceanCtrl.material.dispose();
       simpleOceanMat.dispose();
       terrain.dispose();
