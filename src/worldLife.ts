@@ -106,22 +106,12 @@ interface ElkState {
   stridePhase: number;
 }
 
-interface GoatState {
+interface GroundedRoamAnimal {
   readonly homeX: number;
   readonly homeZ: number;
   readonly spanM: number;
   readonly basePhase: number;
   readonly baseStridePhase: number;
-  phase: number;
-  readonly position: Vector3;
-  headingRad: number;
-  stridePhase: number;
-}
-
-interface BearState {
-  readonly homeX: number;
-  readonly homeZ: number;
-  readonly spanM: number;
   phase: number;
   readonly position: Vector3;
   headingRad: number;
@@ -135,8 +125,8 @@ export interface WorldLifeState {
   whales: WhalePodState[];
   eagles: EagleState[];
   elk: ElkState[];
-  goats: GoatState[];
-  bears: BearState[];
+  goats: GroundedRoamAnimal[];
+  bears: GroundedRoamAnimal[];
   sar: SarHeloState;
   sleigh: SleighCameoState;
   dispatch: FreeFlightDispatch | null;
@@ -326,11 +316,11 @@ export function createWorldLifeState(): WorldLifeState {
     }
   });
 
-  const goats: GoatState[] = [];
+  const goats: GroundedRoamAnimal[] = [];
   GOAT_BAND_SPECS.forEach(([hx, hz, spanM, count], bandIdx) => {
     for (let i = 0; i < count; i++) {
       const phase = bandIdx * 1.7 + i * 1.5;
-      const g: GoatState = {
+      const g: GroundedRoamAnimal = {
         homeX: hx + (i - 1.5) * 14,
         homeZ: hz + (i % 2 === 0 ? -10 : 12),
         spanM: spanM * 0.45,
@@ -346,15 +336,19 @@ export function createWorldLifeState(): WorldLifeState {
     }
   });
 
-  const bears: BearState[] = BEAR_SPECS.map(([hx, hz, spanM], i) => {
-    const b: BearState = {
+  const bears: GroundedRoamAnimal[] = BEAR_SPECS.map(([hx, hz, spanM], i) => {
+    const basePhase = i * 2.2;
+    const baseStridePhase = i * 0.9;
+    const b: GroundedRoamAnimal = {
       homeX: hx,
       homeZ: hz,
       spanM,
-      phase: i * 2.2,
+      basePhase,
+      baseStridePhase,
+      phase: basePhase,
       position: new Vector3(),
       headingRad: 0,
-      stridePhase: i * 0.9,
+      stridePhase: baseStridePhase,
     };
     b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
     return b;
@@ -436,10 +430,9 @@ export function resetWorldLife(wl: WorldLifeState): void {
     g.stridePhase = g.baseStridePhase;
     g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
   }
-  for (let i = 0; i < wl.bears.length; i++) {
-    const b = wl.bears[i];
-    b.phase = i * 2.2;
-    b.stridePhase = i * 0.9;
+  for (const b of wl.bears) {
+    b.phase = b.basePhase;
+    b.stridePhase = b.baseStridePhase;
     b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
   }
   wl.sar.phase = 'dormant';
@@ -543,7 +536,7 @@ export function stepWorldLife(
       state.altitudeFeet <= 900 &&
       Math.hypot(state.position.x - w.x, state.position.z - w.z) <= 550
     ) {
-      awardCustomStunt(opts.stunts, 'whale-watcher', 'WHALE WATCHER', 'STRAIT POD', 250, 30, opts.stuntEvents);
+      awardCustomStunt(opts.stunts, 'whale-watcher', 'WHALE WATCHER', 'STRAIT POD', 30, opts.stuntEvents);
     }
   }
 

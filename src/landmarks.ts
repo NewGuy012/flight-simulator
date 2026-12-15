@@ -441,7 +441,7 @@ export function stepLandmarksAndThreads(
     const lat = Math.abs(dx * BRIDGE_SPEC.normX + dz * BRIDGE_SPEC.normZ);
     const along = Math.abs(dx * BRIDGE_SPEC.dirX + dz * BRIDGE_SPEC.dirZ);
     if (lat <= 26 && along <= BRIDGE_SPEC.towerAlong - 20 && py >= 2 && py <= BRIDGE_SPEC.deckY - 3) {
-      awardCustomStunt(opts.stunts, 'bridge-thread', 'NEEDLE THREAD', 'STRAIT BRIDGE', 350, 12, opts.stuntEvents);
+      awardCustomStunt(opts.stunts, 'bridge-thread', 'NEEDLE THREAD', 'STRAIT BRIDGE', 12, opts.stuntEvents);
     }
   }
 
@@ -452,7 +452,7 @@ export function stepLandmarksAndThreads(
     const lx = Math.abs(dx * SEA_ARCH_SPEC.cosH - dz * SEA_ARCH_SPEC.sinH);
     const lz = Math.abs(dx * SEA_ARCH_SPEC.sinH + dz * SEA_ARCH_SPEC.cosH);
     if (lx <= SEA_ARCH_SPEC.clearWidth * 0.44 && lz <= SEA_ARCH_SPEC.depth * 0.6 && py >= 2.5 && py <= SEA_ARCH_SPEC.clearHeight - 2) {
-      awardCustomStunt(opts.stunts, 'arch-thread', 'ARCH RUNNER', 'SEA ARCH', 400, 12, opts.stuntEvents);
+      awardCustomStunt(opts.stunts, 'arch-thread', 'ARCH RUNNER', 'SEA ARCH', 12, opts.stuntEvents);
     }
   }
 
@@ -463,7 +463,7 @@ export function stepLandmarksAndThreads(
     py >= BLIMP_HANGAR_SPEC.floorY + 1.5 &&
     py <= BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height - 2.5
   ) {
-    awardCustomStunt(opts.stunts, 'hangar-thread', 'BARNSTORMER', 'BLIMP HANGAR', 400, 15, opts.stuntEvents);
+    awardCustomStunt(opts.stunts, 'hangar-thread', 'BARNSTORMER', 'BLIMP HANGAR', 15, opts.stuntEvents);
   }
 }
 

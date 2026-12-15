@@ -17,10 +17,10 @@ interface AirspeedBand {
 }
 
 const PROP_SPEED_BANDS: readonly AirspeedBand[] = [
-  { minKt: 40, maxKt: 85, color: '#f8fafc' }, // White flap operating arc
-  { minKt: 48, maxKt: 129, color: '#4ade80' }, // Green normal arc
-  { minKt: 129, maxKt: 163, color: '#fbbf24' }, // Yellow caution arc
-  { minKt: 163, maxKt: 240, color: '#ef4444' }, // Red Vne
+  { minKt: 40, maxKt: 85, color: '#f8fafc' },
+  { minKt: 48, maxKt: 129, color: '#4ade80' },
+  { minKt: 129, maxKt: 163, color: '#fbbf24' },
+  { minKt: 163, maxKt: 240, color: '#ef4444' },
 ];
 
 const JET_SPEED_BANDS: readonly AirspeedBand[] = [
@@ -103,6 +103,117 @@ function drawPanelBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number):
   ctx.strokeStyle = 'rgba(148, 197, 255, 0.22)';
   ctx.lineWidth = 1;
   ctx.stroke();
+}
+
+export function drawAnnulus(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rIn: number,
+  rOut: number,
+  fill: string,
+): void {
+  ctx.beginPath();
+  ctx.arc(cx, cy, rOut, 0, Math.PI * 2, false);
+  ctx.arc(cx, cy, rIn, 0, Math.PI * 2, true);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+export function drawRotatedRect(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rotRad: number,
+  w: number,
+  h: number,
+  fill: string,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotRad);
+  ctx.fillStyle = fill;
+  ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+  ctx.restore();
+}
+
+export function drawDiamondPin(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  halfSize: number,
+  fill?: string,
+  stroke?: string,
+  lineWidth = 1.4,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.PI * 0.25);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(-halfSize, -halfSize, halfSize * 2, halfSize * 2);
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(-halfSize, -halfSize, halfSize * 2, halfSize * 2);
+  }
+  ctx.restore();
+}
+
+export function drawOwnAircraftSymbol(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rotRad: number,
+  isJet: boolean,
+  outline = true,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (rotRad !== 0) ctx.rotate(rotRad);
+  ctx.beginPath();
+  if (isJet) {
+    ctx.moveTo(0, -8.5);
+    ctx.lineTo(2.1, -2.5);
+    ctx.lineTo(7.5, 2.8);
+    ctx.lineTo(7.5, 4.4);
+    ctx.lineTo(2.1, 3.0);
+    ctx.lineTo(1.7, 6.2);
+    ctx.lineTo(3.8, 7.6);
+    ctx.lineTo(0, 6.4);
+    ctx.lineTo(-3.8, 7.6);
+    ctx.lineTo(-1.7, 6.2);
+    ctx.lineTo(-2.1, 3.0);
+    ctx.lineTo(-7.5, 4.4);
+    ctx.lineTo(-7.5, 2.8);
+    ctx.lineTo(-2.1, -2.5);
+  } else {
+    ctx.moveTo(0, -7.5);
+    ctx.lineTo(1.4, -2.0);
+    ctx.lineTo(8.0, -1.0);
+    ctx.lineTo(8.0, 1.0);
+    ctx.lineTo(1.4, 1.2);
+    ctx.lineTo(1.1, 5.2);
+    ctx.lineTo(3.4, 6.4);
+    ctx.lineTo(3.4, 7.5);
+    ctx.lineTo(-3.4, 7.5);
+    ctx.lineTo(-3.4, 6.4);
+    ctx.lineTo(-1.1, 5.2);
+    ctx.lineTo(-1.4, 1.2);
+    ctx.lineTo(-8.0, 1.0);
+    ctx.lineTo(-8.0, -1.0);
+    ctx.lineTo(-1.4, -2.0);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f8fafc';
+  if (outline) {
+    ctx.strokeStyle = '#0b121c';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawVerticalBarFrame(
@@ -262,7 +373,6 @@ export function createMsfsGauges(
     const r = 56;
     const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
 
-    // Soft radial disc background (MSFS translucent HSI style)
     if (!compassBg) {
       compassBg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
       compassBg.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
@@ -277,7 +387,6 @@ export function createMsfsGauges(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Rotating compass ticks & cardinal labels
     for (let deg = 0; deg < 360; deg += 5) {
       const a = (deg - hdgDeg) * DEG2RAD;
       const sinA = Math.sin(a);
@@ -310,7 +419,6 @@ export function createMsfsGauges(
       }
     }
 
-    // Magenta waypoint / course bug on outer compass rim
     const wpAngle = (waypoint.bearingDeg - hdgDeg) * DEG2RAD;
     const bx = cx + Math.sin(wpAngle) * (r + 1);
     const by = cy - Math.cos(wpAngle) * (r + 1);
@@ -329,7 +437,6 @@ export function createMsfsGauges(
     ctx.stroke();
     ctx.restore();
 
-    // Subtle course deviation center dashed line & aircraft silhouette
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(wpAngle);
@@ -343,26 +450,8 @@ export function createMsfsGauges(
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Fixed tiny aircraft silhouette at center
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 8);
-    ctx.lineTo(cx + 1.5, cy - 2);
-    ctx.lineTo(cx + 8, cy + 1);
-    ctx.lineTo(cx + 8, cy + 3);
-    ctx.lineTo(cx + 1.5, cy + 2);
-    ctx.lineTo(cx + 1.2, cy + 6);
-    ctx.lineTo(cx + 3.5, cy + 7.5);
-    ctx.lineTo(cx - 3.5, cy + 7.5);
-    ctx.lineTo(cx - 1.2, cy + 6);
-    ctx.lineTo(cx - 1.5, cy + 2);
-    ctx.lineTo(cx - 8, cy + 3);
-    ctx.lineTo(cx - 8, cy + 1);
-    ctx.lineTo(cx - 1.5, cy - 2);
-    ctx.closePath();
-    ctx.fill();
+    drawOwnAircraftSymbol(ctx, cx, cy, 0, false, false);
 
-    // Fixed lubber triangle at top of circle
     ctx.beginPath();
     ctx.moveTo(cx, cy - r + 2);
     ctx.lineTo(cx - 4.5, cy - r - 5);
@@ -371,7 +460,6 @@ export function createMsfsGauges(
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
 
-    // Top digital heading box (e.g. 360°)
     const glitching = Math.abs(compassJitterDeg) > 1;
     roundRectPath(ctx, cx - 23, 2, 46, 18, 4);
     ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
@@ -400,7 +488,6 @@ export function createMsfsGauges(
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('BRG', size - 25, 11);
 
-    // Subtle waypoint distance pill at bottom edge of compass
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(11, 18, 28, 0.78)';
     roundRectPath(ctx, cx - 44, size - 15, 88, 14, 4);
@@ -420,7 +507,6 @@ export function createMsfsGauges(
     const isJet = isJetClass(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
-    // 1. AIRSPEED vertical scrolling tape
     const spdX = 8;
     const spdW = 84;
     const tapeTop = 20;
@@ -454,7 +540,6 @@ export function createMsfsGauges(
       h - 11,
     );
 
-    // 2. ENGINE circular arc gauge
     const engCx = 140;
     const engCy = 70;
     const engR = 26;
@@ -469,7 +554,6 @@ export function createMsfsGauges(
     ctx.textAlign = 'center';
     ctx.fillText('ENGINE', engCx, 10);
 
-    // Background arc
     ctx.beginPath();
     ctx.arc(engCx, engCy, engR, startA, endA);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
@@ -477,7 +561,6 @@ export function createMsfsGauges(
     ctx.lineCap = 'round';
     ctx.stroke();
 
-    // Zone ticks on outer arc
     if (isJet) {
       const abStart = startA + spanA * acDef.afterburnerThreshold;
       ctx.beginPath();
@@ -488,7 +571,6 @@ export function createMsfsGauges(
       ctx.stroke();
     }
 
-    // Active throttle fill arc
     if (thrFrac > 0.005) {
       ctx.beginPath();
       ctx.arc(engCx, engCy, engR, startA, startA + spanA * thrFrac);
@@ -499,7 +581,6 @@ export function createMsfsGauges(
     }
     ctx.lineCap = 'butt';
 
-    // Needle
     const needleA = startA + spanA * thrFrac;
     ctx.beginPath();
     ctx.moveTo(engCx, engCy);
@@ -516,7 +597,6 @@ export function createMsfsGauges(
     ctx.font = '700 9px ui-monospace, monospace';
     ctx.fillText(fuelOut ? 'NO FUEL' : state.afterburner ? 'AFTERBURNER' : isJet ? 'MIL' : 'THR', engCx, h - 11);
 
-    // 3. AOA slim vertical bar
     const aoaX = 192;
     const aoaTop = 24;
     const aoaH = 82;
@@ -550,7 +630,6 @@ export function createMsfsGauges(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 4. FUEL vertical bar gauge
     const fuelX = 234;
     const fuelW = 16;
     const fuelFrac = clampFinite(state.fuel, 0, 1, 0);
@@ -568,19 +647,16 @@ export function createMsfsGauges(
       fuelColor,
     );
 
-    // Reserve red zone at bottom 20%
     const innerH = aoaH - 4;
     ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
     ctx.fillRect(fuelX + 2, aoaTop + 2 + innerH * 0.8, fuelW - 4, innerH * 0.2);
 
-    // Active fuel level fill rising from bottom
     const fillH = fuelFrac * innerH;
     if (fillH > 0.5) {
       ctx.fillStyle = fuelColor;
       ctx.fillRect(fuelX + 2, aoaTop + 2 + innerH - fillH, fuelW - 4, fillH);
     }
 
-    // Quarter/half/three-quarter ticks + E/F labels
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
     ctx.lineWidth = 1;
     for (const frac of [0.25, 0.5, 0.75] as const) {
@@ -607,7 +683,6 @@ export function createMsfsGauges(
     const acDef = getAircraftDef(state.aircraftId);
     drawPanelBackdrop(ctx, w, h);
 
-    // 1. FLAPS slim vertical bar (or NOZ angle bar on VTOL aircraft)
     const flpX = 18;
     const barTop = 24;
     const barH = 82;
@@ -633,7 +708,6 @@ export function createMsfsGauges(
     ctx.fillStyle = barColor;
     ctx.fillRect(flpX - 2, barTop + 5 + barFrac * (barH - 10) - 2, 14, 4);
 
-    // 2. TRIM slim vertical center-zero bar
     const trmX = 58;
     drawVerticalBarFrame(ctx, trmX, barTop, 10, barH, h, 'TRIM', `${Math.round(trim * 100)}%`, '#94a3b8');
 
@@ -648,7 +722,6 @@ export function createMsfsGauges(
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(trmX - 2, trmY - 2, 14, 4);
 
-    // 3. ALTITUDE vertical scrolling tape
     const altX = 86;
     const altW = 96;
     const tapeTop = 20;
@@ -680,7 +753,6 @@ export function createMsfsGauges(
     const bestSuffix = bestScore !== null ? ` · B:${bestScore}` : '';
     ctx.fillText(`${Math.round(aglFt)} AGL${bestSuffix}`, altX + 2, h - 11);
 
-    // 4. VS vertical speed gauge
     const vsX = 196;
     const vsW = 46;
     const vsScaleMax = isJet ? 6000 : 2000;
@@ -697,7 +769,6 @@ export function createMsfsGauges(
     ctx.fillStyle = 'rgba(6, 10, 18, 0.62)';
     ctx.fill();
 
-    // Scale ticks (-1, -0.5, 0, +0.5, +1)
     ctx.font = '600 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
     for (const frac of [-1, -0.5, 0, 0.5, 1] as const) {
@@ -712,7 +783,6 @@ export function createMsfsGauges(
       ctx.fillText(String(Math.abs(labelNum)), vsX + 12, ty);
     }
 
-    // Active VS fill bar from center 0
     const vsBarH = vsNorm * (tapeH * 0.42);
     ctx.fillStyle = vsNorm >= 0 ? '#4ade80' : '#fbbf24';
     if (vsBarH >= 0) {

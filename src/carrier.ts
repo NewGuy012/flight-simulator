@@ -11,7 +11,7 @@ export const CARRIER_WIRES_ALONG = [-86, -72, -58, -44] as const;
 const CARRIER_MAX_HP = 3;
 export const CARRIER_RESPAWN_SEC = 20;
 const CARRIER_ALERT_SEC = 45;
-const CARRIER_INITIAL_PHASE = 1.35;
+export const CARRIER_INITIAL_PHASE = 1.35;
 
 interface CarrierHitboxCollision {
   readonly hitX: number;

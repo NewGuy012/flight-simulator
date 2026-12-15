@@ -2,7 +2,7 @@ import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
-import { ensureCanvasSize } from './gauges';
+import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
 import { type GhostTrack, TRAIL_MAX_POINTS, type TrailRecorder } from './ghost';
 import {
   BLIMP_HANGAR_SPEC,
@@ -13,7 +13,6 @@ import {
 } from './landmarks';
 import { DISCOVERY_CATALOG, type LogbookState } from './logbook';
 import { clamp, clampFinite, computeBearingDeg, DEG2RAD, formatHeadingDeg, M_TO_FEET, NM_TO_METERS } from './math';
-import { drawOwnAircraft } from './minimap';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
 import {
@@ -683,10 +682,11 @@ function formatElevLabel(elevationM: number): string {
 }
 
 export function setToggleBtn(el: HTMLElement, on: boolean, label?: string): void {
-  if (label !== undefined) el.textContent = label;
+  if (label !== undefined && el.textContent !== label) el.textContent = label;
   el.classList.toggle('on', on);
   el.classList.toggle('muted', !on);
-  el.setAttribute('aria-pressed', String(on));
+  const pressed = String(on);
+  if (el.getAttribute('aria-pressed') !== pressed) el.setAttribute('aria-pressed', pressed);
 }
 
 export function createWorldMap(
@@ -720,6 +720,7 @@ export function createWorldMap(
   let lastPtrX = 0;
   let lastPtrY = 0;
   let activePointerId: number | null = null;
+  let cachedMetrics: { left: number; top: number; rectW: number; rectH: number; w: number; h: number } | null = null;
 
   function ensureTerrainBitmap(): HTMLCanvasElement | null {
     if (bitmapCanvas) return bitmapCanvas;
@@ -735,11 +736,16 @@ export function createWorldMap(
     return bitmapCanvas;
   }
 
+  function invalidateCanvasMetrics(): void {
+    cachedMetrics = null;
+  }
+
   function getCanvasMetrics(): { left: number; top: number; rectW: number; rectH: number; w: number; h: number } {
+    if (cachedMetrics) return cachedMetrics;
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(240, Math.round(rect.width || 640));
     const h = Math.max(220, Math.round(rect.height || 520));
-    return {
+    const metrics = {
       left: rect.left,
       top: rect.top,
       rectW: rect.width > 0 ? rect.width : w,
@@ -747,6 +753,17 @@ export function createWorldMap(
       w,
       h,
     };
+    if (isOpen && rect.width > 0 && rect.height > 0) cachedMetrics = metrics;
+    return metrics;
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(invalidateCanvasMetrics);
+    ro.observe(canvas);
+    signal?.addEventListener('abort', () => ro.disconnect(), { once: true });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', invalidateCanvasMetrics, { signal });
   }
 
   function getCanvasSize(): { w: number; h: number } {
@@ -969,24 +986,15 @@ export function createWorldMap(
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Offshore Cyclone
       const cPt = pt(CYCLONE_CENTER_X, CYCLONE_CENTER_Z);
-      const drawRing = (rIn: number, rOut: number, fill: string): void => {
-        ctx.beginPath();
-        ctx.arc(cPt.x, cPt.y, rOut * pxPerM, 0, Math.PI * 2, false);
-        ctx.arc(cPt.x, cPt.y, rIn * pxPerM, 0, Math.PI * 2, true);
-        ctx.fillStyle = fill;
-        ctx.fill();
-      };
-      drawRing(CYCLONE_EYEWALL_IN_M * 0.75, CYCLONE_OUTER_RADIUS_M, 'rgba(34, 197, 94, 0.16)');
-      drawRing(CYCLONE_EYEWALL_IN_M, CYCLONE_EYEWALL_OUT_M, 'rgba(239, 68, 68, 0.25)');
+      drawAnnulus(ctx, cPt.x, cPt.y, CYCLONE_EYEWALL_IN_M * 0.75 * pxPerM, CYCLONE_OUTER_RADIUS_M * pxPerM, 'rgba(34, 197, 94, 0.16)');
+      drawAnnulus(ctx, cPt.x, cPt.y, CYCLONE_EYEWALL_IN_M * pxPerM, CYCLONE_EYEWALL_OUT_M * pxPerM, 'rgba(239, 68, 68, 0.25)');
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(cPt.x, cPt.y, CYCLONE_EYEWALL_IN_M * pxPerM, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Active moving storm cell
       if (live.storm?.active) {
         const sPt = pt(live.storm.centerX, live.storm.centerZ);
         ctx.beginPath();
@@ -999,7 +1007,6 @@ export function createWorldMap(
         ctx.fill();
       }
 
-      // Active Wildfires
       if (live.firefighting?.active) {
         for (const fire of live.firefighting.fires) {
           if (fire.extinguished || fire.intensity <= 0.02) continue;
@@ -1016,18 +1023,18 @@ export function createWorldMap(
       ctx.restore();
     }
 
-    // Airfield paved aprons, taxiways, hangars, and runways
     for (const zoneList of [VLY_PAVED_ZONES, RDG_PAVED_ZONES] as const) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
       for (const z of zoneList) {
         const zPt = pt(z.cx, z.cz);
-        ctx.save();
-        ctx.translate(zPt.x, zPt.y);
-        ctx.rotate(z.headingDeg * DEG2RAD);
-        const zw = Math.max(1.5, z.width * pxPerM);
-        const zl = Math.max(1.5, z.length * pxPerM);
-        ctx.fillRect(-zw * 0.5, -zl * 0.5, zw, zl);
-        ctx.restore();
+        drawRotatedRect(
+          ctx,
+          zPt.x,
+          zPt.y,
+          z.headingDeg * DEG2RAD,
+          Math.max(1.5, z.width * pxPerM),
+          Math.max(1.5, z.length * pxPerM),
+          'rgba(148, 163, 184, 0.42)',
+        );
       }
     }
     for (const h of VLY_HANGARS) {
@@ -1040,17 +1047,17 @@ export function createWorldMap(
     for (const af of AIRFIELDS) {
       const aPt = pt(af.cx, af.cz);
       const isSelectedAf = getAirfieldAirportId(live.targetAirfield) === getAirfieldAirportId(af);
-      ctx.save();
-      ctx.translate(aPt.x, aPt.y);
-      ctx.rotate(af.headingDeg * DEG2RAD);
-      const rw = Math.max(3.5, af.width * pxPerM);
-      const rl = Math.max(12, af.length * pxPerM);
-      ctx.fillStyle = isSelectedAf && !live.customWaypoint ? '#4ade80' : '#e2e8f0';
-      ctx.fillRect(-rw * 0.5, -rl * 0.5, rw, rl);
-      ctx.restore();
+      drawRotatedRect(
+        ctx,
+        aPt.x,
+        aPt.y,
+        af.headingDeg * DEG2RAD,
+        Math.max(3.5, af.width * pxPerM),
+        Math.max(12, af.length * pxPerM),
+        isSelectedAf && !live.customWaypoint ? '#4ade80' : '#e2e8f0',
+      );
     }
 
-    // Area 52 strip & VLY Control Tower
     const a52Pt = pt(AREA_52_POS.x, AREA_52_POS.z);
     ctx.fillStyle = '#c084fc';
     ctx.fillRect(
@@ -1065,7 +1072,6 @@ export function createWorldMap(
     ctx.arc(twrPt.x, twrPt.y, 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bridge span line
     const brA = pt(BRIDGE_SPEC.startX, BRIDGE_SPEC.startZ);
     const brB = pt(BRIDGE_SPEC.endX, BRIDGE_SPEC.endZ);
     ctx.strokeStyle = '#f87171';
@@ -1254,15 +1260,8 @@ export function createWorldMap(
       ctx.lineTo(wpPt.x, wpPt.y);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      ctx.translate(wpPt.x, wpPt.y);
-      ctx.rotate(Math.PI * 0.25);
-      ctx.fillStyle = '#22d3ee';
-      ctx.fillRect(-4, -4, 8, 8);
-      ctx.strokeStyle = '#ecfeff';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(-4, -4, 8, 8);
       ctx.restore();
+      drawDiamondPin(ctx, wpPt.x, wpPt.y, 4, '#22d3ee', '#ecfeff', 1.2);
     } else if (customSpot && selectedId === null) {
       const spPt = pt(customSpot.x, customSpot.z);
       ctx.strokeStyle = '#fbbf24';
@@ -1277,7 +1276,7 @@ export function createWorldMap(
     }
 
     // Own aircraft marker
-    drawOwnAircraft(ctx, acPt.x, acPt.y, state.headingDeg * DEG2RAD, isJetClass(state.aircraftId));
+    drawOwnAircraftSymbol(ctx, acPt.x, acPt.y, state.headingDeg * DEG2RAD, isJetClass(state.aircraftId));
 
     // Compass N arrow & dynamic NM scale bar
     ctx.fillStyle = 'rgba(11, 18, 28, 0.82)';
@@ -1435,16 +1434,10 @@ export function createWorldMap(
     }
   }, { signal });
 
-  const endDrag = (e: PointerEvent, allowClick: boolean): void => {
-    if (!dragging || activePointerId !== e.pointerId) return;
-    dragging = false;
-    activePointerId = null;
-    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture?.(e.pointerId);
-    if (!allowClick || dragMovedPx >= 5) return;
-
+  const selectPointAtClient = (clientX: number, clientY: number): void => {
     const m = getCanvasMetrics();
-    const sx = (e.clientX - m.left) * (m.w / m.rectW);
-    const sy = (e.clientY - m.top) * (m.h / m.rectH);
+    const sx = (clientX - m.left) * (m.w / m.rectW);
+    const sy = (clientY - m.top) * (m.h / m.rectH);
     const entries = resolveLiveLandmarkEntries(lastLive ?? undefined).filter(
       (entry) => activeCategory === 'all' || entry.category === activeCategory,
     );
@@ -1461,6 +1454,16 @@ export function createWorldMap(
         elevationM: getTerrainHeight(worldPt.x, worldPt.z),
       };
     }
+  };
+
+  const endDrag = (e: PointerEvent, allowClick: boolean): void => {
+    if (!dragging || activePointerId !== e.pointerId) return;
+    dragging = false;
+    activePointerId = null;
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture?.(e.pointerId);
+    if (!allowClick || dragMovedPx >= 5) return;
+
+    selectPointAtClient(e.clientX, e.clientY);
     lastSidebarSignature = '';
     redraw();
   };
@@ -1473,21 +1476,7 @@ export function createWorldMap(
   }, { signal });
 
   canvas.addEventListener('dblclick', (e) => {
-    const m = getCanvasMetrics();
-    const sx = (e.clientX - m.left) * (m.w / m.rectW);
-    const sy = (e.clientY - m.top) * (m.h / m.rectH);
-    const entries = resolveLiveLandmarkEntries(lastLive ?? undefined).filter(
-      (entry) => activeCategory === 'all' || entry.category === activeCategory,
-    );
-    const hit = hitTestChartLandmark(entries, sx, sy, vp, m.w, m.h);
-    if (hit) {
-      selectedId = hit.id;
-      customSpot = null;
-    } else {
-      const wp = chartToWorld(sx, sy, vp, m.w, m.h);
-      selectedId = null;
-      customSpot = { x: wp.x, z: wp.z, elevationM: getTerrainHeight(wp.x, wp.z) };
-    }
+    selectPointAtClient(e.clientX, e.clientY);
     handlePinAction();
   }, { signal });
 
@@ -1580,6 +1569,7 @@ export function createWorldMap(
   return {
     setOpen(open: boolean, state?: FlightState, live?: MapLiveData): void {
       isOpen = open;
+      invalidateCanvasMetrics();
       if (state) lastState = state;
       if (live) lastLive = live;
       if (!open) {

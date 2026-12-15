@@ -604,6 +604,19 @@ export function createCumulusCloudMaterial(cloudPuff: THREE.Texture): THREE.Shad
   });
 }
 
+const FRESNEL_VIEW_VERT_GLSL = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vNormalView;
+varying vec3 vViewPos;
+void main() {
+  vUv = uv;
+  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+  vViewPos = -mvPos.xyz;
+  vNormalView = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPos;
+}
+`;
+
 export function createAfterburnerMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -614,18 +627,7 @@ export function createAfterburnerMaterial(): THREE.ShaderMaterial {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
+    vertexShader: FRESNEL_VIEW_VERT_GLSL,
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uPower;
@@ -663,18 +665,7 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
+    vertexShader: FRESNEL_VIEW_VERT_GLSL,
     fragmentShader: /* glsl */ `
       uniform float uIntensity;
       uniform vec3 uColor;
@@ -688,6 +679,34 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
         float alpha = edge * axial * uIntensity;
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(uColor * (1.2 + uIntensity * 1.4), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+export function createWingtipVaporMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: FRESNEL_VIEW_VERT_GLSL,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 V = normalize(vViewPos);
+        float rim = pow(clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0), 1.15);
+        float axial = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
+        float alpha = uOpacity * rim * axial;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(0.95, 0.97, 1.0, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -1131,18 +1150,7 @@ export function createMachCone(): MachConeVisual {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
+    vertexShader: FRESNEL_VIEW_VERT_GLSL,
     fragmentShader: /* glsl */ `
       uniform float uOpacity;
       uniform float uTime;

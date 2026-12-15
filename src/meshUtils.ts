@@ -23,6 +23,7 @@ export function createExtrudedShape(
   points: readonly (readonly [number, number])[],
   thickness: number,
   orientation: 'horizontal' | 'vertical' = 'horizontal',
+  bevel = false,
 ): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   const ySign = orientation === 'horizontal' ? -1 : 1;
@@ -31,7 +32,18 @@ export function createExtrudedShape(
     shape.lineTo(points[i][0], ySign * points[i][1]);
   }
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  const geo = new THREE.ExtrudeGeometry(
+    shape,
+    bevel
+      ? {
+          depth: thickness,
+          bevelEnabled: true,
+          bevelThickness: Math.min(0.025, thickness * 0.35),
+          bevelSize: Math.min(0.04, thickness * 0.5),
+          bevelSegments: 2,
+        }
+      : { depth: thickness, bevelEnabled: false },
+  );
   if (orientation === 'horizontal') {
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, -thickness / 2, 0);
@@ -40,6 +52,123 @@ export function createExtrudedShape(
     geo.translate(thickness / 2, 0, 0);
   }
   return geo;
+}
+
+export interface BirdFlockRig {
+  readonly bodyMesh: THREE.InstancedMesh;
+  readonly leftWingMesh: THREE.InstancedMesh;
+  readonly rightWingMesh: THREE.InstancedMesh;
+}
+
+const _birdDummy = new THREE.Object3D();
+const _birdQBase = new THREE.Quaternion();
+const _birdQFlap = new THREE.Quaternion();
+const _birdColorTmp = new THREE.Color();
+
+export function createBirdFlockRig(
+  parent: THREE.Object3D,
+  maxCount: number,
+  mat: THREE.Material,
+  wingScale = 1,
+): BirdFlockRig {
+  const s = wingScale;
+  const bodyGeo = new THREE.ConeGeometry(0.14 * s, 1.05 * s, 6);
+  bodyGeo.rotateX(-Math.PI / 2);
+  const rightWingGeo = createExtrudedShape(
+    [
+      [0, -0.22 * s],
+      [0.48 * s, -0.18 * s],
+      [1.02 * s, 0.08 * s],
+      [0.92 * s, 0.24 * s],
+      [0.44 * s, 0.14 * s],
+      [0, 0.18 * s],
+    ],
+    0.04 * s,
+  );
+  const leftWingGeo = createExtrudedShape(
+    [
+      [0, -0.22 * s],
+      [-0.48 * s, -0.18 * s],
+      [-1.02 * s, 0.08 * s],
+      [-0.92 * s, 0.24 * s],
+      [-0.44 * s, 0.14 * s],
+      [0, 0.18 * s],
+    ],
+    0.04 * s,
+  );
+  const bodyMesh = new THREE.InstancedMesh(bodyGeo, mat, maxCount);
+  const leftWingMesh = new THREE.InstancedMesh(leftWingGeo, mat, maxCount);
+  const rightWingMesh = new THREE.InstancedMesh(rightWingGeo, mat, maxCount);
+  for (const im of [bodyMesh, leftWingMesh, rightWingMesh]) {
+    im.frustumCulled = false;
+    im.count = 0;
+    parent.add(im);
+  }
+  return { bodyMesh, leftWingMesh, rightWingMesh };
+}
+
+export function updateBirdFlockRig(
+  rig: BirdFlockRig,
+  birds: readonly {
+    position: THREE.Vector3;
+    velocity?: THREE.Vector3;
+    headingRad: number;
+    pitchRad?: number;
+    bankRad: number;
+    flapAngleRad: number;
+    scale?: number;
+    kind?: 'gull' | 'hawk';
+  }[],
+  count: number,
+  renderLagSec: number,
+  defaultScale: number,
+  colorsInitialized: boolean,
+): boolean {
+  rig.bodyMesh.count = count;
+  rig.leftWingMesh.count = count;
+  rig.rightWingMesh.count = count;
+  if (count === 0) return colorsInitialized;
+
+  const paintColors = !colorsInitialized && birds[0].kind !== undefined;
+  for (let i = 0; i < count; i++) {
+    const b = birds[i];
+    setCraftOrientation(_birdQBase, b.headingRad, b.pitchRad ?? 0, b.bankRad);
+    _birdDummy.position.copy(b.position);
+    if (b.velocity && renderLagSec !== 0) _birdDummy.position.addScaledVector(b.velocity, renderLagSec);
+    _birdDummy.quaternion.copy(_birdQBase);
+    _birdDummy.scale.setScalar(b.scale ?? defaultScale);
+    _birdDummy.updateMatrix();
+    rig.bodyMesh.setMatrixAt(i, _birdDummy.matrix);
+
+    _birdQFlap.setFromAxisAngle(_fwdZAxis, -b.flapAngleRad);
+    _birdDummy.quaternion.copy(_birdQBase).multiply(_birdQFlap);
+    _birdDummy.updateMatrix();
+    rig.leftWingMesh.setMatrixAt(i, _birdDummy.matrix);
+
+    _birdQFlap.setFromAxisAngle(_fwdZAxis, b.flapAngleRad);
+    _birdDummy.quaternion.copy(_birdQBase).multiply(_birdQFlap);
+    _birdDummy.updateMatrix();
+    rig.rightWingMesh.setMatrixAt(i, _birdDummy.matrix);
+
+    if (paintColors) {
+      const shade = 0.9 + (i % 4) * 0.03;
+      _birdColorTmp.setHex(b.kind === 'gull' ? 0xf8fafc : 0x573b26).multiplyScalar(shade);
+      rig.bodyMesh.setColorAt(i, _birdColorTmp);
+      rig.leftWingMesh.setColorAt(i, _birdColorTmp);
+      rig.rightWingMesh.setColorAt(i, _birdColorTmp);
+    }
+  }
+
+  rig.bodyMesh.instanceMatrix.needsUpdate = true;
+  rig.leftWingMesh.instanceMatrix.needsUpdate = true;
+  rig.rightWingMesh.instanceMatrix.needsUpdate = true;
+  if (paintColors && rig.bodyMesh.instanceColor) {
+    rig.bodyMesh.instanceColor.needsUpdate = true;
+    if (rig.leftWingMesh.instanceColor) rig.leftWingMesh.instanceColor.needsUpdate = true;
+    if (rig.rightWingMesh.instanceColor) rig.rightWingMesh.instanceColor.needsUpdate = true;
+    return true;
+  }
+  return colorsInitialized;
 }
 
 export function addMesh(
@@ -304,13 +433,14 @@ export function buildSharedCraftAirframe(
     const railGeo = new THREE.BoxGeometry(0.08, 0.12, 1.65);
     const stabGeo = new THREE.BoxGeometry(2.1, 0.09, 1.2);
     const intakeGeo = new THREE.BoxGeometry(0.45, 0.52, 3.2);
+    const exhaustGeo = mats.exhaust ? new THREE.ConeGeometry(0.28, 1.4, 8) : null;
     for (const side of [-1, 1] as const) {
       addPartLocal(intakeGeo, mats.dark, side * 0.78, -0.1, -0.4);
       addPartLocal(railGeo, mats.dark, side * 5.05, 0.02, 1.15);
       addPartLocal(tailGeo, mats.accent, side * 0.65, 0.25, 2.85, 0, -side * 0.28);
       addPartLocal(stabGeo, mats.livery, side * 1.6, 0.0, 4.45, 0, -side * 0.22);
-      if (mats.exhaust) {
-        addPartLocal(new THREE.ConeGeometry(0.28, 1.4, 8), mats.exhaust, side * 0.42, -0.02, 5.95, Math.PI / 2, 0, false);
+      if (exhaustGeo && mats.exhaust) {
+        addPartLocal(exhaustGeo, mats.exhaust, side * 0.42, -0.02, 5.95, Math.PI / 2, 0, false);
       }
     }
   }

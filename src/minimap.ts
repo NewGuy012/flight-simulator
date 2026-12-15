@@ -2,7 +2,7 @@ import { isArmedAircraft, isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
-import { ensureCanvasSize } from './gauges';
+import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
 import type { GhostTrack } from './ghost';
 import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SEA_ARCH_SPEC } from './landmarks';
 import type { WorldLifeState } from './worldLife';
@@ -181,58 +181,6 @@ function drawRimChevron(
   ctx.lineTo(size * 0.72, size * 1.35);
   ctx.closePath();
   ctx.fillStyle = color;
-  ctx.fill();
-  ctx.restore();
-}
-
-export function drawOwnAircraft(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  rotRad: number,
-  isJet: boolean,
-): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rotRad);
-  ctx.beginPath();
-  if (isJet) {
-    ctx.moveTo(0, -8.5);
-    ctx.lineTo(2.1, -2.5);
-    ctx.lineTo(7.5, 2.8);
-    ctx.lineTo(7.5, 4.4);
-    ctx.lineTo(2.1, 3.0);
-    ctx.lineTo(1.7, 6.2);
-    ctx.lineTo(3.8, 7.6);
-    ctx.lineTo(0, 6.4);
-    ctx.lineTo(-3.8, 7.6);
-    ctx.lineTo(-1.7, 6.2);
-    ctx.lineTo(-2.1, 3.0);
-    ctx.lineTo(-7.5, 4.4);
-    ctx.lineTo(-7.5, 2.8);
-    ctx.lineTo(-2.1, -2.5);
-  } else {
-    ctx.moveTo(0, -7.5);
-    ctx.lineTo(1.4, -2.0);
-    ctx.lineTo(8.0, -1.0);
-    ctx.lineTo(8.0, 1.0);
-    ctx.lineTo(1.4, 1.2);
-    ctx.lineTo(1.1, 5.2);
-    ctx.lineTo(3.4, 6.4);
-    ctx.lineTo(3.4, 7.5);
-    ctx.lineTo(-3.4, 7.5);
-    ctx.lineTo(-3.4, 6.4);
-    ctx.lineTo(-1.1, 5.2);
-    ctx.lineTo(-1.4, 1.2);
-    ctx.lineTo(-8.0, 1.0);
-    ctx.lineTo(-8.0, -1.0);
-    ctx.lineTo(-1.4, -2.0);
-  }
-  ctx.closePath();
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = '#0b121c';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
   ctx.fill();
   ctx.restore();
 }
@@ -426,15 +374,16 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       }
 
       for (const zoneList of [VLY_PAVED_ZONES, RDG_PAVED_ZONES] as const) {
-        ctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
         for (const z of zoneList) {
-          ctx.save();
-          ctx.translate((z.cx - acX) * pxPerMeter, (z.cz - acZ) * pxPerMeter);
-          ctx.rotate(z.headingDeg * DEG2RAD);
-          const zw = Math.max(2, z.width * pxPerMeter);
-          const zl = Math.max(2, z.length * pxPerMeter);
-          ctx.fillRect(-zw * 0.5, -zl * 0.5, zw, zl);
-          ctx.restore();
+          drawRotatedRect(
+            ctx,
+            (z.cx - acX) * pxPerMeter,
+            (z.cz - acZ) * pxPerMeter,
+            z.headingDeg * DEG2RAD,
+            Math.max(2, z.width * pxPerMeter),
+            Math.max(2, z.length * pxPerMeter),
+            'rgba(100, 116, 139, 0.45)',
+          );
         }
       }
 
@@ -445,12 +394,14 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         const carrierHostile = isCarrier && (view.carrier?.alertTimer ?? 0) > 0;
         const rw = Math.max(3, af.width * pxPerMeter);
         const rl = Math.max(9, af.length * pxPerMeter);
-
-        ctx.save();
-        ctx.translate((af.cx - acX) * pxPerMeter, (af.cz - acZ) * pxPerMeter);
-        ctx.rotate(af.headingDeg * DEG2RAD);
+        const rx = (af.cx - acX) * pxPerMeter;
+        const ry = (af.cz - acZ) * pxPerMeter;
+        const rRot = af.headingDeg * DEG2RAD;
 
         if (isSelected) {
+          ctx.save();
+          ctx.translate(rx, ry);
+          ctx.rotate(rRot);
           ctx.strokeStyle = 'rgba(74, 222, 128, 0.38)';
           ctx.lineWidth = 1;
           ctx.setLineDash([3, 3]);
@@ -459,11 +410,9 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           ctx.lineTo(0, rl * 1.05);
           ctx.stroke();
           ctx.setLineDash([]);
+          ctx.restore();
         }
-
-        ctx.fillStyle = carrierHostile ? '#ef4444' : isSelected ? '#4ade80' : '#cbd5e1';
-        ctx.fillRect(-rw * 0.5, -rl * 0.5, rw, rl);
-        ctx.restore();
+        drawRotatedRect(ctx, rx, ry, rRot, rw, rl, carrierHostile ? '#ef4444' : isSelected ? '#4ade80' : '#cbd5e1');
       }
       ctx.restore();
 
@@ -616,13 +565,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             }
 
             if (isLocked || isDesignated || isTurretTracked) {
-              ctx.save();
-              ctx.translate(pt.x, pt.y);
-              ctx.rotate(Math.PI * 0.25);
-              ctx.strokeStyle = isLocked ? baseColor : '#67e8f9';
-              ctx.lineWidth = isFullLock ? 1.8 : 1.4;
-              ctx.strokeRect(-5.5, -5.5, 11, 11);
-              ctx.restore();
+              drawDiamondPin(ctx, pt.x, pt.y, 5.5, undefined, isLocked ? baseColor : '#67e8f9', isFullLock ? 1.8 : 1.4);
             }
           }
         }
@@ -769,16 +712,9 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         const cyWallOutPx = CYCLONE_EYEWALL_OUT_M * pxPerMeter;
         const cyWallInPx = CYCLONE_EYEWALL_IN_M * pxPerMeter;
         if (Math.hypot(cpt.x - cx, cpt.y - cy) < radiusPx + cyOuterPx) {
-          const drawRing = (rIn: number, rOut: number, fill: string): void => {
-            ctx.beginPath();
-            ctx.arc(cpt.x, cpt.y, rOut, 0, Math.PI * 2, false);
-            ctx.arc(cpt.x, cpt.y, rIn, 0, Math.PI * 2, true);
-            ctx.fillStyle = fill;
-            ctx.fill();
-          };
-          drawRing(cyWallInPx * 0.72, cyOuterPx, 'rgba(34, 197, 94, 0.20)');
-          drawRing(cyWallInPx * 0.85, cyWallOutPx * 1.15, 'rgba(250, 204, 21, 0.24)');
-          drawRing(cyWallInPx, cyWallOutPx * 0.86, 'rgba(239, 68, 68, 0.30)');
+          drawAnnulus(ctx, cpt.x, cpt.y, cyWallInPx * 0.72, cyOuterPx, 'rgba(34, 197, 94, 0.20)');
+          drawAnnulus(ctx, cpt.x, cpt.y, cyWallInPx * 0.85, cyWallOutPx * 1.15, 'rgba(250, 204, 21, 0.24)');
+          drawAnnulus(ctx, cpt.x, cpt.y, cyWallInPx, cyWallOutPx * 0.86, 'rgba(239, 68, 68, 0.30)');
         }
       }
 
@@ -939,7 +875,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         }
       }
 
-      drawOwnAircraft(ctx, cx, cy, view.orient === 'heading' ? 0 : headingRad, isJet);
+      drawOwnAircraftSymbol(ctx, cx, cy, view.orient === 'heading' ? 0 : headingRad, isJet);
 
       const northAngle = view.orient === 'heading' ? -headingRad : 0;
       const nx = cx + Math.sin(northAngle) * (radiusPx - 9);

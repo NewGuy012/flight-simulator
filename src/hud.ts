@@ -231,6 +231,26 @@ function makeDiv(className: string, text?: string): HTMLDivElement {
   return el;
 }
 
+function setText(el: Element, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setClass(el: Element, cls: string): void {
+  if (el.className !== cls) el.className = cls;
+}
+
+function setHidden(el: HTMLElement, hidden: boolean): void {
+  if (el.hidden !== hidden) el.hidden = hidden;
+}
+
+function setAttr(el: Element, name: string, val: string): void {
+  if (el.getAttribute(name) !== val) el.setAttribute(name, val);
+}
+
+function setTransform(el: HTMLElement, val: string): void {
+  if (el.style.transform !== val) el.style.transform = val;
+}
+
 function updateAmmoPill(
   el: HTMLElement,
   label: string,
@@ -239,7 +259,7 @@ function updateAmmoPill(
   safedText: string,
 ): void {
   const empty = safed || remaining <= 0;
-  el.textContent = safed ? safedText : empty ? `${label} EMPTY` : `${label} × ${remaining}`;
+  setText(el, safed ? safedText : empty ? `${label} EMPTY` : `${label} × ${remaining}`);
   el.classList.toggle('armed', !empty);
   el.classList.toggle('empty', empty);
 }
@@ -620,346 +640,437 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
       hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
-      cleanBtnEl.setAttribute('aria-pressed', String(cleanView));
-      restoreBtnEl.hidden = !cleanView;
+      setAttr(cleanBtnEl, 'aria-pressed', String(cleanView));
+      setHidden(restoreBtnEl, !cleanView);
       const nowMs = view.nowMs ?? performance.now();
       const acDef = getAircraftDef(state.aircraftId);
       const isJet = isJetClass(state.aircraftId);
       const isArmed = isArmedAircraft(state.aircraftId);
-
-      aircraftEl.textContent = acDef.hudLabel;
-      aircraftEl.classList.toggle('jet', isJet);
-
-      const ils = computeIlsGuidance(state, targetAirfield);
-      const afLabel = getAirfieldAirportId(targetAirfield);
-      const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
-      const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
-      const pin = !missionObjective ? customWaypoint : null;
-      const navDistNm = pin ? Math.hypot(pin.x - state.position.x, pin.z - state.position.z) / NM_TO_METERS : rwyDistNm;
-      const navBrg = pin ? computeBearingDeg(state.position.x, state.position.z, pin.x, pin.z) : rwyBrg;
-      const navRel = wrapDeltaDeg(state.headingDeg, navBrg);
-      const navArrow = Math.abs(navRel) < 12 ? '▲' : navRel > 0 ? '▶' : '◀';
-      const navTag = pin ? `PIN ${pin.label}` : `${afLabel} ${ils.runwayNumber}`;
-      rwyEl.textContent = `${navTag} · ${formatHeadingDeg(navBrg)}° ${navArrow} ${navDistNm.toFixed(1)} NM`;
-      mapBtnEl.classList.toggle('on', Boolean(customWaypoint));
-
-      brkEl.textContent = isJet && !state.onGround ? 'AIRBRK' : 'BRK';
-      brkEl.classList.toggle('active', brake);
-      windEl.textContent = windLabel;
-      windEl.classList.toggle('active', windLabel !== 'CALM');
-
-      assistEl.textContent =
-        controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL';
-      assistEl.classList.toggle('active', controlMode === 'assist');
-      assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
-
-      const trafficOn = ambient?.enabled ?? false;
-      setToggleBtn(trafficBtnEl, trafficOn, trafficOn ? 'TFC: ON' : 'TFC: OFF');
-      setToggleBtn(smokeBtnEl, smokeEnabled, SMOKE_PALETTE_LABELS[smokePalette]);
-      setToggleBtn(ghostBtnEl, ghostEnabled, ghostMinimap?.track ? 'GHOST' : 'TRAIL');
-
-      mcamBtnEl.hidden = !isArmed;
-      mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
-      mcamBtnEl.classList.toggle('jet', missileCamActive);
-      mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
-      mcamBtnEl.setAttribute('aria-pressed', String(missileCamEnabled));
-
       const pilotOut = Boolean(eject && eject.phase !== 'none');
-      waterBtnEl.hidden = !isWaterBomberCapable(state.aircraftId) || pilotOut;
-      nozzleBtnEl.hidden = acDef.vtolMaxNozzleDeg <= 0 || pilotOut;
-      if (!nozzleBtnEl.hidden) {
-        const nozDeg = Math.round(state.nozzleDeg ?? 0);
-        nozzleBtnEl.textContent = `NOZ ${nozDeg}°`;
-        nozzleBtnEl.className =
-          nozDeg >= 75 ? 'hud-btn compact jet' : nozDeg >= 30 ? 'hud-btn compact on' : 'hud-btn compact muted';
-      }
-      if (!waterBtnEl.hidden) {
-        if (!firefighting?.active) {
-          waterBtnEl.textContent = 'FIRE OPS';
-          waterBtnEl.className = 'hud-btn compact muted';
-        } else if (firefighting.scooping) {
-          waterBtnEl.textContent = `SCOOP ${Math.round(firefighting.tankLoadFrac * 100)}%`;
-          waterBtnEl.className = 'hud-btn compact on';
-        } else if (firefighting.dropping) {
-          waterBtnEl.textContent = 'DROPPING';
-          waterBtnEl.className = 'hud-btn compact jet';
+      const anyModalOpen = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
+      const isPaused = replayInfo ? replayInfo.paused : paused && !anyModalOpen;
+      document.body.classList.toggle('gfx-advanced', quality === 'advanced');
+
+      if (!cleanView) {
+        setText(aircraftEl, acDef.hudLabel);
+        aircraftEl.classList.toggle('jet', isJet);
+
+        const ils = computeIlsGuidance(state, targetAirfield);
+        const afLabel = getAirfieldAirportId(targetAirfield);
+        const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
+        const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
+        const pin = !missionObjective ? customWaypoint : null;
+        const navDistNm = pin ? Math.hypot(pin.x - state.position.x, pin.z - state.position.z) / NM_TO_METERS : rwyDistNm;
+        const navBrg = pin ? computeBearingDeg(state.position.x, state.position.z, pin.x, pin.z) : rwyBrg;
+        const navRel = wrapDeltaDeg(state.headingDeg, navBrg);
+        const navArrow = Math.abs(navRel) < 12 ? '▲' : navRel > 0 ? '▶' : '◀';
+        const navTag = pin ? `PIN ${pin.label}` : `${afLabel} ${ils.runwayNumber}`;
+        setText(rwyEl, `${navTag} · ${formatHeadingDeg(navBrg)}° ${navArrow} ${navDistNm.toFixed(1)} NM`);
+        mapBtnEl.classList.toggle('on', Boolean(customWaypoint));
+
+        setText(brkEl, isJet && !state.onGround ? 'AIRBRK' : 'BRK');
+        brkEl.classList.toggle('active', brake);
+        setText(windEl, windLabel);
+        windEl.classList.toggle('active', windLabel !== 'CALM');
+
+        setText(
+          assistEl,
+          controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL',
+        );
+        assistEl.classList.toggle('active', controlMode === 'assist');
+        assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
+
+        const trafficOn = ambient?.enabled ?? false;
+        setToggleBtn(trafficBtnEl, trafficOn, trafficOn ? 'TFC: ON' : 'TFC: OFF');
+        setToggleBtn(smokeBtnEl, smokeEnabled, SMOKE_PALETTE_LABELS[smokePalette]);
+        setToggleBtn(ghostBtnEl, ghostEnabled, ghostMinimap?.track ? 'GHOST' : 'TRAIL');
+
+        setHidden(mcamBtnEl, !isArmed);
+        mcamBtnEl.classList.toggle('on', missileCamEnabled && !missileCamActive);
+        mcamBtnEl.classList.toggle('jet', missileCamActive);
+        mcamBtnEl.classList.toggle('muted', !missileCamEnabled);
+        setAttr(mcamBtnEl, 'aria-pressed', String(missileCamEnabled));
+
+        setHidden(waterBtnEl, !isWaterBomberCapable(state.aircraftId) || pilotOut);
+        setHidden(nozzleBtnEl, acDef.vtolMaxNozzleDeg <= 0 || pilotOut);
+        if (!nozzleBtnEl.hidden) {
+          const nozDeg = Math.round(state.nozzleDeg ?? 0);
+          setText(nozzleBtnEl, `NOZ ${nozDeg}°`);
+          setClass(
+            nozzleBtnEl,
+            nozDeg >= 75 ? 'hud-btn compact jet' : nozDeg >= 30 ? 'hud-btn compact on' : 'hud-btn compact muted',
+          );
+        }
+        if (!waterBtnEl.hidden) {
+          if (!firefighting?.active) {
+            setText(waterBtnEl, 'FIRE OPS');
+            setClass(waterBtnEl, 'hud-btn compact muted');
+          } else if (firefighting.scooping) {
+            setText(waterBtnEl, `SCOOP ${Math.round(firefighting.tankLoadFrac * 100)}%`);
+            setClass(waterBtnEl, 'hud-btn compact on');
+          } else if (firefighting.dropping) {
+            setText(waterBtnEl, 'DROPPING');
+            setClass(waterBtnEl, 'hud-btn compact jet');
+          } else {
+            setText(waterBtnEl, `H2O ${Math.round(firefighting.tankLoadFrac * 100)}%`);
+            setClass(
+              waterBtnEl,
+              firefighting.tankLoadFrac > 0.05 ? 'hud-btn compact on' : 'hud-btn compact empty',
+            );
+          }
+        }
+        if (pilotOut && eject) {
+          setText(ejectBtnEl, eject.phase === 'landed' ? 'CHUTE OK' : 'CHUTE');
+          setClass(ejectBtnEl, 'hud-btn compact on');
+        } else if (eject && isEjectionArmed(eject, nowMs)) {
+          setText(ejectBtnEl, 'CONFIRM!');
+          setClass(ejectBtnEl, 'hud-btn compact jet');
         } else {
-          waterBtnEl.textContent = `H2O ${Math.round(firefighting.tankLoadFrac * 100)}%`;
-          waterBtnEl.className =
-            firefighting.tankLoadFrac > 0.05 ? 'hud-btn compact on' : 'hud-btn compact empty';
+          setText(ejectBtnEl, 'EJECT');
+          setClass(ejectBtnEl, 'hud-btn compact empty');
         }
-      }
-      if (pilotOut && eject) {
-        ejectBtnEl.textContent = eject.phase === 'landed' ? 'CHUTE OK' : 'CHUTE';
-        ejectBtnEl.className = 'hud-btn compact on';
-      } else if (eject && isEjectionArmed(eject, nowMs)) {
-        ejectBtnEl.textContent = 'CONFIRM!';
-        ejectBtnEl.className = 'hud-btn compact jet';
-      } else {
-        ejectBtnEl.textContent = 'EJECT';
-        ejectBtnEl.className = 'hud-btn compact empty';
-      }
 
-      const failLabels = failures ? getActiveFailureLabels(failures) : [];
-      const anyFail = failures ? hasActiveFailure(failures) : false;
-      emergBtnEl.className = anyFail
-        ? 'hud-btn compact empty'
-        : emergPanelOpen
-          ? 'hud-btn compact on'
-          : 'hud-btn compact muted';
-      emergBtnEl.setAttribute('aria-pressed', String(emergPanelOpen));
-      cautionEl.hidden = !anyFail || pilotOut || state.crashed;
-      if (!cautionEl.hidden) {
-        cautionEl.textContent = `CAUTION · ${failLabels.join(' · ')}`;
-      }
-      const showBottle = Boolean(failures?.engineFire && !pilotOut && !state.crashed);
-      fireBottleBtnEl.hidden = !showBottle;
-      if (showBottle && failures) {
-        if (failures.fireBottlesRemaining <= 0) {
-          fireBottleBtnEl.textContent = 'BOTTLE EMPTY';
-          fireBottleBtnEl.className = 'hud-btn compact muted';
-        } else if (state.throttle > FIRE_CUT_THROTTLE_MAX) {
-          fireBottleBtnEl.textContent = 'BOTTLE (CUT THR)';
-          fireBottleBtnEl.className = 'hud-btn compact jet';
+        const failLabels = failures ? getActiveFailureLabels(failures) : [];
+        const anyFail = failures ? hasActiveFailure(failures) : false;
+        setClass(
+          emergBtnEl,
+          anyFail
+            ? 'hud-btn compact empty'
+            : emergPanelOpen
+              ? 'hud-btn compact on'
+              : 'hud-btn compact muted',
+        );
+        setAttr(emergBtnEl, 'aria-pressed', String(emergPanelOpen));
+        setHidden(cautionEl, !anyFail || pilotOut || state.crashed);
+        if (!cautionEl.hidden) {
+          setText(cautionEl, `CAUTION · ${failLabels.join(' · ')}`);
+        }
+        const showBottle = Boolean(failures?.engineFire && !pilotOut && !state.crashed);
+        setHidden(fireBottleBtnEl, !showBottle);
+        if (showBottle && failures) {
+          if (failures.fireBottlesRemaining <= 0) {
+            setText(fireBottleBtnEl, 'BOTTLE EMPTY');
+            setClass(fireBottleBtnEl, 'hud-btn compact muted');
+          } else if (state.throttle > FIRE_CUT_THROTTLE_MAX) {
+            setText(fireBottleBtnEl, 'BOTTLE (CUT THR)');
+            setClass(fireBottleBtnEl, 'hud-btn compact jet');
+          } else {
+            setText(fireBottleBtnEl, 'PULL FIRE BOTTLE');
+            setClass(fireBottleBtnEl, 'hud-btn compact on');
+          }
+        }
+
+        setHidden(emergPanelEl, !emergPanelOpen);
+        setText(logbookBtnEl, `LOGBOOK ${logbookCount}/${DISCOVERY_CATALOG.length}`);
+        setText(squawkBtnEl, `SQK ${squawkCode}`);
+        setClass(
+          squawkBtnEl,
+          `hud-btn compact${squawkCode === '7700' || squawkCode === '7600' ? ' empty' : squawkCode === '0051' || squawkCode === '1986' ? ' on' : ''}`,
+        );
+        setAttr(squawkBtnEl, 'aria-expanded', String(squawkPanelOpen));
+        setHidden(squawkPanelEl, !squawkPanelOpen);
+        if (squawkPanelOpen) {
+          setText(squawkEntryEl, squawkEntry.padEnd(4, '-'));
+        }
+        if (emergPanelOpen && failures) {
+          for (const [el, label, active, activeClass] of [
+            [failBirdsBtnEl, failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF', failures.randomEnabled, 'on'],
+            [failEngOutBtnEl, undefined, failures.engineOut, 'empty'],
+            [failFireBtnEl, undefined, failures.engineFire, 'jet'],
+            [failGearBtnEl, undefined, failures.gearJam, 'empty'],
+            [failFlapsBtnEl, undefined, failures.flapJam, 'empty'],
+            [failHydBtnEl, undefined, failures.hydraulicsDegraded, 'empty'],
+          ] as const) {
+            if (label) setText(el, label);
+            setClass(el, `hud-btn compact ${active ? activeClass : 'muted'}`);
+            setAttr(el, 'aria-pressed', String(Boolean(active)));
+          }
+        }
+
+        const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;
+        if (prox && prox.isFormation) {
+          setHidden(advisoryEl, false);
+          setClass(advisoryEl, 'pill formation');
+          setText(advisoryEl, `FORM · ${prox.aircraft.callsign} · ${Math.round(prox.distanceM)}m`);
+        } else if (
+          prox &&
+          !state.onGround &&
+          prox.distanceM <= TRAFFIC_ADVISORY_RANGE_M &&
+          Math.abs(prox.relAltFt) <= TRAFFIC_ADVISORY_ALT_FT
+        ) {
+          const altHundreds = Math.round(prox.relAltFt / 100);
+          const altStr = altHundreds === 0 ? 'LVL' : `${altHundreds > 0 ? '+' : '-'}${Math.abs(altHundreds) * 100}FT`;
+          setHidden(advisoryEl, false);
+          setClass(advisoryEl, prox.distanceM < 450 ? 'pill active' : 'pill advisory');
+          setText(advisoryEl, `TFC ${prox.clockPos} O'CK · ${altStr}`);
         } else {
-          fireBottleBtnEl.textContent = 'PULL FIRE BOTTLE';
-          fireBottleBtnEl.className = 'hud-btn compact on';
-        }
-      }
-
-      emergPanelEl.hidden = !emergPanelOpen;
-      logbookBtnEl.textContent = `LOGBOOK ${logbookCount}/${DISCOVERY_CATALOG.length}`;
-      squawkBtnEl.textContent = `SQK ${squawkCode}`;
-      squawkBtnEl.className = `hud-btn compact${squawkCode === '7700' || squawkCode === '7600' ? ' empty' : squawkCode === '0051' || squawkCode === '1986' ? ' on' : ''}`;
-      squawkBtnEl.setAttribute('aria-expanded', String(squawkPanelOpen));
-      squawkPanelEl.hidden = !squawkPanelOpen;
-      if (squawkPanelOpen) {
-        squawkEntryEl.textContent = squawkEntry.padEnd(4, '-');
-      }
-      if (emergPanelOpen && failures) {
-        for (const [el, label, active, activeClass] of [
-          [failBirdsBtnEl, failures.randomEnabled ? 'BIRDS: ON' : 'BIRDS: OFF', failures.randomEnabled, 'on'],
-          [failEngOutBtnEl, undefined, failures.engineOut, 'empty'],
-          [failFireBtnEl, undefined, failures.engineFire, 'jet'],
-          [failGearBtnEl, undefined, failures.gearJam, 'empty'],
-          [failFlapsBtnEl, undefined, failures.flapJam, 'empty'],
-          [failHydBtnEl, undefined, failures.hydraulicsDegraded, 'empty'],
-        ] as const) {
-          if (label) el.textContent = label;
-          el.className = `hud-btn compact ${active ? activeClass : 'muted'}`;
-          el.setAttribute('aria-pressed', String(Boolean(active)));
-        }
-      }
-
-      const prox = trafficOn && !state.crashed ? ambient?.nearestTraffic : null;
-      if (prox && prox.isFormation) {
-        advisoryEl.hidden = false;
-        advisoryEl.className = 'pill formation';
-        advisoryEl.textContent = `FORM · ${prox.aircraft.callsign} · ${Math.round(prox.distanceM)}m`;
-      } else if (
-        prox &&
-        !state.onGround &&
-        prox.distanceM <= TRAFFIC_ADVISORY_RANGE_M &&
-        Math.abs(prox.relAltFt) <= TRAFFIC_ADVISORY_ALT_FT
-      ) {
-        const altHundreds = Math.round(prox.relAltFt / 100);
-        const altStr = altHundreds === 0 ? 'LVL' : `${altHundreds > 0 ? '+' : '-'}${Math.abs(altHundreds) * 100}FT`;
-        advisoryEl.hidden = false;
-        advisoryEl.className = prox.distanceM < 450 ? 'pill active' : 'pill advisory';
-        advisoryEl.textContent = `TFC ${prox.clockPos} O'CK · ${altStr}`;
-      } else {
-        advisoryEl.hidden = true;
-      }
-
-      if (state.fuel <= 0 && !pilotOut && !state.crashed) {
-        fuelAlertEl.hidden = false;
-        fuelAlertEl.className = 'pill caution';
-        fuelAlertEl.textContent = 'FUEL EMPTY · FLAMEOUT';
-      } else if (refuel?.mode === 'aerial') {
-        fuelAlertEl.hidden = false;
-        fuelAlertEl.className = 'pill formation';
-        fuelAlertEl.textContent = `AAR REFUEL · ${Math.round(state.fuel * 100)}%`;
-      } else if (refuel?.mode === 'ground') {
-        fuelAlertEl.hidden = false;
-        fuelAlertEl.className = 'pill formation';
-        fuelAlertEl.textContent = `SERVICING · FUEL ${Math.round(state.fuel * 100)}%`;
-      } else if (refuel?.approaching && !state.crashed && !pilotOut) {
-        const vCue = refuel.relVerticalM > 3 ? '↓' : refuel.relVerticalM < -3 ? '↑' : '•';
-        const lCue = refuel.relLateralM > 4 ? '←' : refuel.relLateralM < -4 ? '→' : '•';
-        fuelAlertEl.hidden = false;
-        fuelAlertEl.className = 'pill advisory';
-        fuelAlertEl.textContent = `AAR ${Math.round(refuel.drogueDistM)}m · ${lCue}${vCue}`;
-      } else if (state.fuel <= LOW_FUEL_WARN_FRAC && !state.crashed && !pilotOut) {
-        fuelAlertEl.hidden = false;
-        fuelAlertEl.className = state.fuel <= 0.12 ? 'pill caution' : 'pill active';
-        fuelAlertEl.textContent = `LOW FUEL · ${Math.round(state.fuel * 100)}%`;
-      } else {
-        fuelAlertEl.hidden = true;
-      }
-
-      const hasFlares = acDef.flareCapacity > 0;
-      weaponsEl.hidden = !weapons || (!isArmed && !hasFlares) || pilotOut;
-      pipperEl.setAttribute('visibility', isArmed && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
-      ammoEl.hidden = !isArmed;
-      gunAmmoEl.hidden = !isArmed;
-      killsEl.hidden = !isArmed;
-      targetModeEl.hidden = !isArmed;
-      turretModeEl.hidden = !isArmed;
-      if (weapons && (isArmed || hasFlares)) {
-        const weaponsSafed = weapons.friendlyFirePenalty !== null;
-        if (isArmed) {
-          updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
-          updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
-          killsEl.textContent = `TGT ${weapons.kills}`;
-          targetModeEl.textContent = weapons.designatedTargetId
-            ? weapons.designatedTargetId.toUpperCase()
-            : 'SEEK: AUTO';
-          targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
-          turretModeEl.textContent = weaponsSafed
-            ? 'TURRET: LOCKED'
-            : weapons.turretMode === 'auto'
-              ? 'TURRET: AUTO'
-              : 'TURRET: MAN';
-          const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
-          turretModeEl.classList.toggle('on', turretAuto);
-          turretModeEl.setAttribute('aria-pressed', String(turretAuto));
+          setHidden(advisoryEl, true);
         }
 
-        const flaresEmpty = weapons.flaresRemaining <= 0;
-        const flaresUrgent = !flaresEmpty && weapons.missileWarning;
-        flaresBtnEl.textContent = flaresEmpty ? 'FLR EMPTY' : `FLR × ${weapons.flaresRemaining}`;
-        flaresBtnEl.classList.toggle('on', !flaresEmpty && !flaresUrgent);
-        flaresBtnEl.classList.toggle('jet', flaresUrgent);
-        flaresBtnEl.classList.toggle('empty', flaresEmpty);
-      }
-
-      if (
-        targetCue &&
-        !state.crashed &&
-        !pilotOut &&
-        cameraMode !== 'tower' &&
-        Number.isFinite(targetCue.screen.x) &&
-        Number.isFinite(targetCue.screen.y)
-      ) {
-        targetBoxEl.hidden = false;
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        let sx = targetCue.screen.x;
-        let sy = targetCue.screen.y;
-        if (!targetCue.screen.inFront) {
-          sx = w - sx;
-          sy = h - sy;
-          const cx = w * 0.5;
-          const cy = h * 0.5;
-          const vx = sx - cx;
-          const vy = sy - cy;
-          const len = Math.hypot(vx, vy) || 1;
-          sx = cx + (vx / len) * Math.max(w, h);
-          sy = cy + (vy / len) * Math.max(w, h);
+        if (state.fuel <= 0 && !pilotOut && !state.crashed) {
+          setHidden(fuelAlertEl, false);
+          setClass(fuelAlertEl, 'pill caution');
+          setText(fuelAlertEl, 'FUEL EMPTY · FLAMEOUT');
+        } else if (refuel?.mode === 'aerial') {
+          setHidden(fuelAlertEl, false);
+          setClass(fuelAlertEl, 'pill formation');
+          setText(fuelAlertEl, `AAR REFUEL · ${Math.round(state.fuel * 100)}%`);
+        } else if (refuel?.mode === 'ground') {
+          setHidden(fuelAlertEl, false);
+          setClass(fuelAlertEl, 'pill formation');
+          setText(fuelAlertEl, `SERVICING · FUEL ${Math.round(state.fuel * 100)}%`);
+        } else if (refuel?.approaching && !state.crashed && !pilotOut) {
+          const vCue = refuel.relVerticalM > 3 ? '↓' : refuel.relVerticalM < -3 ? '↑' : '•';
+          const lCue = refuel.relLateralM > 4 ? '←' : refuel.relLateralM < -4 ? '→' : '•';
+          setHidden(fuelAlertEl, false);
+          setClass(fuelAlertEl, 'pill advisory');
+          setText(fuelAlertEl, `AAR ${Math.round(refuel.drogueDistM)}m · ${lCue}${vCue}`);
+        } else if (state.fuel <= LOW_FUEL_WARN_FRAC && !state.crashed && !pilotOut) {
+          setHidden(fuelAlertEl, false);
+          setClass(fuelAlertEl, state.fuel <= 0.12 ? 'pill caution' : 'pill active');
+          setText(fuelAlertEl, `LOW FUEL · ${Math.round(state.fuel * 100)}%`);
+        } else {
+          setHidden(fuelAlertEl, true);
         }
-        targetBoxEl.style.left = `${clamp(sx, 68, Math.max(68, w - 68)).toFixed(1)}px`;
-        targetBoxEl.style.top = `${clamp(sy, 64, Math.max(64, h - 84)).toFixed(1)}px`;
 
-        const fullLock = targetCue.locked && targetCue.lockStrength >= 0.98;
-        targetBoxEl.className = fullLock
-          ? 'target-box locked'
-          : targetCue.locked
-            ? 'target-box tracking'
-            : targetCue.designated || targetCue.turretTracked
-              ? 'target-box designated'
-              : 'target-box';
+        const hasFlares = acDef.flareCapacity > 0;
+        setHidden(weaponsEl, !weapons || (!isArmed && !hasFlares) || pilotOut);
+        setAttr(pipperEl, 'visibility', isArmed && !pilotOut && cameraMode === 'chase' ? 'visible' : 'hidden');
+        setHidden(ammoEl, !isArmed);
+        setHidden(gunAmmoEl, !isArmed);
+        setHidden(killsEl, !isArmed);
+        setHidden(targetModeEl, !isArmed);
+        setHidden(turretModeEl, !isArmed);
+        if (weapons && (isArmed || hasFlares)) {
+          const weaponsSafed = weapons.friendlyFirePenalty !== null;
+          if (isArmed) {
+            updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
+            updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
+            setText(killsEl, `TGT ${weapons.kills}`);
+            setText(
+              targetModeEl,
+              weapons.designatedTargetId ? weapons.designatedTargetId.toUpperCase() : 'SEEK: AUTO',
+            );
+            targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
+            setText(
+              turretModeEl,
+              weaponsSafed
+                ? 'TURRET: LOCKED'
+                : weapons.turretMode === 'auto'
+                  ? 'TURRET: AUTO'
+                  : 'TURRET: MAN',
+            );
+            const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
+            turretModeEl.classList.toggle('on', turretAuto);
+            setAttr(turretModeEl, 'aria-pressed', String(turretAuto));
+          }
 
-        const kindLabel = TARGET_KIND_LABEL[targetCue.kind];
-        const hpTag =
-          targetCue.maxHp && targetCue.maxHp > 1 && targetCue.hp !== undefined
-            ? ` ${targetCue.hp}/${targetCue.maxHp}`
-            : '';
-        const prefix = fullLock
-          ? targetCue.kind === 'carrier'
-            ? `LOCK ${kindLabel}`
-            : 'LOCK'
-          : targetCue.locked
+          const flaresEmpty = weapons.flaresRemaining <= 0;
+          const flaresUrgent = !flaresEmpty && weapons.missileWarning;
+          setText(flaresBtnEl, flaresEmpty ? 'FLR EMPTY' : `FLR × ${weapons.flaresRemaining}`);
+          flaresBtnEl.classList.toggle('on', !flaresEmpty && !flaresUrgent);
+          flaresBtnEl.classList.toggle('jet', flaresUrgent);
+          flaresBtnEl.classList.toggle('empty', flaresEmpty);
+        }
+
+        if (
+          targetCue &&
+          !state.crashed &&
+          !pilotOut &&
+          cameraMode !== 'tower' &&
+          Number.isFinite(targetCue.screen.x) &&
+          Number.isFinite(targetCue.screen.y)
+        ) {
+          setHidden(targetBoxEl, false);
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          let sx = targetCue.screen.x;
+          let sy = targetCue.screen.y;
+          if (!targetCue.screen.inFront) {
+            sx = w - sx;
+            sy = h - sy;
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+            const vx = sx - cx;
+            const vy = sy - cy;
+            const len = Math.hypot(vx, vy) || 1;
+            sx = cx + (vx / len) * Math.max(w, h);
+            sy = cy + (vy / len) * Math.max(w, h);
+          }
+          const tx = clamp(sx, 68, Math.max(68, w - 68)).toFixed(1);
+          const ty = clamp(sy, 64, Math.max(64, h - 84)).toFixed(1);
+          setTransform(targetBoxEl, `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -50%)`);
+
+          const fullLock = targetCue.locked && targetCue.lockStrength >= 0.98;
+          setClass(
+            targetBoxEl,
+            fullLock
+              ? 'target-box locked'
+              : targetCue.locked
+                ? 'target-box tracking'
+                : targetCue.designated || targetCue.turretTracked
+                  ? 'target-box designated'
+                  : 'target-box',
+          );
+
+          const kindLabel = TARGET_KIND_LABEL[targetCue.kind];
+          const hpTag =
+            targetCue.maxHp && targetCue.maxHp > 1 && targetCue.hp !== undefined
+              ? ` ${targetCue.hp}/${targetCue.maxHp}`
+              : '';
+          const prefix = fullLock
             ? targetCue.kind === 'carrier'
-              ? `TRK ${kindLabel}`
-              : 'TRK'
-            : targetCue.designated
-              ? `TGT ${kindLabel}`
-              : targetCue.turretTracked
-                ? `GUN ${kindLabel}`
-                : kindLabel;
-        targetLabelEl.textContent = `${prefix}${hpTag} · ${targetCue.distNm.toFixed(1)} NM`;
-      } else {
-        targetBoxEl.hidden = true;
-      }
-
-      if (
-        waypointCue &&
-        ((!state.onGround && !state.crashed) || (pilotOut && eject?.phase === 'chute')) &&
-        cameraMode !== 'tower' &&
-        waypointCue.screen.inFront &&
-        Number.isFinite(waypointCue.screen.x) &&
-        Number.isFinite(waypointCue.screen.y) &&
-        waypointCue.distNm >= 0.1
-      ) {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        waypointPinEl.hidden = false;
-        waypointPinEl.style.left = `${clamp(waypointCue.screen.x, 70, Math.max(70, w - 70)).toFixed(1)}px`;
-        waypointPinEl.style.top = `${clamp(waypointCue.screen.y, 72, Math.max(72, h - 165)).toFixed(1)}px`;
-        waypointNameEl.textContent = waypointCue.label;
-        waypointDistEl.textContent = `${waypointCue.distNm.toFixed(2)} NM`;
-      } else {
-        waypointPinEl.hidden = true;
-      }
-
-      if (mission) {
-        missionBtnEl.textContent = `MSN: ${mission.mission.title.toUpperCase()}`;
-        const msnTitle = `${mission.mission.title} — Select mission (O)`;
-        if (missionBtnEl.title !== msnTitle) missionBtnEl.title = msnTitle;
-        missionBtnEl.classList.add('on');
-        missionCardEl.hidden = false;
-        missionTitleEl.textContent = mission.mission.title.toUpperCase();
-        missionTimerEl.textContent = formatDuration(mission.completionTimeSec ?? mission.elapsedSec);
-        if (ghostEnabled && ghostSplitSec !== null && !mission.completed && !mission.failed) {
-          const sign = ghostSplitSec <= 0 ? '-' : '+';
-          missionSplitEl.hidden = false;
-          missionSplitEl.textContent = `${sign}${Math.abs(ghostSplitSec).toFixed(1)}s`;
-          missionSplitEl.classList.toggle('behind', ghostSplitSec > 0);
+              ? `LOCK ${kindLabel}`
+              : 'LOCK'
+            : targetCue.locked
+              ? targetCue.kind === 'carrier'
+                ? `TRK ${kindLabel}`
+                : 'TRK'
+              : targetCue.designated
+                ? `TGT ${kindLabel}`
+                : targetCue.turretTracked
+                  ? `GUN ${kindLabel}`
+                  : kindLabel;
+          setText(targetLabelEl, `${prefix}${hpTag} · ${targetCue.distNm.toFixed(1)} NM`);
         } else {
-          missionSplitEl.hidden = true;
+          setHidden(targetBoxEl, true);
         }
-        const distPart = missionObjective ? ` (${missionObjective.distNm.toFixed(1)} NM)` : '';
-        missionStepEl.textContent = `${formatMissionStepText(mission)}${distPart}`;
-      } else {
-        missionBtnEl.textContent = 'MISSIONS';
-        if (missionBtnEl.title !== 'Select mission (O)') missionBtnEl.title = 'Select mission (O)';
-        missionBtnEl.classList.remove('on');
-        missionCardEl.hidden = true;
-        missionSplitEl.hidden = true;
-      }
 
-      const showMinimap = (view.minimapVisible ?? true) && !cleanView;
-      minimapEl.hidden = !showMinimap;
-      if (showMinimap) {
-        const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
-        const orient = view.minimapOrient ?? 'heading';
-        minimapOrientEl.textContent = orient === 'heading' ? 'HDG' : 'N-UP';
-        minimapZoomEl.textContent = `${rangeNm} NM`;
-        minimap.update(state, {
-          rangeNm,
-          orient,
-          targetAirfield,
-          weapons,
-          ambient,
-          carrier,
-          firefighting,
-          refuel,
-          storm,
-          missionObjective,
-          customWaypoint,
-          worldLife,
-          ghost: ghostEnabled ? ghostMinimap : null,
-        });
+        if (
+          waypointCue &&
+          ((!state.onGround && !state.crashed) || (pilotOut && eject?.phase === 'chute')) &&
+          cameraMode !== 'tower' &&
+          waypointCue.screen.inFront &&
+          Number.isFinite(waypointCue.screen.x) &&
+          Number.isFinite(waypointCue.screen.y) &&
+          waypointCue.distNm >= 0.1
+        ) {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          setHidden(waypointPinEl, false);
+          const wx = clamp(waypointCue.screen.x, 70, Math.max(70, w - 70)).toFixed(1);
+          const wy = clamp(waypointCue.screen.y, 72, Math.max(72, h - 165)).toFixed(1);
+          setTransform(waypointPinEl, `translate3d(${wx}px, ${wy}px, 0) translate(-50%, -100%)`);
+          setText(waypointNameEl, waypointCue.label);
+          setText(waypointDistEl, `${waypointCue.distNm.toFixed(2)} NM`);
+        } else {
+          setHidden(waypointPinEl, true);
+        }
+
+        if (mission) {
+          setText(missionBtnEl, `MSN: ${mission.mission.title.toUpperCase()}`);
+          const msnTitle = `${mission.mission.title} — Select mission (O)`;
+          if (missionBtnEl.title !== msnTitle) missionBtnEl.title = msnTitle;
+          missionBtnEl.classList.add('on');
+          setHidden(missionCardEl, false);
+          setText(missionTitleEl, mission.mission.title.toUpperCase());
+          setText(missionTimerEl, formatDuration(mission.completionTimeSec ?? mission.elapsedSec));
+          if (ghostEnabled && ghostSplitSec !== null && !mission.completed && !mission.failed) {
+            const sign = ghostSplitSec <= 0 ? '-' : '+';
+            setHidden(missionSplitEl, false);
+            setText(missionSplitEl, `${sign}${Math.abs(ghostSplitSec).toFixed(1)}s`);
+            missionSplitEl.classList.toggle('behind', ghostSplitSec > 0);
+          } else {
+            setHidden(missionSplitEl, true);
+          }
+          const distPart = missionObjective ? ` (${missionObjective.distNm.toFixed(1)} NM)` : '';
+          setText(missionStepEl, `${formatMissionStepText(mission)}${distPart}`);
+        } else {
+          setText(missionBtnEl, 'MISSIONS');
+          if (missionBtnEl.title !== 'Select mission (O)') missionBtnEl.title = 'Select mission (O)';
+          missionBtnEl.classList.remove('on');
+          setHidden(missionCardEl, true);
+          setHidden(missionSplitEl, true);
+        }
+
+        const showMinimap = view.minimapVisible ?? true;
+        setHidden(minimapEl, !showMinimap);
+        if (showMinimap) {
+          const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
+          const orient = view.minimapOrient ?? 'heading';
+          setText(minimapOrientEl, orient === 'heading' ? 'HDG' : 'N-UP');
+          setText(minimapZoomEl, `${rangeNm} NM`);
+          minimap.update(state, {
+            rangeNm,
+            orient,
+            targetAirfield,
+            weapons,
+            ambient,
+            carrier,
+            firefighting,
+            refuel,
+            storm,
+            missionObjective,
+            customWaypoint,
+            worldLife,
+            ghost: ghostEnabled ? ghostMinimap : null,
+          });
+        }
+
+        setText(camEl, `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`);
+        camEl.classList.toggle('on', cameraMode === 'cockpit');
+        setText(todEl, timeOfDay === 'live' ? (liveIsNight ? 'LIVE ☾' : 'LIVE ☀') : timeOfDay.toUpperCase());
+        todEl.classList.toggle('on', timeOfDay === 'live');
+        const stormOn = Boolean(storm?.active);
+        setText(stormBtnEl, stormOn ? 'STORM: ON' : 'STORM');
+        setClass(stormBtnEl, stormOn ? 'hud-btn compact jet' : 'hud-btn compact muted');
+        setAttr(stormBtnEl, 'aria-pressed', String(stormOn));
+        setText(gfxEl, quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED');
+        gfxEl.classList.toggle('on', quality === 'advanced');
+        setToggleBtn(sfxEl, !muted, muted ? 'SOUND: OFF' : 'SOUND: ON');
+        sfxEl.classList.toggle('attn', muted && !pilotOut && (!state.onGround || state.throttle > 0.05));
+        setText(pauseEl, isPaused ? 'RESUME' : 'PAUSE');
+        pauseEl.classList.toggle('jet', isPaused);
+        setAttr(pauseEl, 'aria-pressed', String(isPaused));
+
+        setAttr(locGroupEl, 'visibility', ils.visible ? 'visible' : 'hidden');
+        setAttr(gsGroupEl, 'visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
+        if (ils.visible) {
+          setAttr(locNeedleEl, 'transform', `translate(${ils.locPx.toFixed(1)}, 0)`);
+          if (ils.showGlideslope) {
+            setAttr(gsNeedleEl, 'transform', `translate(0, ${ils.gsPx.toFixed(1)})`);
+          }
+        }
+
+        const showMissileRwr = !state.crashed && !pilotOut && Boolean(weapons?.missileWarning);
+        const showCiwsRwr = !state.crashed && !pilotOut && !showMissileRwr && Boolean(weapons?.ciwsWarning);
+        setHidden(rwrEl, !showMissileRwr && !showCiwsRwr);
+        if (showMissileRwr) {
+          setClass(rwrEl, 'hud-rwr');
+          setText(
+            rwrEl,
+            isJet && (weapons?.flaresRemaining ?? 0) > 0
+              ? 'MISSILE WARNING · FLARES (5/.) & BREAK!'
+              : 'MISSILE WARNING · BREAK!',
+          );
+        } else if (showCiwsRwr) {
+          setClass(rwrEl, 'hud-rwr ciws');
+          setText(rwrEl, 'CIWS FIRE · EVADE!');
+        }
+
+        setHidden(stallEl, !state.stalling || pilotOut);
+        const showStuntNow = (!state.crashed || pilotOut) && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
+        setHidden(stuntEl, !showStuntNow);
+        if (showStuntNow) {
+          setText(stuntEl, stuntBannerText);
+        }
+
+        setHidden(radioEl, !radioText);
+        radioEl.classList.toggle('static', Boolean(radioStaticActive));
+        if (radioText) {
+          setText(radioEl, radioStaticActive ? `⚡ [STATIC] ${radioText}` : `📻 ${radioText}`);
+        }
+
+        if (waypointCue) {
+          compassWp.label = waypointCue.label;
+          compassWp.bearingDeg = waypointCue.bearingDeg;
+          compassWp.distNm = waypointCue.distNm;
+        } else {
+          compassWp.label = `${afLabel} ${ils.runwayNumber}`;
+          compassWp.bearingDeg = rwyBrg;
+          compassWp.distNm = rwyDistNm;
+        }
+        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none', compassJitterDeg);
       }
 
       if (!mapModalEl.hidden) {
@@ -979,12 +1090,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         });
       }
 
-      const anyModalOpen = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
-      const isPaused = replayInfo ? replayInfo.paused : paused && !anyModalOpen;
-      const showRainOverlay = Boolean(
-        cameraMode === 'cockpit' && !pilotOut && storm?.inRain,
-      );
-      rainCanvasEl.hidden = !showRainOverlay;
+      const showRainOverlay = Boolean(cameraMode === 'cockpit' && !pilotOut && storm?.inRain);
+      setHidden(rainCanvasEl, !showRainOverlay);
       if (showRainOverlay && storm) {
         const rw = Math.max(320, Math.round(window.innerWidth));
         const rh = Math.max(240, Math.round(window.innerHeight));
@@ -1013,67 +1120,15 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         lastRainMs = -1;
       }
 
-      camEl.textContent = `CAM: ${pilotOut && cameraMode === 'cockpit' ? 'HELMET' : cameraMode.toUpperCase()}`;
-      camEl.classList.toggle('on', cameraMode === 'cockpit');
-      todEl.textContent = timeOfDay === 'live' ? (liveIsNight ? 'LIVE ☾' : 'LIVE ☀') : timeOfDay.toUpperCase();
-      todEl.classList.toggle('on', timeOfDay === 'live');
-      const stormOn = Boolean(storm?.active);
-      stormBtnEl.textContent = stormOn ? 'STORM: ON' : 'STORM';
-      stormBtnEl.className = stormOn ? 'hud-btn compact jet' : 'hud-btn compact muted';
-      stormBtnEl.setAttribute('aria-pressed', String(stormOn));
-      gfxEl.textContent = quality === 'simple' ? 'GFX: SIMPLE' : 'GFX: ADVANCED';
-      gfxEl.classList.toggle('on', quality === 'advanced');
-      document.body.classList.toggle('gfx-advanced', quality === 'advanced');
-      setToggleBtn(sfxEl, !muted, muted ? 'SOUND: OFF' : 'SOUND: ON');
-      sfxEl.classList.toggle('attn', muted && !pilotOut && (!state.onGround || state.throttle > 0.05));
-
       const strain = !pilotOut && !state.crashed && Number.isFinite(state.gStrain) ? clamp(state.gStrain!, -1, 1) : 0;
       const absStrain = Math.abs(strain);
       if (absStrain > 0.08) {
-        gVignetteEl.hidden = false;
-        gVignetteEl.className = strain >= 0 ? 'hud-g-vignette blackout' : 'hud-g-vignette redout';
-        gVignetteEl.style.opacity = String(clamp((absStrain - 0.08) / 0.92, 0, 0.94).toFixed(2));
+        setHidden(gVignetteEl, false);
+        setClass(gVignetteEl, strain >= 0 ? 'hud-g-vignette blackout' : 'hud-g-vignette redout');
+        const nextOp = String(clamp((absStrain - 0.08) / 0.92, 0, 0.94).toFixed(2));
+        if (gVignetteEl.style.opacity !== nextOp) gVignetteEl.style.opacity = nextOp;
       } else {
-        gVignetteEl.hidden = true;
-      }
-      pauseEl.textContent = isPaused ? 'RESUME' : 'PAUSE';
-      pauseEl.classList.toggle('jet', isPaused);
-      pauseEl.setAttribute('aria-pressed', String(isPaused));
-
-      locGroupEl.setAttribute('visibility', ils.visible ? 'visible' : 'hidden');
-      gsGroupEl.setAttribute('visibility', ils.visible && ils.showGlideslope ? 'visible' : 'hidden');
-      if (ils.visible) {
-        locNeedleEl.setAttribute('transform', `translate(${ils.locPx.toFixed(1)}, 0)`);
-        if (ils.showGlideslope) {
-          gsNeedleEl.setAttribute('transform', `translate(0, ${ils.gsPx.toFixed(1)})`);
-        }
-      }
-
-      const showMissileRwr = !state.crashed && !pilotOut && Boolean(weapons?.missileWarning);
-      const showCiwsRwr = !state.crashed && !pilotOut && !showMissileRwr && Boolean(weapons?.ciwsWarning);
-      rwrEl.hidden = !showMissileRwr && !showCiwsRwr;
-      if (showMissileRwr) {
-        rwrEl.className = 'hud-rwr';
-        rwrEl.textContent =
-          isJet && (weapons?.flaresRemaining ?? 0) > 0
-            ? 'MISSILE WARNING · FLARES (5/.) & BREAK!'
-            : 'MISSILE WARNING · BREAK!';
-      } else if (showCiwsRwr) {
-        rwrEl.className = 'hud-rwr ciws';
-        rwrEl.textContent = 'CIWS FIRE · EVADE!';
-      }
-
-      stallEl.hidden = !state.stalling || pilotOut;
-      const showStuntNow = (!state.crashed || pilotOut) && Boolean(stuntBannerText) && nowMs < stuntBannerUntil;
-      stuntEl.hidden = !showStuntNow;
-      if (showStuntNow) {
-        stuntEl.textContent = stuntBannerText;
-      }
-
-      radioEl.hidden = !radioText;
-      radioEl.classList.toggle('static', Boolean(radioStaticActive));
-      if (radioText) {
-        radioEl.textContent = radioStaticActive ? `⚡ [STATIC] ${radioText}` : `📻 ${radioText}`;
+        setHidden(gVignetteEl, true);
       }
 
       if (replayInfo) {
@@ -1090,20 +1145,6 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           touchdownBannerUntil = 0;
         }
         wasOnGround = state.onGround;
-      }
-
-      if (waypointCue) {
-        compassWp.label = waypointCue.label;
-        compassWp.bearingDeg = waypointCue.bearingDeg;
-        compassWp.distNm = waypointCue.distNm;
-      } else {
-        compassWp.label = `${afLabel} ${ils.runwayNumber}`;
-        compassWp.bearingDeg = rwyBrg;
-        compassWp.distNm = rwyDistNm;
-      }
-
-      if (!cleanView) {
-        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none', compassJitterDeg);
       }
 
       let bannerClass = '';
@@ -1169,16 +1210,18 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         bannerClass = 'hud-banner pause';
         bannerText = 'MISSILE CAM · Tracking AIM-9 (6 to exit)';
       }
-      bannerEl.hidden = !bannerText;
+      setHidden(bannerEl, !bannerText);
       if (bannerText) {
-        bannerEl.className = bannerClass;
-        bannerEl.textContent = bannerText;
+        setClass(bannerEl, bannerClass);
+        setText(bannerEl, bannerText);
       }
-      const chuteDescending = pilotOut && eject?.phase !== 'landed';
-      missionDoneBarEl.hidden = Boolean(replayInfo) || !missionCompleted || state.crashed || failBannerActive || pilotOut;
-      const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
-      failBarEl.hidden = !showFailBar;
-      failToFreeEl.hidden = !mission;
+      if (!cleanView) {
+        const chuteDescending = pilotOut && eject?.phase !== 'landed';
+        setHidden(missionDoneBarEl, Boolean(replayInfo) || !missionCompleted || state.crashed || failBannerActive || pilotOut);
+        const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
+        setHidden(failBarEl, !showFailBar);
+        setHidden(failToFreeEl, !mission);
+      }
     },
 
     setHangarView(view: HangarViewState): void {

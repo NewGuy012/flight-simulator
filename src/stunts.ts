@@ -144,9 +144,9 @@ export function awardCustomStunt(
   kind: StuntKind,
   title: string,
   detail: string,
-  basePoints: number,
   cooldownSec: number,
   outEvents?: StuntEvent[],
+  basePoints = getDiscoveryPoints(kind),
 ): boolean {
   if (tracker.cooldowns.has(kind)) return false;
   emitStunt(tracker, kind, title, detail, basePoints, cooldownSec, outEvents);

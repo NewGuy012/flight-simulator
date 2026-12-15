@@ -1,6 +1,9 @@
 :root {
   --panel: rgba(11, 18, 28, 0.62);
+  --panel-solid: #0b121c;
   --border: rgba(148, 197, 255, 0.25);
+  --surface-tint: rgba(148, 197, 255, 0.06);
+  --border-soft: rgba(148, 197, 255, 0.16);
   --cyan: #67e8f9;
   --amber: #fbbf24;
   --green: #4ade80;
@@ -20,7 +23,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0b121c;
+  background: var(--panel-solid);
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color: var(--text);
   user-select: none;
@@ -438,7 +441,7 @@ body.gfx-advanced .panel {
 
 .pill.active,
 .pill.gamepad {
-  color: #0b121c;
+  color: var(--panel-solid);
   font-weight: 700;
 }
 
@@ -454,7 +457,7 @@ body.gfx-advanced .panel {
 
 .pill.armed,
 .pill.formation {
-  color: #0b121c;
+  color: var(--panel-solid);
   font-weight: 700;
   background: var(--green);
   border-color: var(--green);
@@ -510,7 +513,7 @@ body.gfx-advanced .panel {
   width: 248px;
   z-index: 15;
   pointer-events: auto;
-  background: #0b121c;
+  background: var(--panel-solid);
   border: 1px solid rgba(248, 113, 113, 0.45);
   border-radius: 8px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
@@ -667,7 +670,7 @@ body.gfx-advanced .panel {
 
 .hud-help,
 .mission-modal {
-  background: #0b121c;
+  background: var(--panel-solid);
   border: 1px solid rgba(103, 232, 249, 0.35);
   border-radius: 10px;
 }
@@ -972,7 +975,7 @@ body.gfx-advanced .panel {
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--muted);
-  border-bottom: 1px solid rgba(148, 197, 255, 0.16);
+  border-bottom: 1px solid var(--border-soft);
   padding-bottom: 4px;
 }
 
@@ -983,7 +986,7 @@ body.gfx-advanced .panel {
 .mission-item {
   cursor: pointer;
   text-align: left;
-  background: rgba(148, 197, 255, 0.06);
+  background: var(--surface-tint);
   border: 1px solid rgba(148, 197, 255, 0.2);
   border-radius: 7px;
   padding: 9px 11px;
@@ -1168,8 +1171,8 @@ body.gfx-advanced .panel {
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgba(148, 197, 255, 0.06);
-  border: 1px solid rgba(148, 197, 255, 0.16);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-soft);
   color: var(--text);
   font: inherit;
   font-size: 10.5px;
@@ -1210,7 +1213,7 @@ body.gfx-advanced .panel {
   gap: 6px;
   padding: 9px 10px;
   border-radius: 7px;
-  background: rgba(148, 197, 255, 0.06);
+  background: var(--surface-tint);
   border: 1px solid rgba(148, 197, 255, 0.22);
 }
 
@@ -1508,7 +1511,7 @@ body.gfx-advanced .panel {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 12px;
-  border-bottom: 1px solid rgba(148, 197, 255, 0.16);
+  border-bottom: 1px solid var(--border-soft);
   padding-bottom: 4px;
 }
 
@@ -1673,7 +1676,7 @@ body.gfx-advanced .panel {
   min-width: 0;
   padding: 5px 8px;
   border-radius: 5px;
-  background: rgba(148, 197, 255, 0.06);
+  background: var(--surface-tint);
   border: 1px solid rgba(148, 197, 255, 0.18);
   color: var(--text);
   font: inherit;
@@ -1884,7 +1887,7 @@ body.gfx-advanced .panel {
 .hangar-spec-cell {
   padding: 3px 6px;
   border-radius: 5px;
-  background: rgba(148, 197, 255, 0.06);
+  background: var(--surface-tint);
   border: 1px solid rgba(148, 197, 255, 0.15);
   display: flex;
   flex-direction: column;

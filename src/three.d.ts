@@ -107,6 +107,7 @@ declare module 'three' {
   }
 
   export class Object3D {
+    parent: Object3D | null;
     position: Vector3;
     quaternion: Quaternion;
     rotation: {

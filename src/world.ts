@@ -27,7 +27,10 @@ import {
   type TrailRecorder,
 } from './ghost';
 import {
+  createJetCockpit,
   createPropCockpit,
+  createVtolCockpit,
+  type CockpitInterior,
   type CockpitWaypointInfo,
 } from './cockpit';
 import {
@@ -2180,15 +2183,13 @@ function createHighWingPropModel(
   root.add(propeller);
 
   const landingLight = createLandingLight(root, spec.landingX, spec.landingZ, 240, -2.8, -36);
-  const cockpit = createPropCockpit();
-  cockpit.group.position.y = spec.cockpitY;
-  root.add(cockpit.group);
 
   return {
     root,
     cabinHideable,
     canopyMesh: windshield,
-    cockpit,
+    cockpitKind: 'prop',
+    cockpitOffset: [0, spec.cockpitY, 0],
     landingLight,
     updateVisuals(state, input, dt, elapsed, _weapons, _inCockpit, failures): void {
       const propRps = state.crashed
@@ -2520,6 +2521,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   const navMats = createNavLightMaterials(3.5);
   const sidewinderGeos = createSidewinderGeometries();
+  const cockpits: Record<AircraftVisual['cockpitKind'], CockpitInterior> = {
+    prop: createPropCockpit(),
+    jet: createJetCockpit(),
+    vtol: createVtolCockpit(),
+  };
+  for (const c of Object.values(cockpits)) c.group.visible = false;
+  const cockpitValues = Object.values(cockpits);
+
   const aircraftModels: Record<AircraftId, AircraftVisual> = {
     prop: createHighWingPropModel(textures, navMats, PROP_MODEL_SPEC),
     float: createHighWingPropModel(textures, navMats, FLOAT_MODEL_SPEC),
@@ -2528,8 +2537,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     vtol: createVtolModel(textures, navMats, sidewinderGeos),
     blackbird: createBlackbirdModel(textures, navMats),
   };
-  const aircraftModelEntries = Object.entries(aircraftModels) as [AircraftId, AircraftVisual][];
   const aircraftModelValues = Object.values(aircraftModels);
+  const attachSharedCockpit = (visual: AircraftVisual): CockpitInterior => {
+    const c = cockpits[visual.cockpitKind];
+    c.group.position.set(visual.cockpitOffset[0], visual.cockpitOffset[1], visual.cockpitOffset[2]);
+    if (c.group.parent !== visual.root) visual.root.add(c.group);
+    return c;
+  };
+  let activeCockpit = attachSharedCockpit(aircraftModels.prop);
   aircraftModels.float.root.visible = false;
   aircraftModels.jet.root.visible = false;
   aircraftModels.hornet.root.visible = false;
@@ -3152,6 +3167,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         activeAircraftId = state.aircraftId;
       }
       const activeVisual = aircraftModels[activeAircraftId];
+      activeCockpit = attachSharedCockpit(activeVisual);
       activeVisual.root.visible = !hideAircraft;
 
       if (effectiveCamMode !== activeCamMode) {
@@ -3580,13 +3596,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (activeVisual.canopyMesh && state.pilotless) {
         activeVisual.canopyMesh.visible = false;
       }
-      for (const [id, v] of aircraftModelEntries) {
-        v.cockpit.group.visible = inAircraftCockpit && id === activeAircraftId;
+      for (const c of cockpitValues) {
+        c.group.visible = inAircraftCockpit && c === activeCockpit;
       }
       if (inAircraftCockpit) {
         const cockpitAf = updateOpts?.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
         const refreshPanels = dt > 0 || snapCamera || aircraftSwitched || !wasInAircraftCockpit;
-        activeVisual.cockpit.update(
+        activeCockpit.update(
           state,
           input,
           cockpitAf,
@@ -3904,9 +3920,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       releaseActivePointer();
       listeners.abort();
       canvas.classList.remove('can-look', 'looking');
-      for (const v of aircraftModelValues) {
-        v.root.remove(v.cockpit.group);
-        v.cockpit.dispose();
+      for (const c of cockpitValues) {
+        c.group.parent?.remove(c.group);
+        c.dispose();
       }
       effects.dispose();
       airportVisuals.dispose();

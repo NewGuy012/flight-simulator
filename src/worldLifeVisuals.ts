@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addBox, addMesh, createExtrudedShape, disposeObjectTree, setCraftOrientation } from './meshUtils';
+import { addBox, addMesh, createBirdFlockRig, disposeObjectTree, updateBirdFlockRig } from './meshUtils';
 import type { WorldLifeState } from './worldLife';
 
 interface WorldLifeVisuals {
@@ -31,37 +31,8 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const MAX_GOATS = 12;
   const MAX_BEARS = 6;
   const _wDummy = new THREE.Object3D();
-  const _wQBase = new THREE.Quaternion();
-  const _wQFlap = new THREE.Quaternion();
-  const _wFwdZ = new THREE.Vector3(0, 0, 1);
 
-  const eagleBodyGeo = new THREE.ConeGeometry(0.18, 1.3, 6);
-  eagleBodyGeo.rotateX(-Math.PI / 2);
-  const eagleRightWingGeo = createExtrudedShape(
-    [
-      [0, -0.28],
-      [0.65, -0.22],
-      [1.45, 0.12],
-      [1.32, 0.34],
-      [0.58, 0.22],
-      [0, 0.24],
-    ],
-    0.05,
-  );
-  const eagleLeftWingGeo = createExtrudedShape(
-    [
-      [0, -0.28],
-      [-0.65, -0.22],
-      [-1.45, 0.12],
-      [-1.32, 0.34],
-      [-0.58, 0.22],
-      [0, 0.24],
-    ],
-    0.05,
-  );
-  const eagleBodyMesh = new THREE.InstancedMesh(eagleBodyGeo, eagleMat, MAX_EAGLES);
-  const eagleLeftMesh = new THREE.InstancedMesh(eagleLeftWingGeo, eagleMat, MAX_EAGLES);
-  const eagleRightMesh = new THREE.InstancedMesh(eagleRightWingGeo, eagleMat, MAX_EAGLES);
+  const eagleRig = createBirdFlockRig(root, MAX_EAGLES, eagleMat, 1.38);
 
   const elkBodyGeo = new THREE.BoxGeometry(0.68, 0.76, 1.85);
   const elkHeadGeo = new THREE.BoxGeometry(0.32, 0.75, 0.56);
@@ -81,9 +52,6 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const bearHeadMesh = new THREE.InstancedMesh(bearHeadGeo, bearMat, MAX_BEARS);
 
   for (const im of [
-    eagleBodyMesh,
-    eagleLeftMesh,
-    eagleRightMesh,
     elkBodyMesh,
     elkHeadMesh,
     elkAntlerMesh,
@@ -215,8 +183,9 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const noseMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   noseMat.color.setRGB(4.5, 0.35, 0.35);
   addMesh(sleighGrp, new THREE.SphereGeometry(1.1, 8, 8), noseMat, 0, 0.4, -7.8);
+  const reindeerGeo = new THREE.SphereGeometry(0.42, 6, 6);
   for (let i = 1; i <= 3; i++) {
-    addMesh(sleighGrp, new THREE.SphereGeometry(0.42, 6, 6), cabinGlowMat, (i % 2 === 0 ? -0.9 : 0.9), 0.3, -2.8 - i * 1.4);
+    addMesh(sleighGrp, reindeerGeo, cabinGlowMat, (i % 2 === 0 ? -0.9 : 0.9), 0.3, -2.8 - i * 1.4);
   }
   sleighGrp.rotation.y = -Math.PI * 0.5;
   sleighGrp.visible = false;
@@ -272,33 +241,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
       // 3b. Alpine Wildlife Instances
       const eagleCount = Math.min(MAX_EAGLES, wl.eagles.length);
-      eagleBodyMesh.count = eagleCount;
-      eagleLeftMesh.count = eagleCount;
-      eagleRightMesh.count = eagleCount;
-      for (let i = 0; i < eagleCount; i++) {
-        const e = wl.eagles[i];
-        setCraftOrientation(_wQBase, e.headingRad, 0, e.bankRad);
-        _wDummy.position.copy(e.position);
-        _wDummy.quaternion.copy(_wQBase);
-        _wDummy.scale.setScalar(1.35);
-        _wDummy.updateMatrix();
-        eagleBodyMesh.setMatrixAt(i, _wDummy.matrix);
-
-        _wQFlap.setFromAxisAngle(_wFwdZ, -e.flapAngleRad);
-        _wDummy.quaternion.copy(_wQBase).multiply(_wQFlap);
-        _wDummy.updateMatrix();
-        eagleLeftMesh.setMatrixAt(i, _wDummy.matrix);
-
-        _wQFlap.setFromAxisAngle(_wFwdZ, e.flapAngleRad);
-        _wDummy.quaternion.copy(_wQBase).multiply(_wQFlap);
-        _wDummy.updateMatrix();
-        eagleRightMesh.setMatrixAt(i, _wDummy.matrix);
-      }
-      if (eagleCount > 0) {
-        eagleBodyMesh.instanceMatrix.needsUpdate = true;
-        eagleLeftMesh.instanceMatrix.needsUpdate = true;
-        eagleRightMesh.instanceMatrix.needsUpdate = true;
-      }
+      updateBirdFlockRig(eagleRig, wl.eagles, eagleCount, 0, 1.35, true);
 
       const elkCount = Math.min(MAX_ELK, wl.elk.length);
       elkBodyMesh.count = elkCount;

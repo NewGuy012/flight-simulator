@@ -1652,7 +1652,7 @@ function main(): void {
         if (ev.special === 'volcano') {
           volcanoEruptTimerSec = 60;
           if (canAwardStunt) {
-            awardCustomStunt(stunts, 'volcano-eruption', 'WAKE THE GIANT', 'MT. PYRE ERUPTION', 500, 60, pendingStuntEvents);
+            awardCustomStunt(stunts, 'volcano-eruption', 'WAKE THE GIANT', 'MT. PYRE ERUPTION', 60, pendingStuntEvents);
           }
           sayRadio('volcano', 'SEISMIC OPS', 'Mt. Pyre caldera eruption triggered — extreme thermal updrafts active!', 12000);
         }
@@ -1790,19 +1790,19 @@ function main(): void {
         } else if (ev.type === 'volcano-steam') {
           audio.playWaterDrop();
           if (canAwardStunt) {
-            awardCustomStunt(stunts, 'volcano-steam', 'GEOTHERMAL STEAM', 'MT. PYRE CRATER', 300, 15, pendingStuntEvents);
+            awardCustomStunt(stunts, 'volcano-steam', 'GEOTHERMAL STEAM', 'MT. PYRE CRATER', 15, pendingStuntEvents);
           }
           sayRadio('vsteam', 'VLY OPS', 'Well... you made an awful lot of steam in that crater!', 8000);
         } else if (ev.type === 'tower-wash') {
           audio.playWaterDrop();
           if (canAwardStunt) {
-            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'VLY TOWER', 350, 15, pendingStuntEvents);
+            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'VLY TOWER', 15, pendingStuntEvents);
           }
           sayRadio('twash', 'VLY TWR', 'Thanks for washing the windows... we did not ask for this.', 8000);
         } else if (ev.type === 'carrier-wash') {
           audio.playWaterDrop();
           if (canAwardStunt) {
-            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'CVN-71 PRI-FLY', 350, 15, pendingStuntEvents);
+            awardCustomStunt(stunts, 'window-wash', 'UNSOLICITED WASH', 'CVN-71 PRI-FLY', 15, pendingStuntEvents);
           }
           sayRadio('cwash', 'AIR BOSS', 'Who just dumped seawater on Pri-Fly?! I have my eyes on you!', 8000);
         }

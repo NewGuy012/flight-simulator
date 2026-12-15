@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftId } from './aircraft';
+import { CARRIER_INITIAL_PHASE } from './carrier';
 import { clamp, findTimeSampleBracket, lerp, normalizeDeg, wrapDeltaDeg } from './math';
 import type { FlightState } from './physics';
 import { getTerrainHeight } from './terrain';
@@ -83,7 +84,7 @@ function createEmptyFrame(): ReplayFrame {
     gStrain: 0,
     mach: 0,
     smokeEnabled: false,
-    carrierPhase: 0.4,
+    carrierPhase: CARRIER_INITIAL_PHASE,
   };
 }
 
@@ -243,7 +244,7 @@ export function sampleReplayState(
   outState: FlightState,
 ): { smokeEnabled: boolean; carrierPhase: number } {
   if (rec.count === 0) {
-    return { smokeEnabled: false, carrierPhase: 0.4 };
+    return { smokeEnabled: false, carrierPhase: CARRIER_INITIAL_PHASE };
   }
   const first = getOrderedFrame(rec, 0);
   const safePlayback = Number.isFinite(playbackSec) ? playbackSec : 0;

@@ -9,6 +9,7 @@ import {
   moveToward,
   NM_TO_METERS,
   normalizeDeg,
+  projectHeadingCoords,
   RAD2DEG,
   wrapAngleRad,
   wrapDeltaDeg,
@@ -1773,6 +1774,8 @@ export interface WakeTurbulenceSample {
   senderCallsign: string | null;
 }
 
+const _wakeProjScratch = { along: 0, lateral: 0 };
+
 function evalWakeEmitter(
   playerPos: Vector3,
   pos: Vector3,
@@ -1781,15 +1784,10 @@ function evalWakeEmitter(
   minAftM: number,
   out: WakeTurbulenceSample,
 ): void {
-  const fwdX = Math.sin(hdgRad);
-  const fwdZ = -Math.cos(hdgRad);
-  const rightX = Math.cos(hdgRad);
-  const rightZ = Math.sin(hdgRad);
-  const dx = playerPos.x - pos.x;
-  const dz = playerPos.z - pos.z;
-  const aftAlong = -(dx * fwdX + dz * fwdZ);
+  projectHeadingCoords(playerPos.x, playerPos.z, pos.x, pos.z, Math.sin(hdgRad), Math.cos(hdgRad), _wakeProjScratch);
+  const aftAlong = -_wakeProjScratch.along;
   if (aftAlong < minAftM || aftAlong > 450) return;
-  const lat = dx * rightX + dz * rightZ;
+  const lat = _wakeProjScratch.lateral;
   if (Math.abs(lat) > 28) return;
   const dy = playerPos.y - pos.y;
   if (dy < -18 || dy > 8) return;

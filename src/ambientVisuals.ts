@@ -9,12 +9,13 @@ import type {
 import {
   buildLandingGearGroup,
   buildSharedCraftAirframe,
-  createExtrudedShape,
+  createBirdFlockRig,
   createNavLightMaterials,
   type createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
   setCraftOrientation,
+  updateBirdFlockRig,
 } from './meshUtils';
 import type { ProceduralTextures } from './textures';
 
@@ -39,10 +40,6 @@ interface GroundVehicleSlot {
   readonly beaconMat: THREE.MeshBasicMaterial;
 }
 
-const _fwdZAxis = new THREE.Vector3(0, 0, 1);
-const _qBase = new THREE.Quaternion();
-const _qFlap = new THREE.Quaternion();
-
 export function createAmbientVisuals(
   scene: THREE.Scene,
   textures: ProceduralTextures,
@@ -60,47 +57,10 @@ export function createAmbientVisuals(
 
   const flatBirds: BirdEntity[] = [];
   const MAX_BIRDS = 64;
-
-  const birdBodyGeo = new THREE.ConeGeometry(0.14, 1.05, 6);
-  birdBodyGeo.rotateX(-Math.PI / 2);
-
-  const rightWingGeo = createExtrudedShape(
-    [
-      [0, -0.22],
-      [0.48, -0.18],
-      [1.02, 0.08],
-      [0.92, 0.24],
-      [0.44, 0.14],
-      [0, 0.18],
-    ],
-    0.04,
-  );
-  const leftWingGeo = createExtrudedShape(
-    [
-      [0, -0.22],
-      [-0.48, -0.18],
-      [-1.02, 0.08],
-      [-0.92, 0.24],
-      [-0.44, 0.14],
-      [0, 0.18],
-    ],
-    0.04,
-  );
-
   const birdMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
-  const birdBodyMesh = new THREE.InstancedMesh(birdBodyGeo, birdMat, MAX_BIRDS);
-  const birdLeftWingMesh = new THREE.InstancedMesh(leftWingGeo, birdMat, MAX_BIRDS);
-  const birdRightWingMesh = new THREE.InstancedMesh(rightWingGeo, birdMat, MAX_BIRDS);
-
-  for (const im of [birdBodyMesh, birdLeftWingMesh, birdRightWingMesh]) {
-    im.frustumCulled = false;
-    im.count = 0;
-    root.add(im);
-  }
+  const birdRig = createBirdFlockRig(root, MAX_BIRDS, birdMat, 1);
 
   let birdColorsInitialized = false;
-  const dummy = new THREE.Object3D();
-  const colorTmp = new THREE.Color();
 
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 });
@@ -337,50 +297,7 @@ export function createAmbientVisuals(
       }
 
       const birdCount = flatBirds.length;
-      birdBodyMesh.count = birdCount;
-      birdLeftWingMesh.count = birdCount;
-      birdRightWingMesh.count = birdCount;
-
-      for (let i = 0; i < birdCount; i++) {
-        const b = flatBirds[i];
-        setCraftOrientation(_qBase, b.headingRad, b.pitchRad, b.bankRad);
-
-        dummy.position.copy(b.position).addScaledVector(b.velocity, renderLagSec);
-        dummy.quaternion.copy(_qBase);
-        dummy.scale.setScalar(b.scale);
-        dummy.updateMatrix();
-        birdBodyMesh.setMatrixAt(i, dummy.matrix);
-
-        _qFlap.setFromAxisAngle(_fwdZAxis, -b.flapAngleRad);
-        dummy.quaternion.copy(_qBase).multiply(_qFlap);
-        dummy.updateMatrix();
-        birdLeftWingMesh.setMatrixAt(i, dummy.matrix);
-
-        _qFlap.setFromAxisAngle(_fwdZAxis, b.flapAngleRad);
-        dummy.quaternion.copy(_qBase).multiply(_qFlap);
-        dummy.updateMatrix();
-        birdRightWingMesh.setMatrixAt(i, dummy.matrix);
-
-        if (!birdColorsInitialized) {
-          const shade = 0.9 + (i % 4) * 0.03;
-          colorTmp.setHex(b.kind === 'gull' ? 0xf8fafc : 0x573b26).multiplyScalar(shade);
-          birdBodyMesh.setColorAt(i, colorTmp);
-          birdLeftWingMesh.setColorAt(i, colorTmp);
-          birdRightWingMesh.setColorAt(i, colorTmp);
-        }
-      }
-
-      if (birdCount > 0) {
-        birdBodyMesh.instanceMatrix.needsUpdate = true;
-        birdLeftWingMesh.instanceMatrix.needsUpdate = true;
-        birdRightWingMesh.instanceMatrix.needsUpdate = true;
-        if (!birdColorsInitialized && birdBodyMesh.instanceColor) {
-          birdBodyMesh.instanceColor.needsUpdate = true;
-          if (birdLeftWingMesh.instanceColor) birdLeftWingMesh.instanceColor.needsUpdate = true;
-          if (birdRightWingMesh.instanceColor) birdRightWingMesh.instanceColor.needsUpdate = true;
-          birdColorsInitialized = true;
-        }
-      }
+      birdColorsInitialized = updateBirdFlockRig(birdRig, flatBirds, birdCount, renderLagSec, 1, birdColorsInitialized);
 
       for (const t of ambient.traffic) {
         let slot = trafficSlots.get(t.id);

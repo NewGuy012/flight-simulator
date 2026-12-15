@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
 import { CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
-import { clamp, GRAVITY, normalizeDeg, RAD2DEG, smoothstep, wrapDeltaDeg } from './math';
+import { clamp, GRAVITY, normalizeDeg, projectHeadingCoords, RAD2DEG, smoothstep, wrapDeltaDeg } from './math';
 import { setCraftOrientation } from './meshUtils';
 import type { FlightState } from './physics';
 import { findServicePadAt } from './terrain';
@@ -348,17 +348,18 @@ export function stepRefuel(
     return;
   }
 
+  const _aarProjScratch = { along: 0, lateral: 0 };
+
   _acFwd.set(0, 0, -1).applyQuaternion(state.quaternion);
   _nosePos.copy(state.position).addScaledVector(_acFwd, 3.5);
   _delta.copy(_nosePos).sub(refuel.tanker.droguePos);
 
   const sinH = Math.sin(refuel.tanker.headingRad);
   const cosH = Math.cos(refuel.tanker.headingRad);
-  _tankerFwdH.set(sinH, 0, -cosH);
-  _tankerRightH.set(cosH, 0, sinH);
+  projectHeadingCoords(_nosePos.x, _nosePos.z, refuel.tanker.droguePos.x, refuel.tanker.droguePos.z, sinH, cosH, _aarProjScratch);
 
-  const relAft = -_delta.dot(_tankerFwdH);
-  const relLat = _delta.dot(_tankerRightH);
+  const relAft = -_aarProjScratch.along;
+  const relLat = _aarProjScratch.lateral;
   const relVert = _delta.y;
   const dist = _delta.length();
 

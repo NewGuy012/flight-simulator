@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 import { computeThrottleSplit, getAircraftDef } from './aircraft';
-import { createJetCockpit, createVtolCockpit, type CockpitInterior } from './cockpit';
 import {
   createSidewinderVisual,
   type createSidewinderGeometries,
 } from './effects';
 import type { FailureState } from './failures';
 import { clamp, DEG2RAD } from './math';
-import { addBox, addMesh, type createNavLightMaterials } from './meshUtils';
+import { addBox, addMesh, createExtrudedShape, type createNavLightMaterials } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
-import { createAfterburnerMaterial, createLandingBeamMaterial, createMachCone } from './shaders';
+import { createAfterburnerMaterial, createLandingBeamMaterial, createMachCone, createWingtipVaporMaterial } from './shaders';
 import type { ProceduralTextures } from './textures';
 import type { WeaponSystemState } from './weapons';
 
@@ -21,7 +20,8 @@ export interface AircraftVisual {
   root: THREE.Group;
   cabinHideable: THREE.Object3D[];
   canopyMesh?: THREE.Object3D;
-  cockpit: CockpitInterior;
+  cockpitKind: 'prop' | 'jet' | 'vtol';
+  cockpitOffset: readonly [number, number, number];
   landingLight: LandingLightAssembly;
   resetState?: () => void;
   updateVisuals(
@@ -97,36 +97,6 @@ function createLoftedFuselage(stations: readonly FuselageStation[], radialSegs =
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return geo;
-}
-
-/** Creates an extruded wing/fin/stabilator polygon with aerodynamic chamfered edges. */
-function createAeroSurface(
-  points: readonly (readonly [number, number])[],
-  thickness: number,
-  orientation: 'horizontal' | 'vertical' = 'horizontal',
-): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  const ySign = orientation === 'horizontal' ? -1 : 1;
-  shape.moveTo(points[0][0], ySign * points[0][1]);
-  for (let i = 1; i < points.length; i++) {
-    shape.lineTo(points[i][0], ySign * points[i][1]);
-  }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: thickness,
-    bevelEnabled: true,
-    bevelThickness: Math.min(0.025, thickness * 0.35),
-    bevelSize: Math.min(0.04, thickness * 0.5),
-    bevelSegments: 2,
-  });
-  if (orientation === 'horizontal') {
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, -thickness / 2, 0);
-  } else {
-    geo.rotateY(-Math.PI / 2);
-    geo.translate(thickness / 2, 0, 0);
-  }
   return geo;
 }
 
@@ -231,42 +201,7 @@ function createWingtipVaporVisual(
   root: THREE.Object3D,
   mounts: readonly (readonly [number, number, number, number])[],
 ): { update(state: FlightState): void } {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uOpacity: { value: 0 },
-    },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uOpacity;
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewPos;
-      void main() {
-        vec3 V = normalize(vViewPos);
-        float rim = pow(clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0), 1.15);
-        float axial = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
-        float alpha = uOpacity * rim * axial;
-        if (alpha < 0.005) discard;
-        gl_FragColor = vec4(0.95, 0.97, 1.0, alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
+  const mat = createWingtipVaporMaterial();
 
   const geo = new THREE.CylinderGeometry(0.04, 0.18, 6.0, 10, 1, true);
   geo.rotateX(Math.PI / 2);
@@ -622,7 +557,7 @@ export function createBlackbirdModel(
   cabinHideable.push(addBox(root, 0.22, 0.07, 4.8, redTrim, 0, 0.56, 1.0));
 
   // Double-swept Darkstar delta wings & chine strakes
-  const wingGeo = createAeroSurface(
+  const wingGeo = createExtrudedShape(
     [
       [-0.78, -5.6],
       [-1.55, -0.7],
@@ -636,6 +571,8 @@ export function createBlackbirdModel(
       [0.78, -5.6],
     ],
     0.14,
+    'horizontal',
+    true,
   );
   addMesh(root, wingGeo, black, 0, -0.02, 0.15, true, true);
   const leftElevon = createHingedBox(root, 2.1, 0.08, 0.55, -2.5, -0.02, 5.2, slate);
@@ -646,7 +583,7 @@ export function createBlackbirdModel(
   // Twin scramjet/turbo-ramjet nacelles, shock spikes, inward-canted stealth tails & feathered burners
   const afterburners: ReturnType<typeof createAfterburnerAssembly>[] = [];
   const rudders: THREE.Group[] = [];
-  const tailGeo = createAeroSurface(
+  const tailGeo = createExtrudedShape(
     [
       [-0.4, 0],
       [0.85, 2.15],
@@ -655,14 +592,18 @@ export function createBlackbirdModel(
     ],
     0.1,
     'vertical',
+    true,
   );
+  const nacGeo = new THREE.CylinderGeometry(0.54, 0.62, 7.6, 14);
+  const cowlGeo = new THREE.CylinderGeometry(0.5, 0.55, 1.4, 14);
+  const spikeGeo = new THREE.ConeGeometry(0.28, 1.45, 12);
   for (const side of [-1, 1] as const) {
     const nx = side * 2.65;
-    const nac = addMesh(root, new THREE.CylinderGeometry(0.54, 0.62, 7.6, 14), black, nx, 0.04, 1.2, true, true);
+    const nac = addMesh(root, nacGeo, black, nx, 0.04, 1.2, true, true);
     nac.rotation.x = Math.PI / 2;
-    const cowl = addMesh(root, new THREE.CylinderGeometry(0.5, 0.55, 1.4, 14), slate, nx, 0.04, -2.2, true, false);
+    const cowl = addMesh(root, cowlGeo, slate, nx, 0.04, -2.2, true, false);
     cowl.rotation.x = Math.PI / 2;
-    const spike = addMesh(root, new THREE.ConeGeometry(0.28, 1.45, 12), darkMetal, nx, 0.04, -2.98);
+    const spike = addMesh(root, spikeGeo, darkMetal, nx, 0.04, -2.98);
     spike.rotation.x = -Math.PI / 2;
     createFeatheredNozzle(root, 0.52, 0.42, 0.72, nx, 0.04, 4.88, darkMetal, slate, 12);
 
@@ -717,16 +658,14 @@ export function createBlackbirdModel(
   ]);
 
   const landingLight = createLandingLight(root, -0.5, -5.2, 340, -4.6, -54);
-  const cockpit = createJetCockpit();
-  cockpit.group.position.set(0, 0.16, -0.77);
-  root.add(cockpit.group);
 
   let gearDeploy = 1;
   return {
     root,
     cabinHideable,
     canopyMesh: canopy,
-    cockpit,
+    cockpitKind: 'jet',
+    cockpitOffset: [0, 0.16, -0.77],
     landingLight,
     updateVisuals(state, input, dt, elapsed, _weapons, inCockpit = false, failures): void {
       const pitchDefl = -(input?.pitch ?? 0) * 0.34;
@@ -812,7 +751,7 @@ export function createJetModel(
   cabinHideable.push(addBox(root, 0.76, 0.08, 0.14, viperBlack, 0, 0.74, -2.1));
   addCockpitCrew(root, cabinHideable, 0.48, -2.68, -3.88, darkMetal);
 
-  const wingGeo = createAeroSurface(
+  const wingGeo = createExtrudedShape(
     [
       [-0.64, -3.85],
       [-1.12, -1.55],
@@ -828,6 +767,8 @@ export function createJetModel(
       [0.64, -3.85],
     ],
     0.12,
+    'horizontal',
+    true,
   );
   addMesh(root, wingGeo, bodyLight, 0, 0.02, 0, true, true);
 
@@ -850,18 +791,18 @@ export function createJetModel(
 
   const elevator = new THREE.Group();
   elevator.position.set(0, -0.04, 3.85);
-  addMesh(elevator, createAeroSurface([[-0.72, -0.58], [-2.88, 0.58], [-2.88, 1.24], [-0.72, 0.92]], 0.09), bodyMid, 0, 0, 0, true, true);
-  addMesh(elevator, createAeroSurface([[0.72, -0.58], [0.72, 0.92], [2.88, 1.24], [2.88, 0.58]], 0.09), bodyMid, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[-0.72, -0.58], [-2.88, 0.58], [-2.88, 1.24], [-0.72, 0.92]], 0.09, 'horizontal', true), bodyMid, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[0.72, -0.58], [0.72, 0.92], [2.88, 1.24], [2.88, 0.58]], 0.09, 'horizontal', true), bodyMid, 0, 0, 0, true, true);
   root.add(elevator);
 
-  const vTailGeo = createAeroSurface([[1.45, 0.52], [3.78, 3.28], [4.55, 3.28], [4.55, 0.45]], 0.13, 'vertical');
+  const vTailGeo = createExtrudedShape([[1.45, 0.52], [3.78, 3.28], [4.55, 3.28], [4.55, 0.45]], 0.13, 'vertical', true);
   addMesh(root, vTailGeo, viperBlack, 0, 0, 0, true, true);
-  addMesh(root, createAeroSurface([[3.48, 2.95], [3.78, 3.28], [4.55, 3.28], [4.55, 2.95]], 0.145, 'vertical'), accentMat, 0, 0, 0);
+  addMesh(root, createExtrudedShape([[3.48, 2.95], [3.78, 3.28], [4.55, 3.28], [4.55, 2.95]], 0.145, 'vertical', true), accentMat, 0, 0, 0);
   addBox(root, 0.26, 0.3, 1.25, bodyMid, 0, 0.52, 4.35, true, false);
 
   const rudder = new THREE.Group();
   rudder.position.set(0, 0, 4.55);
-  addMesh(rudder, createAeroSurface([[0, 0.58], [0, 3.12], [0.52, 3.0], [0.58, 0.64]], 0.09, 'vertical'), bodyLight, 0, 0, 0, true, true);
+  addMesh(rudder, createExtrudedShape([[0, 0.58], [0, 3.12], [0.52, 3.0], [0.58, 0.64]], 0.09, 'vertical', true), bodyLight, 0, 0, 0, true, true);
   root.add(rudder);
 
   for (const side of [-1, 1] as const) {
@@ -922,14 +863,13 @@ export function createJetModel(
   let gearDeploy = 1;
   let airbrakeDeploy = 0;
   const turret = jetDef.turretMount ? createAircraftTurretVisual(root, jetDef.turretMount, bodyMid, darkMetal) : null;
-  const cockpit = createJetCockpit();
-  root.add(cockpit.group);
 
   return {
     root,
     cabinHideable,
     canopyMesh: canopy,
-    cockpit,
+    cockpitKind: 'jet',
+    cockpitOffset: [0, 0, 0],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
@@ -1026,7 +966,7 @@ export function createHornetModel(
   addCockpitCrew(root, cabinHideable, 0.56, -3.1, -4.3, darkMetal);
 
   // Wide Super Hornet swept wings with sweeping LERX + Maverick wingtip flashes
-  const wingGeo = createAeroSurface(
+  const wingGeo = createExtrudedShape(
     [
       [-0.78, -4.15],
       [-1.55, -1.35],
@@ -1040,6 +980,8 @@ export function createHornetModel(
       [0.78, -4.15],
     ],
     0.13,
+    'horizontal',
+    true,
   );
   addMesh(root, wingGeo, bodyGhost, 0, 0.04, 0, true, true);
   for (const side of [-1, 1] as const) {
@@ -1062,12 +1004,12 @@ export function createHornetModel(
   // Swept twin horizontal stabilators + twin outward-canted Super Hornet vertical tails
   const elevator = new THREE.Group();
   elevator.position.set(0, -0.02, 4.05);
-  addMesh(elevator, createAeroSurface([[-0.92, -0.62], [-3.4, 0.65], [-3.4, 1.38], [-0.92, 1.0]], 0.1), bodySlate, 0, 0, 0, true, true);
-  addMesh(elevator, createAeroSurface([[0.92, -0.62], [0.92, 1.0], [3.4, 1.38], [3.4, 0.65]], 0.1), bodySlate, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[-0.92, -0.62], [-3.4, 0.65], [-3.4, 1.38], [-0.92, 1.0]], 0.1, 'horizontal', true), bodySlate, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[0.92, -0.62], [0.92, 1.0], [3.4, 1.38], [3.4, 0.65]], 0.1, 'horizontal', true), bodySlate, 0, 0, 0, true, true);
   root.add(elevator);
 
-  const vTailGeo = createAeroSurface([[1.4, 0.38], [3.35, 2.95], [4.38, 2.95], [4.55, 0.35]], 0.11, 'vertical');
-  const vTipGeo = createAeroSurface([[3.02, 2.52], [3.35, 2.95], [4.38, 2.95], [4.42, 2.52]], 0.125, 'vertical');
+  const vTailGeo = createExtrudedShape([[1.4, 0.38], [3.35, 2.95], [4.38, 2.95], [4.55, 0.35]], 0.11, 'vertical', true);
+  const vTipGeo = createExtrudedShape([[3.02, 2.52], [3.35, 2.95], [4.38, 2.95], [4.42, 2.52]], 0.125, 'vertical', true);
   const rudders: THREE.Group[] = [];
   for (const side of [-1, 1] as const) {
     const finGroup = new THREE.Group();
@@ -1137,16 +1079,14 @@ export function createHornetModel(
   let gearDeploy = 1;
   let hookDeploy = 0;
   const turret = hornetDef.turretMount ? createAircraftTurretVisual(root, hornetDef.turretMount, bodySlate, darkMetal) : null;
-  const cockpit = createJetCockpit();
-  // Align F-16 cockpit eye [0, 0.76, -2.68] to F/A-18E eye [0, 0.84, -3.1]
-  cockpit.group.position.set(0, 0.08, -0.42);
-  root.add(cockpit.group);
 
   return {
     root,
     cabinHideable,
     canopyMesh: canopy,
-    cockpit,
+    cockpitKind: 'jet',
+    // Align F-16 cockpit eye [0, 0.76, -2.68] to F/A-18E eye [0, 0.84, -3.1]
+    cockpitOffset: [0, 0.08, -0.42],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.52, 0.42, 0.36);
@@ -1241,7 +1181,7 @@ export function createVtolModel(
   root.add(liftFanDoorPivot);
   cabinHideable.push(liftFanDoorPivot);
 
-  const wingGeo = createAeroSurface(
+  const wingGeo = createExtrudedShape(
     [
       [-0.75, -2.65],
       [-1.18, -1.15],
@@ -1255,6 +1195,8 @@ export function createVtolModel(
       [0.75, -2.65],
     ],
     0.12,
+    'horizontal',
+    true,
   );
   addMesh(root, wingGeo, stealthBody, 0, 0.02, 0, true, true);
 
@@ -1269,12 +1211,12 @@ export function createVtolModel(
 
   const elevator = new THREE.Group();
   elevator.position.set(0, -0.02, 3.65);
-  addMesh(elevator, createAeroSurface([[-0.8, -0.5], [-2.9, 0.55], [-2.9, 1.2], [-0.8, 0.9]], 0.09), stealthTrim, 0, 0, 0, true, true);
-  addMesh(elevator, createAeroSurface([[0.8, -0.5], [0.8, 0.9], [2.9, 1.2], [2.9, 0.55]], 0.09), stealthTrim, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[-0.8, -0.5], [-2.9, 0.55], [-2.9, 1.2], [-0.8, 0.9]], 0.09, 'horizontal', true), stealthTrim, 0, 0, 0, true, true);
+  addMesh(elevator, createExtrudedShape([[0.8, -0.5], [0.8, 0.9], [2.9, 1.2], [2.9, 0.55]], 0.09, 'horizontal', true), stealthTrim, 0, 0, 0, true, true);
   root.add(elevator);
 
-  const vFinGeo = createAeroSurface([[1.35, 0.35], [3.35, 2.75], [4.25, 2.75], [4.35, 0.35]], 0.11, 'vertical');
-  const vStripeGeo = createAeroSurface([[2.95, 2.42], [3.35, 2.75], [4.25, 2.75], [4.28, 2.42]], 0.125, 'vertical');
+  const vFinGeo = createExtrudedShape([[1.35, 0.35], [3.35, 2.75], [4.25, 2.75], [4.35, 0.35]], 0.11, 'vertical', true);
+  const vStripeGeo = createExtrudedShape([[2.95, 2.42], [3.35, 2.75], [4.25, 2.75], [4.28, 2.42]], 0.125, 'vertical', true);
   const rudders: THREE.Group[] = [];
   for (const side of [-1, 1] as const) {
     const finGroup = new THREE.Group();
@@ -1332,14 +1274,13 @@ export function createVtolModel(
   const landingLight = createLandingLight(root, -0.65, -3.45, 320, -3.4, -46);
   let gearDeploy = 1;
   const turret = vtolDef.turretMount ? createAircraftTurretVisual(root, vtolDef.turretMount, stealthTrim, darkMetal) : null;
-  const cockpit = createVtolCockpit();
-  root.add(cockpit.group);
 
   return {
     root,
     cabinHideable,
     canopyMesh: canopy,
-    cockpit,
+    cockpitKind: 'vtol',
+    cockpitOffset: [0, 0, 0],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);

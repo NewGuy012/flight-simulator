@@ -79,13 +79,18 @@ export function projectHeadingCoords(
   originZ: number,
   sinH: number,
   cosH: number,
+  out?: { along: number; lateral: number },
 ): { along: number; lateral: number } {
   const dx = x - originX;
   const dz = z - originZ;
-  return {
-    along: dx * sinH - dz * cosH,
-    lateral: dx * cosH + dz * sinH,
-  };
+  const along = dx * sinH - dz * cosH;
+  const lateral = dx * cosH + dz * sinH;
+  if (out) {
+    out.along = along;
+    out.lateral = lateral;
+    return out;
+  }
+  return { along, lateral };
 }
 
 export function distPointToSegmentSq(
