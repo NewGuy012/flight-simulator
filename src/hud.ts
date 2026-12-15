@@ -7,6 +7,7 @@ import {
   isArmedAircraft,
   isJetClass,
   isWaterBomberCapable,
+  type AircraftGroupId,
   type AircraftId,
 } from './aircraft';
 import { TRAFFIC_ADVISORY_ALT_FT, TRAFFIC_ADVISORY_RANGE_M, type AmbientState } from './ambient';
@@ -347,6 +348,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   const gVignetteEl = getEl('hud-g-vignette');
   const hangarEl = getEl('hud-hangar');
   const hangarCountEl = getEl('hud-hangar-count');
+  const hangarGroupsEl = getEl('hud-hangar-groups');
   const hangarFleetEl = getEl('hud-hangar-fleet');
   const hangarProfileEl = getEl('hud-hangar-profile');
   const hangarNameEl = getEl('hud-hangar-name');
@@ -422,6 +424,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   let bestScore = loadBestScore();
   let lastHangarProfileSig = '';
   let lastHangarDockSig = '';
+  const lastIdxByGroup = new Map<AircraftGroupId, number>();
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
   function buildMissionCards(
@@ -1157,23 +1160,50 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       const profileSig = `${safeIdx}:${view.unlockedMask}`;
       if (profileSig !== lastHangarProfileSig) {
         lastHangarProfileSig = profileSig;
+        lastIdxByGroup.set(selectedAc.group, safeIdx);
 
         let unlockedCount = 0;
+        const groupsFrag = document.createDocumentFragment();
         const fleetFrag = document.createDocumentFragment();
         for (const group of AIRCRAFT_GROUPS) {
           const groupIndices: number[] = [];
+          let groupUnlocked = 0;
           for (let i = 0; i < AIRCRAFT.length; i++) {
-            if (AIRCRAFT[i].group === group.id) groupIndices.push(i);
+            const ac = AIRCRAFT[i];
+            if (ac.group !== group.id) continue;
+            groupIndices.push(i);
+            if (!ac.secret || ((view.unlockedMask >> i) & 1) === 1) groupUnlocked++;
           }
           if (groupIndices.length === 0) continue;
+          unlockedCount += groupUnlocked;
 
-          const groupHasActive = groupIndices.includes(safeIdx);
-          const groupAllLocked = groupIndices.every((idx) => {
-            const ac = AIRCRAFT[idx];
-            return Boolean(ac.secret) && ((view.unlockedMask >> idx) & 1) === 0;
-          });
+          const isActiveGroup = group.id === selectedAc.group;
+          const groupAllLocked = groupUnlocked === 0;
+
+          const groupBtn = document.createElement('button');
+          groupBtn.type = 'button';
+          groupBtn.className = `hangar-group-btn${isActiveGroup ? ' active' : ''}${groupAllLocked ? ' locked' : ''}`;
+          groupBtn.textContent = group.label;
+          groupBtn.setAttribute('aria-pressed', String(isActiveGroup));
+          groupBtn.addEventListener(
+            'click',
+            () => {
+              if (!isActiveGroup) {
+                const remembered = lastIdxByGroup.get(group.id);
+                const targetIdx =
+                  remembered !== undefined && groupIndices.includes(remembered) ? remembered : groupIndices[0];
+                callbacks.onSelectHangarAircraft(targetIdx);
+              }
+              groupBtn.blur();
+            },
+            { signal },
+          );
+          groupsFrag.appendChild(groupBtn);
+
+          if (!isActiveGroup) continue;
+
           const groupEl = makeDiv(
-            `hangar-fleet-group${groupHasActive ? ' active' : ''}${groupAllLocked ? ' locked' : ''}`,
+            `hangar-fleet-group active${groupAllLocked ? ' locked' : ''}`,
           );
           groupEl.setAttribute('role', 'group');
           groupEl.setAttribute('aria-label', group.label);
@@ -1183,7 +1213,6 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           for (const i of groupIndices) {
             const ac = AIRCRAFT[i];
             const unlocked = !ac.secret || ((view.unlockedMask >> i) & 1) === 1;
-            if (unlocked) unlockedCount++;
             const b = getAircraftBriefing(ac, unlocked);
             const fleetTag = b.locked
               ? 'LOCKED'
@@ -1220,6 +1249,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           fleetFrag.appendChild(groupEl);
         }
         hangarCountEl.textContent = `${unlockedCount} / ${AIRCRAFT.length}`;
+        hangarGroupsEl.replaceChildren(groupsFrag);
         hangarFleetEl.replaceChildren(fleetFrag);
 
         hangarProfileEl.classList.toggle('locked', selectedBriefing.locked);

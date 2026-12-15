@@ -344,7 +344,7 @@ function main(): void {
     airfieldIdx: 0,
     timeIdx: 0,
     windIdx: 0,
-    autoRotate: false,
+    autoRotate: true,
     resumePaused: false,
   };
   let glitchElapsedSec = 0;

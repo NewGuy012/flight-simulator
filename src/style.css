@@ -241,6 +241,7 @@ body.gfx-advanced .panel {
 .hud-btn:focus-visible,
 .mission-item:focus-visible,
 .map-dir-item:focus-visible,
+.hangar-group-btn:focus-visible,
 .hangar-fleet-item:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
@@ -1560,6 +1561,7 @@ body.gfx-advanced .panel {
 .hangar-head-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1572,6 +1574,61 @@ body.gfx-advanced .panel {
   background: rgba(103, 232, 249, 0.12);
   border: 1px solid rgba(103, 232, 249, 0.3);
   color: var(--cyan);
+}
+
+.hangar-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(148, 197, 255, 0.05);
+  border: 1px solid rgba(148, 197, 255, 0.18);
+}
+
+.hangar-group-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.hangar-group-btn:hover {
+  color: var(--text);
+  background: rgba(148, 197, 255, 0.1);
+}
+
+.hangar-group-btn.active {
+  color: var(--cyan);
+  background: rgba(103, 232, 249, 0.16);
+  border-color: rgba(103, 232, 249, 0.42);
+}
+
+.hangar-group-btn.locked {
+  color: rgba(251, 191, 36, 0.8);
+}
+
+.hangar-group-btn.locked:hover {
+  color: var(--amber);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.hangar-group-btn.locked.active {
+  color: var(--amber);
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.48);
+  border-style: dashed;
 }
 
 .hangar-fleet-list {

@@ -345,6 +345,7 @@ const COCKPIT_MIN_PITCH = -35 * DEG2RAD;
 const COCKPIT_MAX_PITCH = 55 * DEG2RAD;
 const LOOK_SENSITIVITY = 0.0055;
 const SHOWCASE_DEFAULT_YAW = 2.35;
+const SHOWCASE_ORBIT_RAD_PER_SEC = 0.05;
 const _towerCarrierTmp = new THREE.Vector3();
 
 const PAPI_OFF: readonly PapiLightState[] = ['off', 'off', 'off', 'off'];
@@ -3711,7 +3712,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         applyTowerCamera(state.position);
       } else {
         if (showcaseMode && updateOpts?.showcaseAutoRotate && !isDragging && !cameraLook.recentering) {
-          showcaseYaw = wrapAngleRad(showcaseYaw + dt * 0.14);
+          showcaseYaw = wrapAngleRad(showcaseYaw + dt * SHOWCASE_ORBIT_RAD_PER_SEC);
         }
         const r = acDef.chaseDist * (showcaseMode ? 0.92 : 1) * cameraLook.chaseZoom;
         const elev = clamp(

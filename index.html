@@ -252,7 +252,7 @@
               <button type="button" id="hud-hangar-airfield" class="hud-btn" title="Cycle departure runway / CVN-71 (N)">DEP: VLY 36</button>
               <button type="button" id="hud-hangar-tod" class="hud-btn" title="Cycle time of day (T · Shift+T Live Solar)">TIME: DAY</button>
               <button type="button" id="hud-hangar-weather" class="hud-btn" title="Cycle weather preset (V)">WX: CALM</button>
-              <button type="button" id="hud-hangar-orbit" class="hud-btn muted" title="Toggle camera auto-orbit (C)" aria-pressed="false">ORBIT: OFF</button>
+              <button type="button" id="hud-hangar-orbit" class="hud-btn on" title="Toggle camera auto-orbit (C)" aria-pressed="true">ORBIT: ON</button>
               <button type="button" id="hud-hangar-sfx" class="hud-btn muted" title="Toggle sound (M)" aria-pressed="false">SOUND: OFF</button>
             </div>
             <div class="hangar-dock-actions">
@@ -268,6 +268,7 @@
             <div class="hangar-head-meta">
               <span class="hangar-console-title">SELECT AIRCRAFT</span>
               <span id="hud-hangar-count" class="hangar-count">5 / 6</span>
+              <div id="hud-hangar-groups" class="hangar-group-toggle" role="group" aria-label="Aircraft Groupings"></div>
             </div>
             <span class="hangar-keys-hint"><kbd>←</kbd>/<kbd>→</kbd> Select · <kbd>Enter</kbd> Fly · <kbd>O</kbd> Missions</span>
           </div>
