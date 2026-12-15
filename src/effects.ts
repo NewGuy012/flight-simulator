@@ -151,6 +151,8 @@ interface EffectsEnvParams {
   tintHex: number;
   fogColorHex: number;
   fogDensity: number;
+  sunDir?: THREE.Vector3;
+  sunColorHex?: number;
   simpleGraphics?: boolean;
   smokeEnabled?: boolean;
   smokePalette?: SmokePalette;
@@ -384,6 +386,8 @@ export function createEffectsManager(
     uniforms: {
       uMap: { value: textures.smokePuff },
       uTint: { value: new THREE.Color(0xffffff) },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff5e4) },
       uFogColor: { value: new THREE.Color(0x9ac8e4) },
       uFogDensity: { value: 0.00024 },
     },
@@ -395,9 +399,11 @@ export function createEffectsManager(
       varying vec2 vUv;
       varying vec4 vColorAlpha;
       varying float vViewDist;
+      varying float vAngle;
       void main() {
         vUv = uv;
         vColorAlpha = aColorAlpha;
+        vAngle = aAngle;
         #ifdef USE_INSTANCING
           vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           float s = length(instanceMatrix[0].xyz);
@@ -416,17 +422,28 @@ export function createEffectsManager(
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       uniform vec3 uTint;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       varying vec2 vUv;
       varying vec4 vColorAlpha;
       varying float vViewDist;
+      varying float vAngle;
       void main() {
         vec4 tex = texture2D(uMap, vUv);
         float alpha = tex.a * vColorAlpha.a;
         if (alpha < 0.01) discard;
+        vec2 p = vUv * 2.0 - 1.0;
+        float ca = cos(vAngle);
+        float sa = sin(vAngle);
+        vec2 pr = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+        vec3 nView = normalize(vec3(pr.x, pr.y, sqrt(max(0.08, 1.0 - clamp(dot(pr, pr), 0.0, 1.0) * 0.7))));
+        vec3 sunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        float sunLit = clamp(dot(nView, sunView) * 0.5 + 0.55, 0.0, 1.0);
+        vec3 litTint = mix(uTint * 0.72, uTint + uSunColor * 0.30, sunLit);
         float emissiveBoost = clamp(max(vColorAlpha.r, vColorAlpha.g) - 1.0, 0.0, 1.0);
-        vec3 col = tex.rgb * vColorAlpha.rgb * mix(uTint, vec3(1.0), emissiveBoost);
+        vec3 col = tex.rgb * vColorAlpha.rgb * mix(litTint, vec3(1.0), emissiveBoost);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
         gl_FragColor = vec4(col, alpha);
@@ -1234,6 +1251,8 @@ export function createEffectsManager(
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
         (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
+        if (env.sunDir) (puffMat.uniforms.uSunDir.value as THREE.Vector3).copy(env.sunDir).normalize();
+        if (env.sunColorHex !== undefined) (puffMat.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColorHex);
       }
       const simple = env?.simpleGraphics ?? false;
       const stepDt = dt > 0 ? dt : 0;
