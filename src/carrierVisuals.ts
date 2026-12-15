@@ -11,45 +11,73 @@ import {
   computeMeatballOffset,
   type CarrierState,
 } from './carrier';
-import { disposeObjectTree } from './meshUtils';
+import { createExtrudedShape, disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
+import type { ProceduralTextures } from './textures';
 
 interface CarrierVisuals {
   update(carrier: CarrierState, state: FlightState, hideIsland?: boolean, renderLagSec?: number): void;
   dispose(): void;
 }
 
-export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
+export function createCarrierVisuals(scene: THREE.Scene, textures?: ProceduralTextures): CarrierVisuals {
   const root = new THREE.Group();
   scene.add(root);
 
   const hullMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.35 });
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.9, metalness: 0.08 });
-  const stripeMat = new THREE.MeshBasicMaterial({
-    color: 0xe2e8f0,
+  const hullDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.25 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x881d1d, roughness: 0.82, metalness: 0.15 });
+  const deckEdgeMat = new THREE.MeshStandardMaterial({ color: 0x293241, roughness: 0.88, metalness: 0.1 });
+  const deckTopMat = new THREE.MeshStandardMaterial({
+    color: textures ? 0xffffff : 0x1e2530,
+    map: textures?.carrierDeck,
+    roughness: 0.9,
+    metalness: 0.08,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
+  });
+  const stripeMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   const foulMat = new THREE.MeshBasicMaterial({
     color: 0xfacc15,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  const wireMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
-  const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.32 });
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.7 });
+  const islandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.62, metalness: 0.34 });
+  const radomeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.1 });
+  const emblem71Mat = new THREE.MeshStandardMaterial({
+    color: textures ? 0xffffff : 0x334155,
+    map: textures?.carrierIsland71,
+    roughness: 0.55,
+  });
   const windowMat = new THREE.MeshStandardMaterial({
-    color: 0x1e3a5f,
+    color: 0x102840,
     emissive: 0xffd27d,
-    emissiveIntensity: 0.45,
-    roughness: 0.2,
-    metalness: 0.6,
+    emissiveIntensity: 0.42,
+    roughness: 0.16,
+    metalness: 0.7,
   });
+  const utilityYellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.52, metalness: 0.28 });
   const wakeMat = new THREE.MeshBasicMaterial({
     color: 0xdbeafe,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.36,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const wakeFoamMat = new THREE.MeshBasicMaterial({
+    color: 0xf0f9ff,
+    transparent: true,
+    opacity: 0.48,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -61,47 +89,175 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
   ballMat.color.setRGB(3.6, 2.2, 0.25);
   const edgeLightMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
   edgeLightMat.color.setRGB(2.4, 2.1, 1.4);
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  beaconMat.color.setRGB(3.2, 0.35, 0.3);
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(34, CARRIER_DECK_Y - 1, CARRIER_LENGTH - 18), hullMat);
+  // Flared Nimitz hull, red waterline boot, bulbous bow prow, hangar bays, sponsons & catwalks
+  const hullLen = CARRIER_LENGTH - 18;
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(34, CARRIER_DECK_Y - 1, hullLen), hullMat);
   hull.position.set(0, (CARRIER_DECK_Y - 1) / 2, 0);
   hull.receiveShadow = true;
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(CARRIER_WIDTH, 1.2, CARRIER_LENGTH), deckMat);
+  const boot = new THREE.Mesh(new THREE.BoxGeometry(34.6, 2.6, hullLen + 4), bootMat);
+  boot.position.set(0, 0.55, 0);
+
+  const bowPts = [
+    [-17, 0],
+    [17, 0],
+    [2.4, -22],
+    [-2.4, -22],
+  ] as const;
+  const bowGeo = createExtrudedShape(bowPts, CARRIER_DECK_Y - 1.4, 'horizontal');
+  const bowHull = new THREE.Mesh(bowGeo, hullMat);
+  bowHull.position.set(0, (CARRIER_DECK_Y - 1.4) * 0.5, -hullLen / 2);
+  const bowBootGeo = createExtrudedShape(bowPts, 2.6, 'horizontal');
+  const bowBoot = new THREE.Mesh(bowBootGeo, bootMat);
+  bowBoot.position.set(0, 0.55, -hullLen / 2 - 0.6);
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(CARRIER_WIDTH, 1.2, CARRIER_LENGTH), deckEdgeMat);
   deck.position.set(0, CARRIER_DECK_Y - 0.6, 0);
   deck.receiveShadow = true;
-  root.add(hull, deck);
 
+  const deckTopGeo = new THREE.PlaneGeometry(CARRIER_WIDTH - 0.1, CARRIER_LENGTH - 0.1);
+  deckTopGeo.rotateX(-Math.PI / 2);
+  const deckTop = new THREE.Mesh(deckTopGeo, deckTopMat);
+  deckTop.position.set(0, CARRIER_DECK_Y + 0.015, 0);
+  deckTop.receiveShadow = true;
+
+  root.add(hull, boot, bowHull, bowBoot, deck, deckTop);
+
+  // Starboard hangar bay shutters & under-sponson flare ribs
+  const bayDoorGeo = new THREE.BoxGeometry(0.6, 7.5, 16);
+  for (const bz of [-18, 36, 62]) {
+    const door = new THREE.Mesh(bayDoorGeo, hullDarkMat);
+    door.position.set(17.1, 9.2, bz);
+    root.add(door);
+  }
+  const ribGeo = new THREE.BoxGeometry(6.8, 3.6, 1.1);
+  for (let rz = -96; rz <= 96; rz += 24) {
+    for (const side of [-1, 1] as const) {
+      const rib = new THREE.Mesh(ribGeo, hullDarkMat);
+      rib.position.set(side * 19.6, CARRIER_DECK_Y - 2.6, rz);
+      rib.rotation.z = side * 0.42;
+      root.add(rib);
+    }
+  }
+
+  // Deck-edge catwalks (recessed 0.35 m below deck surface) & starboard aircraft elevators
+  const catwalkGeo = new THREE.BoxGeometry(1.4, 0.55, CARRIER_LENGTH - 24);
+  for (const cx of [-CARRIER_WIDTH / 2 - 0.6, CARRIER_WIDTH / 2 + 0.6] as const) {
+    const cw = new THREE.Mesh(catwalkGeo, hullDarkMat);
+    cw.position.set(cx, CARRIER_DECK_Y - 0.65, 2);
+    root.add(cw);
+  }
+  const elevGeo = new THREE.BoxGeometry(7.2, 0.85, 18);
+  const elevEdgeGeo = new THREE.BoxGeometry(7.4, 0.9, 0.5);
+  for (const ez of [-24, 52]) {
+    const elev = new THREE.Mesh(elevGeo, hullMat);
+    elev.position.set(CARRIER_WIDTH / 2 + 2.8, CARRIER_DECK_Y - 0.45, ez);
+    const frontEdge = new THREE.Mesh(elevEdgeGeo, foulMat);
+    frontEdge.position.set(0, 0.04, -8.8);
+    const rearEdge = new THREE.Mesh(elevEdgeGeo, foulMat);
+    rearEdge.position.set(0, 0.04, 8.8);
+    elev.add(frontEdge, rearEdge);
+    root.add(elev);
+  }
+
+  // High-contrast center dashes & arresting wires
   const dashGeo = new THREE.PlaneGeometry(0.9, 12);
   dashGeo.rotateX(-Math.PI / 2);
   for (let z = -CARRIER_LENGTH / 2 + 18; z <= CARRIER_LENGTH / 2 - 18; z += 24) {
     const dash = new THREE.Mesh(dashGeo, stripeMat);
-    dash.position.set(0, CARRIER_DECK_Y + 0.06, z);
+    dash.position.set(0, CARRIER_DECK_Y + 0.05, z);
     root.add(dash);
   }
-  const foulGeo = new THREE.PlaneGeometry(0.55, CARRIER_LENGTH - 12);
-  foulGeo.rotateX(-Math.PI / 2);
-  for (const sx of [-19, 15] as const) {
-    const foul = new THREE.Mesh(foulGeo, foulMat);
-    foul.position.set(sx, CARRIER_DECK_Y + 0.06, 0);
-    root.add(foul);
-  }
-
   const wireGeo = new THREE.BoxGeometry(32, 0.14, 0.35);
+  const sheaveGeo = new THREE.BoxGeometry(1.2, 0.22, 1.4);
   for (const along of CARRIER_WIRES_ALONG) {
     const wire = new THREE.Mesh(wireGeo, wireMat);
     wire.position.set(-2, CARRIER_DECK_Y + 0.07, -along);
-    root.add(wire);
+    const portBox = new THREE.Mesh(sheaveGeo, hullDarkMat);
+    portBox.position.set(-18.2, CARRIER_DECK_Y + 0.08, -along);
+    const stbdBox = new THREE.Mesh(sheaveGeo, hullDarkMat);
+    stbdBox.position.set(14.2, CARRIER_DECK_Y + 0.08, -along);
+    root.add(wire, portBox, stbdBox);
   }
 
-  const island = new THREE.Mesh(new THREE.BoxGeometry(9.5, 16, 36), islandMat);
-  island.position.set(19.5, CARRIER_DECK_Y + 8, 12);
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(10.2, 3.2, 14), windowMat);
-  bridge.position.set(19.5, CARRIER_DECK_Y + 13.5, 4);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 9, 8), islandMat);
-  mast.position.set(19.5, CARRIER_DECK_Y + 20.5, 14);
-  const radar = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.1, 0.6), stripeMat);
-  radar.position.set(19.5, CARRIER_DECK_Y + 25.2, 14);
-  root.add(island, bridge, mast, radar);
+  // Multi-tier Nimitz Island (isolated in islandGroup for Tower/Pri-Fly hideIsland view)
+  const islandGroup = new THREE.Group();
+  root.add(islandGroup);
+
+  const islandBase = new THREE.Mesh(new THREE.BoxGeometry(9.4, 12.8, 36), islandMat);
+  islandBase.position.set(19.5, CARRIER_DECK_Y + 6.4, 12);
+  islandBase.castShadow = true;
+
+  const bridgeWing = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.2, 18), islandMat);
+  bridgeWing.position.set(19.0, CARRIER_DECK_Y + 11.4, 6);
+  const bridgeGlass = new THREE.Mesh(new THREE.BoxGeometry(10.6, 2.5, 14), windowMat);
+  bridgeGlass.position.set(19.2, CARRIER_DECK_Y + 13.6, 4.5);
+
+  const priFlyCab = new THREE.Mesh(new THREE.BoxGeometry(8.8, 2.8, 9.5), windowMat);
+  priFlyCab.position.set(19.5, CARRIER_DECK_Y + 16.0, 9.5);
+  const priFlyRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.85, 11.5), islandMat);
+  priFlyRoof.position.set(19.5, CARRIER_DECK_Y + 17.7, 9.5);
+
+  const funnelBase = new THREE.Mesh(new THREE.BoxGeometry(6.8, 5.2, 11.5), islandMat);
+  funnelBase.position.set(19.8, CARRIER_DECK_Y + 15.2, 22.5);
+  const funnelCap = new THREE.Mesh(new THREE.BoxGeometry(7.0, 1.3, 11.7), hullDarkMat);
+  funnelCap.position.set(19.8, CARRIER_DECK_Y + 18.2, 22.5);
+
+  const boardGeo = new THREE.PlaneGeometry(5.8, 5.8);
+  const portBoard = new THREE.Mesh(boardGeo, emblem71Mat);
+  portBoard.position.set(14.72, CARRIER_DECK_Y + 6.5, 3);
+  portBoard.rotation.y = -Math.PI / 2;
+  const stbdBoard = new THREE.Mesh(boardGeo, emblem71Mat);
+  stbdBoard.position.set(24.28, CARRIER_DECK_Y + 6.5, 3);
+  stbdBoard.rotation.y = Math.PI / 2;
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 10.5, 8), islandMat);
+  mast.position.set(19.5, CARRIER_DECK_Y + 23.0, 13.5);
+  const yardarm = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.35, 0.45), islandMat);
+  yardarm.position.set(19.5, CARRIER_DECK_Y + 24.4, 13.5);
+  const sps48Radar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 0.8), stripeMat);
+  sps48Radar.position.set(19.5, CARRIER_DECK_Y + 20.4, 7.5);
+  sps48Radar.rotation.x = -0.22;
+
+  const radar = new THREE.Group();
+  radar.position.set(19.5, CARRIER_DECK_Y + 28.4, 13.5);
+  const radarDish = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.15, 0.65), stripeMat);
+  const radarPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.9, 8), hullDarkMat);
+  radarPedestal.position.y = -0.5;
+  radar.add(radarDish, radarPedestal);
+
+  const mastBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), beaconMat);
+  mastBeacon.position.set(19.5, CARRIER_DECK_Y + 29.4, 13.5);
+
+  const satDomeGeo = new THREE.SphereGeometry(1.15, 10, 8);
+  const satPedGeo = new THREE.CylinderGeometry(0.7, 0.85, 1.0, 8);
+  for (const sz of [0.5, 25.5]) {
+    const dome = new THREE.Mesh(satDomeGeo, radomeMat);
+    dome.position.set(19.5, CARRIER_DECK_Y + 19.6, sz);
+    const ped = new THREE.Mesh(satPedGeo, islandMat);
+    ped.position.set(19.5, CARRIER_DECK_Y + 18.4, sz);
+    islandGroup.add(dome, ped);
+  }
+
+  islandGroup.add(
+    islandBase,
+    bridgeWing,
+    bridgeGlass,
+    priFlyCab,
+    priFlyRoof,
+    funnelBase,
+    funnelCap,
+    portBoard,
+    stbdBoard,
+    mast,
+    yardarm,
+    sps48Radar,
+    radar,
+    mastBeacon,
+  );
 
   const lightGeo = new THREE.BoxGeometry(0.65, 0.5, 0.65);
   for (let z = -CARRIER_LENGTH / 2 + 10; z <= CARRIER_LENGTH / 2 - 10; z += 34) {
@@ -112,47 +268,148 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
     }
   }
 
+  // Port LSO platform, IFLOLS optical meatball, V-bow & churning stern wakes
+  const lsoDeck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.75, 8.2), hullMat);
+  lsoDeck.position.set(-CARRIER_WIDTH / 2 - 1.9, CARRIER_DECK_Y - 0.35, 50);
+  const lsoScreen = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.35, 5.4), islandMat);
+  lsoScreen.position.set(-CARRIER_WIDTH / 2 - 3.65, CARRIER_DECK_Y + 0.7, 50);
   const datumBar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.45, 0.45), datumMat);
   datumBar.position.set(-CARRIER_WIDTH / 2 - 2.6, CARRIER_DECK_Y + 3.2, 48);
   const meatball = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 8), ballMat);
   meatball.position.set(-CARRIER_WIDTH / 2 - 2.6, CARRIER_DECK_Y + 3.2, 48);
-  root.add(datumBar, meatball);
+  root.add(lsoDeck, lsoScreen, datumBar, meatball);
 
-  const wakeGeo = new THREE.PlaneGeometry(34, 150);
+  const wakeGeo = new THREE.PlaneGeometry(34, 155);
   wakeGeo.rotateX(-Math.PI / 2);
   const wake = new THREE.Mesh(wakeGeo, wakeMat);
-  wake.position.set(0, 0.14, CARRIER_LENGTH / 2 + 72);
-  root.add(wake);
+  wake.position.set(0, 0.12, CARRIER_LENGTH / 2 + 75);
 
-  // Hinged Jet Blast Deflector (JBD) behind bow catapult spot + 3 parked starboard deck jets
-  const jbdPivot = new THREE.Group();
-  jbdPivot.position.set(-2, CARRIER_DECK_Y + 0.05, -28);
+  const sternStreamGeo = new THREE.PlaneGeometry(5.8, 128);
+  sternStreamGeo.rotateX(-Math.PI / 2);
+  const sternFoamLeft = new THREE.Mesh(sternStreamGeo, wakeFoamMat);
+  sternFoamLeft.position.set(-6.5, 0.16, CARRIER_LENGTH / 2 + 64);
+  const sternFoamRight = new THREE.Mesh(sternStreamGeo, wakeFoamMat);
+  sternFoamRight.position.set(6.5, 0.16, CARRIER_LENGTH / 2 + 64);
+
+  const bowWaveGeo = new THREE.PlaneGeometry(4.2, 74);
+  bowWaveGeo.rotateX(-Math.PI / 2);
+  const bowWaveLeft = new THREE.Mesh(bowWaveGeo, wakeFoamMat);
+  bowWaveLeft.position.set(-14, 0.16, -CARRIER_LENGTH / 2 + 20);
+  bowWaveLeft.rotation.y = 0.28;
+  const bowWaveRight = new THREE.Mesh(bowWaveGeo, wakeFoamMat);
+  bowWaveRight.position.set(14, 0.16, -CARRIER_LENGTH / 2 + 20);
+  bowWaveRight.rotation.y = -0.28;
+
+  root.add(wake, sternFoamLeft, sternFoamRight, bowWaveLeft, bowWaveRight);
+
+  // Dual hinged Jet Blast Deflectors (JBDs), Tilly deck crane, MD-3 tractor, and folded-wing F/A-18E Hornets
   const jbdMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.5 });
-  const jbdPanel = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.25, 3.4), jbdMat);
-  jbdPanel.position.set(0, 0.12, -1.7);
-  const jbdStripe = new THREE.Mesh(new THREE.BoxGeometry(6.82, 0.28, 0.45), foulMat);
-  jbdStripe.position.set(0, 0.14, -3.15);
-  jbdPivot.add(jbdPanel, jbdStripe);
-  root.add(jbdPivot);
+  const jbdPanelGeo = new THREE.BoxGeometry(6.4, 0.25, 3.4);
+  const jbdStripeGeo = new THREE.BoxGeometry(6.42, 0.28, 0.45);
+  const jbdPivots: THREE.Group[] = [];
+  for (const [jx, jz] of [
+    [-2, -28],
+    [5.8, -26],
+  ] as const) {
+    const jbdPivot = new THREE.Group();
+    jbdPivot.position.set(jx, CARRIER_DECK_Y + 0.05, jz);
+    const jbdPanel = new THREE.Mesh(jbdPanelGeo, jbdMat);
+    jbdPanel.position.set(0, 0.12, -1.7);
+    const jbdStripe = new THREE.Mesh(jbdStripeGeo, foulMat);
+    jbdStripe.position.set(0, 0.14, -3.15);
+    jbdPivot.add(jbdPanel, jbdStripe);
+    root.add(jbdPivot);
+    jbdPivots.push(jbdPivot);
+  }
 
-  const deckJetBodyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.35 });
-  const deckJetDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.5 });
-  const deckJetFuseGeo = new THREE.BoxGeometry(1.1, 0.85, 8.2);
-  const deckJetWingGeo = new THREE.BoxGeometry(6.4, 0.14, 2.2);
-  const deckJetCanopyGeo = new THREE.BoxGeometry(0.65, 0.45, 2.1);
-  const deckJetTailGeo = new THREE.BoxGeometry(0.14, 1.5, 1.4);
-  for (const pz of [-46, 48, 72]) {
+  // Tilly deck salvage crane (aft starboard) & MD-3 tow tractor (forward starboard)
+  const craneBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 4.4), utilityYellowMat);
+  craneBase.position.set(18.6, CARRIER_DECK_Y + 0.7, 94);
+  const craneCab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.0, 2.2), utilityYellowMat);
+  craneCab.position.set(18.6, CARRIER_DECK_Y + 2.3, 95);
+  const craneBoom = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 11.5), hullDarkMat);
+  craneBoom.position.set(18.6, CARRIER_DECK_Y + 4.4, 90.2);
+  craneBoom.rotation.x = 0.42;
+  const tractorBody = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 3.2), utilityYellowMat);
+  tractorBody.position.set(17.8, CARRIER_DECK_Y + 0.5, -68);
+  root.add(craneBase, craneCab, craneBoom, tractorBody);
+
+  // Sleek folded-wing F/A-18E Super Hornets parked on starboard deck
+  const hornetGreyMat = new THREE.MeshStandardMaterial({ color: 0x748091, roughness: 0.48, metalness: 0.35 });
+  const hornetDarkMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.36, metalness: 0.55 });
+  const hornetGlassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 });
+
+  const hNoseGeo = new THREE.ConeGeometry(0.46, 2.8, 10);
+  hNoseGeo.rotateX(-Math.PI / 2);
+  const hFuseGeo = new THREE.BoxGeometry(1.18, 0.72, 6.2);
+  const hSpineGeo = new THREE.BoxGeometry(0.76, 0.42, 4.8);
+  const hCanopyGeo = new THREE.SphereGeometry(0.44, 10, 8);
+  hCanopyGeo.scale(0.88, 0.72, 2.6);
+  const hInnerWingGeo = createExtrudedShape(
+    [
+      [0.45, -1.5],
+      [2.45, 0.45],
+      [2.45, 1.8],
+      [0.45, 1.8],
+    ],
+    0.11,
+    'horizontal',
+  );
+  const hFoldTipGeo = new THREE.BoxGeometry(1.45, 0.1, 1.25);
+  const hTailGeo = createExtrudedShape(
+    [
+      [-0.7, 0],
+      [0.35, 0],
+      [0.9, 1.6],
+      [0.25, 1.6],
+    ],
+    0.08,
+    'vertical',
+  );
+  const hStabGeo = new THREE.BoxGeometry(1.45, 0.08, 1.15);
+  const hNozzleGeo = new THREE.CylinderGeometry(0.24, 0.29, 0.75, 10);
+  hNozzleGeo.rotateX(Math.PI / 2);
+
+  for (const [px, pz, pyaw] of [
+    [19.0, -46, 0.45],
+    [19.0, 46, 0.42],
+    [18.8, 72, 0.36],
+  ] as const) {
     const parked = new THREE.Group();
-    parked.position.set(19.0, CARRIER_DECK_Y + 0.65, pz);
-    parked.rotation.y = 0.42;
-    const fuse = new THREE.Mesh(deckJetFuseGeo, deckJetBodyMat);
-    const wing = new THREE.Mesh(deckJetWingGeo, deckJetBodyMat);
-    wing.position.set(0, -0.05, 0.4);
-    const canopy = new THREE.Mesh(deckJetCanopyGeo, deckJetDarkMat);
-    canopy.position.set(0, 0.52, -1.6);
-    const tail = new THREE.Mesh(deckJetTailGeo, deckJetBodyMat);
-    tail.position.set(0, 0.9, 3.4);
-    parked.add(fuse, wing, canopy, tail);
+    parked.position.set(px, CARRIER_DECK_Y + 0.65, pz);
+    parked.rotation.y = pyaw;
+
+    const fuse = new THREE.Mesh(hFuseGeo, hornetGreyMat);
+    const nose = new THREE.Mesh(hNoseGeo, hornetDarkMat);
+    nose.position.set(0, -0.02, -4.45);
+    const spine = new THREE.Mesh(hSpineGeo, hornetDarkMat);
+    spine.position.set(0, 0.44, 0.55);
+    const canopy = new THREE.Mesh(hCanopyGeo, hornetGlassMat);
+    canopy.position.set(0, 0.52, -2.05);
+    parked.add(fuse, nose, spine, canopy);
+
+    for (const side of [-1, 1] as const) {
+      const innerWing = new THREE.Mesh(hInnerWingGeo, hornetGreyMat);
+      if (side < 0) innerWing.scale.x = -1;
+      innerWing.position.set(0, 0.02, -0.2);
+
+      const tip = new THREE.Mesh(hFoldTipGeo, hornetDarkMat);
+      tip.position.set(side * 2.65, 0.62, 0.85);
+      tip.rotation.z = side * 1.18;
+
+      const tail = new THREE.Mesh(hTailGeo, hornetDarkMat);
+      tail.position.set(side * 0.58, 0.35, 2.75);
+      tail.rotation.z = -side * 0.32;
+
+      const stab = new THREE.Mesh(hStabGeo, hornetGreyMat);
+      stab.position.set(side * 1.15, -0.08, 3.05);
+      stab.rotation.y = -side * 0.35;
+
+      const nozzle = new THREE.Mesh(hNozzleGeo, hullDarkMat);
+      nozzle.position.set(side * 0.3, -0.04, 3.35);
+
+      parked.add(innerWing, tip, tail, stab, nozzle);
+    }
     root.add(parked);
   }
 
@@ -224,14 +481,24 @@ export function createCarrierVisuals(scene: THREE.Scene): CarrierVisuals {
       root.rotation.x = 0.08 * sink;
       root.rotation.y = -carrier.headingRad;
       root.rotation.z = 0.24 * sink;
-      const showIsland = !hideIsland;
-      island.visible = showIsland;
-      bridge.visible = showIsland;
-      mast.visible = showIsland;
-      radar.visible = showIsland;
+      islandGroup.visible = !hideIsland;
       radar.rotation.y = carrier.radarAngle;
-      wake.visible = !carrier.sunk;
-      jbdPivot.rotation.x = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? -0.58 : 0;
+      beaconMat.color.setRGB(Math.sin(carrier.radarAngle * 4) > 0 ? 3.2 : 0.6, 0.25, 0.2);
+
+      const showWake = !carrier.sunk;
+      const foamPulse = 0.92 + 0.08 * Math.sin(carrier.radarAngle * 6);
+      wake.visible = showWake;
+      sternFoamLeft.visible = showWake;
+      sternFoamRight.visible = showWake;
+      bowWaveLeft.visible = showWake;
+      bowWaveRight.visible = showWake;
+      sternFoamLeft.scale.z = foamPulse;
+      sternFoamRight.scale.z = foamPulse;
+
+      const jbdAngle = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? -0.58 : 0;
+      for (const jbdPivot of jbdPivots) {
+        jbdPivot.rotation.x = jbdAngle;
+      }
 
       const firing = carrier.ciwsFiring && !carrier.sunk;
       const flicker = Math.sin(carrier.radarAngle * 38) > 0;

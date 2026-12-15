@@ -120,7 +120,13 @@ export function createAirportVisuals(
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.65 });
   const lightMetalMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.55, metalness: 0.25 });
+  const timberMat = new THREE.MeshStandardMaterial({ color: 0x7c4a28, roughness: 0.85, metalness: 0.04 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x646c75, roughness: 0.92, metalness: 0.05 });
+  const fireRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.44, metalness: 0.18 });
+  const signRedMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+  const signYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.18, metalness: 0.5 });
+  textures.corrugatedBump.repeat.set(8, 2);
   const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const blueHaloMat = makeHaloMat(textures.glowHalo, 0x38bdf8, 0.15);
   const hangarGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
@@ -218,6 +224,26 @@ export function createAirportVisuals(
     addSegmentLine(85, h.cz, h.cx + 8, h.cz, 0.34);
   }
 
+  // Airfield guidance & mandatory hold-short signs beside taxiway intersections
+  const signBoxGeo = new THREE.BoxGeometry(2.6, 0.72, 0.32);
+  const signPostGeo = new THREE.BoxGeometry(0.14, 0.5, 0.14);
+  const addTaxiSign = (x: number, z: number, headingDeg: number, mandatory: boolean): void => {
+    const sg = new THREE.Group();
+    sg.position.set(x, VLY_ELEV, z);
+    sg.rotation.y = -headingDeg * DEG2RAD;
+    addMesh(sg, signPostGeo, darkMetalMat, -0.9, 0.25, 0);
+    addMesh(sg, signPostGeo, darkMetalMat, 0.9, 0.25, 0);
+    addMesh(sg, signBoxGeo, mandatory ? signRedMat : signYellowMat, 0, 0.72, 0, true, false);
+    root.add(sg);
+  };
+  for (const zA of [551, 271, -9] as const) addTaxiSign(22.5, zA, 0, true);
+  for (const s of [-820, 280, 820] as const) {
+    const hsSign = heavyRunwayLocalToWorld(s - 15, 36);
+    addTaxiSign(hsSign[0], hsSign[1], 60, true);
+  }
+  addTaxiSign(54, 390, 90, false);
+  addTaxiSign(54, 120, 90, false);
+
   // 3. Blue Taxiway Edge Lights + Additive Halos
   const edgePts: Array<[number, number]> = [];
   for (let z = -125; z <= 550; z += 38) {
@@ -250,11 +276,23 @@ export function createAirportVisuals(
   blueBulbs.instanceMatrix.needsUpdate = true;
   root.add(blueBulbs);
 
-  // 4. Hangars (Closed Hangars 1, 5, 6 + Hollow Open-Bay Hangars 2, 3, 4)
+  // 4. Hangars (Corrugated Steel Panels, Structural Pilasters & Hollow Open Bays 2, 3, 4)
   const buildHangar = (h: HangarVisualSpec): void => {
-    const wallMat = new THREE.MeshStandardMaterial({ color: h.wallHex, roughness: 0.72, metalness: 0.25 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: h.roofHex, roughness: 0.62, metalness: 0.32 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.35 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: h.wallHex,
+      bumpMap: textures.corrugatedBump,
+      bumpScale: 0.08,
+      roughness: 0.68,
+      metalness: 0.28,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: h.roofHex,
+      bumpMap: textures.corrugatedBump,
+      bumpScale: 0.06,
+      roughness: 0.58,
+      metalness: 0.34,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.62, metalness: 0.38 });
     const g = new THREE.Group();
     g.position.set(h.cx, VLY_ELEV, h.cz);
 
@@ -269,33 +307,45 @@ export function createAirportVisuals(
     roof.castShadow = true;
     roof.receiveShadow = true;
     g.add(roof);
+    addMesh(g, new THREE.SphereGeometry(0.24, 6, 6), radarBeaconMat, 0, h.height + 3.9, 0);
+
+    const pilasterGeo = new THREE.BoxGeometry(0.45, h.height, 0.45);
+    for (const pz of [-hd + 2, 0, hd - 2] as const) {
+      addMesh(g, pilasterGeo, trimMat, -hw + 0.15, h.height * 0.5, pz, true, true);
+      addMesh(g, pilasterGeo, trimMat, hw - 0.15, h.height * 0.5, pz, true, true);
+    }
 
     if (!h.openBay) {
       addBox(g, h.width, h.height, h.depth, wallMat, 0, h.height * 0.5, 0, true, true);
-      // Sliding door panels & painted hangar bay band on apron-facing -X face
+      // Sliding door panels & painted hangar bay fascia on apron-facing -X face
       addBox(g, 0.35, h.height * 0.82, h.depth * 0.78, trimMat, -hw - 0.12, h.height * 0.41, 0, true, true);
       addBox(g, 0.45, 0.9, h.depth * 0.88, roofMat, -hw - 0.14, h.height * 0.9, 0, true, true);
+      addBox(g, 0.38, 1.3, 4.2, signYellowMat, -hw - 0.18, h.height * 0.78, -hd * 0.32);
     } else {
       const wt = 1.4;
       const sideWallGeo = new THREE.BoxGeometry(h.width, h.height, wt);
       addMesh(g, sideWallGeo, wallMat, 0, h.height * 0.5, -hd + wt * 0.5, true, true);
       addMesh(g, sideWallGeo, wallMat, 0, h.height * 0.5, hd - wt * 0.5, true, true);
       addBox(g, wt, h.height, h.depth, wallMat, hw - wt * 0.5, h.height * 0.5, 0, true, true);
-      // Retracted sliding door pockets at -X corners + header fascia
+      // Retracted sliding door pockets at -X corners + header fascia + roof steel trusses above clear envelope
       const pocketGeo = new THREE.BoxGeometry(0.6, h.height * 0.92, 2.4);
       addMesh(g, pocketGeo, trimMat, -hw + 0.25, h.height * 0.46, -hd + 1.4, true, true);
       addMesh(g, pocketGeo, trimMat, -hw + 0.25, h.height * 0.46, hd - 1.4, true, true);
       addBox(g, 0.8, 1.1, h.depth, roofMat, -hw + 0.3, h.height - 0.45, 0, true, true);
+      const trussGeo = new THREE.BoxGeometry(0.32, 0.38, h.depth - 2.8);
+      for (const tx of [-hw * 0.45, 0, hw * 0.45] as const) {
+        addMesh(g, trussGeo, trimMat, tx, h.height - 0.45, 0);
+      }
       // Interior warm ceiling light strips
       const stripGeo = new THREE.BoxGeometry(h.width * 0.72, 0.18, 0.7);
-      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.35, -4.5);
-      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.35, 4.5);
+      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.25, -4.5);
+      addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.25, 4.5);
     }
     root.add(g);
   };
   for (const h of VLY_HANGARS) buildHangar(h);
 
-  // 5. Passenger Terminal & 4 Jetways (VLY-H local space)
+  // 5. Alpine Glass & Timber Terminal, Articulated Jetways & Landside Shuttles (VLY-H local space)
   const termGroup = new THREE.Group();
   termGroup.position.set(VLY_H.cx, VLY_H.elevation, VLY_H.cz);
   termGroup.rotation.y = -VLY_H.headingDeg * DEG2RAD;
@@ -307,28 +357,71 @@ export function createAirportVisuals(
   const tzCenter = -alongCenter;
   addBox(termGroup, tDepth, 10, tLen, termWallMat, latCenter, 5, tzCenter, true, true);
   addBox(termGroup, 30, 6, 120, termWallMat, latCenter, 13, tzCenter, true, true);
-  addBox(termGroup, 44, 1.6, tLen + 6, termRoofMat, latCenter - 2, tHeight + 0.8, tzCenter, true, true);
-  // Glowing glass curtain walls facing NW apron
+  addBox(termGroup, 48, 1.4, tLen + 10, termRoofMat, latCenter - 3, tHeight + 0.7, tzCenter, true, true);
+  // Warm cantilevered timber fascia soffit & vertical glass curtain mullions
+  addBox(termGroup, 48.4, 0.7, tLen + 10.4, timberMat, latCenter - 3, tHeight + 0.1, tzCenter, true, false);
   addBox(termGroup, 0.6, 5.2, tLen - 14, windowMat, latCenter - tDepth * 0.5 - 0.15, 5.8, tzCenter);
   addBox(termGroup, 0.6, 3.6, 110, windowMat, latCenter - 15 - 0.15, 13.0, tzCenter);
+  const mullionGeo = new THREE.BoxGeometry(0.45, 10, 0.55);
+  for (let mz = tzCenter - tLen * 0.45; mz <= tzCenter + tLen * 0.45; mz += 22) {
+    addMesh(termGroup, mullionGeo, darkMetalMat, latCenter - tDepth * 0.5 - 0.25, 5, mz, true, false);
+  }
+  const colGeo = new THREE.BoxGeometry(1.1, 10, 1.1);
+  for (let cz = tzCenter - tLen * 0.46; cz <= tzCenter + tLen * 0.46; cz += 28) {
+    addMesh(termGroup, colGeo, stoneMat, latCenter - tDepth * 0.5 - 2.4, 5, cz, true, true);
+  }
   // Rooftop mechanical units
   const hvacGeo = new THREE.BoxGeometry(8, 2.2, 12);
   for (const rOff of [-35, 0, 35] as const) {
     addMesh(termGroup, hvacGeo, darkMetalMat, latCenter + 4, tHeight + 2.5, tzCenter + rOff, true, true);
   }
-  // 4 Passenger Jetways
+  // 4 Articulated Passenger Jetways + wheel bogie drive carriages
   const jetwayGeo = new THREE.BoxGeometry(24, 3.2, 4.4);
   const jetwayCabGeo = new THREE.BoxGeometry(2.4, 3.6, 4.8);
   const jetwayColGeo = new THREE.BoxGeometry(1.2, 4.2, 1.8);
+  const bogieGeo = new THREE.BoxGeometry(2.8, 0.75, 2.6);
   for (const gs of gateAlongs) {
     const gz = -gs;
     addMesh(termGroup, jetwayGeo, jetwayMat, 198, 5.6, gz, true, true);
     addMesh(termGroup, jetwayCabGeo, darkMetalMat, 186.2, 5.6, gz, true, true);
     addMesh(termGroup, jetwayColGeo, darkMetalMat, 190, 2.1, gz, true, true);
+    addMesh(termGroup, bogieGeo, darkMetalMat, 190, 0.4, gz, true, false);
+  }
+  // Landside curb canopy & airport shuttle coaches
+  addBox(termGroup, 6.5, 0.5, 96, timberMat, latCenter + tDepth * 0.5 + 3.2, 4.6, tzCenter, true, false);
+  const shuttleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.15 });
+  for (const sz of [tzCenter - 32, tzCenter + 24] as const) {
+    addBox(termGroup, 2.6, 2.8, 9.5, shuttleMat, latCenter + tDepth * 0.5 + 7.2, 1.5, sz, true, true);
+    addBox(termGroup, 2.68, 0.9, 7.6, windowMat, latCenter + tDepth * 0.5 + 7.2, 2.1, sz);
   }
   root.add(termGroup);
 
-  // 6. Fuel Farm & Rotating ASR Surveillance Radar
+  // ARFF Fire Station & 2 Oshkosh Crash Tenders at south apron margin
+  const arffGroup = new THREE.Group();
+  arffGroup.position.set(164, VLY_ELEV, 472);
+  addBox(arffGroup, 16, 6.2, 20, lightMetalMat, 0, 3.1, 0, true, true);
+  addBox(arffGroup, 16.4, 0.9, 20.4, fireRedMat, 0, 5.8, 0, true, false);
+  for (const dz of [-4.6, 4.6] as const) {
+    addBox(arffGroup, 0.35, 4.6, 5.8, darkMetalMat, -8.08, 2.3, dz, true, false);
+  }
+  const tenderTireGeo = new THREE.CylinderGeometry(0.65, 0.65, 0.55, 10);
+  tenderTireGeo.rotateX(Math.PI / 2);
+  for (const tz of [-4.6, 4.6] as const) {
+    const truck = new THREE.Group();
+    truck.position.set(-16, 0, tz);
+    addBox(truck, 7.4, 2.3, 2.7, fireRedMat, 0, 1.75, 0, true, true);
+    addBox(truck, 2.2, 1.35, 2.5, glassMat, -2.55, 2.1, 0);
+    addBox(truck, 2.8, 0.28, 0.28, lightMetalMat, -3.2, 3.05, 0);
+    for (const wx of [-2.4, 0.6, 2.6] as const) {
+      for (const wz of [-1.25, 1.25] as const) {
+        addMesh(truck, tenderTireGeo, darkMetalMat, wx, 0.65, wz, true, false);
+      }
+    }
+    arffGroup.add(truck);
+  }
+  root.add(arffGroup);
+
+  // 6. Fuel Farm (Catwalk, Manifold Pipes, Bollards) & Rotating ASR Surveillance Radar
   const fuelGroup = new THREE.Group();
   fuelGroup.position.set(VLY_FUEL_FARM.cx, VLY_ELEV, VLY_FUEL_FARM.cz);
   addBox(fuelGroup, 36, 0.8, 26, apronMat, 0, 0.4, 0, true, true);
@@ -350,6 +443,14 @@ export function createAirportVisuals(
     fuelGroup.add(band);
     addMesh(fuelGroup, cradleGeo, darkMetalMat, -5.5, 1.4, tz, true, true);
     addMesh(fuelGroup, cradleGeo, darkMetalMat, 5.5, 1.4, tz, true, true);
+  }
+  addBox(fuelGroup, 1.8, 0.25, 20, darkMetalMat, 0, 6.45, 0, true, false);
+  addBox(fuelGroup, 0.55, 0.55, 16, darkMetalMat, -10.2, 2.2, 0, true, false);
+  addBox(fuelGroup, 2.2, 2.6, 2.4, tankRedMat, -13.5, 1.3, 0, true, true);
+  const bollardGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.2, 6);
+  for (const bx of [-16.5, 0, 16.5] as const) {
+    addMesh(fuelGroup, bollardGeo, signYellowMat, bx, 1.1, -11.8);
+    addMesh(fuelGroup, bollardGeo, signYellowMat, bx, 1.1, 11.8);
   }
   root.add(fuelGroup);
 
@@ -446,22 +547,44 @@ export function createAirportVisuals(
   placeStatic(root, 'ga-prop', 0xfef9c3, 0x16a34a, 108, VLY_ELEV, 195, 290);
   placeStatic(root, 'ga-prop', 0xf8fafc, 0x10b981, 155, VLY_ELEV, 422, 270);
 
-  // 9. Ridge Strip (RDG) Bush-Airfield Polish
+  // 9. Ridge Strip (RDG) Alpine Timber Lodge & Helipad H
   const rdgGroup = new THREE.Group();
   rdgGroup.position.set(RDG.cx, RDG.elevation, RDG.cz);
   rdgGroup.rotation.y = -RDG.headingDeg * DEG2RAD;
-  const bushWallMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78, metalness: 0.18 });
-  const bushRoofMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72, metalness: 0.15 });
+  const lodgeLogMat = new THREE.MeshStandardMaterial({
+    color: 0x7c4f2b,
+    bumpMap: textures.corrugatedBump,
+    bumpScale: 0.05,
+    roughness: 0.86,
+  });
+  const bushRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.2 });
   const drumMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65, metalness: 0.2 });
 
   const shedX = RDG.width * 0.5 + 16; // 30
   const shedZ = 40;
-  addBox(rdgGroup, 12, 4.2, 12, bushWallMat, shedX, 2.1, shedZ, true, true);
-  const rdgRoof = new THREE.Mesh(createGabledRoofGeo(12.6, 12.6, 1.8), bushRoofMat);
+  addBox(rdgGroup, 12.4, 0.75, 12.4, stoneMat, shedX, 0.375, shedZ, true, true);
+  addBox(rdgGroup, 12, 3.6, 12, lodgeLogMat, shedX, 2.5, shedZ, true, true);
+  const rdgRoof = new THREE.Mesh(createGabledRoofGeo(13.2, 13.4, 2.1), bushRoofMat);
   rdgRoof.position.set(shedX, 4.2, shedZ);
   rdgRoof.castShadow = true;
   rdgGroup.add(rdgRoof);
-  addBox(rdgGroup, 6.5, 3.4, 0.35, darkMetalMat, shedX, 1.7, shedZ - 6.05, true, true);
+  // Stone fireplace chimney, warm lodge glow window & apron hangar bay door
+  addBox(rdgGroup, 1.5, 6.2, 1.5, stoneMat, shedX + 5.1, 3.1, shedZ + 3.2, true, true);
+  addBox(rdgGroup, 6.5, 3.2, 0.35, darkMetalMat, shedX, 1.85, shedZ - 6.05, true, true);
+  addBox(rdgGroup, 0.32, 1.5, 4.2, windowMat, shedX - 6.02, 2.6, shedZ);
+  addBox(rdgGroup, 1.2, 1.8, 0.9, drumMat, shedX - 8.2, 0.9, shedZ + 6.5, true, true);
+
+  // Circular Alpine Helipad H on western RDG apron
+  const padGeo = new THREE.CircleGeometry(7.2, 20);
+  padGeo.rotateX(-Math.PI / 2);
+  addMesh(rdgGroup, padGeo, stoneMat, 28, 0.052, 12);
+  const ringGeo = new THREE.RingGeometry(6.3, 6.9, 20);
+  ringGeo.rotateX(-Math.PI / 2);
+  addMesh(rdgGroup, ringGeo, yellowLineMat, 28, 0.06, 12);
+  addBox(rdgGroup, 0.7, 0.02, 4.4, lightMetalMat, 26.5, 0.06, 12);
+  addBox(rdgGroup, 0.7, 0.02, 4.4, lightMetalMat, 29.5, 0.06, 12);
+  addBox(rdgGroup, 3.0, 0.02, 0.7, lightMetalMat, 28.0, 0.06, 12);
+
   const drumGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8);
   for (const [dx, dz] of [
     [-2.0, -7.8],

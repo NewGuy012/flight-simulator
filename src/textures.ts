@@ -12,6 +12,10 @@ export interface ProceduralTextures {
   smokePuff: THREE.CanvasTexture;
   glowHalo: THREE.CanvasTexture;
   targetDeck: THREE.CanvasTexture;
+  carrierDeck: THREE.CanvasTexture;
+  carrierIsland71: THREE.CanvasTexture;
+  corrugatedBump: THREE.CanvasTexture;
+  getRunwayNumberTexture(label: string): THREE.CanvasTexture;
   dispose(): void;
 }
 
@@ -148,12 +152,12 @@ function createAircraftPanelMaps(anisotropy: number): {
     roughCtx.fillRect(x, y, len, 1);
   }
 
-  // Panel grid seams & fastener rivets
+  // Panel grid seams, secondary hatches & fastener rivets
   const step = 64;
-  bumpCtx.strokeStyle = 'rgb(70, 70, 70)';
-  bumpCtx.lineWidth = 1.5;
-  roughCtx.strokeStyle = 'rgb(165, 165, 165)';
-  roughCtx.lineWidth = 1.5;
+  bumpCtx.strokeStyle = 'rgb(40, 40, 40)';
+  bumpCtx.lineWidth = 1.8;
+  roughCtx.strokeStyle = 'rgb(180, 180, 180)';
+  roughCtx.lineWidth = 1.6;
 
   for (let p = 0; p <= size; p += step) {
     bumpCtx.beginPath();
@@ -171,10 +175,17 @@ function createAircraftPanelMaps(anisotropy: number): {
     roughCtx.stroke();
   }
 
-  bumpCtx.fillStyle = 'rgb(168, 168, 168)';
+  bumpCtx.strokeStyle = 'rgb(64, 64, 64)';
+  bumpCtx.lineWidth = 1;
+  for (let p = step / 2; p < size; p += step) {
+    bumpCtx.strokeRect(p - 14, 14, 28, 22);
+    bumpCtx.strokeRect(12, p - 10, 24, 20);
+  }
+
+  bumpCtx.fillStyle = 'rgb(196, 196, 196)';
   for (let gx = 0; gx < size; gx += step) {
     for (let gy = 0; gy < size; gy += step) {
-      for (let d = 8; d < step; d += 12) {
+      for (let d = 6; d < step; d += 10) {
         bumpCtx.fillRect(gx + d, gy + 3, 1.5, 1.5);
         bumpCtx.fillRect(gx + 3, gy + d, 1.5, 1.5);
       }
@@ -310,6 +321,141 @@ function createTargetDeckTexture(anisotropy: number): THREE.CanvasTexture {
   return configureTexture(canvas, false, true, anisotropy);
 }
 
+function createCarrierDeckTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 1024;
+  const { canvas, ctx } = makeCanvas(w, h);
+  const rand = createRng(7171);
+
+  // Non-skid slate flight deck base + tonal grit
+  ctx.fillStyle = '#252c38';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 4800; i++) {
+    const shade = 28 + Math.floor(rand() * 26);
+    ctx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 14})`;
+    ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 5, 2 + rand() * 9);
+  }
+
+  // JBD & catapult exhaust grime
+  const bowWash = ctx.createLinearGradient(0, 120, 0, 520);
+  bowWash.addColorStop(0, 'rgba(15, 20, 28, 0.28)');
+  bowWash.addColorStop(0.5, 'rgba(18, 22, 30, 0.42)');
+  bowWash.addColorStop(1, 'rgba(20, 25, 34, 0)');
+  ctx.fillStyle = bowWash;
+  ctx.fillRect(140, 120, 230, 400);
+
+  // Heavy arresting wire rubber tire skids aft (stern half)
+  for (let i = 0; i < 220; i++) {
+    const x = 115 + rand() * 225;
+    const y = 590 + rand() * 395;
+    ctx.fillStyle = `rgba(11, 14, 20, ${0.14 + rand() * 0.28})`;
+    ctx.fillRect(x, y, 2 + rand() * 3, 24 + rand() * 68);
+  }
+
+  // Painted yellow deck perimeter & red warning edges
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(46, 36);
+  ctx.lineTo(46, h - 22);
+  ctx.moveTo(w - 64, 36);
+  ctx.lineTo(w - 64, h - 22);
+  ctx.stroke();
+
+  // Angled landing area markings + white/yellow edge striping
+  ctx.save();
+  ctx.translate(232, 740);
+  ctx.rotate(-0.11);
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-98, -248, 196, 488);
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.88)';
+  ctx.setLineDash([18, 14]);
+  ctx.beginPath();
+  ctx.moveTo(-106, -248);
+  ctx.lineTo(-106, 240);
+  ctx.moveTo(106, -248);
+  ctx.lineTo(106, 240);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Catapult shuttle tracks forward (Cat 1 & Cat 2)
+  for (const cx of [224, 294]) {
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(cx - 4, 34, 8, 365);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, 34);
+    ctx.lineTo(cx - 7, 399);
+    ctx.moveTo(cx + 7, 34);
+    ctx.lineTo(cx + 7, 399);
+    ctx.stroke();
+  }
+
+  // Red/white fantail ramp hazard chevrons at stern
+  for (let i = 0; i < 16; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#f8fafc';
+    ctx.fillRect(60 + i * 24, h - 18, 20, 12);
+  }
+
+  // Bow hull number 71
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.font = 'bold 64px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('71', 260, 108);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.fillText('71', 258, 105);
+  ctx.restore();
+
+  return configureTexture(canvas, false, true, anisotropy);
+}
+
+function createCarrierIsland71Texture(anisotropy: number): THREE.CanvasTexture {
+  const { canvas, ctx } = makeCanvas(128, 128);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(8, 8, 112, 112);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 72px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('71', 64, 68);
+  return configureTexture(canvas, false, true, anisotropy);
+}
+
+function createCorrugatedBumpTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 128;
+  const { canvas, ctx } = makeCanvas(size, size);
+  for (let x = 0; x < size; x++) {
+    const shade = Math.round(128 + Math.sin((x / size) * Math.PI * 16) * 78);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    ctx.fillRect(x, 0, 1, size);
+  }
+  ctx.fillStyle = 'rgb(70, 70, 70)';
+  ctx.fillRect(0, 62, size, 3);
+  return configureTexture(canvas, true, false, anisotropy);
+}
+
+function createRunwayNumberTexture(label: string, anisotropy: number): THREE.CanvasTexture {
+  const { canvas, ctx } = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.save();
+  ctx.translate(64, 66);
+  ctx.scale(0.82, 1.28);
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+  ctx.font = 'bold 74px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, 0);
+  ctx.restore();
+  return configureTexture(canvas, false, true, anisotropy);
+}
+
 export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures {
   const aniso = Math.max(1, Math.min(8, maxAnisotropy));
   const runway = createRunwayTextures(aniso);
@@ -319,6 +465,10 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
   const smokePuff = createPuffTexture(128, 6, 808, 0.6);
   const glowHalo = createGlowHaloTexture();
   const targetDeck = createTargetDeckTexture(aniso);
+  const carrierDeck = createCarrierDeckTexture(aniso);
+  const carrierIsland71 = createCarrierIsland71Texture(aniso);
+  const corrugatedBump = createCorrugatedBumpTexture(aniso);
+  const runwayNumberCache = new Map<string, THREE.CanvasTexture>();
 
   const all = [
     runway.albedo,
@@ -331,6 +481,9 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     smokePuff,
     glowHalo,
     targetDeck,
+    carrierDeck,
+    carrierIsland71,
+    corrugatedBump,
   ];
 
   return {
@@ -344,6 +497,18 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     smokePuff,
     glowHalo,
     targetDeck,
+    carrierDeck,
+    carrierIsland71,
+    corrugatedBump,
+    getRunwayNumberTexture(label: string): THREE.CanvasTexture {
+      let tex = runwayNumberCache.get(label);
+      if (!tex) {
+        tex = createRunwayNumberTexture(label, aniso);
+        runwayNumberCache.set(label, tex);
+        all.push(tex);
+      }
+      return tex;
+    },
     dispose(): void {
       for (const tex of all) {
         tex.dispose();

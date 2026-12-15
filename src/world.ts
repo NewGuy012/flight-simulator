@@ -85,6 +85,7 @@ import {
   getAimOffset,
   getLocalRunwayCoords,
   getNearestAirfield,
+  getRunwayNumber,
   getTerrainHeight,
   getTowerPosition,
   isOnArea52Strip,
@@ -482,6 +483,7 @@ interface AirfieldVisual {
   reciprocalPapiHalos: THREE.SpriteMaterial[];
   windsockPivot: THREE.Group;
   windsockCone: THREE.Mesh;
+  rabbitStrobes: THREE.MeshBasicMaterial[];
   towerGroup: THREE.Group | null;
   beaconGroup: THREE.Group | null;
 }
@@ -1616,6 +1618,32 @@ function createAirfieldGroup(
     }
   }
 
+  // ICAO aiming point blocks + painted runway threshold numerals
+  const aimBlockGeo = new THREE.PlaneGeometry(Math.max(1.8, af.width * 0.085), 24);
+  aimBlockGeo.rotateX(-Math.PI / 2);
+  for (const az of [aimZ, -aimZ]) {
+    for (const side of [-1, 1] as const) {
+      addMesh(group, aimBlockGeo, stripeMat, side * af.width * 0.24, stripeY, az, false, true);
+    }
+  }
+  const numGeo = new THREE.PlaneGeometry(Math.min(18, af.width * 0.42), 18);
+  numGeo.rotateX(-Math.PI / 2);
+  const addThresholdNumber = (label: string, zPos: number, rotY: number): void => {
+    const numMat = new THREE.MeshBasicMaterial({
+      map: textures.getRunwayNumberTexture(label),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: isPrimaryVly ? -6 : -3,
+      polygonOffsetUnits: -3,
+    });
+    const m = addMesh(group, numGeo, numMat, 0, stripeY + 0.01, zPos);
+    m.rotation.y = rotY;
+  };
+  addThresholdNumber(getRunwayNumber(af.headingDeg), af.length / 2 - 52, 0);
+  addThresholdNumber(getRunwayNumber((af.headingDeg + 180) % 360), -af.length / 2 + 52, Math.PI);
+
   const edgeGeo = new THREE.BoxGeometry(0.6, 0.42, 0.6);
   const sinAf = Math.sin(af.headingDeg * DEG2RAD);
   const cosAf = Math.cos(af.headingDeg * DEG2RAD);
@@ -1682,9 +1710,32 @@ function createAirfieldGroup(
     }
   }
 
-  // Windsock near runway midfield edge
+  // ALSF approach light crossbars & sequenced "rabbit" lead-in strobes on Valley Intl thresholds
+  const rabbitStrobes: THREE.MeshBasicMaterial[] = [];
+  if (af.airportId === 'VLY') {
+    const alsfPostMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+    const alsfBarGeo = new THREE.BoxGeometry(7.2, 0.22, 0.24);
+    const alsfLegGeo = new THREE.BoxGeometry(0.18, 6.0, 0.18);
+    const alsfBulbGeo = new THREE.BoxGeometry(0.4, 0.32, 0.4);
+    const rabbitGeo = new THREE.SphereGeometry(0.36, 8, 6);
+    for (let i = 0; i < 5; i++) {
+      const az = af.length / 2 + 26 + i * 26;
+      addMesh(group, alsfBarGeo, alsfPostMat, 0, 0.45, az, false, false);
+      addMesh(group, alsfLegGeo, alsfPostMat, -2.6, -2.5, az, false, false);
+      addMesh(group, alsfLegGeo, alsfPostMat, 2.6, -2.5, az, false, false);
+      for (const bx of [-3.2, -1.6, 1.6, 3.2] as const) {
+        addMesh(group, alsfBulbGeo, edgeLightMaterials.white, bx, 0.68, az);
+      }
+      const rMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      addMesh(group, rabbitGeo, rMat, 0, 0.72, az);
+      rabbitStrobes.push(rMat);
+    }
+  }
+
+  // FAA orange/white banded windsock near runway midfield edge
   const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.5 });
   const sockMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65, metalness: 0.05 });
+  const sockBandMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62, metalness: 0.05 });
   const wsX = -(af.width / 2 + 12);
   const wsZ = -80;
   addMesh(group, new THREE.CylinderGeometry(0.08, 0.1, 4.5, 8), poleMat, wsX, 2.25, wsZ, true, false);
@@ -1695,18 +1746,54 @@ function createAirfieldGroup(
   sockGeo.translate(0, 0, 1.1);
   const windsockCone = new THREE.Mesh(sockGeo, sockMat);
   windsockCone.castShadow = true;
+  const bandGeo1 = new THREE.CylinderGeometry(0.28, 0.34, 0.38, 10, 1, true);
+  bandGeo1.rotateX(Math.PI / 2);
+  const sockBand1 = new THREE.Mesh(bandGeo1, sockBandMat);
+  sockBand1.position.z = 0.62;
+  const bandGeo2 = new THREE.CylinderGeometry(0.14, 0.21, 0.38, 10, 1, true);
+  bandGeo2.rotateX(Math.PI / 2);
+  const sockBand2 = new THREE.Mesh(bandGeo2, sockBandMat);
+  sockBand2.position.z = 1.46;
+  windsockCone.add(sockBand1, sockBand2);
   windsockPivot.add(windsockCone);
   group.add(windsockPivot);
 
   let towerGroup: THREE.Group | null = null;
   let beaconGroup: THREE.Group | null = null;
   if (af.hasTower) {
-    const towerMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.72, metalness: 0.08 });
-    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.35 });
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.7, metalness: 0.1 });
+    const towerRibMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.58, metalness: 0.38 });
+    const hangarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.4 });
     towerGroup = new THREE.Group();
+    // Flared architectural pedestal + steel vertical structural ribs within TOWER_FIELD_STRUCTURES box
     addBox(towerGroup, 6, 22, 6, towerMat, TOWER_LOCAL_X, 11, TOWER_LOCAL_Z, true, true);
-    addMesh(towerGroup, new THREE.CylinderGeometry(5.5, 4.5, 4.2, 10), windowMat, TOWER_LOCAL_X, 24, TOWER_LOCAL_Z, true, false);
-    addMesh(towerGroup, new THREE.CylinderGeometry(6.0, 5.8, 0.6, 10), hangarMat, TOWER_LOCAL_X, 26.3, TOWER_LOCAL_Z, true, true);
+    const ribGeo = new THREE.BoxGeometry(0.55, 22, 0.55);
+    for (const [rx, rz] of [
+      [-2.85, -2.85],
+      [2.85, -2.85],
+      [-2.85, 2.85],
+      [2.85, 2.85],
+    ] as const) {
+      addMesh(towerGroup, ribGeo, towerRibMat, TOWER_LOCAL_X + rx, 11, TOWER_LOCAL_Z + rz, true, true);
+    }
+    addMesh(towerGroup, new THREE.CylinderGeometry(5.0, 4.1, 1.3, 12), towerRibMat, TOWER_LOCAL_X, 21.4, TOWER_LOCAL_Z, true, true);
+    addMesh(towerGroup, new THREE.CylinderGeometry(5.45, 4.4, 3.8, 12), windowMat, TOWER_LOCAL_X, 24.0, TOWER_LOCAL_Z, true, false);
+    // Slim radial window mullions & flared slate roof + rooftop antenna
+    const mullionGeo = new THREE.BoxGeometry(0.18, 3.85, 0.22);
+    for (let m = 0; m < 6; m++) {
+      const a = (m / 6) * Math.PI * 2;
+      const mul = addMesh(
+        towerGroup,
+        mullionGeo,
+        hangarMat,
+        TOWER_LOCAL_X + Math.sin(a) * 4.95,
+        24.0,
+        TOWER_LOCAL_Z + Math.cos(a) * 4.95,
+      );
+      mul.rotation.y = a;
+    }
+    addMesh(towerGroup, new THREE.CylinderGeometry(5.95, 5.55, 0.65, 12), hangarMat, TOWER_LOCAL_X, 26.2, TOWER_LOCAL_Z, true, true);
+    addBox(towerGroup, 1.8, 0.6, 1.8, towerRibMat, TOWER_LOCAL_X + 2.2, 26.8, TOWER_LOCAL_Z - 1.5, true, true);
     group.add(towerGroup);
 
     // Rotating dual-lens green/white airport beacon
@@ -1731,6 +1818,7 @@ function createAirfieldGroup(
       reciprocalPapiHalos,
       windsockPivot,
       windsockCone,
+      rabbitStrobes,
       towerGroup,
       beaconGroup,
     },
@@ -3577,7 +3665,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   const effects = createEffectsManager(scene, textures, sidewinderGeos);
   const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos);
-  const carrierVisuals = createCarrierVisuals(scene);
+  const carrierVisuals = createCarrierVisuals(scene, textures);
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
   const landmarkVisuals = createLandmarkVisuals(scene, textures.glowHalo);
@@ -4417,6 +4505,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         av.windsockPivot.rotation.y = windSpeed > 0.3 ? localWindAngle : 0;
         const droop = clamp(1 - windSpeed / 9, 0.1, 0.85);
         av.windsockCone.rotation.x = -droop + Math.sin(elapsedVisualTime * (4 + windSpeed)) * 0.08;
+        if (av.rabbitStrobes.length > 0) {
+          const n = av.rabbitStrobes.length;
+          const active = n - 1 - (Math.floor(elapsedVisualTime * 10) % n);
+          for (let s = 0; s < n; s++) {
+            const v = s === active ? 3.2 + todPreset.runwayGlowBoost : 0.18;
+            av.rabbitStrobes[s].color.setRGB(v, v, v * 0.94);
+          }
+        }
       }
 
       if (updateOpts?.squawkEmergency) {
