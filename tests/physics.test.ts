@@ -913,6 +913,33 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('coastal landmarks detect crashes cleanly while clearing fly-unders and fly-throughs', () => {
     const opts = { padXZ: 2.2, padY: 0.4, gearHeight: GEAR_HEIGHT };
+    // Bridge upper towers detect crashes (including swept segment tunneling) while midspan & between-tower lane clear
+    const southTowerX = BRIDGE_SPEC.midX - BRIDGE_SPEC.dirX * BRIDGE_SPEC.towerAlong + BRIDGE_SPEC.normX * 9.5;
+    const southTowerZ = BRIDGE_SPEC.midZ - BRIDGE_SPEC.dirZ * BRIDGE_SPEC.towerAlong + BRIDGE_SPEC.normZ * 9.5;
+    expect(getLandmarkCollision(southTowerX, 80, southTowerZ, southTowerX, 80, southTowerZ, opts)?.reason).toBe('CRASHED INTO BRIDGE TOWER');
+    expect(
+      getLandmarkCollision(
+        southTowerX + BRIDGE_SPEC.dirX * 22,
+        115,
+        southTowerZ + BRIDGE_SPEC.dirZ * 22,
+        southTowerX - BRIDGE_SPEC.dirX * 22,
+        115,
+        southTowerZ - BRIDGE_SPEC.dirZ * 22,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO BRIDGE TOWER');
+    expect(
+      getLandmarkCollision(
+        BRIDGE_SPEC.midX - BRIDGE_SPEC.dirX * BRIDGE_SPEC.towerAlong,
+        85,
+        BRIDGE_SPEC.midZ - BRIDGE_SPEC.dirZ * BRIDGE_SPEC.towerAlong,
+        BRIDGE_SPEC.midX - BRIDGE_SPEC.dirX * BRIDGE_SPEC.towerAlong,
+        85,
+        BRIDGE_SPEC.midZ - BRIDGE_SPEC.dirZ * BRIDGE_SPEC.towerAlong,
+        opts,
+      ),
+    ).toBeNull();
+
     // Clear under bridge midspan, crash into deck
     expect(getLandmarkCollision(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, opts)).toBeNull();
     expect(getLandmarkCollision(BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, opts)?.reason).toBe('CRASHED INTO STRAIT BRIDGE');

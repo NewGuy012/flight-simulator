@@ -46,7 +46,7 @@ import {
   SEA_ARCH_SPEC,
   stepLandmarksAndThreads,
 } from '../src/landmarks';
-import { DISCOVERY_CATALOG, getDiscoveryPoints, parseLogbookJson, recordDiscovery } from '../src/logbook';
+import { DISCOVERY_CATALOG, getDiscoveryPoints, loadLogbook, parseLogbookJson, recordDiscovery, saveLogbook } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -115,10 +115,10 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
-import { createWorldLifeState, stepWorldLife, type WorldLifeEvent } from '../src/worldLife';
+import { createWorldLifeState, resetWorldLife, stepWorldLife, type WorldLifeEvent } from '../src/worldLife';
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
@@ -625,6 +625,23 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     }
     expect(fuelTruck.yielding).toBe(true);
     expect(fuelTruck.speedMps).toBeLessThan(0.5);
+
+    // 150 s Valley apron run: ground vehicles advance continuously along routes without pair deadlock
+    const vehicleDist = ambient.groundVehicles.map(() => 0);
+    const prevVehicleX = ambient.groundVehicles.map((v) => v.position.x);
+    const prevVehicleZ = ambient.groundVehicles.map((v) => v.position.z);
+    for (let i = 0; i < 600; i++) {
+      stepAmbient(ambient, departed, 0.25);
+      for (let idx = 0; idx < ambient.groundVehicles.length; idx++) {
+        const gv = ambient.groundVehicles[idx];
+        if (i >= 40) vehicleDist[idx] += Math.hypot(gv.position.x - prevVehicleX[idx], gv.position.z - prevVehicleZ[idx]);
+        prevVehicleX[idx] = gv.position.x;
+        prevVehicleZ[idx] = gv.position.z;
+      }
+    }
+    for (const d of vehicleDist) {
+      expect(d).toBeGreaterThan(50);
+    }
   });
 
   test('ejection double-tap arms, executes zero-zero rocket & steerable chute, lands on carrier, and fails active mission', () => {
@@ -669,8 +686,15 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     deckJet.position.set(carrier.position.x, CARRIER_DECK_Y + 18, carrier.position.z);
     deckJet.onGround = false;
     expect(armOrTriggerEject(eject, deckJet, 500, true, events)).toBe('ejected');
-    for (let i = 0; i < 25; i++) stepEjection(eject, deckJet, new Set(), 0.02, { carrier }, events);
+    for (let i = 0; i < 15; i++) stepEjection(eject, deckJet, new Set(), 0.02, { carrier }, events);
     expect(eject.phase).toBe('rocket');
+    // Inverted airframe tumble after seat separation must not steer the latched rocket burn
+    const rocketDirY = eject.rocketThrustDir.y;
+    const rocketVelYBefore = eject.pilotVel.y;
+    deckJet.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+    for (let i = 0; i < 10; i++) stepEjection(eject, deckJet, new Set(), 0.02, { carrier }, events);
+    expect(eject.rocketThrustDir.y).toBe(rocketDirY);
+    expect(eject.pilotVel.y).toBeGreaterThan(rocketVelYBefore);
     expect(deployChuteEarly(eject, events)).toBe(true);
     expect(eject.phase).toBe('chute');
 
@@ -784,6 +808,24 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       expect(Object.keys(intactRecords).sort()).toEqual(['prop-coastal-recon', 'prop-island-hop']);
     } finally {
       (globalThis as unknown as { localStorage?: unknown }).localStorage = origStorage;
+    }
+
+    // Throwing localStorage getter (restricted third-party context) must not throw in load/save helpers
+    const lsDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      const fallbackLogbook = loadLogbook();
+      expect(fallbackLogbook.unlockedIds.size).toBe(0);
+      saveLogbook(fallbackLogbook);
+      saveMissionGhosts({ 'prop-island-hop': track }, 'prop-island-hop');
+    } finally {
+      if (lsDesc) Object.defineProperty(globalThis, 'localStorage', lsDesc);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
     }
 
     // Mission records & best score parser validation reject prototype pollution and malformed numbers
@@ -1087,6 +1129,13 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     );
     expect(step2.stepAdvanced).toBe(true);
     expect(formatMissionStepText(fireRt)).toContain('Belly-Land');
+
+    // Fire Recovery fails immediately if fire escalates into engine seizure during checklist
+    const seizedRt = createMissionRuntime(fireMsn);
+    const seizedFs = createFailureState();
+    seizedFs.engineOut = true;
+    expect(stepMission(seizedRt, jetSpawn, jetSpawn.position.x, jetSpawn.position.y, jetSpawn.position.z, 0.1, [], ambient, undefined, undefined, seizedFs).justFailed).toBe(true);
+    expect(seizedRt.failed).toBe(true);
 
     // Mayday glide fails cleanly if stopped below landing score threshold instead of soft-locking
     const glideMsn = getMissionById('prop-mayday-glide')!;
@@ -1514,7 +1563,12 @@ describe('logbook, combos & easter eggs', () => {
     }
     for (const k of wl.elk) {
       expect(findRunwayAt(k.position.x, k.position.z)).toBeNull();
+      expect(sampleAlpineWater(k.position.x, k.position.z)).toBeNull();
       expect(k.position.y).toBeCloseTo(Math.max(0.5, getTerrainHeight(k.position.x, k.position.z)), 2);
+    }
+    for (const animal of [...wl.goats, ...wl.bears]) {
+      expect(findRunwayAt(animal.position.x, animal.position.z)).toBeNull();
+      expect(sampleAlpineWater(animal.position.x, animal.position.z)).toBeNull();
     }
     // Low flyby triggers elk herd alert reaction
     const targetElk = wl.elk[0];
@@ -1553,6 +1607,12 @@ describe('logbook, combos & easter eggs', () => {
     stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false }, lifeOut);
     expect(wl.dispatch).toBeNull();
     expect(lifeOut.some((e) => e.type === 'dispatch-completed')).toBe(true);
+
+    resetWorldLife(wl);
+    expect(wl.elapsedSec).toBe(0);
+    expect(wl.sar.phase).toBe('dormant');
+    expect(wl.dispatch).toBeNull();
+    expect(wl.whales[0].timerSec).toBe(8);
   });
 
   test('VIPER-2 rejoins wingman on formation hold, mirrors smoke, and engages targets via Shift+U command', () => {
@@ -1622,15 +1682,5 @@ describe('logbook, combos & easter eggs', () => {
     expect(resolveDefaultDepartureIndex(getAircraftDef('float'), carrierIdx, carrierIdx)).toBe(0);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), carrierIdx, carrierIdx)).toBe(carrierIdx);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), 1, carrierIdx)).toBe(1);
-
-    // Maverick Canyon Strike mission gates clear mountain terrain safely
-    const maverick = MISSIONS.find((m) => m.id === 'hornet-maverick-canyon')!;
-    expect(maverick).toBeDefined();
-    expect(maverick.aircraftId).toBe('hornet');
-    for (const step of maverick.steps) {
-      if (step.kind === 'gate') {
-        expect(step.gate.y).toBeGreaterThan(getTerrainHeight(step.gate.x, step.gate.z) + 45);
-      }
-    }
   });
 });

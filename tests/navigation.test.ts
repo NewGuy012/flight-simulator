@@ -150,6 +150,13 @@ describe('bidirectional ILS & PAPI guidance', () => {
       expect(Math.abs(hIls.locPx)).toBeLessThan(0.5);
       expect(Math.abs(hIls.gsPx)).toBeLessThan(0.5);
     }
+
+    // NaN aircraft state disables ILS cleanly without propagating non-finite offsets
+    state.position.set(Number.NaN, 150, 1200);
+    const nanIls = computeIlsGuidance(state, VLY);
+    expect(nanIls.visible).toBe(false);
+    expect(Number.isFinite(nanIls.locPx)).toBe(true);
+    expect(Number.isFinite(nanIls.gsPx)).toBe(true);
   });
 
   test('maps ICAO PAPI thresholds and disables lights behind aiming point', () => {
@@ -443,6 +450,12 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(clampedVp.halfSpanM).toBe(13500);
     expect(clampedVp.centerX).toBe(12500);
     expect(clampedVp.centerZ).toBe(-12500);
+
+    // Invalid factor or zero canvas dimensions keep chart viewport finite and unchanged
+    const guardedVp = { centerX: 250, centerZ: -400, halfSpanM: 3200 };
+    expect(zoomChartAtPoint({ ...guardedVp }, Number.NaN, 400, 300, 800, 600)).toEqual(guardedVp);
+    expect(zoomChartAtPoint({ ...guardedVp }, 0, 400, 300, 800, 600)).toEqual(guardedVp);
+    expect(zoomChartAtPoint({ ...guardedVp }, 0.5, 400, 300, 0, 600)).toEqual(guardedVp);
 
     const size = 64;
     const pixels = new Uint8ClampedArray(size * size * 4);

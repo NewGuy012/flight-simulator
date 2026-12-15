@@ -311,6 +311,14 @@ describe('HTML, security & bundle contract', () => {
       expect(unsafeSinkRe.test(body)).toBe(false);
     }
 
+    // GLSL shaders must never use inverted numeric smoothstep(a, b, x) with a >= b
+    const shadersSrc = await Bun.file('src/shaders.ts').text();
+    const glslSmoothsteps = [...shadersSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+    expect(glslSmoothsteps.length).toBeGreaterThan(15);
+    for (const m of glslSmoothsteps) {
+      expect(Number(m[1])).toBeLessThan(Number(m[2]));
+    }
+
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);
     expect(result.outputs.length).toBeGreaterThanOrEqual(4);
