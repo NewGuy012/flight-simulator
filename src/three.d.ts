@@ -157,7 +157,10 @@ declare module 'three' {
     rotateY(angle: number): this;
     rotateZ(angle: number): this;
     translate(x: number, y: number, z: number): this;
+    scale(x: number, y: number, z: number): this;
     setAttribute(name: string, attribute: BufferAttribute): this;
+    setIndex(index: number[] | BufferAttribute): this;
+    computeVertexNormals(): void;
     setDrawRange(start: number, count: number): void;
     dispose(): void;
   }
@@ -169,7 +172,10 @@ declare module 'three' {
   }
 
   export class ExtrudeGeometry extends BufferGeometry {
-    constructor(shapes: Shape | Shape[], options?: { depth?: number; bevelEnabled?: boolean });
+    constructor(
+      shapes: Shape | Shape[],
+      options?: { depth?: number; bevelEnabled?: boolean; bevelThickness?: number; bevelSize?: number; bevelSegments?: number },
+    );
   }
 
   export class PlaneGeometry extends BufferGeometry {
@@ -210,6 +216,7 @@ declare module 'three' {
 
   export class Material {
     opacity: number;
+    needsUpdate: boolean;
     dispose(): void;
   }
 
@@ -286,6 +293,7 @@ declare module 'three' {
 
   export class ShaderMaterial extends Material {
     uniforms: Record<string, { value: unknown }>;
+    fragmentShader: string;
     constructor(params?: {
       uniforms?: Record<string, { value: unknown }>;
       vertexShader: string;

@@ -91,8 +91,8 @@ vec3 applyAerialPerspective(
   float altScale = mix(1.0, 0.42, clamp(avgY / 2600.0, 0.0, 1.0));
   float effDensity = fogDensity * altScale;
   float fogFactor = clamp(1.0 - exp(-effDensity * effDensity * dist * dist), 0.0, 1.0);
-  float sunAlign = pow(max(dot(viewDir, sunDir), 0.0), 6.0);
-  vec3 hazeCol = fogCol + sunCol * (sunAlign * sunInScatter * 0.42);
+  float sunAlign = pow(max(dot(viewDir, sunDir), 0.0), 8.0);
+  vec3 hazeCol = fogCol + sunCol * (sunAlign * sunInScatter * 0.18);
   return mix(col, hazeCol, fogFactor);
 }
 `;
@@ -217,9 +217,9 @@ export function createOceanShader(): OceanController {
         float fresnel = mix(0.032, 0.94, pow(1.0 - NdotV, 5.0));
 
         vec3 R = reflect(-V, N);
-        float horizonGlow = pow(max(dot(normalize(vec3(R.x, max(R.y, 0.02), R.z)), uSunDir), 0.0), 6.0);
-        vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.52, max(R.y, 0.0)));
-        skyRefl += uSunColor * (horizonGlow * uSunInScatter * 0.35);
+        float horizonGlow = pow(max(dot(normalize(vec3(R.x, max(R.y, 0.02), R.z)), uSunDir), 0.0), 8.0);
+        vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.55, max(R.y, 0.0)));
+        skyRefl += uSunColor * (horizonGlow * uSunInScatter * 0.22);
 
         float cloudShadow = sampleCloudShadow(
           vWorldPos.xz,
@@ -231,10 +231,10 @@ export function createOceanShader(): OceanController {
 
         // Coastal turquoise lagoon tint + subsurface wave scatter
         float sunWrap = max(dot(N, uSunDir) * 0.5 + 0.5, 0.0);
-        float sss = pow(max(dot(V, normalize(-uSunDir + N * 0.38)), 0.0), 4.0) * 0.24 * uSunGlitterScale;
-        vec3 lagoonCol = mix(uShallowColor, vec3(0.05, 0.44, 0.47), 0.45);
-        vec3 baseTone = mix(uDeepColor, lagoonCol, shallowMask * 0.82);
-        vec3 waterBase = mix(baseTone, uShallowColor, 0.14 + 0.40 * sunWrap * cloudShadow) + uShallowColor * sss * cloudShadow;
+        float sss = pow(max(dot(V, normalize(-uSunDir + N * 0.38)), 0.0), 4.0) * 0.22 * uSunGlitterScale;
+        vec3 lagoonCol = mix(uShallowColor, vec3(0.04, 0.38, 0.44), 0.50);
+        vec3 baseTone = mix(uDeepColor, lagoonCol, shallowMask * 0.85);
+        vec3 waterBase = mix(baseTone, uShallowColor, 0.14 + 0.38 * sunWrap * cloudShadow) + uShallowColor * sss * cloudShadow;
 
         // Animated shoreline surf waves & frothy swash foam
         float surfNoise = shNoise(vWorldPos.xz * 0.14 + vec2(uTime * 0.18, -uTime * 0.12));
@@ -249,11 +249,11 @@ export function createOceanShader(): OceanController {
         float foam = clamp(max(surfLine * 0.72 + swashEdge * 0.65, whitecap), 0.0, 0.92);
         vec3 foamColor = mix(uHorizonColor * 0.85, vec3(0.92, 0.96, 1.0), 0.78) * (0.55 + 0.45 * cloudShadow);
 
-        // Dual-lobe sun glitter path modulated by cloud shadow
+        // Dual-lobe sun glitter path modulated by cloud shadow (soft-capped below bloom threshold)
         vec3 H = normalize(uSunDir + V);
         float NdotH = max(dot(N, H), 0.0);
-        float specTight = pow(NdotH, 320.0) * 4.5;
-        float specBroad = pow(NdotH, 34.0) * 0.24;
+        float specTight = min(pow(NdotH, 320.0) * 3.2, 2.15);
+        float specBroad = pow(NdotH, 38.0) * 0.18;
         vec3 specular = uSunColor * (specTight + specBroad) * uSunGlitterScale * cloudShadow * (1.0 - foam * 0.8);
 
         vec3 color = mix(waterBase, skyRefl, fresnel * (1.0 - foam * 0.75)) + specular;
@@ -337,7 +337,7 @@ export function enhanceTerrainMaterial(mat: THREE.MeshStandardMaterial): Terrain
     uSunInScatter: { value: 0.5 },
   };
 
-  mat.customProgramCacheKey = () => 'terrain-pbr-v2';
+  mat.customProgramCacheKey = () => 'terrain-pbr-v3';
   mat.onBeforeCompile = (shader) => {
     Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, uniforms);
 
@@ -406,49 +406,53 @@ if (tPyreDist < 950.0 && tH > 16.0) {
   diffuseColor.rgb = pyreBase;
   tCliffMix = smoothstep(0.16, 0.42, tSlope) * 0.65;
 } else {
-  float hVar = tH + (tMacro - 0.5) * 14.0 + (tMid - 0.5) * 4.5;
-  vec3 sandCol = vec3(0.54, 0.43, 0.25);
-  vec3 meadowWarm = vec3(0.068, 0.175, 0.042);
-  vec3 meadowRich = vec3(0.038, 0.125, 0.032);
-  vec3 meadowCol = mix(meadowRich, meadowWarm, smoothstep(0.3, 0.72, tMacro));
-  vec3 forestCol = vec3(0.028, 0.088, 0.028);
-  vec3 alpineCol = vec3(0.125, 0.122, 0.105);
-  vec3 snowCol = vec3(0.84, 0.89, 0.95);
+  float hVar = tH + (tMacro - 0.5) * 26.0 + (tMid - 0.5) * 9.0;
+  float couloir = shNoise(vTerrWorldPos.xz * 0.044 + vec2(tMacro * 2.2, -tMid * 1.4));
+  vec3 sandCol = vec3(0.42, 0.35, 0.22);
+  vec3 meadowWarm = vec3(0.062, 0.158, 0.042);
+  vec3 meadowRich = vec3(0.036, 0.112, 0.030);
+  vec3 meadowCol = mix(meadowRich, meadowWarm, smoothstep(0.28, 0.74, tMacro));
+  vec3 forestCol = vec3(0.022, 0.072, 0.024);
+  vec3 alpineCol = mix(vec3(0.095, 0.092, 0.070), vec3(0.145, 0.142, 0.132), smoothstep(230.0, 320.0, hVar));
+  vec3 snowCol = mix(vec3(0.76, 0.84, 0.93), vec3(0.88, 0.91, 0.96), smoothstep(0.35, 0.85, tWorldNorm.y));
 
   vec3 col = mix(sandCol, meadowCol, smoothstep(1.2, 5.2, tH + (tMid - 0.5) * 1.8));
-  col = mix(col, forestCol, smoothstep(26.0, 56.0, hVar));
-  col = mix(col, alpineCol, smoothstep(94.0, 134.0, hVar));
+  col = mix(col, forestCol, smoothstep(42.0, 96.0, hVar));
+  col = mix(col, alpineCol, smoothstep(185.0, 265.0, hVar));
 
-  float strata = 0.78 + 0.30 * sin(tH * 0.38 + tMacro * 4.2);
-  vec3 rockLinear = vec3(0.135, 0.142, 0.155) * strata;
-  tCliffMix = smoothstep(0.13, 0.36, tSlope) * smoothstep(2.0, 9.5, tH);
+  float strata = 0.72 + 0.34 * sin(tH * 0.22 + tMacro * 5.2 + tMid * 1.6);
+  float ribShade = 0.78 + 0.32 * couloir;
+  vec3 graniteDark = vec3(0.105, 0.112, 0.125);
+  vec3 graniteWarm = vec3(0.165, 0.152, 0.142);
+  vec3 rockLinear = mix(graniteDark, graniteWarm, smoothstep(0.3, 0.75, tMid)) * strata * ribShade;
+  tCliffMix = smoothstep(0.11, 0.30, tSlope) * smoothstep(3.0, 14.0, tH);
   col = mix(col, rockLinear, tCliffMix);
 
-  float snowAlt = smoothstep(162.0, 198.0, hVar);
-  float snowSlopeKeep = 1.0 - smoothstep(0.16, 0.36, tSlope);
+  float snowAlt = smoothstep(285.0, 365.0, hVar + (couloir - 0.5) * 28.0);
+  float snowSlopeKeep = 1.0 - smoothstep(0.15, 0.33, tSlope);
   tSnowMask = snowAlt * snowSlopeKeep;
   col = mix(col, snowCol, tSnowMask);
 
   col *= mix(1.0, 0.54, tWetSand);
   diffuseColor.rgb = col;
 }
-diffuseColor.rgb *= 0.86 + 0.28 * (0.50 * tMacro + 0.32 * tMid + 0.18 * tFine);`,
+diffuseColor.rgb *= 0.84 + 0.32 * (0.48 * tMacro + 0.32 * tMid + 0.20 * tFine);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.78, tCliffMix);
-roughnessFactor = mix(roughnessFactor, 0.42, tSnowMask);
+roughnessFactor = mix(roughnessFactor, 0.84, tCliffMix);
+roughnessFactor = mix(roughnessFactor, 0.56, tSnowMask);
 roughnessFactor = mix(roughnessFactor, 0.18, tWetSand);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-float tNormFade = 1.0 / (1.0 + tViewDist * 0.0024);
-vec2 tWorldGrad = (tGradMid.yz * 0.085 * 1.4 + tGradFine.yz * 0.48 * 0.42) * mix(0.28, 0.85, tCliffMix);
+float tNormFade = 1.0 / (1.0 + tViewDist * 0.0018);
+vec2 tWorldGrad = (tGradMid.yz * 0.085 * 1.7 + tGradFine.yz * 0.48 * 0.52) * mix(0.32, 1.05, tCliffMix);
 vec3 tPerturbWorld = normalize(vec3(tWorldNorm.x - tWorldGrad.x, tWorldNorm.y, tWorldNorm.z - tWorldGrad.y));
 vec3 tPerturbView = normalize((viewMatrix * vec4(tPerturbWorld, 0.0)).xyz);
-normal = normalize(mix(normal, tPerturbView, 0.65 * tNormFade));`,
+normal = normalize(mix(normal, tPerturbView, 0.72 * tNormFade));`,
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -703,6 +707,126 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
   });
 }
 
+/** Caps Preetham Sky horizon/sky radiance below HDR bloom threshold to prevent whiteout glare. */
+export function applyBoundedSkyRadiance(sky: { material: THREE.ShaderMaterial }): void {
+  sky.material.fragmentShader = sky.material.fragmentShader.replace(
+    'gl_FragColor = vec4( texColor, 1.0 );',
+    `
+      float sunMask = clamp(sundisc, 0.0, 1.0);
+      float skyLum = max(texColor.r, max(texColor.g, texColor.b));
+      float shoulderStart = mix(0.76, 1.35, sunMask);
+      float capLimit = mix(1.24, 2.25, sunMask);
+      if (skyLum > shoulderStart) {
+        float ex = skyLum - shoulderStart;
+        float span = capLimit - shoulderStart;
+        float mapped = shoulderStart + (span * ex) / (span + ex);
+        texColor *= mapped / max(skyLum, 0.0001);
+      }
+      gl_FragColor = vec4( texColor, 1.0 );
+    `,
+  );
+  sky.material.needsUpdate = true;
+}
+
+export function createMountainWaterMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.64, 0.62, 0.45).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff5e4) },
+      uSkyColor: { value: new THREE.Color(0x3a82c4) },
+      uHorizonColor: { value: new THREE.Color(0x9bc8e8) },
+      uFogColor: { value: new THREE.Color(0x7fb4dc) },
+      uFogDensity: { value: 0.00014 },
+      uSunInScatter: { value: 0.14 },
+    },
+    transparent: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute float aFlowSlope;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying float vSlope;
+      void main() {
+        vUv = uv;
+        vSlope = aFlowSlope;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uSunInScatter;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying float vSlope;
+
+      ${SHADER_NOISE_GLSL}
+      ${AERIAL_HAZE_GLSL}
+
+      void main() {
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 N = normalize(vWorldNormal);
+        float flowSpeed = mix(0.25, 3.6, vSlope);
+        vec2 flowUv = vec2(vUv.x * 2.4, vUv.y * 0.14 - uTime * flowSpeed);
+        vec3 n1 = shNoiseGrad(flowUv * 4.5 + vWorldPos.xz * 0.06);
+        vec3 n2 = shNoiseGrad(flowUv * 11.0 - vec2(0.0, uTime * flowSpeed * 1.4));
+
+        vec3 pertN = normalize(N + vec3(n1.y + n2.y * 0.5, 0.0, n1.z + n2.z * 0.5) * mix(0.09, 0.24, vSlope));
+        float fresnel = mix(0.08, 0.88, pow(1.0 - max(dot(pertN, V), 0.0), 4.0));
+
+        vec3 R = reflect(-V, pertN);
+        vec3 skyRefl = mix(uHorizonColor, uSkyColor, smoothstep(0.0, 0.6, max(R.y, 0.0)));
+
+        // Glacial mountain tarn teal vs oxygenated stream foam
+        vec3 glacialDeep = vec3(0.028, 0.22, 0.27);
+        vec3 glacialShallow = vec3(0.075, 0.42, 0.45);
+        float bankEdge = 1.0 - smoothstep(0.18, 0.5, abs(vUv.x - 0.5));
+        vec3 baseWater = mix(glacialDeep, glacialShallow, 0.42 + 0.35 * n1.x + bankEdge * 0.25);
+
+        float whitewaterNoise = shNoise(vec2(vUv.x * 8.0, vUv.y * 0.32 - uTime * (1.2 + vSlope * 4.2)));
+        float rapids = smoothstep(0.15, 0.55, vSlope) * smoothstep(0.44, 0.80, whitewaterNoise + n2.x * 0.32);
+        float cascade = smoothstep(0.58, 0.85, vSlope) * (0.68 + 0.32 * whitewaterNoise);
+        float bankFoam = smoothstep(0.40, 0.50, abs(vUv.x - 0.5)) * smoothstep(0.08, 0.4, vSlope) * 0.55;
+        float foam = clamp(max(max(rapids, cascade), bankFoam), 0.0, 0.94);
+
+        vec3 H = normalize(uSunDir + V);
+        float spec = min(pow(max(dot(pertN, H), 0.0), 180.0) * 1.8, 1.5);
+        vec3 waterCol = mix(baseWater, skyRefl, fresnel * 0.68) + uSunColor * spec * (1.0 - foam);
+        vec3 foamCol = mix(uHorizonColor * 0.88, vec3(0.92, 0.96, 1.0), 0.82);
+        vec3 col = mix(waterCol, foamCol, foam);
+
+        col = applyAerialPerspective(
+          col,
+          vWorldPos,
+          cameraPosition,
+          uSunDir,
+          uFogColor,
+          uSunColor,
+          uFogDensity,
+          uSunInScatter
+        );
+
+        float alpha = mix(0.86, 0.96, foam);
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
 export function createAtmosphericPostShader(): {
   uniforms: {
     tDiffuse: { value: THREE.Texture | null };
@@ -744,8 +868,8 @@ export function createAtmosphericPostShader(): {
         if (uSunGlare > 0.001) {
           vec2 d = (vUv - uSunScreenPos) * vec2(uAspect, 1.0);
           float r = length(d);
-          float halo = exp(-r * 4.4) * 0.28 + exp(-r * 15.0) * 0.45;
-          float streak = exp(-abs(d.y) * 28.0) * exp(-abs(d.x) * 3.8) * 0.22;
+          float halo = exp(-r * 9.5) * 0.14 + exp(-r * 26.0) * 0.24;
+          float streak = exp(-abs(d.y) * 42.0) * exp(-abs(d.x) * 7.5) * 0.08;
           base.rgb += uSunColor * (halo + streak) * uSunGlare;
         }
         vec2 vc = vUv - 0.5;

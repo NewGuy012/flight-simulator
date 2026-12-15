@@ -63,33 +63,41 @@ import {
 import { getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import { createRefuelVisuals } from './refuelVisuals';
-import type { LandmarkState } from './landmarks';
 import { createLandmarkVisuals } from './landmarkVisuals';
 import {
+  applyBoundedSkyRadiance,
   createAfterburnerMaterial,
   createAtmosphericPostShader,
   createCumulusCloudMaterial,
   createLandingBeamMaterial,
   createMachCone,
+  createMountainWaterMaterial,
   createNightSkyExtras,
   createOceanShader,
   enhanceTerrainMaterial,
 } from './shaders';
 import {
   AIRFIELDS,
+  ALPINE_CREEKS,
+  ALPINE_TARNS,
+  AREA_52_POS,
   getAirfieldAirportId,
   getAimOffset,
   getLocalRunwayCoords,
   getNearestAirfield,
   getTerrainHeight,
   getTowerPosition,
+  isOnArea52Strip,
+  isOnPavedSurface,
   MONOLITH_POS,
   MT_PYRE_POS,
+  sampleAlpineWater,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   WORLD_SIZE,
   type AirfieldDef,
 } from './terrain';
+import { BLIMP_HANGAR_SPEC, HARBOR_STRUCTURES, LIGHTHOUSE_SPEC, type LandmarkState } from './landmarks';
 import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
 import type { StormCellState } from './storm';
@@ -514,32 +522,32 @@ interface TimePreset {
 
 const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
   day: {
-    skySunDir: [0.52, 0.72, 0.38],
-    lightDir: [0.52, 0.72, 0.38],
-    exposure: 0.68,
-    turbidity: 1.4,
-    rayleigh: 0.65,
-    mieCoefficient: 0.0014,
-    mieDirectionalG: 0.78,
-    cloudCoverage: 0.32,
+    skySunDir: [0.64, 0.62, 0.45],
+    lightDir: [0.64, 0.62, 0.45],
+    exposure: 0.76,
+    turbidity: 1.7,
+    rayleigh: 1.35,
+    mieCoefficient: 0.0008,
+    mieDirectionalG: 0.72,
+    cloudCoverage: 0.34,
     cloudDensity: 0.38,
     showSunDisc: 1,
-    fog: 0x9ac8e4,
-    fogDensity: 0.00023,
-    hemiSky: 0xd9f0ff,
-    hemiGround: 0x3b4d30,
-    hemiIntensity: 0.62,
+    fog: 0x7fb4dc,
+    fogDensity: 0.000135,
+    hemiSky: 0xc2e2fa,
+    hemiGround: 0x35472c,
+    hemiIntensity: 0.56,
     sunColor: 0xfff5e4,
-    sunIntensity: 2.35,
-    envIntensity: 0.72,
-    oceanDeep: 0x0a3959,
-    oceanShallow: 0x166d92,
-    oceanSky: 0x5ba3d8,
-    oceanHorizon: 0xb7dcf2,
-    oceanGlitter: 1.0,
-    cloudTop: 0xffffff,
-    cloudMid: 0xe2ecf6,
-    cloudBase: 0xb0c4d8,
+    sunIntensity: 2.05,
+    envIntensity: 0.55,
+    oceanDeep: 0x072e4c,
+    oceanShallow: 0x115c80,
+    oceanSky: 0x3b84c2,
+    oceanHorizon: 0x9ac6e4,
+    oceanGlitter: 0.78,
+    cloudTop: 0xf8fafc,
+    cloudMid: 0xd8e6f3,
+    cloudBase: 0x9cb4cc,
     cloudOpacity: 0.74,
     landingLight: 0,
     windowGlow: 0.05,
@@ -663,19 +671,19 @@ function setElevationColor(y: number, x: number, z: number, normalY: number, col
       color.lerp(_terrTargetCol.setHex(0xf97316), 1 - smoothstep(145, 210, y));
     }
   } else {
-    const hVar = y + (nMacro - 0.5) * 18 + (nMid - 0.5) * 6;
-    color.setHex(0xd2bd8d);
+    const hVar = y + (nMacro - 0.5) * 24 + (nMid - 0.5) * 8;
+    color.setHex(0xb39f76);
     const meadowBlend = smoothstep(1.2, 6.8, y + (nMid - 0.5) * 2.5);
-    color.lerp(_terrTargetCol.setHex(0x4b7740), meadowBlend);
-    color.lerp(_terrTargetCol.setHex(0x3d6636), meadowBlend * nMacro * 0.65);
-    color.lerp(_terrTargetCol.setHex(0x2e532e), smoothstep(24, 58, hVar));
-    color.lerp(_terrTargetCol.setHex(0x63655b), smoothstep(92, 134, hVar));
+    color.lerp(_terrTargetCol.setHex(0x416e3a), meadowBlend);
+    color.lerp(_terrTargetCol.setHex(0x325c2f), meadowBlend * nMacro * 0.65);
+    color.lerp(_terrTargetCol.setHex(0x234825), smoothstep(42, 98, hVar));
+    color.lerp(_terrTargetCol.setHex(0x5b5d54), smoothstep(190, 275, hVar));
 
-    const cliffMix = smoothstep(0.14, 0.42, slope) * smoothstep(2.5, 10, y);
-    color.lerp(_terrTargetCol.setHex(0x5d6169), cliffMix);
+    const cliffMix = smoothstep(0.11, 0.32, slope) * smoothstep(3.0, 14, y);
+    color.lerp(_terrTargetCol.setHex(0x52565f), cliffMix);
 
-    const snowAlt = smoothstep(162, 200, hVar) * (1 - smoothstep(0.16, 0.40, slope));
-    color.lerp(_terrTargetCol.setHex(0xeaf1f7), snowAlt);
+    const snowAlt = smoothstep(285, 365, hVar) * (1 - smoothstep(0.15, 0.34, slope));
+    color.lerp(_terrTargetCol.setHex(0xe5eef6), snowAlt);
 
     const wet = 1 - smoothstep(0, 1.7, y);
     color.multiplyScalar(lerp(1, 0.64, wet));
@@ -1004,21 +1012,167 @@ function estimateTerrainSlope(x: number, z: number): number {
 }
 
 function isClearGroundSpot(x: number, z: number): boolean {
+  if (isOnPavedSurface(x, z) || isOnArea52Strip(x, z) || sampleAlpineWater(x, z) !== null) return false;
   for (const af of AIRFIELDS) {
     const { lateral, along } = getLocalRunwayCoords(x, z, af);
-    const inRunway = Math.abs(lateral) < af.width + 32 && Math.abs(along) < af.length / 2 + 110;
-    const inHeavyCorridor = af.id === 'VLY-H' && Math.abs(lateral) < 85 && Math.abs(along) < af.length / 2 + 750;
+    const inRunway = Math.abs(lateral) < af.width * 0.5 + 28 && Math.abs(along) < af.length * 0.5 + 115;
+    const inHeavyCorridor = af.id === 'VLY-H' && Math.abs(lateral) < 62 && Math.abs(along) < af.length * 0.5 + 620;
     const [tx, , tz] = getTowerPosition(af);
     const inTower = af.hasTower
-      ? lateral > 40 && lateral < 105 && along > -260 && along < -120
+      ? lateral > 42 && lateral < 96 && along > -220 && along < -125
       : af.id === 'RDG'
-        ? Math.hypot(x - af.cx, z - af.cz) < 125
+        ? Math.hypot(x - af.cx, z - af.cz) < 95
         : Math.hypot(x - tx, z - tz) < 18;
     if (inRunway || inHeavyCorridor || inTower) return false;
   }
-  if (x >= -25 && x <= 575 && z >= -410 && z <= 560) return false;
-  if (Math.hypot(x + 1200, z + 1250) < 28) return false;
+  // Keep VLY hangars, terminal, fuel farm, radar, and taxi aprons clear with 18 m safety buffer
+  if (x >= 26 && x <= 395 && z >= 75 && z <= 475) return false;
+  if (x >= 165 && x <= 425 && z >= -510 && z <= -180) return false;
+  if (Math.hypot(x - LIGHTHOUSE_SPEC.cx, z - LIGHTHOUSE_SPEC.cz) < 28) return false;
+  if (Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z) < 340) return false;
+  if (Math.hypot(x - AREA_52_POS.x, z - AREA_52_POS.z) < 230) return false;
+  if (Math.hypot(x - BLIMP_HANGAR_SPEC.cx, z - BLIMP_HANGAR_SPEC.cz) < 88) return false;
+  for (const hs of HARBOR_STRUCTURES) {
+    if (Math.hypot(x - hs.x, z - hs.z) < 16) return false;
+  }
   return true;
+}
+
+interface MeshAccumulator {
+  pos: number[];
+  norm: number[];
+  col: number[];
+  idx: number[];
+}
+
+function appendConeLayer(
+  acc: MeshAccumulator,
+  yBase: number,
+  radius: number,
+  height: number,
+  segs: number,
+  ox: number,
+  oz: number,
+  colBase: number,
+  colTip: number,
+): void {
+  const baseIdx = acc.pos.length / 3;
+  const tipIdx = baseIdx + segs;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const jitter = 0.88 + 0.22 * (((i * 37 + Math.round(yBase * 10)) % 7) / 6);
+    const px = ox + Math.cos(a) * radius * jitter;
+    const pz = oz + Math.sin(a) * radius * jitter;
+    acc.pos.push(px, yBase, pz);
+    acc.norm.push(Math.cos(a) * 0.85, 0.45, Math.sin(a) * 0.85);
+    acc.col.push(colBase, colBase, colBase);
+  }
+  acc.pos.push(ox, yBase + height, oz);
+  acc.norm.push(0, 1, 0);
+  acc.col.push(colTip, colTip, colTip);
+  for (let i = 0; i < segs; i++) {
+    const next = (i + 1) % segs;
+    acc.idx.push(baseIdx + next, baseIdx + i, tipIdx);
+  }
+}
+
+function appendBlobCluster(
+  acc: MeshAccumulator,
+  blobs: readonly (readonly [number, number, number, number, number, number, number])[],
+  jagged: number,
+): void {
+  const octVerts = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ] as const;
+  const octTris = [
+    [0, 2, 4],
+    [4, 2, 1],
+    [1, 2, 5],
+    [5, 2, 0],
+    [4, 3, 0],
+    [1, 3, 4],
+    [5, 3, 1],
+    [0, 3, 5],
+  ] as const;
+  for (const [cx, cy, cz, sx, sy, sz, shade] of blobs) {
+    const start = acc.pos.length / 3;
+    for (let v = 0; v < octVerts.length; v++) {
+      const [vx, vy, vz] = octVerts[v];
+      const k = 1 + jagged * ((((v * 17 + Math.round((cx + cz) * 19)) % 7) - 3) / 6);
+      acc.pos.push(cx + vx * sx * k, cy + vy * sy * k, cz + vz * sz * k);
+      acc.norm.push(vx, vy, vz);
+      const b = clamp(shade * (vy > 0 ? 1.06 : vy < 0 ? 0.72 : 0.92), 0.45, 1.15);
+      acc.col.push(b, b, b);
+    }
+    for (const [a, b, c] of octTris) {
+      acc.idx.push(start + a, start + b, start + c);
+    }
+  }
+}
+
+function finalizeCustomGeo(acc: MeshAccumulator): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(acc.norm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
+  geo.setIndex(acc.idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createPineCrownGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  appendConeLayer(acc, 0.0, 2.75, 3.6, 7, 0.0, 0.0, 0.56, 0.84);
+  appendConeLayer(acc, 2.1, 2.25, 3.5, 7, 0.08, -0.06, 0.68, 0.94);
+  appendConeLayer(acc, 4.1, 1.55, 3.4, 7, -0.05, 0.05, 0.78, 1.05);
+  return finalizeCustomGeo(acc);
+}
+
+function createBroadCrownGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  appendBlobCluster(
+    acc,
+    [
+      [0.0, 0.0, 0.0, 2.15, 1.85, 2.1, 0.92],
+      [-1.05, -0.35, 0.65, 1.45, 1.25, 1.45, 0.84],
+      [1.0, -0.15, -0.65, 1.5, 1.35, 1.4, 0.96],
+      [0.15, 1.05, 0.2, 1.35, 1.15, 1.35, 1.05],
+    ],
+    0.18,
+  );
+  return finalizeCustomGeo(acc);
+}
+
+function createBushGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  appendBlobCluster(
+    acc,
+    [
+      [0.0, 0.45, 0.0, 1.15, 0.72, 1.1, 0.92],
+      [-0.65, 0.35, 0.4, 0.82, 0.56, 0.8, 0.82],
+      [0.65, 0.38, -0.32, 0.86, 0.58, 0.84, 0.96],
+    ],
+    0.24,
+  );
+  return finalizeCustomGeo(acc);
+}
+
+function createCragRockGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], norm: [], col: [], idx: [] };
+  appendBlobCluster(
+    acc,
+    [
+      [0.0, 0.25, 0.0, 1.45, 1.05, 1.3, 0.95],
+      [0.55, 0.0, 0.35, 0.85, 0.65, 0.8, 0.86],
+    ],
+    0.45,
+  );
+  return finalizeCustomGeo(acc);
 }
 
 function createGroundScatter(): {
@@ -1030,168 +1184,218 @@ function createGroundScatter(): {
   const rand = createRng(1337);
   const conifers: Array<{ x: number; y: number; z: number; scale: number }> = [];
   const broadleaf: Array<{ x: number; y: number; z: number; scale: number; squash: number }> = [];
+  const bushes: Array<{ x: number; y: number; z: number; scale: number }> = [];
   const boulders: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; pitch: number }> = [];
 
   const boxes = [
-    { cx: 0, cz: 0, rx: 1700, rz: 1700, conifer: 860, broad: 420, rock: 190 },
-    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 950, rz: 850, conifer: 340, broad: 180, rock: 70 },
+    { cx: 0, cz: 0, rx: 1750, rz: 1750, conifer: 2600, broad: 950, bush: 1500, rock: 450, isOuter: false },
+    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 1000, rz: 950, conifer: 800, broad: 260, bush: 450, rock: 160, isOuter: false },
+    { cx: 0, cz: 0, rx: 4600, rz: 4600, conifer: 1000, broad: 220, bush: 350, rock: 180, isOuter: true },
   ];
 
   for (const box of boxes) {
     let cPlaced = 0;
     let bPlaced = 0;
+    let uPlaced = 0;
     let rPlaced = 0;
     let attempts = 0;
-    const maxAttempts = (box.conifer + box.broad + box.rock) * 8;
-    while ((cPlaced < box.conifer || bPlaced < box.broad || rPlaced < box.rock) && attempts < maxAttempts) {
+    const maxAttempts = (box.conifer + box.broad + box.bush + box.rock) * 14;
+    while (
+      (cPlaced < box.conifer || bPlaced < box.broad || uPlaced < box.bush || rPlaced < box.rock) &&
+      attempts < maxAttempts
+    ) {
       attempts++;
       const x = box.cx + (rand() - 0.5) * 2 * box.rx;
       const z = box.cz + (rand() - 0.5) * 2 * box.rz;
+      if (box.isOuter && Math.hypot(x, z) < 2900) continue;
       if (!isClearGroundSpot(x, z)) continue;
 
       const y = getTerrainHeight(x, z);
-      if (y < 0.4) continue;
+      if (y < 0.6) continue;
 
       const slope = estimateTerrainSlope(x, z);
       const grove = 0.5 + 0.5 * Math.sin(x * 0.0052 + 0.4) * Math.cos(z * 0.0049 - 0.8);
 
-      if (rPlaced < box.rock && ((y < 5.5 && slope < 0.28) || (y > 45 && y < 220 && slope > 0.12))) {
+      if (rPlaced < box.rock && ((y < 4.5 && slope < 0.3) || (y > 140 && y < 480 && slope > 0.14))) {
+        const rockBig = y > 180 ? 1.55 : 1.0;
         boulders.push({
           x,
           y,
           z,
-          sx: 1.0 + rand() * 1.4,
-          sy: 0.55 + rand() * 0.8,
-          sz: 0.9 + rand() * 1.2,
+          sx: (0.9 + rand() * 1.45) * rockBig,
+          sy: (0.55 + rand() * 0.85) * rockBig,
+          sz: (0.85 + rand() * 1.3) * rockBig,
           yaw: rand() * Math.PI * 2,
-          pitch: (rand() - 0.5) * 0.5,
+          pitch: (rand() - 0.5) * 0.55,
         });
         rPlaced++;
         continue;
       }
 
-      if (rand() > 0.25 + 0.75 * grove) continue;
+      if (rand() > 0.3 + 0.7 * grove) continue;
 
-      if (bPlaced < box.broad && y >= 12.2 && y <= 64 && slope < 0.18 && rand() < 0.42) {
-        broadleaf.push({ x, y, z, scale: 0.72 + rand() * 0.72, squash: 0.74 + rand() * 0.28 });
+      if (uPlaced < box.bush && y >= 3.0 && y <= 215 && slope < 0.28 && rand() < 0.34) {
+        bushes.push({ x, y, z, scale: 0.65 + rand() * 0.85 });
+        uPlaced++;
+      } else if (bPlaced < box.broad && y >= 3.5 && y <= 115 && slope < 0.22 && rand() < 0.36) {
+        broadleaf.push({ x, y, z, scale: 0.72 + rand() * 0.82, squash: 0.76 + rand() * 0.28 });
         bPlaced++;
-      } else if (cPlaced < box.conifer && y >= 14 && y <= 108 && slope < 0.24) {
-        conifers.push({ x, y, z, scale: 0.7 + rand() * 0.85 });
+      } else if (cPlaced < box.conifer && y >= 5.5 && y <= 290 && slope < 0.32) {
+        const altScale = lerp(1.1, 0.74, smoothstep(140, 290, y));
+        conifers.push({ x, y, z, scale: (0.72 + rand() * 0.92) * altScale });
         cPlaced++;
       }
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 3.2, 6);
-  const lowerGeo = new THREE.ConeGeometry(2.6, 5.8, 7);
-  const upperGeo = new THREE.ConeGeometry(1.9, 5.2, 7);
-  const broadGeo = new THREE.IcosahedronGeometry(2.35, 1);
-  const rockGeo = new THREE.IcosahedronGeometry(1.5, 0);
+  // Extra boulders and lush shrubs framing alpine creek & tarn banks
+  for (const creek of ALPINE_CREEKS) {
+    for (let s = 0; s < creek.points.length - 1; s++) {
+      const [ax, az] = creek.points[s];
+      const [bx, bz] = creek.points[s + 1];
+      for (let k = 0; k < 5; k++) {
+        const t = rand();
+        const side = rand() < 0.5 ? -1 : 1;
+        const dist = creek.widthM * (0.68 + rand() * 0.75);
+        const rx = lerp(ax, bx, t) + side * dist * 0.75 + (rand() - 0.5) * 5;
+        const rz = lerp(az, bz, t) - side * dist * 0.65 + (rand() - 0.5) * 5;
+        if (sampleAlpineWater(rx, rz) !== null) continue;
+        const ry = getTerrainHeight(rx, rz);
+        if (ry < 1.2) continue;
+        boulders.push({
+          x: rx,
+          y: ry,
+          z: rz,
+          sx: 1.0 + rand() * 1.4,
+          sy: 0.65 + rand() * 0.85,
+          sz: 0.95 + rand() * 1.3,
+          yaw: rand() * Math.PI * 2,
+          pitch: (rand() - 0.5) * 0.4,
+        });
+      }
+    }
+  }
 
-  const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
-  const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92, metalness: 0 });
-  const crownSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const crownAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 });
-  const rockSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
-  const rockAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.04 });
+  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 3.0, 6);
+  const pineCrownGeo = createPineCrownGeo();
+  const broadCrownGeo = createBroadCrownGeo();
+  const bushGeo = createBushGeo();
+  const rockGeo = createCragRockGeo();
+
+  const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x52341e });
+  const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x52341e, roughness: 0.94, metalness: 0 });
+  const foliageSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+  const foliageAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, metalness: 0 });
+  const rockSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true });
+  const rockAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.04 });
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, conifers.length);
-  const lowerCrowns = new THREE.InstancedMesh(lowerGeo, crownSimpleMat, conifers.length);
-  const upperCrowns = new THREE.InstancedMesh(upperGeo, crownSimpleMat, conifers.length);
+  const pineCrowns = new THREE.InstancedMesh(pineCrownGeo, foliageSimpleMat, conifers.length);
   const broadTrunks = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, broadleaf.length);
-  const broadCrowns = new THREE.InstancedMesh(broadGeo, crownSimpleMat, broadleaf.length);
+  const broadCrowns = new THREE.InstancedMesh(broadCrownGeo, foliageSimpleMat, broadleaf.length);
+  const shrubMeshes = new THREE.InstancedMesh(bushGeo, foliageSimpleMat, bushes.length);
   const rocks = new THREE.InstancedMesh(rockGeo, rockSimpleMat, boulders.length);
 
-  const shadowMeshes = [trunks, lowerCrowns, upperCrowns, broadTrunks, broadCrowns, rocks];
-  const receiveMeshes = [lowerCrowns, upperCrowns, broadCrowns, rocks];
+  const shadowMeshes = [trunks, pineCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks];
+  const receiveMeshes = [pineCrowns, broadCrowns, shrubMeshes, rocks];
   for (const m of shadowMeshes) {
     m.castShadow = false;
     m.receiveShadow = false;
   }
 
-  const coniferPalette = [0x1f4527, 0x26522e, 0x2f5e35, 0x1b3b23];
-  const broadPalette = [0x3a6b31, 0x4c7c38, 0x2f5a2c, 0x587d39];
-  const rockPalette = [0x64748b, 0x78716c, 0x57534e, 0x94a3b8];
+  const coniferPalette = [0x1a3f24, 0x224c2a, 0x2b5930, 0x16351f, 0x316236];
+  const broadPalette = [0x36672e, 0x477736, 0x2c5628, 0x628034, 0x7b7c2d];
+  const bushPalette = [0x325e2c, 0x457435, 0x527a38, 0x2a5026];
+  const rockPalette = [0x596270, 0x6c6761, 0x4f4c48, 0x7e8794];
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
 
   conifers.forEach((t, i) => {
-    dummy.position.set(t.x, t.y + 1.6 * t.scale, t.z);
+    const yaw = (i * 1.7) % (Math.PI * 2);
+    dummy.position.set(t.x, t.y + 1.45 * t.scale, t.z);
     dummy.scale.setScalar(t.scale);
-    dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
+    dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 4.8 * t.scale, t.z);
+    dummy.position.set(t.x, t.y + 2.4 * t.scale, t.z);
     dummy.updateMatrix();
-    lowerCrowns.setMatrixAt(i, dummy.matrix);
+    pineCrowns.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 7.6 * t.scale, t.z);
-    dummy.updateMatrix();
-    upperCrowns.setMatrixAt(i, dummy.matrix);
-
-    c.setHex(coniferPalette[i % coniferPalette.length]).multiplyScalar(0.88 + 0.24 * (((i * 37) % 10) / 10));
-    lowerCrowns.setColorAt(i, c);
-    c.multiplyScalar(1.08);
-    upperCrowns.setColorAt(i, c);
+    c.setHex(coniferPalette[i % coniferPalette.length]).multiplyScalar(0.86 + 0.28 * (((i * 37) % 10) / 10));
+    pineCrowns.setColorAt(i, c);
   });
 
   broadleaf.forEach((t, i) => {
-    dummy.position.set(t.x, t.y + 1.5 * t.scale, t.z);
+    const yaw = (i * 2.3) % (Math.PI * 2);
+    dummy.position.set(t.x, t.y + 1.45 * t.scale, t.z);
     dummy.scale.set(t.scale * 0.9, t.scale, t.scale * 0.9);
-    dummy.rotation.set(0, (i * 2.3) % (Math.PI * 2), 0);
+    dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
     broadTrunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 4.3 * t.scale, t.z);
-    dummy.scale.set(t.scale * 1.08, t.scale * t.squash, t.scale * 1.02);
+    dummy.position.set(t.x, t.y + 4.15 * t.scale, t.z);
+    dummy.scale.set(t.scale * 1.08, t.scale * t.squash, t.scale * 1.04);
     dummy.updateMatrix();
     broadCrowns.setMatrixAt(i, dummy.matrix);
 
-    c.setHex(broadPalette[i % broadPalette.length]).multiplyScalar(0.9 + 0.2 * (((i * 29) % 10) / 10));
+    c.setHex(broadPalette[i % broadPalette.length]).multiplyScalar(0.88 + 0.24 * (((i * 29) % 10) / 10));
     broadCrowns.setColorAt(i, c);
   });
 
+  bushes.forEach((u, i) => {
+    dummy.position.set(u.x, u.y - 0.1 * u.scale, u.z);
+    dummy.scale.set(u.scale * 1.15, u.scale * 0.85, u.scale * 1.15);
+    dummy.rotation.set(0, (i * 2.9) % (Math.PI * 2), 0);
+    dummy.updateMatrix();
+    shrubMeshes.setMatrixAt(i, dummy.matrix);
+
+    c.setHex(bushPalette[i % bushPalette.length]).multiplyScalar(0.86 + 0.24 * (((i * 23) % 10) / 10));
+    shrubMeshes.setColorAt(i, c);
+  });
+
   boulders.forEach((b, i) => {
-    dummy.position.set(b.x, b.y + b.sy * 0.35, b.z);
+    dummy.position.set(b.x, b.y + b.sy * 0.25, b.z);
     dummy.scale.set(b.sx, b.sy, b.sz);
     dummy.rotation.set(b.pitch, b.yaw, 0);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
 
-    c.setHex(rockPalette[i % rockPalette.length]).multiplyScalar(0.86 + 0.24 * (((i * 19) % 10) / 10));
+    c.setHex(rockPalette[i % rockPalette.length]).multiplyScalar(0.84 + 0.28 * (((i * 19) % 10) / 10));
     rocks.setColorAt(i, c);
   });
 
-  const simpleConiferCount = Math.min(520, conifers.length);
-  const simpleBroadCount = Math.min(240, broadleaf.length);
-  const simpleRockCount = Math.min(90, boulders.length);
+  const simpleConiferCount = Math.min(1600, conifers.length);
+  const simpleBroadCount = Math.min(520, broadleaf.length);
+  const simpleBushCount = Math.min(800, bushes.length);
+  const simpleRockCount = Math.min(280, boulders.length);
 
   const applySimpleCounts = (simple: boolean): void => {
     const cCount = simple ? simpleConiferCount : conifers.length;
     const bCount = simple ? simpleBroadCount : broadleaf.length;
+    const uCount = simple ? simpleBushCount : bushes.length;
     const rCount = simple ? simpleRockCount : boulders.length;
     trunks.count = cCount;
-    lowerCrowns.count = cCount;
-    upperCrowns.count = cCount;
+    pineCrowns.count = cCount;
     broadTrunks.count = bCount;
     broadCrowns.count = bCount;
+    shrubMeshes.count = uCount;
     rocks.count = rCount;
   };
   applySimpleCounts(true);
 
-  group.add(trunks, lowerCrowns, upperCrowns, broadTrunks, broadCrowns, rocks);
+  group.add(trunks, pineCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks);
   return {
     group,
     setSimpleMode(simple: boolean): void {
       applySimpleCounts(simple);
       const tMat = simple ? trunkSimpleMat : trunkAdvMat;
-      const cMat = simple ? crownSimpleMat : crownAdvMat;
+      const fMat = simple ? foliageSimpleMat : foliageAdvMat;
       trunks.material = tMat;
       broadTrunks.material = tMat;
-      lowerCrowns.material = cMat;
-      upperCrowns.material = cMat;
-      broadCrowns.material = cMat;
+      pineCrowns.material = fMat;
+      broadCrowns.material = fMat;
+      shrubMeshes.material = fMat;
       rocks.material = simple ? rockSimpleMat : rockAdvMat;
       for (const m of shadowMeshes) m.castShadow = !simple;
       for (const m of receiveMeshes) m.receiveShadow = !simple;
@@ -1199,16 +1403,128 @@ function createGroundScatter(): {
     dispose(): void {
       for (const m of shadowMeshes) m.dispose();
       trunkGeo.dispose();
-      lowerGeo.dispose();
-      upperGeo.dispose();
-      broadGeo.dispose();
+      pineCrownGeo.dispose();
+      broadCrownGeo.dispose();
+      bushGeo.dispose();
       rockGeo.dispose();
       trunkSimpleMat.dispose();
       trunkAdvMat.dispose();
-      crownSimpleMat.dispose();
-      crownAdvMat.dispose();
+      foliageSimpleMat.dispose();
+      foliageAdvMat.dispose();
       rockSimpleMat.dispose();
       rockAdvMat.dispose();
+    },
+  };
+}
+
+function createAlpineWaterFeatures(): {
+  group: THREE.Group;
+  material: THREE.ShaderMaterial;
+  dispose(): void;
+} {
+  const group = new THREE.Group();
+  const material = createMountainWaterMaterial();
+  const geos: THREE.BufferGeometry[] = [];
+
+  for (const tarn of ALPINE_TARNS) {
+    const segs = 32;
+    const pos: number[] = [0, 0, 0];
+    const norm: number[] = [0, 1, 0];
+    const uv: number[] = [0.5, 0.5];
+    const slope: number[] = [0];
+    const idx: number[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      pos.push(ca * tarn.rx * 0.94, 0, sa * tarn.rz * 0.94);
+      norm.push(0, 1, 0);
+      uv.push(0.5 + ca * 0.5, 0.5 + sa * 0.5);
+      slope.push(0);
+      if (i > 0) idx.push(0, i + 1, i);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('aFlowSlope', new THREE.Float32BufferAttribute(slope, 1));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.set(tarn.cx, tarn.waterY, tarn.cz);
+    group.add(mesh);
+    geos.push(geo);
+  }
+
+  for (const creek of ALPINE_CREEKS) {
+    const pos: number[] = [];
+    const norm: number[] = [];
+    const uv: number[] = [];
+    const slopeAttr: number[] = [];
+    const idx: number[] = [];
+    const pts = creek.points;
+    let totalDist = 0;
+    let ringIdx = 0;
+    const subSteps = 4;
+
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [ax, az, ay] = pts[s];
+      const [bx, bz, by] = pts[s + 1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const dy = by - ay;
+      const horizLen = Math.max(0.1, Math.hypot(dx, dz));
+      const rx = -dz / horizLen;
+      const rz = dx / horizLen;
+      const segSlope = clamp(Math.abs(dy / horizLen) / 0.55, 0.12, 1.0);
+      const halfW = creek.widthM * (0.48 + segSlope * 0.12);
+      const segLen3d = Math.hypot(horizLen, dy);
+
+      const stepsThis = s === pts.length - 2 ? subSteps : subSteps - 1;
+      for (let k = 0; k <= stepsThis; k++) {
+        const t = k / subSteps;
+        const wx = lerp(ax, bx, t);
+        const wz = lerp(az, bz, t);
+        const wy = lerp(ay, by, t);
+        const slope = segSlope;
+        const vDist = totalDist + segLen3d * t;
+        // Tilt normal upstream on waterfalls for crisp sunlit cascades
+        const ny = horizLen / Math.max(0.1, segLen3d);
+        const nFwd = -dy / Math.max(0.1, segLen3d);
+        const nx = (dx / horizLen) * nFwd;
+        const nz = (dz / horizLen) * nFwd;
+
+        pos.push(wx - rx * halfW, wy, wz - rz * halfW, wx + rx * halfW, wy, wz + rz * halfW);
+        norm.push(nx, ny, nz, nx, ny, nz);
+        uv.push(0, vDist * 0.08, 1, vDist * 0.08);
+        slopeAttr.push(slope, slope);
+        if (ringIdx > 0) {
+          const prev = (ringIdx - 1) * 2;
+          const cur = ringIdx * 2;
+          idx.push(prev, cur, prev + 1, prev + 1, cur, cur + 1);
+        }
+        ringIdx++;
+      }
+      totalDist += segLen3d;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('aFlowSlope', new THREE.Float32BufferAttribute(slopeAttr, 1));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, material);
+    group.add(mesh);
+    geos.push(geo);
+  }
+
+  return {
+    group,
+    material,
+    dispose(): void {
+      for (const g of geos) g.dispose();
+      material.dispose();
     },
   };
 }
@@ -1465,7 +1781,7 @@ function createClouds(cloudPuff: THREE.CanvasTexture): {
   for (let c = 0; c < CLUSTER_COUNT; c++) {
     clusters.push({
       x: (rand() - 0.5) * WRAP_SPAN,
-      y: 285 + rand() * 255,
+      y: 460 + rand() * 380,
       z: (rand() - 0.5) * WRAP_SPAN,
       puffs: [],
     });
@@ -3099,7 +3415,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     });
     const composer = new EffectComposer(renderer, renderTarget);
     const renderPass = new RenderPass(scene, camera);
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.22, 0.42, 1.45);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.16, 0.32, 1.65);
     const atmosphericPass = new ShaderPass(createAtmosphericPostShader());
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
@@ -3109,6 +3425,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     composer.setPixelRatio(pr);
 
     const sky = new Sky();
+    applyBoundedSkyRadiance(sky);
     sky.scale.setScalar(4600);
     sky.frustumCulled = false;
     sky.visible = false;
@@ -3117,6 +3434,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const pmremScene = new THREE.Scene();
     const pmremSky = new Sky();
+    applyBoundedSkyRadiance(pmremSky);
     pmremSky.scale.setScalar(50);
     pmremScene.add(pmremSky);
 
@@ -3200,6 +3518,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   const scatter = createGroundScatter();
   scene.add(scatter.group);
+
+  const alpineWater = createAlpineWaterFeatures();
+  scene.add(alpineWater.group);
 
   const towerWindowMat = new THREE.MeshStandardMaterial({
     color: 0x1e3a5f,
@@ -3473,7 +3794,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const listeners = new AbortController();
 
   const SIMPLE_SKY_COLORS: Record<StaticTimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiIntensity: number; sunIntensity: number }> = {
-    day: { zenith: 0x2f74c0, horizon: 0xa9d2ee, nadir: 0x3b5870, ocean: 0x105b84, exposure: 0.96, hemiIntensity: 0.70, sunIntensity: 1.50 },
+    day: { zenith: 0x1e60b5, horizon: 0x89bee5, nadir: 0x36526a, ocean: 0x0d5078, exposure: 0.90, hemiIntensity: 0.66, sunIntensity: 1.45 },
     sunset: { zenith: 0x323b66, horizon: 0xd87a4a, nadir: 0x3b2a30, ocean: 0x1b405a, exposure: 1.04, hemiIntensity: 0.68, sunIntensity: 1.50 },
     night: { zenith: 0x040914, horizon: 0x0f1c34, nadir: 0x050a14, ocean: 0x07182c, exposure: 1.15, hemiIntensity: 0.64, sunIntensity: 0.65 },
   };
@@ -3990,8 +4311,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       const sunInScatter =
         activeSolarBucket === 'night'
-          ? 0.05
-          : (activeSolarBucket === 'sunset' ? 0.85 : 0.45) * (1 - stormMood * 0.65);
+          ? 0.04
+          : (activeSolarBucket === 'sunset' ? 0.55 : 0.14) * (1 - stormMood * 0.65);
       const cloudCoverage = clamp(todPreset.cloudCoverage + stormMood * 0.42, 0, 0.95);
       const cloudShadowStrength =
         activeSolarBucket === 'night'
@@ -4005,6 +4326,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       (cu.uFogDensity.value as number) = effectiveFogDensity;
       (cu.uSunInScatter.value as number) = sunInScatter;
       clouds.update(focusPos.x, focusPos.z);
+
+      const awu = alpineWater.material.uniforms;
+      (awu.uTime.value as number) = elapsedVisualTime;
+      (awu.uSunDir.value as THREE.Vector3).copy(lightDirVec);
+      (awu.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
+      (awu.uSkyColor.value as THREE.Color).setHex(todPreset.oceanSky);
+      (awu.uHorizonColor.value as THREE.Color).setHex(todPreset.oceanHorizon);
+      (awu.uFogColor.value as THREE.Color).copy(fog.color);
+      (awu.uFogDensity.value as number) = effectiveFogDensity;
+      (awu.uSunInScatter.value as number) = sunInScatter;
 
       if (!isSimple) {
         const waveScale = clamp(0.65 + windSpeed / 9.5 + stormMood * 0.85, 0.55, 2.2);
@@ -4531,11 +4862,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const lookDot = Math.max(0, camFwdVec.dot(lightDirVec));
         const elevGate = smoothstep(-0.06, 0.18, lightDirVec.y) * (activeSolarBucket === 'night' ? 0 : 1);
         const glare =
-          Math.pow(lookDot, 3.2) *
+          Math.pow(lookDot, 14.0) *
           elevGate *
           (1 - stormMood * 0.85) *
-          0.34 *
-          (activeSolarBucket === 'sunset' ? 1.35 : 1);
+          0.16 *
+          (activeSolarBucket === 'sunset' ? 1.5 : 1);
         const atmU = adv.atmosphericPass.uniforms;
         (atmU.uSunScreenPos.value as THREE.Vector2).set(sunWorldPosVec.x * 0.5 + 0.5, sunWorldPosVec.y * 0.5 + 0.5);
         (atmU.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
@@ -4617,6 +4948,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       simpleOceanMat.dispose();
       terrain.dispose();
       scatter.dispose();
+      alpineWater.dispose();
       clouds.dispose();
       nightSky.dispose();
       textures.dispose();
