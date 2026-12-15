@@ -137,19 +137,24 @@ function writeTerrainPixel(out: Uint8ClampedArray, idx: number, heightM: number)
     r = 40;
     g = 114;
     b = 104;
-  } else if (heightM <= 45) {
+  } else if (heightM <= 55) {
     r = 24;
     g = 72;
     b = 58;
-  } else if (heightM <= 130) {
-    r = 44;
-    g = 96;
-    b = 68;
+  } else if (heightM <= 185) {
+    r = 38;
+    g = 86;
+    b = 62;
+  } else if (heightM <= 305) {
+    const t = (heightM - 185) / 120;
+    r = Math.round(38 + t * 52);
+    g = Math.round(86 + t * 18);
+    b = Math.round(62 + t * 44);
   } else {
-    const t = Math.min(1, (heightM - 130) / 140);
-    r = Math.round(44 + t * 66);
-    g = Math.round(96 + t * 40);
-    b = Math.round(68 + t * 56);
+    const t = Math.min(1, (heightM - 305) / 260);
+    r = Math.round(90 + t * 112);
+    g = Math.round(104 + t * 112);
+    b = Math.round(106 + t * 124);
   }
 
   out[idx] = r;

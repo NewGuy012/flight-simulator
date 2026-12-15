@@ -286,7 +286,7 @@ export function interpolateFlightPose(
   outAng.copy(curr.angularVel);
 }
 
-const TERRAIN_SEGS = 168;
+const TERRAIN_SEGS = 220;
 export const TERRAIN_GRID = TERRAIN_SEGS + 1;
 export const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
 const SHADOW_EXTENT_TIERS = [125, 190, 280, 360, 420] as const;
@@ -3191,7 +3191,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(terrain.mesh);
 
   const oceanCtrl = createOceanShader();
-  oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE);
+  oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE, TERRAIN_GRID);
   const simpleOceanMat = new THREE.MeshLambertMaterial({ color: 0x0e5a7f });
   const oceanGeo = new THREE.PlaneGeometry(WORLD_SIZE * 2.5, WORLD_SIZE * 2.5);
   const ocean = new THREE.Mesh(oceanGeo, simpleOceanMat);
@@ -3910,12 +3910,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           terrainFocusVec.set(focusPos.x + dx * s, focusPos.y, focusPos.z + dz * s);
         }
         if (terrain.recenterIfNeeded(terrainFocusVec.x, terrainFocusVec.z)) {
-          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE);
+          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE, TERRAIN_GRID);
         }
         ocean.position.set(terrainFocusVec.x, 0, terrainFocusVec.z);
       } else {
         if (terrain.recenterIfNeeded(focusPos.x, focusPos.z)) {
-          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE);
+          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE, TERRAIN_GRID);
         }
         ocean.position.set(focusPos.x, 0, focusPos.z);
       }

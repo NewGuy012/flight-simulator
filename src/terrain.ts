@@ -1,4 +1,13 @@
-import { computeBearingDeg, DEG2RAD, lerp, projectHeadingCoords, segmentIntersectsBox, smoothstep } from './math';
+import {
+  clamp,
+  computeBearingDeg,
+  DEG2RAD,
+  distPointToSegmentSq,
+  lerp,
+  projectHeadingCoords,
+  segmentIntersectsBox,
+  smoothstep,
+} from './math';
 
 export const WORLD_SIZE = 4400;
 export const TOWER_LOCAL_X = 62;
@@ -566,6 +575,220 @@ export function getNearestAirfield(x: number, z: number): AirfieldDef {
   return best;
 }
 
+export interface AlpineTarnDef {
+  readonly id: string;
+  readonly name: string;
+  readonly cx: number;
+  readonly cz: number;
+  readonly rx: number;
+  readonly rz: number;
+  readonly waterY: number;
+  readonly bedDepth: number;
+}
+
+export interface AlpineCreekDef {
+  readonly id: string;
+  readonly name: string;
+  readonly widthM: number;
+  readonly bedDepth: number;
+  readonly points: readonly (readonly [number, number, number])[];
+}
+
+export const ALPINE_TARNS: readonly AlpineTarnDef[] = [
+  {
+    id: 'west-cirque-tarn',
+    name: 'Emerald Cirque Tarn',
+    cx: -760,
+    cz: 680,
+    rx: 96,
+    rz: 78,
+    waterY: 132,
+    bedDepth: 7,
+  },
+];
+
+export const ALPINE_CREEKS: readonly AlpineCreekDef[] = [
+  {
+    id: 'silver-creek',
+    name: 'Silver Falls Creek',
+    widthM: 14,
+    bedDepth: 4.5,
+    points: [
+      [-785, 725, 131.6],
+      [-845, 800, 124.0],
+      [-910, 880, 108.0],
+      [-965, 950, 92.0],
+      [-1005, 1000, 44.0],
+      [-1065, 1075, 28.0],
+      [-1130, 1155, 8.0],
+      [-1185, 1220, -0.5],
+      [-1255, 1300, -1.2],
+    ],
+  },
+  {
+    id: 'north-cascade',
+    name: 'Sentinel Falls Creek',
+    widthM: 12,
+    bedDepth: 4.0,
+    points: [
+      [585, -1020, 142.0],
+      [555, -1125, 124.0],
+      [530, -1210, 102.0],
+      [512, -1275, 52.0],
+      [492, -1365, 26.0],
+      [475, -1465, 5.0],
+      [462, -1555, -0.5],
+      [445, -1665, -1.2],
+    ],
+  },
+];
+
+function hash2(ix: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function noise2(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uz);
+}
+
+// Rotated multi-octave fBM in [-1, 1] for organic domain warping and foothill undulation
+function fbm2(x: number, z: number, octaves = 3): number {
+  let px = x;
+  let pz = z;
+  let amp = 0.5;
+  let sum = 0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += (noise2(px, pz) * 2 - 1) * amp;
+    norm += amp;
+    const nx = px * 0.8 - pz * 0.6;
+    const nz = px * 0.6 + pz * 0.8;
+    px = nx * 2.04 + 13.7;
+    pz = nz * 2.04 - 7.9;
+    amp *= 0.5;
+  }
+  return sum / Math.max(1e-6, norm);
+}
+
+// Hybrid ridged multifractal in [0, 1]: sharp arêtes and gullies amplified on high ridges
+function ridgedFbm(x: number, z: number, octaves = 4): number {
+  const wx = x + 0.34 * fbm2(x * 0.85 + 4.1, z * 0.85 - 2.7, 2);
+  const wz = z + 0.34 * fbm2(x * 0.85 - 6.3, z * 0.85 + 5.2, 2);
+  let px = wx;
+  let pz = wz;
+  let weight = 1;
+  let amp = 0.54;
+  let sum = 0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    let signal = 1 - Math.abs(noise2(px, pz) * 2 - 1);
+    signal *= signal;
+    signal *= weight;
+    weight = clamp(signal * 1.95, 0.14, 1);
+    sum += signal * amp;
+    norm += amp;
+    const nx = px * 0.82 - pz * 0.57;
+    const nz = px * 0.57 + pz * 0.82;
+    px = nx * 2.08 + 11.3;
+    pz = nz * 2.08 + 5.7;
+    amp *= 0.5;
+  }
+  return clamp(sum / Math.max(1e-6, norm), 0, 1);
+}
+
+function gaussianPeak(x: number, z: number, cx: number, cz: number, rx: number, rz: number): number {
+  const dx = (x - cx) / rx;
+  const dz = (z - cz) / rz;
+  return Math.exp(-(dx * dx + dz * dz));
+}
+
+function carveAlpineWaterChannels(x: number, z: number, rawHeight: number): number {
+  let h = rawHeight;
+
+  for (const tarn of ALPINE_TARNS) {
+    const d = Math.hypot((x - tarn.cx) / tarn.rx, (z - tarn.cz) / tarn.rz);
+    if (d < 1.95) {
+      const basinMask = 1 - smoothstep(0.62, 1.05, d);
+      const bankRimMask = 1 - smoothstep(1.0, 1.92, d);
+      const bedY = tarn.waterY - tarn.bedDepth * (1 - smoothstep(0.0, 0.85, d));
+      const bankY = tarn.waterY + 3.5;
+      h = lerp(h, Math.min(h, bankY), bankRimMask * 0.72);
+      h = lerp(h, bedY, basinMask);
+    }
+  }
+
+  for (const creek of ALPINE_CREEKS) {
+    let minDistSq = Infinity;
+    let bestWaterY = h;
+    const pts = creek.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az, ay] = pts[i];
+      const [bx, bz, by] = pts[i + 1];
+      const vx = bx - ax;
+      const vz = bz - az;
+      const lenSq = vx * vx + vz * vz;
+      const t = lenSq > 1e-6 ? clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1) : 0;
+      const dx = ax + vx * t - x;
+      const dz = az + vz * t - z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        bestWaterY = lerp(ay, by, t);
+      }
+    }
+    const dist = Math.sqrt(minDistSq);
+    const halfW = creek.widthM * 0.5;
+    const bankOuter = halfW * 3.4;
+    if (dist < bankOuter) {
+      const channelMask = 1 - smoothstep(halfW * 0.45, halfW * 1.4, dist);
+      const valleySlopeMask = 1 - smoothstep(halfW * 1.2, bankOuter, dist);
+      const bedY = bestWaterY - creek.bedDepth * (1 - smoothstep(0, halfW * 1.15, dist));
+      const benchY = bestWaterY + 14;
+      h = lerp(h, Math.min(h, benchY), valleySlopeMask * 0.68);
+      h = lerp(h, Math.min(h, bedY), channelMask);
+    }
+  }
+
+  return h;
+}
+
+/** Samples alpine creek or tarn water surface height at (x, z), or null if dry. */
+export function sampleAlpineWater(x: number, z: number): number | null {
+  for (const tarn of ALPINE_TARNS) {
+    const d = Math.hypot((x - tarn.cx) / tarn.rx, (z - tarn.cz) / tarn.rz);
+    if (d <= 1.05) return tarn.waterY;
+  }
+  for (const creek of ALPINE_CREEKS) {
+    const halfW = creek.widthM * 0.58;
+    const halfWSq = halfW * halfW;
+    const pts = creek.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az, ay] = pts[i];
+      const [bx, bz, by] = pts[i + 1];
+      const dSq = distPointToSegmentSq(x, 0, z, ax, 0, az, bx, 0, bz);
+      if (dSq <= halfWSq) {
+        const vx = bx - ax;
+        const vz = bz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = lenSq > 1e-6 ? clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1) : 0;
+        return lerp(ay, by, t);
+      }
+    }
+  }
+  return null;
+}
+
 function getValleyIslandHeight(x: number, z: number): number {
   const baseElev = AIRFIELDS[0].elevation;
   const dx36 = Math.max(0, Math.abs(x) - 110) / 340;
@@ -590,23 +813,35 @@ function getValleyIslandHeight(x: number, z: number): number {
   );
   const plateauBlend = Math.min(blend36, blend06, blendCompound);
 
-  const northCorridor = z < -450 ? smoothstep(90, 420, Math.abs(x)) : 1;
-  const corridor06 = Math.abs(alongH) > 650 ? smoothstep(130, 460, Math.abs(latH)) : 1;
+  // Keep departure/approach lanes, central bay view to CVN-71, thermal spawn (-880,-320), lighthouse headland (-1200,-1250), and AI downwind clear
+  const northCorridor = z < -450 ? smoothstep(260, 540, Math.abs(x)) : 1;
+  const southCorridor = z > 480 ? smoothstep(140, 400, Math.abs(x)) : 1;
+  const corridor06 = Math.abs(alongH) > 650 ? smoothstep(145, 460, Math.abs(latH)) : 1;
+  const corridorMask = northCorridor * southCorridor * corridor06;
+  const thermalClear = 1 - 0.72 * gaussianPeak(x, z, -880, -320, 260, 260);
+  const lighthouseClear = 1 - 0.84 * gaussianPeak(x, z, -1200, -1250, 280, 280);
+  const patternClear = 1 - 0.45 * gaussianPeak(x, z, -1150, 450, 260, 540);
 
-  const hills =
-    65 * Math.sin(x * 0.0024 + 0.5) * Math.cos(z * 0.0021 - 0.3) +
-    38 * Math.sin(x * 0.0053 - z * 0.0041) +
-    18 * Math.cos(x * 0.011 + z * 0.009);
+  const foothills = 34 * (0.5 + 0.5 * fbm2(x * 0.0022 + 0.8, z * 0.0021 - 0.5, 3));
+  const ridge = ridgedFbm(x * 0.00145 + 1.4, z * 0.00145 - 0.9, 4);
+  const crags = 38 * ridgedFbm(x * 0.0046 - 2.1, z * 0.0046 + 1.7, 3);
 
-  const ridgeMask = smoothstep(380, 1150, Math.abs(x) * 0.95 + Math.max(0, -z - 900) * 0.45);
-  const mountainPeaks =
-    ridgeMask *
-    northCorridor *
-    corridor06 *
-    (185 + 95 * Math.sin(x * 0.0042 + 1.1) * Math.sin(z * 0.0038 + 0.7));
+  // Sculpted alpine massifs framing the valley runways (~540-620 m snow-capped peaks)
+  const westMassif =
+    gaussianPeak(x, z, -690, -560, 350, 400) * 510 +
+    gaussianPeak(x, z, -660, 260, 290, 340) * 520 +
+    gaussianPeak(x, z, -780, 820, 390, 420) * 490;
+  const eastMassif =
+    gaussianPeak(x, z, 820, -760, 360, 380) * 500 +
+    gaussianPeak(x, z, 860, 680, 380, 420) * 485;
+  const northFlanks =
+    gaussianPeak(x, z, -640, -1140, 310, 290) * 380 +
+    gaussianPeak(x, z, 640, -1040, 310, 290) * 340;
 
-  const hillScale = 0.35 + 0.65 * corridor06;
-  const rawHeight = baseElev + 22 + hills * hillScale + mountainPeaks;
+  const peakEnvelope = (westMassif + eastMassif + northFlanks) * corridorMask * thermalClear * lighthouseClear * patternClear;
+  const alpineHeight = peakEnvelope * (0.56 + 0.68 * ridge) + crags * smoothstep(70, 260, peakEnvelope);
+
+  const rawHeight = carveAlpineWaterChannels(x, z, baseElev + 16 + foothills * (0.4 + 0.6 * corridor06) * northCorridor + alpineHeight);
   return lerp(baseElev, rawHeight, plateauBlend);
 }
 
@@ -616,10 +851,15 @@ function getRidgeIslandHeight(rx: number, rz: number): number {
   const dz = Math.max(0, Math.abs(rz) - 110) / 260;
   const plateauBlend = smoothstep(0, 1, Math.hypot(dx, dz));
 
-  const slopes =
-    48 * Math.sin(rx * 0.0036 + 0.8) * Math.cos(rz * 0.0039 - 0.4) +
-    22 * Math.cos(rx * 0.0085 - rz * 0.0072);
-  const rawHeight = 56 + slopes;
+  const ewCorridor = Math.abs(rx) > 320 ? smoothstep(110, 310, Math.abs(rz)) : 1;
+  const ridge = ridgedFbm(rx * 0.0018 + 3.2, rz * 0.0018 - 1.4, 4);
+  const slopes = 32 * (0.5 + 0.5 * fbm2(rx * 0.0032 + 0.4, rz * 0.0034 - 0.7, 3));
+
+  const northPeak = gaussianPeak(rx, rz, -120, -480, 330, 270) * 340 + gaussianPeak(rx, rz, 300, -420, 260, 230) * 280;
+  const southPeak = gaussianPeak(rx, rz, 140, 440, 320, 260) * 310;
+  const mountain = (northPeak + southPeak) * ewCorridor * (0.58 + 0.64 * ridge);
+
+  const rawHeight = 46 + slopes + mountain;
   return lerp(baseElev, rawHeight, plateauBlend);
 }
 
@@ -643,25 +883,27 @@ export function getTerrainHeight(x: number, z: number): number {
     height = lerp(height, getRidgeIslandHeight(rx, rz), rdgMask);
   }
 
-  // Procedural outer islands beyond the two home airfields
+  // Procedural outer alpine fjord islands beyond the two home airfields
   const farBlend = smoothstep(2850, 3650, vlyRadius) * smoothstep(1050, 1550, rdgRadius);
   if (farBlend > 0) {
     const macro =
       Math.sin(x * 0.00072 + 1.2) * Math.cos(z * 0.00068 - 0.6) +
       0.45 * Math.sin((x - z) * 0.00043);
     const islandShape = smoothstep(0.18, 0.78, macro);
-    const detail = 42 * Math.sin(x * 0.0041) * Math.cos(z * 0.0039) + 20 * Math.cos(x * 0.009 + z * 0.008);
-    const hFar = oceanDepth + islandShape * (135 + detail);
+    const ridge = ridgedFbm(x * 0.0012 - 2.6, z * 0.0012 + 1.8, 4);
+    const detail = 38 * fbm2(x * 0.0036 + 0.9, z * 0.0034 - 1.1, 3);
+    const alpineSpine = smoothstep(0.24, 0.88, islandShape) * (160 + 440 * ridge);
+    const hFar = oceanDepth + islandShape * (95 + detail) + alpineSpine;
     height = lerp(height, hFar, farBlend);
   }
 
-  // Hidden outer landmarks: Mt. Pyre Caldera & Area 52 unmarked island strip
+  // Hidden outer landmarks: Mt. Pyre Caldera, Area 52 strip & SW Blimp Hangar pad
   const pyreDist = Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z);
   if (pyreDist < MT_PYRE_POS.outerRadius) {
     const islandMask = 1 - smoothstep(680, MT_PYRE_POS.outerRadius, pyreDist);
     const cone = 1 - smoothstep(MT_PYRE_POS.craterRadius, 800, pyreDist);
     const craterDip = 1 - smoothstep(40, MT_PYRE_POS.craterRadius, pyreDist);
-    const ridgeNoise = 16 * Math.sin(x * 0.012) * Math.cos(z * 0.011);
+    const ridgeNoise = 22 * (ridgedFbm(x * 0.006, z * 0.006, 3) - 0.45);
     const hPyre = oceanDepth + islandMask * (24 + 408 * cone - 235 * craterDip + ridgeNoise * cone);
     height = lerp(height, hPyre, islandMask);
   }
@@ -676,6 +918,14 @@ export function getTerrainHeight(x: number, z: number): number {
     const hills = 24 * Math.sin(x * 0.008) * Math.cos(z * 0.007) + 12;
     const hA52 = AREA_52_POS.elevation + hills * plateauBlend;
     height = lerp(height, hA52, a52IslandMask);
+  }
+
+  // Keep SW outer island blimp hangar pad anchored near 16 m floor elevation
+  const blimpDx = Math.max(0, Math.abs(x + 5500) - 34) / 75;
+  const blimpDz = Math.max(0, Math.abs(z - 3400) - 52) / 75;
+  const blimpPadBlend = 1 - smoothstep(0, 1, Math.hypot(blimpDx, blimpDz));
+  if (blimpPadBlend > 0) {
+    height = lerp(height, 16, blimpPadBlend);
   }
 
   return height;

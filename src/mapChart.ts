@@ -35,6 +35,8 @@ import {
 } from './storm';
 import {
   AIRFIELDS,
+  ALPINE_CREEKS,
+  ALPINE_TARNS,
   AREA_52_POS,
   getAirfieldAirportId,
   getTerrainHeight,
@@ -626,24 +628,24 @@ export function renderChartTerrainBitmap(
           r = 148;
           g = 140;
           b = 104;
-        } else if (h <= 36) {
+        } else if (h <= 55) {
           r = 46;
           g = 104;
           b = 70;
-        } else if (h <= 115) {
-          r = 60;
-          g = 116;
-          b = 74;
-        } else if (h <= 200) {
-          const t = (h - 115) / 85;
-          r = Math.round(60 + t * 56);
-          g = Math.round(116 + t * 18);
-          b = Math.round(74 + t * 44);
+        } else if (h <= 185) {
+          r = 54;
+          g = 110;
+          b = 70;
+        } else if (h <= 305) {
+          const t = (h - 185) / 120;
+          r = Math.round(54 + t * 64);
+          g = Math.round(110 + t * 14);
+          b = Math.round(70 + t * 54);
         } else {
-          const t = clamp((h - 200) / 190, 0, 1);
-          r = Math.round(116 + t * 92);
-          g = Math.round(134 + t * 84);
-          b = Math.round(118 + t * 106);
+          const t = clamp((h - 305) / 260, 0, 1);
+          r = Math.round(118 + t * 116);
+          g = Math.round(124 + t * 118);
+          b = Math.round(124 + t * 124);
         }
 
         // Subtle NW directional relief shading on land
@@ -861,6 +863,30 @@ export function createWorldMap(
       const spanPx = MAP_CHART_HALF_SPAN_M * 2 * pxPerM;
       ctx.drawImage(terrainBmp, topLeft.x, topLeft.y, spanPx, spanPx);
     }
+
+    // Alpine glacial tarns and mountain creeks overlay
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 184, 207, 0.72)';
+    for (const tarn of ALPINE_TARNS) {
+      const cPt = pt(tarn.cx, tarn.cz);
+      ctx.beginPath();
+      ctx.ellipse(cPt.x, cPt.y, Math.max(2, tarn.rx * pxPerM), Math.max(2, tarn.rz * pxPerM), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const creek of ALPINE_CREEKS) {
+      ctx.lineWidth = Math.max(1.5, creek.widthM * pxPerM);
+      ctx.beginPath();
+      creek.points.forEach(([cx, cz], i) => {
+        const p = pt(cx, cz);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
 
     if (layers.grid) {
       const vlyOrigin = pt(0, 0);

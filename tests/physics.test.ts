@@ -41,6 +41,8 @@ import {
 const GEAR_HEIGHT = getAircraftDef('prop').gearHeight;
 import {
   AIRFIELDS,
+  ALPINE_CREEKS,
+  ALPINE_TARNS,
   AREA_52_POS,
   findRunwayAt,
   getAirfieldAirportId,
@@ -51,6 +53,7 @@ import {
   isOnOuterIsland,
   isOnPavedSurface,
   MT_PYRE_POS,
+  sampleAlpineWater,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   VLY_HANGARS,
@@ -170,6 +173,26 @@ describe('terrain & runway', () => {
     expect(findRunwayAt(AREA_52_POS.x, AREA_52_POS.z)).toBeNull();
     expect(getTerrainHeight(AREA_52_POS.x, AREA_52_POS.z)).toBe(AREA_52_POS.elevation);
     expect(getTerrainHeight(AREA_52_POS.x + 12, AREA_52_POS.z - 120)).toBe(AREA_52_POS.elevation);
+
+    // Sculpted alpine mountain ranges (> 450 m peaks) and carved tarns/creeks below water surface
+    let maxVlyPeak = -Infinity;
+    for (let x = -1600; x <= 1600; x += 60) {
+      for (let z = -1600; z <= 1600; z += 60) {
+        maxVlyPeak = Math.max(maxVlyPeak, getTerrainHeight(x, z));
+      }
+    }
+    expect(maxVlyPeak).toBeGreaterThan(450);
+
+    for (const tarn of ALPINE_TARNS) {
+      expect(sampleAlpineWater(tarn.cx, tarn.cz)).toBe(tarn.waterY);
+      expect(getTerrainHeight(tarn.cx, tarn.cz)).toBeLessThan(tarn.waterY - 2);
+    }
+    for (const creek of ALPINE_CREEKS) {
+      for (const [cx, cz, wy] of creek.points) {
+        expect(sampleAlpineWater(cx, cz)).not.toBeNull();
+        expect(getTerrainHeight(cx, cz)).toBeLessThan(wy);
+      }
+    }
   });
 });
 

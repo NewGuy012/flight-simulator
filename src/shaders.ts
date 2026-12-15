@@ -20,7 +20,7 @@ interface OceanEnvUniforms {
 
 interface OceanController {
   material: THREE.ShaderMaterial;
-  setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number): void;
+  setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number, gridSize?: number): void;
   setCloudDrift(driftX: number, driftZ: number): void;
   update(time: number, sunDir: THREE.Vector3, env?: OceanEnvUniforms): void;
 }
@@ -119,7 +119,7 @@ export function createOceanShader(): OceanController {
       uHeightTex: { value: FALLBACK_HEIGHT_TEX },
       uTerrainAnchor: { value: new THREE.Vector2(0, 0) },
       uWorldSize: { value: 4400 },
-      uHeightGrid: { value: 169 },
+      uHeightGrid: { value: 221 },
       uCloudDrift: { value: new THREE.Vector2(0, 0) },
       uCloudCoverage: { value: 0.32 },
       uCloudShadowStrength: { value: 0.36 },
@@ -278,10 +278,11 @@ export function createOceanShader(): OceanController {
 
   return {
     material,
-    setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number): void {
+    setHeightField(tex: THREE.Texture, anchorX: number, anchorZ: number, worldSize: number, gridSize?: number): void {
       material.uniforms.uHeightTex.value = tex;
       (material.uniforms.uTerrainAnchor.value as THREE.Vector2).set(anchorX, anchorZ);
       (material.uniforms.uWorldSize.value as number) = worldSize;
+      if (gridSize !== undefined) (material.uniforms.uHeightGrid.value as number) = gridSize;
     },
     setCloudDrift(driftX: number, driftZ: number): void {
       (material.uniforms.uCloudDrift.value as THREE.Vector2).set(driftX, driftZ);
