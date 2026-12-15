@@ -5,6 +5,7 @@ export interface ProceduralTextures {
   runwayAlbedo: THREE.CanvasTexture;
   runwayBump: THREE.CanvasTexture;
   runwaySkid: THREE.CanvasTexture;
+  terrainDetail: THREE.CanvasTexture;
   aircraftPanelBump: THREE.CanvasTexture;
   aircraftPanelRoughness: THREE.CanvasTexture;
   cloudPuff: THREE.CanvasTexture;
@@ -186,6 +187,59 @@ function createAircraftPanelMaps(anisotropy: number): {
   };
 }
 
+function createTerrainDetailTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const { canvas, ctx } = makeCanvas(size, size);
+  const rand = createRng(6241);
+
+  ctx.fillStyle = '#edf0eb';
+  ctx.fillRect(0, 0, size, size);
+
+  const drawWrapped = (cx: number, cy: number, r: number, draw: (px: number, py: number) => void): void => {
+    for (const ox of [-size, 0, size]) {
+      if (cx + ox + r < 0 || cx + ox - r > size) continue;
+      for (const oy of [-size, 0, size]) {
+        if (cy + oy + r < 0 || cy + oy - r > size) continue;
+        draw(cx + ox, cy + oy);
+      }
+    }
+  };
+
+  // Soft low-frequency mottled patches so tiled terrain never shows a repeating grid
+  for (let i = 0; i < 95; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = 16 + rand() * 30;
+    const shade = Math.floor(214 + rand() * 41);
+    const alpha = 0.08 + rand() * 0.09;
+    drawWrapped(cx, cy, r, (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(${shade},${shade + 2},${shade - 2},${alpha})`);
+      g.addColorStop(1, `rgba(${shade},${shade + 2},${shade - 2},0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Fine mineral & turf speckle for close-up ground speed cue
+  for (let i = 0; i < 3600; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const w = 1.2 + rand() * 2.2;
+    const v = Math.floor(196 + rand() * 58);
+    ctx.fillStyle = `rgba(${v},${v + 1},${v - 2},0.22)`;
+    drawWrapped(cx, cy, w, (px, py) => {
+      ctx.fillRect(px, py, w, w);
+    });
+  }
+
+  const tex = configureTexture(canvas, true, true, anisotropy);
+  tex.repeat.set(56, 56);
+  return tex;
+}
+
 function createPuffTexture(size: number, lobes: number, seed: number, coreAlpha: number): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(size, size);
   const rand = createRng(seed);
@@ -259,8 +313,9 @@ function createTargetDeckTexture(anisotropy: number): THREE.CanvasTexture {
 export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures {
   const aniso = Math.max(1, Math.min(8, maxAnisotropy));
   const runway = createRunwayTextures(aniso);
+  const terrainDetail = createTerrainDetailTexture(aniso);
   const panel = createAircraftPanelMaps(aniso);
-  const cloudPuff = createPuffTexture(256, 8, 707, 0.48);
+  const cloudPuff = createPuffTexture(256, 11, 707, 0.62);
   const smokePuff = createPuffTexture(128, 6, 808, 0.6);
   const glowHalo = createGlowHaloTexture();
   const targetDeck = createTargetDeckTexture(aniso);
@@ -269,6 +324,7 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     runway.albedo,
     runway.bump,
     runway.skid,
+    terrainDetail,
     panel.bump,
     panel.roughness,
     cloudPuff,
@@ -281,6 +337,7 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     runwayAlbedo: runway.albedo,
     runwayBump: runway.bump,
     runwaySkid: runway.skid,
+    terrainDetail,
     aircraftPanelBump: panel.bump,
     aircraftPanelRoughness: panel.roughness,
     cloudPuff,

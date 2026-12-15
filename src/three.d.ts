@@ -3,12 +3,18 @@ declare module 'three' {
   export const DoubleSide: number;
   export const BackSide: number;
   export const RepeatWrapping: number;
+  export const ClampToEdgeWrapping: number;
+  export const LinearFilter: number;
+  export const RedFormat: number;
+  export const UnsignedByteType: number;
   export const SRGBColorSpace: string;
   export const ACESFilmicToneMapping: number;
   export const PCFShadowMap: number;
   export const HalfFloatType: number;
 
   export class Vector2 {
+    x: number;
+    y: number;
     constructor(x?: number, y?: number);
     set(x: number, y: number): this;
   }
@@ -74,10 +80,26 @@ declare module 'three' {
   export class Texture {
     wrapS: number;
     wrapT: number;
+    offset: Vector2;
+    repeat: Vector2;
     colorSpace: string;
     anisotropy: number;
+    unpackAlignment: number;
+    minFilter: number;
+    magFilter: number;
+    generateMipmaps: boolean;
     needsUpdate: boolean;
     dispose(): void;
+  }
+
+  export class DataTexture extends Texture {
+    constructor(
+      data?: ArrayBufferView | null,
+      width?: number,
+      height?: number,
+      format?: number,
+      type?: number,
+    );
   }
 
   export class CanvasTexture extends Texture {
@@ -205,6 +227,7 @@ declare module 'three' {
     color: Color;
     constructor(params?: {
       color?: number;
+      map?: Texture;
       vertexColors?: boolean;
       flatShading?: boolean;
     });
@@ -247,6 +270,7 @@ declare module 'three' {
       clearcoat?: number;
       clearcoatRoughness?: number;
       reflectivity?: number;
+      envMapIntensity?: number;
       transparent?: boolean;
       opacity?: number;
     });
@@ -262,6 +286,8 @@ declare module 'three' {
       depthWrite?: boolean;
       blending?: number;
       side?: number;
+      toneMapped?: boolean;
+      fog?: boolean;
     });
   }
 
@@ -354,6 +380,7 @@ declare module 'three' {
     bottom: number;
     near: number;
     far: number;
+    updateProjectionMatrix(): void;
   }
 
   export class PerspectiveCamera extends Object3D {
@@ -471,6 +498,26 @@ declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
 declare module 'three/addons/postprocessing/OutputPass.js' {
   export class OutputPass {
     constructor();
+    dispose(): void;
+  }
+}
+
+declare module 'three/addons/postprocessing/ShaderPass.js' {
+  import type { ShaderMaterial } from 'three';
+  export class ShaderPass {
+    enabled: boolean;
+    uniforms: Record<string, { value: unknown }>;
+    constructor(
+      shader:
+        | ShaderMaterial
+        | {
+            name?: string;
+            uniforms: Record<string, { value: unknown }>;
+            vertexShader: string;
+            fragmentShader: string;
+          },
+      textureID?: string,
+    );
     dispose(): void;
   }
 }
