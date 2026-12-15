@@ -1504,6 +1504,24 @@ describe('logbook, combos & easter eggs', () => {
     for (const v of wl.vessels) {
       expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
     }
+    expect(wl.eagles.length).toBeGreaterThanOrEqual(6);
+    expect(wl.elk.length).toBeGreaterThanOrEqual(10);
+    expect(wl.goats.length).toBeGreaterThanOrEqual(6);
+    expect(wl.bears.length).toBeGreaterThanOrEqual(2);
+    for (const e of wl.eagles) {
+      expect(e.position.y).toBeGreaterThan(getTerrainHeight(e.position.x, e.position.z) + 40);
+    }
+    for (const k of wl.elk) {
+      expect(findRunwayAt(k.position.x, k.position.z)).toBeNull();
+      expect(k.position.y).toBeCloseTo(Math.max(0.5, getTerrainHeight(k.position.x, k.position.z)), 2);
+    }
+    // Low flyby triggers elk herd alert reaction
+    const targetElk = wl.elk[0];
+    prop.position.copy(targetElk.position).add(new Vector3(0, 65, 0));
+    prop.crashed = false;
+    stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false });
+    expect(targetElk.alertSec).toBeGreaterThan(0);
+
     expect(lifeOut.some((e) => e.type === 'whale-breach')).toBe(true);
     expect(stuntsOut.some((e) => e.kind === 'whale-watcher')).toBe(true);
     expect(lifeOut.some((e) => e.type === 'sleigh-cameo')).toBe(true);

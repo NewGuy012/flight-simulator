@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addBox, addMesh, disposeObjectTree } from './meshUtils';
+import { addBox, addMesh, createExtrudedShape, disposeObjectTree, setCraftOrientation } from './meshUtils';
 import type { WorldLifeState } from './worldLife';
 
 interface WorldLifeVisuals {
@@ -19,6 +19,83 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const basketMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
   const whaleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.1 });
   const splashMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+  const eagleMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.72, flatShading: true });
+  const elkMat = new THREE.MeshStandardMaterial({ color: 0x8b5a34, roughness: 0.85, flatShading: true });
+  const antlerMat = new THREE.MeshStandardMaterial({ color: 0xd6c3a5, roughness: 0.78 });
+  const goatMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.88, flatShading: true });
+  const bearMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.9, flatShading: true });
+
+  // 3b. Mountain Wildlife (InstancedMeshes: Golden Eagles, Valley Elk + Antlers, Mountain Goats, Creekside Bears)
+  const MAX_EAGLES = 12;
+  const MAX_ELK = 20;
+  const MAX_GOATS = 12;
+  const MAX_BEARS = 6;
+  const _wDummy = new THREE.Object3D();
+  const _wQBase = new THREE.Quaternion();
+  const _wQFlap = new THREE.Quaternion();
+  const _wFwdZ = new THREE.Vector3(0, 0, 1);
+
+  const eagleBodyGeo = new THREE.ConeGeometry(0.18, 1.3, 6);
+  eagleBodyGeo.rotateX(-Math.PI / 2);
+  const eagleRightWingGeo = createExtrudedShape(
+    [
+      [0, -0.28],
+      [0.65, -0.22],
+      [1.45, 0.12],
+      [1.32, 0.34],
+      [0.58, 0.22],
+      [0, 0.24],
+    ],
+    0.05,
+  );
+  const eagleLeftWingGeo = createExtrudedShape(
+    [
+      [0, -0.28],
+      [-0.65, -0.22],
+      [-1.45, 0.12],
+      [-1.32, 0.34],
+      [-0.58, 0.22],
+      [0, 0.24],
+    ],
+    0.05,
+  );
+  const eagleBodyMesh = new THREE.InstancedMesh(eagleBodyGeo, eagleMat, MAX_EAGLES);
+  const eagleLeftMesh = new THREE.InstancedMesh(eagleLeftWingGeo, eagleMat, MAX_EAGLES);
+  const eagleRightMesh = new THREE.InstancedMesh(eagleRightWingGeo, eagleMat, MAX_EAGLES);
+
+  const elkBodyGeo = new THREE.BoxGeometry(0.68, 0.76, 1.85);
+  const elkHeadGeo = new THREE.BoxGeometry(0.32, 0.75, 0.56);
+  const elkAntlerGeo = new THREE.BoxGeometry(0.95, 0.45, 0.18);
+  const elkBodyMesh = new THREE.InstancedMesh(elkBodyGeo, elkMat, MAX_ELK);
+  const elkHeadMesh = new THREE.InstancedMesh(elkHeadGeo, elkMat, MAX_ELK);
+  const elkAntlerMesh = new THREE.InstancedMesh(elkAntlerGeo, antlerMat, MAX_ELK);
+
+  const goatBodyGeo = new THREE.BoxGeometry(0.46, 0.54, 1.15);
+  const goatHornGeo = new THREE.ConeGeometry(0.06, 0.38, 5);
+  const goatBodyMesh = new THREE.InstancedMesh(goatBodyGeo, goatMat, MAX_GOATS);
+  const goatHornMesh = new THREE.InstancedMesh(goatHornGeo, antlerMat, MAX_GOATS);
+
+  const bearBodyGeo = new THREE.BoxGeometry(0.95, 0.92, 1.95);
+  const bearHeadGeo = new THREE.BoxGeometry(0.56, 0.52, 0.62);
+  const bearBodyMesh = new THREE.InstancedMesh(bearBodyGeo, bearMat, MAX_BEARS);
+  const bearHeadMesh = new THREE.InstancedMesh(bearHeadGeo, bearMat, MAX_BEARS);
+
+  for (const im of [
+    eagleBodyMesh,
+    eagleLeftMesh,
+    eagleRightMesh,
+    elkBodyMesh,
+    elkHeadMesh,
+    elkAntlerMesh,
+    goatBodyMesh,
+    goatHornMesh,
+    bearBodyMesh,
+    bearHeadMesh,
+  ]) {
+    im.frustumCulled = false;
+    im.count = 0;
+    root.add(im);
+  }
 
   // 1. Vessels (matching createWorldLifeState vessels order: ferry, freighter, sail-1, sail-2)
   const vesselGroups: THREE.Group[] = [];
@@ -191,6 +268,118 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         slot.body.rotation.x = (0.5 - f) * 1.45;
         slot.body.rotation.z = f * 1.8;
         slot.ring.scale.setScalar(0.8 + f * 2.4);
+      }
+
+      // 3b. Alpine Wildlife Instances
+      const eagleCount = Math.min(MAX_EAGLES, wl.eagles.length);
+      eagleBodyMesh.count = eagleCount;
+      eagleLeftMesh.count = eagleCount;
+      eagleRightMesh.count = eagleCount;
+      for (let i = 0; i < eagleCount; i++) {
+        const e = wl.eagles[i];
+        setCraftOrientation(_wQBase, e.headingRad, 0, e.bankRad);
+        _wDummy.position.copy(e.position);
+        _wDummy.quaternion.copy(_wQBase);
+        _wDummy.scale.setScalar(1.35);
+        _wDummy.updateMatrix();
+        eagleBodyMesh.setMatrixAt(i, _wDummy.matrix);
+
+        _wQFlap.setFromAxisAngle(_wFwdZ, -e.flapAngleRad);
+        _wDummy.quaternion.copy(_wQBase).multiply(_wQFlap);
+        _wDummy.updateMatrix();
+        eagleLeftMesh.setMatrixAt(i, _wDummy.matrix);
+
+        _wQFlap.setFromAxisAngle(_wFwdZ, e.flapAngleRad);
+        _wDummy.quaternion.copy(_wQBase).multiply(_wQFlap);
+        _wDummy.updateMatrix();
+        eagleRightMesh.setMatrixAt(i, _wDummy.matrix);
+      }
+      if (eagleCount > 0) {
+        eagleBodyMesh.instanceMatrix.needsUpdate = true;
+        eagleLeftMesh.instanceMatrix.needsUpdate = true;
+        eagleRightMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      const elkCount = Math.min(MAX_ELK, wl.elk.length);
+      elkBodyMesh.count = elkCount;
+      elkHeadMesh.count = elkCount;
+      let stagCount = 0;
+      for (let i = 0; i < elkCount; i++) {
+        const k = wl.elk[i];
+        const bob = Math.abs(Math.sin(k.stridePhase)) * 0.16;
+        _wDummy.position.set(k.position.x, k.position.y + 0.95 + bob, k.position.z);
+        _wDummy.rotation.set(0, -k.headingRad, Math.sin(k.stridePhase) * 0.04);
+        _wDummy.scale.setScalar(1.0);
+        _wDummy.updateMatrix();
+        elkBodyMesh.setMatrixAt(i, _wDummy.matrix);
+
+        const fwdX = Math.sin(k.headingRad);
+        const fwdZ = -Math.cos(k.headingRad);
+        _wDummy.position.set(k.position.x + fwdX * 0.92, k.position.y + 1.48 + bob, k.position.z + fwdZ * 0.92);
+        _wDummy.rotation.set(-0.22, -k.headingRad, 0);
+        _wDummy.updateMatrix();
+        elkHeadMesh.setMatrixAt(i, _wDummy.matrix);
+
+        if (k.isStag) {
+          _wDummy.position.set(k.position.x + fwdX * 0.88, k.position.y + 2.02 + bob, k.position.z + fwdZ * 0.88);
+          _wDummy.rotation.set(-0.18, -k.headingRad, 0);
+          _wDummy.updateMatrix();
+          elkAntlerMesh.setMatrixAt(stagCount++, _wDummy.matrix);
+        }
+      }
+      elkAntlerMesh.count = stagCount;
+      if (elkCount > 0) {
+        elkBodyMesh.instanceMatrix.needsUpdate = true;
+        elkHeadMesh.instanceMatrix.needsUpdate = true;
+        if (stagCount > 0) elkAntlerMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      const goatCount = Math.min(MAX_GOATS, wl.goats.length);
+      goatBodyMesh.count = goatCount;
+      goatHornMesh.count = goatCount;
+      for (let i = 0; i < goatCount; i++) {
+        const g = wl.goats[i];
+        const hop = Math.abs(Math.sin(g.stridePhase)) * 0.12;
+        _wDummy.position.set(g.position.x, g.position.y + 0.58 + hop, g.position.z);
+        _wDummy.rotation.set(0, -g.headingRad, 0);
+        _wDummy.scale.setScalar(1.0);
+        _wDummy.updateMatrix();
+        goatBodyMesh.setMatrixAt(i, _wDummy.matrix);
+
+        const fwdX = Math.sin(g.headingRad);
+        const fwdZ = -Math.cos(g.headingRad);
+        _wDummy.position.set(g.position.x + fwdX * 0.45, g.position.y + 1.0 + hop, g.position.z + fwdZ * 0.45);
+        _wDummy.rotation.set(-0.35, -g.headingRad, 0);
+        _wDummy.updateMatrix();
+        goatHornMesh.setMatrixAt(i, _wDummy.matrix);
+      }
+      if (goatCount > 0) {
+        goatBodyMesh.instanceMatrix.needsUpdate = true;
+        goatHornMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      const bearCount = Math.min(MAX_BEARS, wl.bears.length);
+      bearBodyMesh.count = bearCount;
+      bearHeadMesh.count = bearCount;
+      for (let i = 0; i < bearCount; i++) {
+        const b = wl.bears[i];
+        const sway = Math.sin(b.stridePhase) * 0.06;
+        _wDummy.position.set(b.position.x, b.position.y + 0.72, b.position.z);
+        _wDummy.rotation.set(0, -b.headingRad, sway);
+        _wDummy.scale.setScalar(1.0);
+        _wDummy.updateMatrix();
+        bearBodyMesh.setMatrixAt(i, _wDummy.matrix);
+
+        const fwdX = Math.sin(b.headingRad);
+        const fwdZ = -Math.cos(b.headingRad);
+        _wDummy.position.set(b.position.x + fwdX * 1.15, b.position.y + 0.92, b.position.z + fwdZ * 1.15);
+        _wDummy.rotation.set(0.1, -b.headingRad, 0);
+        _wDummy.updateMatrix();
+        bearHeadMesh.setMatrixAt(i, _wDummy.matrix);
+      }
+      if (bearCount > 0) {
+        bearBodyMesh.instanceMatrix.needsUpdate = true;
+        bearHeadMesh.instanceMatrix.needsUpdate = true;
       }
 
       if (wl.sar.phase === 'dormant') {

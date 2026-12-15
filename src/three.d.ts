@@ -268,6 +268,7 @@ declare module 'three' {
       bumpScale?: number;
       roughnessMap?: Texture;
       vertexColors?: boolean;
+      flatShading?: boolean;
       side?: number;
       envMapIntensity?: number;
       polygonOffset?: boolean;
