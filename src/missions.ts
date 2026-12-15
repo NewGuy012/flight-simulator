@@ -674,7 +674,7 @@ export const MISSIONS: readonly MissionDef[] = [
       },
       {
         kind: 'gate',
-        gate: { label: 'GATE 2 · CIRQUE TARN', x: -760, y: 465, z: 680, radius: 175, headingDeg: 205 },
+        gate: { label: 'GATE 2 · CIRQUE TARN', x: -760, y: 265, z: 680, radius: 130, headingDeg: 205 },
       },
       {
         kind: 'gate',
@@ -974,7 +974,12 @@ export function stepMission(
         stepAdvanced = true;
       }
     } else if (step.kind === 'clear-fire') {
-      if (failures && !failures.engineFire && !failures.engineOut) {
+      if (failures?.engineOut) {
+        rt.failed = true;
+        rt.failReason = 'ENGINE SEIZED — FIRE NOT EXTINGUISHED';
+        return { stepAdvanced: false, justCompleted: false, justFailed: true };
+      }
+      if (failures && !failures.engineFire) {
         rt.stepIndex++;
         stepAdvanced = true;
       }
@@ -995,17 +1000,12 @@ export function stepMission(
           rt.stepIndex++;
           rt.completionScore = td.score;
           stepAdvanced = true;
-        } else if (
-          speedKt <= 1.2 &&
-          failures?.engineOut &&
-          landedId !== null &&
-          step.airfieldIds.includes(landedId) &&
-          td !== null &&
-          td.onRunway &&
-          td.score < minScore
-        ) {
+        } else if (speedKt <= 1.2 && failures?.engineOut) {
           rt.failed = true;
-          rt.failReason = `LANDING SCORE ${td.score} < ${minScore}`;
+          rt.failReason =
+            landedId && step.airfieldIds.includes(landedId) && td?.onRunway && td.score < minScore
+              ? `LANDING SCORE ${td.score} < ${minScore}`
+              : 'STOPPED OFF RUNWAY (ENGINE OUT)';
           return { stepAdvanced: false, justCompleted: false, justFailed: true };
         }
       }

@@ -360,15 +360,9 @@ export function stepStormCell(
       const bz = playerPos.z - 14;
       storm.boltPos.set(bx, Math.max(0, getTerrainHeight(bx, bz)), bz);
       const hitPos = playerPos.clone();
-      storm.pendingThunders.push({
-        remainingSec: 0.04,
-        distanceM: 35,
-        intensity: 1.0,
-        position: hitPos,
-      });
       outEvents?.push({
         type: 'near-miss',
-        position: hitPos.clone(),
+        position: hitPos,
         distanceM: 35,
         intensity: 1.0,
       });

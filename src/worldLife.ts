@@ -5,7 +5,7 @@ import { resetFirefighting, type FirefightingState } from './firefighting';
 import { clamp, wrapAngleRad } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
-import { findRunwayAt, getTerrainHeight } from './terrain';
+import { findRunwayAt, getTerrainHeight, sampleAlpineWater } from './terrain';
 
 interface VesselState {
   readonly id: string;
@@ -97,6 +97,8 @@ interface ElkState {
   readonly homeZ: number;
   readonly radiusM: number;
   readonly isStag: boolean;
+  readonly basePhase: number;
+  readonly baseStridePhase: number;
   phase: number;
   alertSec: number;
   fleeHeadingRad: number;
@@ -109,6 +111,8 @@ interface GoatState {
   readonly homeX: number;
   readonly homeZ: number;
   readonly spanM: number;
+  readonly basePhase: number;
+  readonly baseStridePhase: number;
   phase: number;
   readonly position: Vector3;
   headingRad: number;
@@ -185,7 +189,7 @@ const EAGLE_SPECS: readonly [number, number, number, number, number, number][] =
 
 const ELK_HERD_SPECS: readonly [number, number, number, number][] = [
   [-480, 560, 58, 5],
-  [-690, 640, 52, 5],
+  [-595, 735, 52, 5],
   [-430, -940, 55, 4],
 ];
 
@@ -195,9 +199,9 @@ const GOAT_BAND_SPECS: readonly [number, number, number, number][] = [
 ];
 
 const BEAR_SPECS: readonly [number, number, number][] = [
-  [-795, 650, 22],
-  [-950, 910, 18],
-  [595, -1040, 20],
+  [-620, 680, 22],
+  [-915, 960, 18],
+  [625, -1025, 20],
 ];
 
 function syncEaglePose(e: EagleState, elapsed: number): void {
@@ -310,6 +314,8 @@ export function createWorldLifeState(): WorldLifeState {
         homeZ: hz + Math.sin(i * 1.9) * (radiusM * 0.45),
         radiusM: 18 + (i % 3) * 7,
         isStag: i === 0,
+        basePhase: phase,
+        baseStridePhase: i * 1.3,
         phase,
         alertSec: 0,
         fleeHeadingRad: 0,
@@ -330,6 +336,8 @@ export function createWorldLifeState(): WorldLifeState {
         homeX: hx + (i - 1.5) * 14,
         homeZ: hz + (i % 2 === 0 ? -10 : 12),
         spanM: spanM * 0.45,
+        basePhase: phase,
+        baseStridePhase: i * 1.1,
         phase,
         position: new Vector3(),
         headingRad: 0,
@@ -403,6 +411,7 @@ export function resetWorldLife(wl: WorldLifeState): void {
   for (let i = 0; i < wl.balloons.length; i++) {
     const b = wl.balloons[i];
     b.phase = i * 1.15;
+    b.burnerActive = i % 2 === 0;
     b.active = !b.festivalOnly;
     b.position.set(b.cx, b.baseAltM, b.cz);
   }
@@ -417,25 +426,35 @@ export function resetWorldLife(wl: WorldLifeState): void {
     wl.eagles[i].phase = EAGLE_SPECS[i][5];
     syncEaglePose(wl.eagles[i], 0);
   }
-  for (let i = 0; i < wl.elk.length; i++) {
-    const e = wl.elk[i];
+  for (const e of wl.elk) {
+    e.phase = e.basePhase;
+    e.stridePhase = e.baseStridePhase;
     e.alertSec = 0;
+    e.fleeHeadingRad = 0;
     e.headingRad = syncGroundedRoam(e.homeX, e.homeZ, e.radiusM, e.phase, 0, 0, e.position).headingRad;
   }
   for (const g of wl.goats) {
+    g.phase = g.basePhase;
+    g.stridePhase = g.baseStridePhase;
     g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position).headingRad;
   }
   for (let i = 0; i < wl.bears.length; i++) {
     const b = wl.bears[i];
     b.phase = i * 2.2;
+    b.stridePhase = i * 0.9;
     b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position).headingRad;
   }
   wl.sar.phase = 'dormant';
+  wl.sar.position.set(0, 0, 0);
+  wl.sar.headingRad = 0;
+  wl.sar.rotorPhase = 0;
   wl.sar.hoverTimerSec = 0;
   wl.sar.hoistTimerSec = 0;
   wl.sar.hoistFrac = 0;
   wl.sleigh.active = false;
   wl.sleigh.emittedThisNight = false;
+  wl.sleigh.position.set(0, 0, 0);
+  wl.sleigh.timerSec = 0;
   wl.dispatch = null;
   wl.dispatchCooldownSec = 65;
   wl.balloonFestivalTimerSec = 0;
@@ -539,6 +558,7 @@ export function stepWorldLife(
     k.phase += dt * speed;
     k.stridePhase += dt * (k.alertSec > 0 ? 9.5 : 2.6);
     const prevX = k.position.x;
+    const prevY = k.position.y;
     const prevZ = k.position.z;
     const res = syncGroundedRoam(
       k.homeX,
@@ -549,9 +569,8 @@ export function stepWorldLife(
       k.fleeHeadingRad,
       k.position,
     );
-    if (findRunwayAt(res.x, res.z) !== null) {
-      k.position.x = prevX;
-      k.position.z = prevZ;
+    if (findRunwayAt(res.x, res.z) !== null || sampleAlpineWater(res.x, res.z) !== null) {
+      k.position.set(prevX, prevY, prevZ);
     } else {
       k.headingRad = res.headingRad;
     }

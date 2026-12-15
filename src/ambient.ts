@@ -180,6 +180,11 @@ export type AmbientEvent =
     }
   | {
       readonly type: 'ufo-sighting';
+    }
+  | {
+      readonly type: 'wingman-kill';
+      readonly position: Vector3;
+      readonly targetKind: 'drone' | 'bandit';
     };
 
 interface UfoFlybyState {
@@ -870,13 +875,20 @@ function hasForwardGroundConflict(
 ): boolean {
   const fwdX = Math.sin(headingRad);
   const fwdZ = -Math.cos(headingRad);
+  const rightX = Math.cos(headingRad);
+  const rightZ = Math.sin(headingRad);
 
-  const checkPoint = (ox: number, oy: number, oz: number): boolean => {
+  const checkPoint = (ox: number, oy: number, oz: number, maxLat = Infinity): boolean => {
     if (oy > AIRPORT_ELEV + 18) return false;
     const dx = ox - x;
     const dz = oz - z;
     const dist = Math.hypot(dx, dz);
     if (dist > rangeM || dist < 1e-3) return false;
+    if (maxLat < Infinity) {
+      const along = dx * fwdX + dz * fwdZ;
+      const lat = Math.abs(dx * rightX + dz * rightZ);
+      return along > -1 && lat <= maxLat;
+    }
     const dot = (dx * fwdX + dz * fwdZ) / dist;
     return isGroundVehicle ? dot > 0.25 || (dist < 14 && dot > -0.2) : dot > 0.52;
   };
@@ -892,6 +904,13 @@ function hasForwardGroundConflict(
   }
   for (const gv of groundVehicles) {
     if (gv.id === excludeId) continue;
+    if (isGroundVehicle) {
+      // Narrow lane corridor prevents opposing adjacent-lane vehicles from deadlocking
+      if (!checkPoint(gv.position.x, gv.position.y, gv.position.z, 5.2)) continue;
+      const otherFwdDot = fwdX * Math.sin(gv.headingRad) - fwdZ * Math.cos(gv.headingRad);
+      if (otherFwdDot < -0.7 && excludeId > gv.id) continue;
+      return true;
+    }
     if (checkPoint(gv.position.x, gv.position.y, gv.position.z)) return true;
   }
   return false;
@@ -1852,7 +1871,15 @@ export function stepAmbient(
   };
 
   for (const t of ambient.traffic) {
-    if (!t.alive) continue;
+    if (!t.alive) {
+      if (t.callsign === 'VIPER-2') {
+        ambient.viperMode = 'orbit';
+        ambient.viperSmokeOn = false;
+        ambient.viperTargetId = null;
+        ambient.viperRejoinSec = 0;
+      }
+      continue;
+    }
     t.phase += t.angularSpeed * safeDt;
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * safeDt;
 
@@ -1876,14 +1903,20 @@ export function stepAmbient(
           if (dist <= 135) {
             tgt.alive = false;
             tgt.hp = 0;
-            tgt.respawnTimer = 45;
+            tgt.bulletHits = 0;
+            tgt.respawnTimer = tgt.kind === 'bandit' ? 12 : 10;
             ambient.viperMode = 'wingman';
             ambient.viperTargetId = null;
+            if (tgt.kind === 'drone' || tgt.kind === 'bandit') {
+              outEvents?.push({ type: 'wingman-kill', position: tgt.position.clone(), targetKind: tgt.kind });
+            }
             outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Fox-2 splash! Target destroyed — rejoining wing!', urgent: true });
           } else {
             _viperDelta.divideScalar(dist);
             t.velocity.copy(_viperDelta).multiplyScalar(320);
             t.position.addScaledVector(t.velocity, safeDt);
+            const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
+            if (t.position.y < minPosY) t.position.y = minPosY;
             t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
             t.pitchRad = clamp(Math.asin(clamp(_viperDelta.y, -1, 1)), -0.6, 0.6);
             t.bankRad = clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85);

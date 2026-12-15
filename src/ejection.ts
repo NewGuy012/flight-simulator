@@ -7,7 +7,7 @@ import {
   isOnCarrierDeck,
   type CarrierState,
 } from './carrier';
-import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM } from './math';
+import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM, wrapAngleRad } from './math';
 import type { FlightState } from './physics';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight, getTowerPosition } from './terrain';
 import type { TargetEntity } from './weapons';
@@ -27,7 +27,6 @@ const CHUTE_TURN_RATE_RAD = 1.55;
 
 const _up = new Vector3(0, 1, 0);
 const _localVec = new Vector3();
-const _worldUpBlend = new Vector3();
 const _spinAxis = new Vector3();
 const _dq = new Quaternion();
 
@@ -63,6 +62,7 @@ export interface EjectionState {
   seatPos: Vector3;
   seatVel: Vector3;
   seatQuat: Quaternion;
+  readonly rocketThrustDir: Vector3;
   onCarrier: boolean;
   landedFrigateId: string | null;
   landedSurface: ChuteLandingSurface | null;
@@ -94,6 +94,7 @@ export function createEjectionState(): EjectionState {
     seatPos: new Vector3(),
     seatVel: new Vector3(),
     seatQuat: new Quaternion(),
+    rocketThrustDir: new Vector3(0, 1, 0),
     onCarrier: false,
     landedFrigateId: null,
     landedSurface: null,
@@ -113,6 +114,7 @@ export function resetEjection(eject: EjectionState): void {
   eject.chuteDeployFrac = 0;
   eject.canopyActive = false;
   eject.seatActive = false;
+  eject.rocketThrustDir.set(0, 1, 0);
   eject.onCarrier = false;
   eject.landedFrigateId = null;
   eject.landedSurface = null;
@@ -315,19 +317,18 @@ export function stepEjection(
       eject.phase = 'rocket';
       _localVec.set(0, 14, 0).applyQuaternion(state.quaternion);
       eject.pilotVel.add(_localVec);
+      // Latch rocket thrust direction at separation so tumbling airframe cannot steer detached seat
+      _localVec.set(0, 1, 0).applyQuaternion(state.quaternion);
+      eject.rocketThrustDir.set(_localVec.x * 0.55, Math.max(0.45, _localVec.y * 0.55 + 0.45), _localVec.z * 0.55);
+      if (eject.rocketThrustDir.lengthSq() > 1e-4) eject.rocketThrustDir.normalize();
+      else eject.rocketThrustDir.set(0, 1, 0);
       outEvents?.push({ type: 'rocket-ignite', position: eject.pilotPos.clone() });
     }
     return;
   }
 
   if (eject.phase === 'rocket') {
-    // Blend aircraft +Y and world +Y so inverted or nose-low ejections still clear terrain safely
-    _localVec.set(0, 1, 0).applyQuaternion(state.quaternion);
-    _worldUpBlend.set(_localVec.x * 0.55, Math.max(0.45, _localVec.y * 0.55 + 0.45), _localVec.z * 0.55);
-    if (_worldUpBlend.lengthSq() > 1e-4) _worldUpBlend.normalize();
-    else _worldUpBlend.set(0, 1, 0);
-
-    eject.pilotVel.addScaledVector(_worldUpBlend, 112 * dt);
+    eject.pilotVel.addScaledVector(eject.rocketThrustDir, 112 * dt);
     eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
@@ -353,7 +354,7 @@ export function stepEjection(
     const flareHeld = keys.has('KeyS') || keys.has('ArrowDown');
     const diveHeld = keys.has('KeyW') || keys.has('ArrowUp');
 
-    eject.pilotYawRad = (eject.pilotYawRad + turnCmd * CHUTE_TURN_RATE_RAD * dt + Math.PI * 2) % (Math.PI * 2);
+    eject.pilotYawRad = wrapAngleRad(eject.pilotYawRad + turnCmd * CHUTE_TURN_RATE_RAD * dt);
 
     const targetRoll = turnCmd * (22 * DEG2RAD);
     const targetPitch = diveHeld ? -14 * DEG2RAD : flareHeld ? 12 * DEG2RAD : 0;
@@ -433,7 +434,7 @@ export function stepEjection(
     } else {
       getCarrierDeckVelocity(eject.pilotPos.x, eject.pilotPos.z, carrier, eject.pilotVel);
       eject.pilotPos.addScaledVector(eject.pilotVel, dt);
-      eject.pilotYawRad = (eject.pilotYawRad + getCarrierYawRateRad(carrier) * dt + Math.PI * 2) % (Math.PI * 2);
+      eject.pilotYawRad = wrapAngleRad(eject.pilotYawRad + getCarrierYawRateRad(carrier) * dt);
     }
   } else if (eject.phase === 'landed' && eject.landedFrigateId) {
     const frigate = targets?.find((t) => t.id === eject.landedFrigateId && t.alive);

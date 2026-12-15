@@ -123,22 +123,29 @@ export function parseLogbookJson(raw: string | null): LogbookState {
   return out;
 }
 
-export function loadLogbook(storage: Storage | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null): LogbookState {
-  if (!storage) return createLogbookState();
+function resolveDefaultStorage(): Storage | null {
   try {
-    return parseLogbookJson(storage.getItem(LOGBOOK_STORAGE_KEY));
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLogbook(storage?: Storage | null): LogbookState {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  if (!target) return createLogbookState();
+  try {
+    return parseLogbookJson(target.getItem(LOGBOOK_STORAGE_KEY));
   } catch {
     return createLogbookState();
   }
 }
 
-export function saveLogbook(
-  logbook: LogbookState,
-  storage: Storage | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null,
-): void {
-  if (!storage) return;
+export function saveLogbook(logbook: LogbookState, storage?: Storage | null): void {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  if (!target) return;
   try {
-    storage.setItem(
+    target.setItem(
       LOGBOOK_STORAGE_KEY,
       JSON.stringify({
         unlockedIds: [...logbook.unlockedIds],

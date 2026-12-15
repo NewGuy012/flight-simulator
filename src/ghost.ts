@@ -260,10 +260,10 @@ export function loadMissionGhosts(): Record<string, GhostTrack> {
 }
 
 export function saveMissionGhosts(records: Record<string, GhostTrack>, keepKey?: string): void {
-  if (typeof localStorage === 'undefined') return;
-  const staged = Object.assign(Object.create(null) as Record<string, GhostTrack>, records);
-  const evictOrder = Object.keys(staged).filter((k) => k !== keepKey);
   try {
+    if (typeof localStorage === 'undefined') return;
+    const staged = Object.assign(Object.create(null) as Record<string, GhostTrack>, records);
+    const evictOrder = Object.keys(staged).filter((k) => k !== keepKey);
     let payload = JSON.stringify(staged);
     while (payload.length > MAX_STORAGE_BYTES && evictOrder.length > 0) {
       const oldestKey = evictOrder.shift();

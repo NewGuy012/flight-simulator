@@ -1519,7 +1519,23 @@ function main(): void {
         }
         const livePhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
         const isNightNow = timeOfDay === 'night' || (timeOfDay === 'live' && livePhaseNow >= 0.54 && livePhaseNow <= 0.88);
+        const ambEventStart = pendingAmbientEvents.length;
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos, smokeEnabled, weapons.targets);
+        for (let ei = ambEventStart; ei < pendingAmbientEvents.length; ei++) {
+          const aev = pendingAmbientEvents[ei];
+          if (aev.type === 'wingman-kill') {
+            weapons.kills++;
+            const wev: WeaponEvent = {
+              type: 'impact',
+              position: aev.position,
+              kind: 'target',
+              targetKind: aev.targetKind,
+              destroyed: true,
+            };
+            stepEvents.push(wev);
+            pendingWeaponEvents.push(wev);
+          }
+        }
         stepLandmarksAndThreads(landmarks, state, FIXED_DT, {
           squawkCode,
           fogActive: weatherPreset.fogScale > 1.5,

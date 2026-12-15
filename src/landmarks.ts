@@ -81,15 +81,15 @@ export const HARBOR_STRUCTURES: readonly HarborHouseSpec[] = (() => {
     [-345, 1480, -0.1, 'cottage'],
     [-255, 1515, 0.4, 'cottage'],
     [-205, 1495, -0.35, 'cottage'],
-    [-195, 1555, 0.1, 'pier'],
+    [-195, 1776, 0.1, 'pier'],
     [95, 1495, -0.2, 'cottage'],
     [145, 1505, 0.3, 'cottage'],
     [210, 1465, -0.45, 'cottage'],
-    [290, 1510, 0.15, 'pier'],
+    [290, 1770, 0.15, 'pier'],
     [1755, -1455, 0.6, 'cottage'],
     [1795, -1430, 0.35, 'cottage'],
     [1830, -1405, -0.25, 'cottage'],
-    [1715, -1475, 0.8, 'pier'],
+    [1625, -1095, 0.8, 'pier'],
   ];
   for (const [x, z, rotY, kind] of rawSpots) {
     const groundY = getTerrainHeight(x, z);
@@ -251,7 +251,15 @@ const BLIMP_BOXES: readonly LandmarkCollisionBox[] = [
   },
 ];
 
-const LANDMARK_MAX_Y = Math.ceil(LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height) + 4;
+const LANDMARK_MAX_Y =
+  Math.ceil(
+    Math.max(
+      BRIDGE_SPEC.towerTopY,
+      SEA_ARCH_SPEC.crownTopY,
+      LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height,
+      BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 4,
+    ),
+  ) + 4;
 
 export function getLandmarkCollision(
   ax: number,
@@ -265,6 +273,9 @@ export function getLandmarkCollision(
   const minY = Math.min(ay, by) - opts.gearHeight - opts.padY;
   if (minY > LANDMARK_MAX_Y) return null;
 
+  const midX = (ax + bx) * 0.5;
+  const midZ = (az + bz) * 0.5;
+  const halfSegXZ = Math.hypot(bx - ax, bz - az) * 0.5;
   let bestT = Infinity;
   let bestReason = '';
 
@@ -300,7 +311,7 @@ export function getLandmarkCollision(
   };
 
   // Bridge broad-phase
-  if (Math.hypot(bx - BRIDGE_SPEC.midX, bz - BRIDGE_SPEC.midZ) <= BRIDGE_SPEC.length * 0.56) {
+  if (Math.hypot(midX - BRIDGE_SPEC.midX, midZ - BRIDGE_SPEC.midZ) <= BRIDGE_SPEC.length * 0.56 + halfSegXZ) {
     const dxA = ax - BRIDGE_SPEC.midX;
     const dzA = az - BRIDGE_SPEC.midZ;
     const dxB = bx - BRIDGE_SPEC.midX;
@@ -317,7 +328,7 @@ export function getLandmarkCollision(
   }
 
   // Sea Arch broad-phase
-  if (Math.hypot(bx - SEA_ARCH_SPEC.cx, bz - SEA_ARCH_SPEC.cz) <= 65) {
+  if (Math.hypot(midX - SEA_ARCH_SPEC.cx, midZ - SEA_ARCH_SPEC.cz) <= 65 + halfSegXZ) {
     const dxA = ax - SEA_ARCH_SPEC.cx;
     const dzA = az - SEA_ARCH_SPEC.cz;
     const dxB = bx - SEA_ARCH_SPEC.cx;
@@ -334,7 +345,7 @@ export function getLandmarkCollision(
   }
 
   // Coastal Lighthouse cylinder/box
-  if (Math.hypot(bx - LIGHTHOUSE_SPEC.cx, bz - LIGHTHOUSE_SPEC.cz) <= 30) {
+  if (Math.hypot(midX - LIGHTHOUSE_SPEC.cx, midZ - LIGHTHOUSE_SPEC.cz) <= 30 + halfSegXZ) {
     const t = segmentIntersectsBox(
       ax,
       ay,
@@ -356,7 +367,7 @@ export function getLandmarkCollision(
   }
 
   // Outer SW Blimp Hangar
-  if (Math.hypot(bx - BLIMP_HANGAR_SPEC.cx, bz - BLIMP_HANGAR_SPEC.cz) <= 75) {
+  if (Math.hypot(midX - BLIMP_HANGAR_SPEC.cx, midZ - BLIMP_HANGAR_SPEC.cz) <= 75 + halfSegXZ) {
     testBoxes(
       BLIMP_BOXES,
       ax - BLIMP_HANGAR_SPEC.cx,
