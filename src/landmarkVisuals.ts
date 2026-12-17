@@ -20,7 +20,9 @@ import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
 interface LandmarkVisuals {
-  update(lm: LandmarkState, duskNightFrac: number, fogActive: boolean): void;
+  update(lm: LandmarkState, duskNightFrac: number, fogActive: boolean, focusPos?: THREE.Vector3): void;
+  setSimpleMode(simple: boolean): void;
+  setTerrainAnchor(ax: number, az: number): void;
   dispose(): void;
 }
 
@@ -290,10 +292,13 @@ export function createLandmarkVisuals(
   );
   const carHeadMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
   carHeadMat.color.setRGB(3.0, 2.7, 1.9);
+  const carTailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  carTailMat.color.setRGB(3.2, 0.35, 0.25);
   const carHeadMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.5, 0.4), carHeadMat, BRIDGE_SPEC.carCount);
+  const carTailMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.45, 0.35), carTailMat, BRIDGE_SPEC.carCount);
   const carDummy = new THREE.Object3D();
   const carPos = { x: 0, y: 0, z: 0, fwdSign: 1 };
-  root.add(carBodyMesh, carHeadMesh);
+  root.add(carBodyMesh, carHeadMesh, carTailMesh);
 
   // 2. Ridge SE Coastal Sea Arch
   const archGroup = new THREE.Group();
@@ -680,6 +685,11 @@ export function createLandmarkVisuals(
     carHeadMat,
     SCENIC_ROAD_CAR_COUNT,
   );
+  const roadCarTailMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 0.4, 0.35),
+    carTailMat,
+    SCENIC_ROAD_CAR_COUNT,
+  );
   const roadCarColors = [0xe2e8f0, 0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x475569];
   const rColor = new THREE.Color();
   for (let i = 0; i < SCENIC_ROAD_CAR_COUNT; i++) {
@@ -688,7 +698,7 @@ export function createLandmarkVisuals(
   }
   if (roadCarBodyMesh.instanceColor) roadCarBodyMesh.instanceColor.needsUpdate = true;
   const roadCarPos = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 1 };
-  root.add(roadCarBodyMesh, roadCarHeadMesh);
+  root.add(roadCarBodyMesh, roadCarHeadMesh, roadCarTailMesh);
 
   // 5. Outer SW Island Open-Ended Blimp Hangar
   const blimpGroup = new THREE.Group();
@@ -740,78 +750,141 @@ export function createLandmarkVisuals(
   aldisPivot.visible = false;
   root.add(aldisPivot);
 
+  let activeRoadCarCount = Math.min(16, SCENIC_ROAD_CAR_COUNT);
+  let lastBoatUpdateSec = -1;
+  const applyRoadCarCap = (): void => {
+    roadCarBodyMesh.count = activeRoadCarCount;
+    roadCarHeadMesh.count = activeRoadCarCount;
+    roadCarTailMesh.count = activeRoadCarCount;
+  };
+  applyRoadCarCap();
+  const syncAnchor = (ax: number, az: number): void => {
+    blimpGroup.visible = Math.abs(BLIMP_HANGAR_SPEC.cx - ax) < 2500 && Math.abs(BLIMP_HANGAR_SPEC.cz - az) < 2500;
+  };
+  syncAnchor(0, 0);
+
   scene.add(root);
 
   return {
-    update(lm: LandmarkState, duskNightFrac: number, fogActive: boolean): void {
+    setSimpleMode(simple: boolean): void {
+      activeRoadCarCount = simple ? Math.min(16, SCENIC_ROAD_CAR_COUNT) : SCENIC_ROAD_CAR_COUNT;
+      applyRoadCarCap();
+    },
+
+    setTerrainAnchor: syncAnchor,
+
+    update(lm: LandmarkState, duskNightFrac: number, fogActive: boolean, focusPos?: THREE.Vector3): void {
       const nightGlow = clamp(duskNightFrac, 0, 1);
+      const showCarLights = nightGlow > 0.15;
+      const distHome = focusPos ? Math.hypot(focusPos.x - 600, focusPos.z) : 0;
+      const inTrafficZone = distHome < 4200;
 
-      // Moving bridge vehicles
-      const carHeading = BRIDGE_SPEC.headingRad;
-      for (let i = 0; i < BRIDGE_SPEC.carCount; i++) {
-        getBridgeCarPosition(i, lm.elapsedSec, carPos);
-        carDummy.position.set(carPos.x, carPos.y, carPos.z);
-        carDummy.rotation.set(0, carPos.fwdSign > 0 ? carHeading : carHeading + Math.PI, 0);
-        carDummy.updateMatrix();
-        carBodyMesh.setMatrixAt(i, carDummy.matrix);
+      carBodyMesh.visible = inTrafficZone;
+      carHeadMesh.visible = inTrafficZone && showCarLights;
+      carTailMesh.visible = inTrafficZone && showCarLights;
+      roadCarBodyMesh.visible = inTrafficZone;
+      roadCarHeadMesh.visible = inTrafficZone && showCarLights;
+      roadCarTailMesh.visible = inTrafficZone && showCarLights;
 
-        const fwdOff = 2.35 * carPos.fwdSign;
-        carDummy.position.set(
-          carPos.x + BRIDGE_SPEC.dirX * fwdOff,
-          carPos.y - 0.1,
-          carPos.z + BRIDGE_SPEC.dirZ * fwdOff,
-        );
-        carDummy.updateMatrix();
-        carHeadMesh.setMatrixAt(i, carDummy.matrix);
-      }
-      carBodyMesh.instanceMatrix.needsUpdate = true;
-      carHeadMesh.instanceMatrix.needsUpdate = true;
-      carHeadMesh.visible = nightGlow > 0.15;
-
-      // Moving scenic road vehicles
-      for (let i = 0; i < SCENIC_ROAD_CAR_COUNT; i++) {
-        getScenicRoadCarPosition(i, lm.elapsedSec, roadCarPos);
-        carDummy.position.set(roadCarPos.x, roadCarPos.y, roadCarPos.z);
-        carDummy.rotation.set(0, roadCarPos.headingRad, 0);
-        carDummy.updateMatrix();
-        roadCarBodyMesh.setMatrixAt(i, carDummy.matrix);
-
-        carDummy.position.set(
-          roadCarPos.x + roadCarPos.dirX * 2.25,
-          roadCarPos.y - 0.1,
-          roadCarPos.z + roadCarPos.dirZ * 2.25,
-        );
-        carDummy.updateMatrix();
-        roadCarHeadMesh.setMatrixAt(i, carDummy.matrix);
-      }
-      roadCarBodyMesh.instanceMatrix.needsUpdate = true;
-      roadCarHeadMesh.instanceMatrix.needsUpdate = true;
-      roadCarHeadMesh.visible = nightGlow > 0.15;
-
-      // Gently bobbing moored harbor & tarn boats
-      let mastIdx = 0;
-      for (let i = 0; i < MOORED_BOATS.length; i++) {
-        const b = MOORED_BOATS[i];
-        const bob = Math.sin(lm.elapsedSec * 1.45 + i * 1.1) * 0.16;
-        const roll = Math.sin(lm.elapsedSec * 1.1 + i * 1.7) * 0.045;
-        carDummy.position.set(b.x, b.y + 0.45 + bob, b.z);
-        carDummy.rotation.set(0, b.rotY, roll);
-        carDummy.updateMatrix();
-        boatHullMesh.setMatrixAt(i, carDummy.matrix);
-
-        carDummy.position.set(b.x, b.y + 1.35 + bob, b.z);
-        carDummy.updateMatrix();
-        boatCabinMesh.setMatrixAt(i, carDummy.matrix);
-
-        if (b.kind === 'sail') {
-          carDummy.position.set(b.x, b.y + 4.8 + bob, b.z);
+      if (inTrafficZone) {
+        // Moving bridge vehicles
+        const carHeading = BRIDGE_SPEC.headingRad;
+        for (let i = 0; i < BRIDGE_SPEC.carCount; i++) {
+          getBridgeCarPosition(i, lm.elapsedSec, carPos);
+          carDummy.position.set(carPos.x, carPos.y, carPos.z);
+          carDummy.rotation.set(0, carPos.fwdSign > 0 ? carHeading : carHeading + Math.PI, 0);
           carDummy.updateMatrix();
-          boatMastMesh.setMatrixAt(mastIdx++, carDummy.matrix);
+          carBodyMesh.setMatrixAt(i, carDummy.matrix);
+
+          if (showCarLights) {
+            const fwdOff = 2.35 * carPos.fwdSign;
+            carDummy.position.set(
+              carPos.x + BRIDGE_SPEC.dirX * fwdOff,
+              carPos.y - 0.1,
+              carPos.z + BRIDGE_SPEC.dirZ * fwdOff,
+            );
+            carDummy.updateMatrix();
+            carHeadMesh.setMatrixAt(i, carDummy.matrix);
+
+            carDummy.position.set(
+              carPos.x - BRIDGE_SPEC.dirX * fwdOff,
+              carPos.y - 0.05,
+              carPos.z - BRIDGE_SPEC.dirZ * fwdOff,
+            );
+            carDummy.updateMatrix();
+            carTailMesh.setMatrixAt(i, carDummy.matrix);
+          }
+        }
+        carBodyMesh.instanceMatrix.needsUpdate = true;
+        if (showCarLights) {
+          carHeadMesh.instanceMatrix.needsUpdate = true;
+          carTailMesh.instanceMatrix.needsUpdate = true;
+        }
+
+        // Moving scenic road vehicles
+        for (let i = 0; i < activeRoadCarCount; i++) {
+          getScenicRoadCarPosition(i, lm.elapsedSec, roadCarPos);
+          carDummy.position.set(roadCarPos.x, roadCarPos.y, roadCarPos.z);
+          carDummy.rotation.set(0, roadCarPos.headingRad, 0);
+          carDummy.updateMatrix();
+          roadCarBodyMesh.setMatrixAt(i, carDummy.matrix);
+
+          if (showCarLights) {
+            carDummy.position.set(
+              roadCarPos.x + roadCarPos.dirX * 2.25,
+              roadCarPos.y - 0.1,
+              roadCarPos.z + roadCarPos.dirZ * 2.25,
+            );
+            carDummy.updateMatrix();
+            roadCarHeadMesh.setMatrixAt(i, carDummy.matrix);
+
+            carDummy.position.set(
+              roadCarPos.x - roadCarPos.dirX * 2.2,
+              roadCarPos.y - 0.05,
+              roadCarPos.z - roadCarPos.dirZ * 2.2,
+            );
+            carDummy.updateMatrix();
+            roadCarTailMesh.setMatrixAt(i, carDummy.matrix);
+          }
+        }
+        roadCarBodyMesh.instanceMatrix.needsUpdate = true;
+        if (showCarLights) {
+          roadCarHeadMesh.instanceMatrix.needsUpdate = true;
+          roadCarTailMesh.instanceMatrix.needsUpdate = true;
         }
       }
-      boatHullMesh.instanceMatrix.needsUpdate = true;
-      boatCabinMesh.instanceMatrix.needsUpdate = true;
-      if (mastIdx > 0) boatMastMesh.instanceMatrix.needsUpdate = true;
+
+      // Gently bobbing moored harbor & tarn boats (altitude/distance culled + 20 Hz distant throttle)
+      const boatsVisible = !focusPos || (focusPos.y <= 1100 && distHome < 3200);
+      boatHullMesh.visible = boatsVisible;
+      boatCabinMesh.visible = boatsVisible;
+      boatMastMesh.visible = boatsVisible;
+      if (boatsVisible && (distHome < 900 || lm.elapsedSec - lastBoatUpdateSec >= 0.05 || lastBoatUpdateSec < 0)) {
+        lastBoatUpdateSec = lm.elapsedSec;
+        let mastIdx = 0;
+        for (let i = 0; i < MOORED_BOATS.length; i++) {
+          const b = MOORED_BOATS[i];
+          const bob = Math.sin(lm.elapsedSec * 1.45 + i * 1.1) * 0.16;
+          const roll = Math.sin(lm.elapsedSec * 1.1 + i * 1.7) * 0.045;
+          carDummy.position.set(b.x, b.y + 0.45 + bob, b.z);
+          carDummy.rotation.set(0, b.rotY, roll);
+          carDummy.updateMatrix();
+          boatHullMesh.setMatrixAt(i, carDummy.matrix);
+
+          carDummy.position.set(b.x, b.y + 1.35 + bob, b.z);
+          carDummy.updateMatrix();
+          boatCabinMesh.setMatrixAt(i, carDummy.matrix);
+
+          if (b.kind === 'sail') {
+            carDummy.position.set(b.x, b.y + 4.8 + bob, b.z);
+            carDummy.updateMatrix();
+            boatMastMesh.setMatrixAt(mastIdx++, carDummy.matrix);
+          }
+        }
+        boatHullMesh.instanceMatrix.needsUpdate = true;
+        boatCabinMesh.instanceMatrix.needsUpdate = true;
+        if (mastIdx > 0) boatMastMesh.instanceMatrix.needsUpdate = true;
+      }
 
       // Wind turbines & summit beacon strobes
       for (const tr of turbineRotors) {

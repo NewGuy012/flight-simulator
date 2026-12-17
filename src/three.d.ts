@@ -118,6 +118,7 @@ declare module 'three' {
     };
     scale: Vector3;
     visible: boolean;
+    matrixAutoUpdate: boolean;
     matrix: Matrix4;
     castShadow: boolean;
     receiveShadow: boolean;
@@ -245,6 +246,9 @@ declare module 'three' {
       map?: Texture;
       vertexColors?: boolean;
       flatShading?: boolean;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     });
   }
   export interface ShaderCompileObject {
@@ -309,9 +313,14 @@ declare module 'three' {
   }
 
   export class PointsMaterial extends Material {
+    size: number;
+    color: Color;
     constructor(params?: {
       size?: number;
       sizeAttenuation?: boolean;
+      color?: number;
+      map?: Texture;
+      blending?: number;
       vertexColors?: boolean;
       transparent?: boolean;
       opacity?: number;
