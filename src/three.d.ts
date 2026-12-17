@@ -238,6 +238,8 @@ declare module 'three' {
   }
   export class MeshLambertMaterial extends Material {
     color: Color;
+    onBeforeCompile: (shader: ShaderCompileObject) => void;
+    customProgramCacheKey: () => string;
     constructor(params?: {
       color?: number;
       map?: Texture;

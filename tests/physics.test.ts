@@ -25,6 +25,7 @@ import { createFailureState, resetFailures } from '../src/failures';
 import {
   BLIMP_HANGAR_SPEC,
   BRIDGE_SPEC,
+  CIVILIZATION_TOWERS,
   getLandmarkCollision,
   LIGHTHOUSE_SPEC,
   SEA_ARCH_SPEC,
@@ -202,6 +203,13 @@ describe('terrain & runway', () => {
         expect(sampleAlpineWater(cx, cz)).not.toBeNull();
         expect(getTerrainHeight(cx, cz)).toBeLessThan(wy);
       }
+    }
+
+    // Bridge tunnel approaches & recessed bore pockets clear deckY cleanly on both Valley & Ridge sides
+    for (const along of [-462, -448, -434, 366, 382, 398]) {
+      const bx = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * along;
+      const bz = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * along;
+      expect(getTerrainHeight(bx, bz)).toBeLessThan(BRIDGE_SPEC.deckY - 1.0);
     }
   });
 });
@@ -956,6 +964,18 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz - 30, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz + 30, opts)).toBeNull();
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
     expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
+
+    // Bridge tunnel portals and tall civilization towers collide accurately
+    const vpX = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * (BRIDGE_SPEC.valleyPortalAlong - 2);
+    const vpZ = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * (BRIDGE_SPEC.valleyPortalAlong - 2);
+    const rpX = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * (BRIDGE_SPEC.ridgePortalAlong + 2);
+    const rpZ = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * (BRIDGE_SPEC.ridgePortalAlong + 2);
+    expect(getLandmarkCollision(vpX, BRIDGE_SPEC.deckY + 11, vpZ, vpX, BRIDGE_SPEC.deckY + 11, vpZ, opts)?.reason).toBe('CRASHED INTO TUNNEL PORTAL');
+    expect(getLandmarkCollision(rpX, BRIDGE_SPEC.deckY + 11, rpZ, rpX, BRIDGE_SPEC.deckY + 11, rpZ, opts)?.reason).toBe('CRASHED INTO TUNNEL PORTAL');
+    for (const tw of CIVILIZATION_TOWERS) {
+      expect(getLandmarkCollision(tw.x, tw.y + tw.height * 0.5, tw.z, tw.x, tw.y + tw.height * 0.5, tw.z, opts)?.reason).toBe(tw.reason);
+      expect(findRunwayAt(tw.x, tw.z)).toBeNull();
+    }
   });
 
   test('wake turbulence trails behind TEXACO-1 outside AAR envelope and imparts roll torque', () => {

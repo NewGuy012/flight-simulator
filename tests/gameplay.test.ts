@@ -42,7 +42,11 @@ import {
   BRIDGE_SPEC,
   computeLiveSolarPhase,
   createLandmarkState,
+  getBridgeCarPosition,
+  getScenicRoadCarPosition,
   LIGHTHOUSE_SPEC,
+  MOORED_BOATS,
+  SCENIC_ROAD_CAR_COUNT,
   SEA_ARCH_SPEC,
   stepLandmarksAndThreads,
 } from '../src/landmarks';
@@ -64,6 +68,7 @@ import {
   resetFirefighting,
   stepFirefighting,
   triggerWaterDrop,
+  WILDFIRE_SPECS,
   type FirefightingEvent,
 } from '../src/firefighting';
 import {
@@ -115,10 +120,11 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
-import { BERMUDA_CENTER, sampleLocalWind, WEATHER_PRESETS } from '../src/weather';
-import { createWorldLifeState, resetWorldLife, stepWorldLife, type WorldLifeEvent } from '../src/worldLife';
+import { BERMUDA_CENTER, sampleLocalWind, sampleVolcanoActivity, WEATHER_PRESETS } from '../src/weather';
+import { createWorldLifeState, resetWorldLife, stepWorldLife, WILDLIFE_CLEARING_ZONES, type WorldLifeEvent } from '../src/worldLife';
+import { computeForestEcology } from '../src/world';
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
@@ -1446,9 +1452,15 @@ describe('logbook, combos & easter eggs', () => {
     const pyrePos = new Vector3(MT_PYRE_POS.x, 300, MT_PYRE_POS.z);
     sampleLocalWind(WEATHER_PRESETS[0], 0, pyrePos, undefined, windOut, ff, undefined, false);
     const calmUpdraft = windOut.y;
+    sampleLocalWind(WEATHER_PRESETS[0], 27, pyrePos, undefined, windOut, ff, undefined, false);
+    const naturalBurstUpdraft = windOut.y;
     sampleLocalWind(WEATHER_PRESETS[0], 0, pyrePos, undefined, windOut, ff, undefined, true);
     expect(calmUpdraft).toBeGreaterThan(5);
+    expect(naturalBurstUpdraft).toBeGreaterThan(calmUpdraft + 4);
     expect(windOut.y).toBeGreaterThan(calmUpdraft * 1.5);
+    expect(sampleVolcanoActivity(0, false).burstFrac).toBe(0);
+    expect(sampleVolcanoActivity(27, false).burstFrac).toBeGreaterThan(0.8);
+    expect(sampleVolcanoActivity(0, true).intensity).toBe(1);
 
     const fireEvents: FirefightingEvent[] = [];
     ff.drops.push({
@@ -1511,6 +1523,24 @@ describe('logbook, combos & easter eggs', () => {
     stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false });
     expect(lm.inBermuda).toBe(true);
     expect(computeLiveSolarPhase(240)).toBeCloseTo(0.5, 4);
+
+    // Bridge tunnel cars, scenic road traffic, and moored boats stay valid across time
+    const bCar = { x: 0, y: 0, z: 0, fwdSign: 1 };
+    for (let i = 0; i < BRIDGE_SPEC.carCount; i++) {
+      getBridgeCarPosition(i, 12.5, bCar);
+      const along = (bCar.x - BRIDGE_SPEC.midX) * BRIDGE_SPEC.dirX + (bCar.z - BRIDGE_SPEC.midZ) * BRIDGE_SPEC.dirZ;
+      expect(along).toBeGreaterThanOrEqual(BRIDGE_SPEC.valleyPortalAlong - 12.1);
+      expect(along).toBeLessThanOrEqual(BRIDGE_SPEC.ridgePortalAlong + 12.1);
+    }
+    const rCar = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 1 };
+    for (let i = 0; i < SCENIC_ROAD_CAR_COUNT; i++) {
+      getScenicRoadCarPosition(i, 18.5, rCar);
+      expect(Number.isFinite(rCar.y)).toBe(true);
+      expect(rCar.y).toBeGreaterThan(1);
+    }
+    for (const boat of MOORED_BOATS) {
+      expect(getTerrainHeight(boat.x, boat.z)).toBeLessThan(boat.y);
+    }
   });
 
   test('worldLife vessels cruise water, whales breach, SAR helo rescues landed pilot, and December sleigh/dispatches run', () => {
@@ -1554,28 +1584,47 @@ describe('logbook, combos & easter eggs', () => {
     for (const v of wl.vessels) {
       expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
     }
-    expect(wl.eagles.length).toBeGreaterThanOrEqual(6);
-    expect(wl.elk.length).toBeGreaterThanOrEqual(10);
-    expect(wl.goats.length).toBeGreaterThanOrEqual(6);
-    expect(wl.bears.length).toBeGreaterThanOrEqual(2);
+    expect(wl.eagles.length).toBeGreaterThanOrEqual(14);
+    expect(wl.eagles.some((e) => e.isBald)).toBe(true);
+    expect(wl.geese.length).toBeGreaterThanOrEqual(20);
+    expect(wl.elk.length).toBeGreaterThanOrEqual(24);
+    expect(wl.goats.length).toBeGreaterThanOrEqual(14);
+    expect(wl.bears.length).toBeGreaterThanOrEqual(6);
+    expect(wl.wolves.length).toBeGreaterThanOrEqual(12);
     for (const e of wl.eagles) {
       expect(e.position.y).toBeGreaterThan(getTerrainHeight(e.position.x, e.position.z) + 40);
+    }
+    for (const g of wl.geese) {
+      expect(g.position.y).toBeGreaterThan(getTerrainHeight(g.position.x, g.position.z) + 120);
     }
     for (const k of wl.elk) {
       expect(findRunwayAt(k.position.x, k.position.z)).toBeNull();
       expect(sampleAlpineWater(k.position.x, k.position.z)).toBeNull();
       expect(k.position.y).toBeCloseTo(Math.max(0.5, getTerrainHeight(k.position.x, k.position.z)), 2);
     }
-    for (const animal of [...wl.goats, ...wl.bears]) {
+    for (const animal of [...wl.goats, ...wl.bears, ...wl.wolves]) {
       expect(findRunwayAt(animal.position.x, animal.position.z)).toBeNull();
+      expect(isOnPavedSurface(animal.position.x, animal.position.z)).toBe(false);
       expect(sampleAlpineWater(animal.position.x, animal.position.z)).toBeNull();
     }
-    // Low flyby triggers elk herd alert reaction
+    // Low flyby triggers elk stampede, goat scramble, bear defensive rear-up, and wolf sprint
     const targetElk = wl.elk[0];
     prop.position.copy(targetElk.position).add(new Vector3(0, 65, 0));
     prop.crashed = false;
     stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false });
     expect(targetElk.alertSec).toBeGreaterThan(0);
+
+    prop.position.copy(wl.bears[0].position).add(new Vector3(0, 40, 0));
+    stepWorldLife(wl, prop, 0.2, { activeMission: false, isNight: false });
+    expect(wl.bears[0].rearFrac).toBeGreaterThan(0);
+
+    prop.position.copy(wl.goats[0].position).add(new Vector3(0, 40, 0));
+    stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false });
+    expect(wl.goats[0].alertSec).toBeGreaterThan(0);
+
+    prop.position.copy(wl.wolves[0].position).add(new Vector3(0, 40, 0));
+    stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false });
+    expect(wl.wolves[0].alertSec).toBeGreaterThan(0);
 
     expect(lifeOut.some((e) => e.type === 'whale-breach')).toBe(true);
     expect(stuntsOut.some((e) => e.kind === 'whale-watcher')).toBe(true);
@@ -1613,6 +1662,22 @@ describe('logbook, combos & easter eggs', () => {
     expect(wl.sar.phase).toBe('dormant');
     expect(wl.dispatch).toBeNull();
     expect(wl.whales[0].timerSec).toBe(8);
+  });
+
+  test('PNW forest ecology enforces snowline/cliff cutoffs, opens wildlife clearings, and scorches wildfire cores', () => {
+    const highPeak = computeForestEcology(980, 740, 290, 0.05);
+    expect(highPeak.aboveSnowline).toBe(true);
+    expect(highPeak.snowDustFrac).toBe(1);
+
+    const cliff = computeForestEcology(500, 500, 140, 0.31);
+    expect(cliff.steepTallCliff).toBe(true);
+
+    const clearing = computeForestEcology(WILDLIFE_CLEARING_ZONES[0].x, WILDLIFE_CLEARING_ZONES[0].z, 180, 0.08);
+    expect(clearing.clearingFactor).toBe(0);
+
+    const fireCore = computeForestEcology(WILDFIRE_SPECS[0].x, WILDFIRE_SPECS[0].z, 102, 0.02);
+    expect(fireCore.fireBoost).toBeGreaterThan(1.5);
+    expect(fireCore.scorchFrac).toBeGreaterThan(0.9);
   });
 
   test('VIPER-2 rejoins wingman on formation hold, mirrors smoke, and engages targets via Shift+U command', () => {

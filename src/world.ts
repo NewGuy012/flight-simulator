@@ -1316,9 +1316,34 @@ function shuffleInPlace<T>(items: T[], rand: () => number): void {
   }
 }
 
+function applyScatterTerrainBounds(
+  mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial,
+  anchorUniform: { value: THREE.Vector2 },
+  cacheKey: string,
+): void {
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, {
+      uTerrainAnchor: anchorUniform,
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform vec2 uTerrainAnchor;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vec2 scWorldXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
+  float scEdge = max(abs(scWorldXZ.x - uTerrainAnchor.x), abs(scWorldXZ.y - uTerrainAnchor.y));
+  transformed *= 1.0 - smoothstep(1960.0, 2140.0, scEdge);
+#endif`,
+      );
+  };
+}
+
 function createGroundScatter(): {
   group: THREE.Group;
   setSimpleMode(simple: boolean): void;
+  setTerrainAnchor(ax: number, az: number): void;
   dispose(): void;
 } {
   const group = new THREE.Group();
@@ -1538,6 +1563,14 @@ function createGroundScatter(): {
   const rockSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true });
   const rockAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.04 });
 
+  const terrainAnchorUniform = { value: new THREE.Vector2(0, 0) };
+  applyScatterTerrainBounds(trunkSimpleMat, terrainAnchorUniform, 'scatter-trunk-simple-v1');
+  applyScatterTerrainBounds(trunkAdvMat, terrainAnchorUniform, 'scatter-trunk-adv-v1');
+  applyScatterTerrainBounds(foliageSimpleMat, terrainAnchorUniform, 'scatter-foliage-simple-v1');
+  applyScatterTerrainBounds(foliageAdvMat, terrainAnchorUniform, 'scatter-foliage-adv-v1');
+  applyScatterTerrainBounds(rockSimpleMat, terrainAnchorUniform, 'scatter-rock-simple-v1');
+  applyScatterTerrainBounds(rockAdvMat, terrainAnchorUniform, 'scatter-rock-adv-v1');
+
   const firTrunks = new THREE.InstancedMesh(firTrunkGeo, trunkSimpleMat, Math.max(1, firs.length));
   const firCrowns = new THREE.InstancedMesh(firCrownGeo, foliageSimpleMat, Math.max(1, firs.length));
   const spruceTrunks = new THREE.InstancedMesh(spruceTrunkGeo, trunkSimpleMat, Math.max(1, spruces.length));
@@ -1693,6 +1726,9 @@ function createGroundScatter(): {
       rocks.material = simple ? rockSimpleMat : rockAdvMat;
       for (const m of shadowCasters) m.castShadow = !simple;
       for (const m of receiveMeshes) m.receiveShadow = !simple;
+    },
+    setTerrainAnchor(ax: number, az: number): void {
+      terrainAnchorUniform.value.set(ax, az);
     },
     dispose(): void {
       for (const m of allMeshes) m.dispose();
@@ -2778,6 +2814,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(ocean);
 
   const scatter = createGroundScatter();
+  scatter.setTerrainAnchor(terrain.getAnchorX(), terrain.getAnchorZ());
   scene.add(scatter.group);
 
   const alpineWater = createAlpineWaterFeatures();
@@ -3517,12 +3554,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           terrainFocusVec.set(focusPos.x + dx * s, focusPos.y, focusPos.z + dz * s);
         }
         if (terrain.recenterIfNeeded(terrainFocusVec.x, terrainFocusVec.z)) {
-          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE, TERRAIN_GRID);
+          const ax = terrain.getAnchorX();
+          const az = terrain.getAnchorZ();
+          oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
+          scatter.setTerrainAnchor(ax, az);
         }
         ocean.position.set(terrainFocusVec.x, 0, terrainFocusVec.z);
       } else {
         if (terrain.recenterIfNeeded(focusPos.x, focusPos.z)) {
-          oceanCtrl.setHeightField(terrain.heightTexture, terrain.getAnchorX(), terrain.getAnchorZ(), WORLD_SIZE, TERRAIN_GRID);
+          const ax = terrain.getAnchorX();
+          const az = terrain.getAnchorZ();
+          oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
+          scatter.setTerrainAnchor(ax, az);
         }
         ocean.position.set(focusPos.x, 0, focusPos.z);
       }
