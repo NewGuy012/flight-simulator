@@ -210,13 +210,14 @@ function isOnServicePad(
   state: FlightState,
   carrier?: CarrierState,
   carrierHostile = false,
+  area52Cleared = false,
 ): string | null {
   if (!state.onGround || state.crashed || state.pilotless) return null;
   if (state.onCarrier) {
     if (!carrier || carrier.sunk || carrierHostile) return null;
     return CARRIER_ID;
   }
-  return findServicePadAt(state.position.x, state.position.z);
+  return findServicePadAt(state.position.x, state.position.z, area52Cleared);
 }
 
 /** Triggers immediate ground refuel & rearm if cleanly stopped on a runway or non-hostile carrier deck. */
@@ -226,8 +227,9 @@ export function triggerManualService(
   weapons: WeaponSystemState,
   carrier?: CarrierState,
   events?: RefuelEvent[],
+  area52Cleared = false,
 ): 'serviced' | 'full' | 'not-landed' {
-  const padId = isOnServicePad(state, carrier, weapons.carrierHostile);
+  const padId = isOnServicePad(state, carrier, weapons.carrierHostile, area52Cleared);
   if (
     !padId ||
     weapons.friendlyFirePenalty !== null ||
@@ -261,6 +263,7 @@ export function stepRefuel(
   dt: number,
   carrier?: CarrierState,
   events?: RefuelEvent[],
+  area52Cleared = false,
 ): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
 
@@ -284,7 +287,7 @@ export function stepRefuel(
   }
 
   // 1. Ground service on runway or friendly CVN-71 deck
-  const padId = isOnServicePad(state, carrier, weapons.carrierHostile);
+  const padId = isOnServicePad(state, carrier, weapons.carrierHostile, area52Cleared);
   const relDeckKt = getRelativeDeckSpeedKt(state, carrier);
   if (
     padId &&

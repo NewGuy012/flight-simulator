@@ -120,7 +120,7 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_POS, findRunwayAt, getTerrainHeight, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_HANGAR_52, AREA_52_POS, AREA_52_SILO_POS, findRunwayAt, getTerrainHeight, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, sampleVolcanoActivity, WEATHER_PRESETS } from '../src/weather';
 import { createWorldLifeState, resetWorldLife, stepWorldLife, WILDLIFE_CLEARING_ZONES, type WorldLifeEvent } from '../src/worldLife';
@@ -1238,7 +1238,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('serviced');
     expect(jet.fuel).toBe(1);
 
-    // Ground service also works inside hollow open-bay Hangar 2 and on VLY 06/24
+    // Ground service also works inside hollow open-bay Hangar 2, on VLY 06/24, and on Area 52 only when cleared (0051)
     const h2 = VLY_HANGARS.find((h) => h.id === 'hangar-2')!;
     jet.onCarrier = false;
     jet.onGround = true;
@@ -1246,6 +1246,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     jet.position.set(h2.cx, VLY.elevation + getAircraftDef('jet').gearHeight, h2.cz);
     jet.velocity.set(0, 0, 0);
     expect(triggerManualService(refuel, jet, jetWeapons, carrier, events)).toBe('serviced');
+    expect(jet.fuel).toBe(1);
+
+    jet.fuel = 0.4;
+    jet.position.set(AREA_52_POS.x + 116, AREA_52_POS.elevation + getAircraftDef('jet').gearHeight, AREA_52_POS.z - 10);
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events, false)).toBe('not-landed');
+    expect(triggerManualService(refuel, jet, jetWeapons, carrier, events, true)).toBe('serviced');
     expect(jet.fuel).toBe(1);
 
     // 2. Aerial refueling behind TEXACO-1: jets connect, refill fuel (not weapons), and disconnect; prop is unsupported
@@ -1330,7 +1336,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
 describe('logbook, combos & easter eggs', () => {
   test('validates logbook JSON, scales stunt combos, triggers secret stunts & radio sequences', () => {
-    expect(DISCOVERY_CATALOG.length).toBe(27);
+    expect(DISCOVERY_CATALOG.length).toBe(30);
     const bad = parseLogbookJson('{"unlockedIds":["bogus",123],"bestCombo":-5,"totalScore":"x"}');
     expect(bad.unlockedIds.size).toBe(0);
     expect(bad.bestCombo).toBe(0);
@@ -1407,8 +1413,39 @@ describe('logbook, combos & easter eggs', () => {
     c172.position.set(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z);
     stepStunts(tracker, c172, ambient, 0.05, events, { carrier, isNight: true });
 
+    // Area 52 new secrets: Hangar 52 taxi-in, Sub-Level 4 cleared ground & VTOL hover, and JANET-52 formation
+    c172.position.set(AREA_52_HANGAR_52.cx + 4, AREA_52_POS.elevation + 2, AREA_52_HANGAR_52.cz);
+    stepStunts(tracker, c172, ambient, 0.05, events, { carrier });
+
+    c172.position.set(AREA_52_SILO_POS.x, AREA_52_POS.elevation + 2, AREA_52_SILO_POS.z);
+    stepStunts(tracker, c172, ambient, 0.05, events, { carrier, area52Cleared: false });
+    expect(events.some((e) => e.kind === 'sub-level-4')).toBe(false);
+    stepStunts(tracker, c172, ambient, 0.05, events, { carrier, area52Cleared: true });
+    expect(events.some((e) => e.kind === 'sub-level-4')).toBe(true);
+
+    // VTOL hover over Sub-Level 4 without 0051 clearance also opens silo
+    tracker.cooldowns.delete('sub-level-4');
+    const vtolEvents: StuntEvent[] = [];
+    const f35 = createInitialState(VLY, 'vtol');
+    f35.onGround = false;
+    f35.airspeedKnots = 12;
+    f35.aglFeet = 60;
+    f35.position.set(AREA_52_SILO_POS.x, AREA_52_POS.elevation + 20, AREA_52_SILO_POS.z);
+    for (let s = 0; s < 3; s++) stepStunts(tracker, f35, ambient, 0.5, vtolEvents, { carrier, area52Cleared: false });
+    expect(vtolEvents.some((e) => e.kind === 'sub-level-4')).toBe(true);
+
+    const janet = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
+    const escortJet = createInitialState(VLY, 'jet');
+    escortJet.onGround = false;
+    for (let s = 0; s < 12; s++) {
+      stepAmbient(ambient, escortJet, 0.5);
+      escortJet.position.set(janet.position.x + 25, janet.position.y, janet.position.z);
+      escortJet.headingDeg = (janet.headingRad * 180) / Math.PI;
+      stepStunts(tracker, escortJet, ambient, 0.5, events, { carrier });
+    }
+
     const kinds = new Set(events.map((e) => e.kind));
-    for (const k of ['volcano-diver', 'polaroid', 'triangle-survivor', 'c172-trap', 'monolith-contact'] as const) {
+    for (const k of ['volcano-diver', 'polaroid', 'triangle-survivor', 'c172-trap', 'monolith-contact', 'hangar-52', 'sub-level-4', 'janet-escort'] as const) {
       expect(kinds.has(k)).toBe(true);
     }
 

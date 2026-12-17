@@ -9,10 +9,13 @@ import type { FlightState } from './physics';
 import type { StormCellState } from './storm';
 import {
   AIRFIELDS,
+  AREA_52_SILO_POS,
   getTerrainHeight,
   getTowerPosition,
+  isInsideHangar52,
   isOnArea52Strip,
   isOnOuterIsland,
+  isOnPavedSurface,
   MONOLITH_POS,
   MT_PYRE_POS,
   VLY_HANGARS,
@@ -33,6 +36,9 @@ type StuntKind =
   | 'off-the-chart'
   | 'eye-of-storm'
   | 'secret-base'
+  | 'hangar-52'
+  | 'sub-level-4'
+  | 'janet-escort'
   | 'island-hopper'
   | 'carrier-buzz'
   | 'hangar-park'
@@ -71,6 +77,8 @@ export interface StuntTracker {
   invertedSec: number;
   skimSec: number;
   formationStreakSec: number;
+  janetFormationSec: number;
+  siloHoverSec: number;
   wasSubsonic: boolean;
   cooldowns: Map<StuntKind, number>;
 }
@@ -95,6 +103,8 @@ export function createStuntTracker(): StuntTracker {
     invertedSec: 0,
     skimSec: 0,
     formationStreakSec: 0,
+    janetFormationSec: 0,
+    siloHoverSec: 0,
     wasSubsonic: true,
     cooldowns: new Map(),
   };
@@ -114,6 +124,8 @@ export function resetStuntTracker(tracker: StuntTracker): void {
   tracker.invertedSec = 0;
   tracker.skimSec = 0;
   tracker.formationStreakSec = 0;
+  tracker.janetFormationSec = 0;
+  tracker.siloHoverSec = 0;
   tracker.wasSubsonic = true;
   tracker.cooldowns.clear();
 }
@@ -196,6 +208,7 @@ interface StuntStepExtras {
   readonly carrier?: CarrierState;
   readonly storm?: StormCellState;
   readonly isNight?: boolean;
+  readonly area52Cleared?: boolean;
   readonly targets?: readonly TargetEntity[];
 }
 
@@ -231,6 +244,8 @@ export function stepStunts(
     tracker.invertedSec = 0;
     tracker.skimSec = 0;
     tracker.formationStreakSec = 0;
+    tracker.janetFormationSec = 0;
+    tracker.siloHoverSec = 0;
     tracker.wasSubsonic = true;
 
     if (
@@ -259,7 +274,9 @@ export function stepStunts(
       const pz = state.position.z;
       if (!tracker.cooldowns.has('secret-base') && isOnArea52Strip(px, pz)) {
         emitStunt(tracker, 'secret-base', 'SECRET BASE', 'AREA 52', getDiscoveryPoints('secret-base'), 60, outEvents);
-      } else if (!tracker.cooldowns.has('island-hopper') && !isOnArea52Strip(px, pz) && isOnOuterIsland(px, pz)) {
+      } else if (!tracker.cooldowns.has('hangar-52') && isInsideHangar52(px, state.position.y, pz)) {
+        emitStunt(tracker, 'hangar-52', 'BLACK PROJECT', 'HANGAR 52', getDiscoveryPoints('hangar-52'), 60, outEvents);
+      } else if (!tracker.cooldowns.has('island-hopper') && !isOnPavedSurface(px, pz) && isOnOuterIsland(px, pz)) {
         emitStunt(tracker, 'island-hopper', 'ISLAND HOPPER', 'OUTER ISLE', getDiscoveryPoints('island-hopper'), 45, outEvents);
       } else if (!tracker.cooldowns.has('hangar-park')) {
         for (const h of VLY_HANGARS) {
@@ -273,6 +290,13 @@ export function stepStunts(
             break;
           }
         }
+      }
+      if (
+        extras?.area52Cleared &&
+        !tracker.cooldowns.has('sub-level-4') &&
+        Math.hypot(px - AREA_52_SILO_POS.x, pz - AREA_52_SILO_POS.z) <= 26
+      ) {
+        emitStunt(tracker, 'sub-level-4', 'SUB-LEVEL 4', 'SILO CLEARANCE 0051', getDiscoveryPoints('sub-level-4'), 60, outEvents);
       }
       if (
         extras?.isNight &&
@@ -383,8 +407,33 @@ export function stepStunts(
       tracker.formationStreakSec = 0;
       emitStunt(tracker, 'wingman-ace', 'WINGMAN ACE', prox.aircraft.callsign, getDiscoveryPoints('wingman-ace'), 15, outEvents);
     }
+    if (prox.aircraft.callsign === 'JANET-52') {
+      tracker.janetFormationSec += dt;
+      if (!tracker.cooldowns.has('janet-escort') && tracker.janetFormationSec >= 5.0) {
+        tracker.janetFormationSec = 0;
+        emitStunt(tracker, 'janet-escort', 'JANET ESCORT', 'JANET-52', getDiscoveryPoints('janet-escort'), 45, outEvents);
+      }
+    } else {
+      tracker.janetFormationSec = 0;
+    }
   } else {
     tracker.formationStreakSec = 0;
+    tracker.janetFormationSec = 0;
+  }
+
+  if (
+    state.aircraftId === 'vtol' &&
+    state.airspeedKnots < 45 &&
+    state.aglFeet < 220 &&
+    Math.hypot(state.position.x - AREA_52_SILO_POS.x, state.position.z - AREA_52_SILO_POS.z) <= 32
+  ) {
+    tracker.siloHoverSec += dt;
+    if (!tracker.cooldowns.has('sub-level-4') && tracker.siloHoverSec >= 1.2) {
+      tracker.siloHoverSec = 0;
+      emitStunt(tracker, 'sub-level-4', 'SUB-LEVEL 4', 'VTOL SILO BREACH', getDiscoveryPoints('sub-level-4'), 60, outEvents);
+    }
+  } else {
+    tracker.siloHoverSec = 0;
   }
 
   if (

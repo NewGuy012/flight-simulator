@@ -32,8 +32,11 @@ export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
   { id: 'whale-watcher', title: 'Whale Watcher', points: 250, category: 'expedition', hint: 'Fly low and slow past breaching strait humpback whales.' },
   { id: 'chute-bullseye', title: 'Chute Bullseye', points: 300, category: 'expedition', hint: 'Steer a parachute onto a runway, carrier, frigate, roof, or rim.' },
 
-  // Secrets (8)
-  { id: 'secret-base', title: 'You Saw Nothing', points: 500, category: 'secrets', hint: 'Unmarked desert strip tucked in the far southwest islands...' },
+  // Secrets (11)
+  { id: 'secret-base', title: 'You Saw Nothing', points: 500, category: 'secrets', hint: 'Classified desert airbase tucked in the far southwest islands...' },
+  { id: 'hangar-52', title: 'Black Project', points: 550, category: 'secrets', hint: 'Taxi inside Area 52 open-bay Hangar 52 and come to a stop.' },
+  { id: 'sub-level-4', title: 'Sub-Level 4', points: 600, category: 'secrets', hint: 'Hover in VTOL or park with Clearance 0051 over Area 52 southern silo hatch.' },
+  { id: 'janet-escort', title: 'JANET Escort', points: 400, category: 'secrets', hint: 'Hold close formation alongside unmarked commuter flight JANET-52.' },
   { id: 'monolith-contact', title: 'Full of Stars', points: 600, category: 'secrets', hint: 'Taxi near the Area 52 obsidian monolith under cover of night.' },
   { id: 'volcano-diver', title: 'Crater Diver', points: 350, category: 'secrets', hint: 'Drop down inside Mt. Pyre volcanic caldera in flight.' },
   { id: 'volcano-steam', title: 'Geothermal Steam', points: 300, category: 'secrets', hint: 'Drop firefighting water straight into Mt. Pyre crater.' },
@@ -83,7 +86,7 @@ export function recordDiscovery(
 
   const unlockedNew = !logbook.unlockedIds.has(id);
   logbook.unlockedIds.add(id);
-  if (id === 'secret-base' || id === 'monolith-contact') {
+  if (id === 'secret-base' || id === 'monolith-contact' || id === 'hangar-52' || id === 'sub-level-4') {
     logbook.area52Unlocked = true;
   }
   return { unlockedNew };
@@ -115,7 +118,9 @@ export function parseLogbookJson(raw: string | null): LogbookState {
     out.area52Unlocked =
       obj.area52Unlocked === true ||
       out.unlockedIds.has('secret-base') ||
-      out.unlockedIds.has('monolith-contact');
+      out.unlockedIds.has('monolith-contact') ||
+      out.unlockedIds.has('hangar-52') ||
+      out.unlockedIds.has('sub-level-4');
   } catch {
     return createLogbookState();
   }

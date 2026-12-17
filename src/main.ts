@@ -74,7 +74,7 @@ import { createHud, type TargetHudCue, type WaypointHudCue } from './hud';
 import { computeLiveSolarPhase, createLandmarkState, resetLandmarkState, stepLandmarksAndThreads } from './landmarks';
 import { loadLogbook, recordDiscovery, saveLogbook } from './logbook';
 import type { MapLiveData, MapWaypoint } from './mapChart';
-import { clamp, computeBearingDeg, NM_TO_METERS } from './math';
+import { clamp, computeBearingDeg, moveToward, NM_TO_METERS } from './math';
 import {
   DEFAULT_MINIMAP_RANGE_IDX,
   MINIMAP_RANGES_NM,
@@ -119,7 +119,14 @@ import {
   type StormEvent,
 } from './storm';
 import { awardCustomStunt, createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from './stunts';
-import { AIRFIELDS, getActiveRunwayEnd, getAirfieldAirportId } from './terrain';
+import {
+  AIRFIELDS,
+  AREA_52_POS,
+  AREA_52_RESTRICTED_RADIUS_M,
+  AREA_52_SILO_POS,
+  getActiveRunwayEnd,
+  getAirfieldAirportId,
+} from './terrain';
 import {
   clearTargetDesignation,
   createWeaponState,
@@ -331,6 +338,8 @@ function main(): void {
   let squawkPanelOpen = false;
   let volcanoEruptTimerSec = 0;
   let monolithAwakeTimerSec = 0;
+  let siloOpenTimerSec = 0;
+  let siloOpenFrac = 0;
   let pendingWakeCallsign: string | null = null;
   let blackbirdPreviewUnlocked = false;
   let snapNextCamera = true;
@@ -442,6 +451,12 @@ function main(): void {
     else hud.setMapModalOpen(true, state, buildMapLiveData());
   }
 
+  const isArea52Cleared = (): boolean => squawkCode === '0051' || state.aircraftId === 'blackbird';
+  const isArea52Intruder = (s: FlightState): boolean =>
+    !isArea52Cleared() &&
+    s.altitudeFeet < 4500 &&
+    Math.hypot(s.position.x - AREA_52_POS.x, s.position.z - AREA_52_POS.z) <= AREA_52_RESTRICTED_RADIUS_M;
+
   function applySquawk(code: string): void {
     squawkCode = code;
     squawkEntry = code;
@@ -459,7 +474,13 @@ function main(): void {
       blackbirdPreviewUnlocked = true;
       audio.playMonolithHum();
       triggerUfoFlyby(ambient, state);
-      saySquawk('AREA 52', 'Clearance 0051 verified — anomalous traffic overhead & X-52 Blackbird hangar unlocked (J)!');
+      const nearA52 = Math.hypot(state.position.x - AREA_52_POS.x, state.position.z - AREA_52_POS.z) <= AREA_52_RESTRICTED_RADIUS_M * 1.4;
+      saySquawk(
+        'AREA 52',
+        nearA52
+          ? 'Clearance 0051 verified — Area 52 tactical lights hot & ramp open for service!'
+          : 'Clearance 0051 verified — anomalous traffic overhead & X-52 Blackbird hangar unlocked (J)!',
+      );
     } else if (code === '1986') {
       const sunsetIdx = TIME_MODES.indexOf('sunset');
       if (sunsetIdx >= 0) timeIdx = sunsetIdx;
@@ -518,6 +539,8 @@ function main(): void {
     pendingFireworksOrigin = null;
     volcanoEruptTimerSec = 0;
     monolithAwakeTimerSec = 0;
+    siloOpenTimerSec = 0;
+    siloOpenFrac = 0;
     pendingWakeCallsign = null;
     squawkPanelOpen = false;
     emergPanelOpen = false;
@@ -1206,9 +1229,22 @@ function main(): void {
           break;
         case 'Backspace':
           if (!paused && !state.crashed && !state.pilotless && !replay.active) {
-            const res = triggerManualService(refuel, state, weapons, carrier, pendingRefuelEvents);
+            const res = triggerManualService(refuel, state, weapons, carrier, pendingRefuelEvents, isArea52Cleared());
             if (res === 'not-landed') {
-              if (pushRadioCall(radio, 'service-deny', 'CREW CHIEF', 'Land cleanly on runway or CVN-71 to refuel & reload!', performance.now(), 3500)) {
+              const onUnClearedA52 =
+                state.onGround &&
+                !isArea52Cleared() &&
+                Math.hypot(state.position.x - AREA_52_POS.x, state.position.z - AREA_52_POS.z) <= 320;
+              if (
+                pushRadioCall(
+                  radio,
+                  'service-deny',
+                  onUnClearedA52 ? 'AREA 52 GND' : 'CREW CHIEF',
+                  onUnClearedA52 ? 'Clearance 0051 required — refueling denied!' : 'Land cleanly on runway or CVN-71 to refuel & reload!',
+                  performance.now(),
+                  3500,
+                )
+              ) {
                 audio.playRadioSquelch();
               }
             }
@@ -1489,6 +1525,9 @@ function main(): void {
         compassGlitchTimerSec = Math.max(0, compassGlitchTimerSec - FIXED_DT);
         volcanoEruptTimerSec = Math.max(0, volcanoEruptTimerSec - FIXED_DT);
         monolithAwakeTimerSec = Math.max(0, monolithAwakeTimerSec - FIXED_DT);
+        siloOpenTimerSec = Math.max(0, siloOpenTimerSec - FIXED_DT);
+        siloOpenFrac = moveToward(siloOpenFrac, siloOpenTimerSec > 0 ? 1 : 0, FIXED_DT * 0.65);
+        const area52ClearedNow = isArea52Cleared();
         glitchElapsedSec += FIXED_DT;
         lastThermalStrength = sampleLocalWind(
           weatherPreset,
@@ -1519,7 +1558,7 @@ function main(): void {
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents, carrier);
         stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier, targets: weapons.targets }, pendingEjectionEvents);
-        stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents);
+        stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents, area52ClearedNow);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         recordTrailPoint(trail, state, FIXED_DT);
         if (activeMission && !activeMission.completed && !activeMission.failed) {
@@ -1586,6 +1625,7 @@ function main(): void {
             carrier,
             storm,
             isNight: isNightNow,
+            area52Cleared: area52ClearedNow,
             targets: weapons.targets,
           });
         }
@@ -1922,6 +1962,16 @@ function main(): void {
           audio.playMonolithHum();
           monolithAwakeTimerSec = 10;
           triggerUfoFlyby(ambient, state, true);
+        } else if (ev.kind === 'hangar-52') {
+          audio.playMonolithHum();
+        } else if (ev.kind === 'sub-level-4') {
+          audio.playMonolithHum();
+          siloOpenTimerSec = 14;
+          triggerUfoFlyby(ambient, state, true, {
+            x: AREA_52_SILO_POS.x,
+            y: AREA_52_POS.elevation + 2,
+            z: AREA_52_SILO_POS.z,
+          });
         } else {
           audio.playStuntChime();
         }
@@ -1940,7 +1990,20 @@ function main(): void {
         } else if (ev.kind === 'carrier-buzz') {
           sayRadio('cbuzz', 'AIR BOSS', 'Somebody just spilled my coffee in Pri-Fly!', 10000);
         } else if (ev.kind === 'secret-base') {
-          sayRadio('a52', 'AREA 52 TWR', 'You did not see this runway. Refueling denied — depart!', 15000);
+          sayRadio(
+            'a52',
+            'AREA 52 TWR',
+            isArea52Cleared()
+              ? 'Clearance verified — ramp open for JP-8 & ordnance service.'
+              : 'You did not see this runway. Refueling denied — depart!',
+            15000,
+          );
+        } else if (ev.kind === 'hangar-52') {
+          sayRadio('h52', 'HANGAR 52', 'Unmarked test hull confirmed — keep this bay off your log.', 14000);
+        } else if (ev.kind === 'sub-level-4') {
+          sayRadio('silo4', 'SUB-LEVEL 4', 'Blast doors unsealed — unknown craft ascending from shaft!', 15000);
+        } else if (ev.kind === 'janet-escort') {
+          sayRadio('janet', 'JANET-52', 'Unlisted shuttle cleared straight-in for Area 52 — maintain separation.', 12000);
         } else if (ev.kind === 'island-hopper') {
           sayRadio('isle', 'VLY APP', 'Nice bush landing out in the archipelago!', 12000);
         } else if (ev.kind === 'eye-of-storm') {
@@ -2076,6 +2139,18 @@ function main(): void {
         if (!announcedBermuda && bermudaFrac >= 0.25) {
           announcedBermuda = true;
           sayRadio('bermuda', 'UNIDENTIFIED', '4... 8... 15... 16... 23... 42... magnetic anomaly detected.', 25000);
+        }
+        if (isArea52Intruder(state)) {
+          const area52DistM = Math.hypot(state.position.x - AREA_52_POS.x, state.position.z - AREA_52_POS.z);
+          if (area52DistM <= 520) {
+            if (pushRadioCall(radio, 'a52-warn-2', 'AREA 52 TWR', 'Unidentified aircraft inside Area 52 perimeter — squawk 0051 or depart immediately!', now, 18000)) {
+              audio.playCautionChime();
+              audio.playRadioSquelch();
+            }
+          } else if (pushRadioCall(radio, 'a52-warn-1', 'AREA 52 SEC', 'Entering Restricted Airspace R-4808N — turn clear or squawk 0051!', now, 20000)) {
+            audio.playCautionChime();
+            audio.playRadioSquelch();
+          }
         }
       }
     } else {
@@ -2231,6 +2306,9 @@ function main(): void {
       renderLagSec,
       volcanoErupting: volcanoEruptTimerSec > 0,
       monolithAwake: monolithAwakeTimerSec > 0,
+      area52Cleared: isArea52Cleared(),
+      area52Intruder: isArea52Intruder(renderState),
+      siloOpenFrac,
       squawkEmergency: squawkCode === '7700',
       towerAlert: stunts.towerAlertTimerSec > 0,
       waypoint: {

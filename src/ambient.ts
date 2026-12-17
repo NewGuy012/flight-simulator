@@ -288,6 +288,22 @@ const TRAFFIC_SPECS: readonly TrafficSpec[] = [
     accentHex: 0xf59e0b,
     hasContrail: true,
   },
+  {
+    id: 'tfc-janet',
+    callsign: 'JANET-52',
+    kind: 'airliner',
+    centerX: -2400,
+    centerZ: 2200,
+    baseAlt: 880,
+    altAmp: 45,
+    radiusX: 3300,
+    radiusZ: 3050,
+    angularSpeed: 0.036,
+    phase: 1.2,
+    liveryHex: 0xf8fafc,
+    accentHex: 0xdc2626,
+    hasContrail: true,
+  },
 ];
 
 interface AirportTrafficSpec {
@@ -1685,13 +1701,22 @@ export function isInFormationWith(state: FlightState, traffic: TrafficAircraftBa
   return hdgDiff <= TRAFFIC_FORMATION_HDG_DEG;
 }
 
-export function triggerUfoFlyby(ambient: AmbientState, state: FlightState, verticalFromMonolith = false): void {
+export function triggerUfoFlyby(
+  ambient: AmbientState,
+  state: FlightState,
+  verticalFromMonolith = false,
+  verticalOrigin?: { readonly x: number; readonly y: number; readonly z: number },
+): void {
   const ufo = ambient.ufo;
   if (verticalFromMonolith) {
     ufo.active = true;
     ufo.timerSec = 3.2;
     ufo.cooldownSec = 120;
-    ufo.position.set(state.position.x + 15, state.position.y + 45, state.position.z - 15);
+    if (verticalOrigin) {
+      ufo.position.set(verticalOrigin.x, verticalOrigin.y, verticalOrigin.z);
+    } else {
+      ufo.position.set(state.position.x + 15, state.position.y + 45, state.position.z - 15);
+    }
     ufo.velocity.set(220, 720, -180);
     return;
   }
