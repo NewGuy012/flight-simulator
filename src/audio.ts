@@ -165,6 +165,17 @@ function playNoise(g: AudioGraph, opts: NoiseOpts): void {
   src.stop(now + dur + safePos(opts.stopPad, 0.04));
 }
 
+const _paramCache = new WeakMap<AudioParam, number>();
+
+function setParamTarget(param: AudioParam, value: number, now: number, tc: number, eps: number, force = false): void {
+  if (!force) {
+    const prev = _paramCache.get(param);
+    if (prev !== undefined && Math.abs(prev - value) <= eps) return;
+  }
+  _paramCache.set(param, value);
+  param.setTargetAtTime(value, now, tc);
+}
+
 function silenceContinuousGains(g: AudioGraph, now: number, tc = 0.04): void {
   for (const node of [
     g.engineGain,
@@ -178,7 +189,7 @@ function silenceContinuousGains(g: AudioGraph, now: number, tc = 0.04): void {
     g.stallGain,
     g.seekerGain,
   ]) {
-    node.gain.setTargetAtTime(0, now, tc);
+    setParamTarget(node.gain, 0, now, tc, 0.001, true);
   }
 }
 
@@ -188,6 +199,7 @@ export function createAudio(): AudioController {
   let graph: AudioGraph | null = null;
   let muted = true;
   let silencedAll = true;
+  let muteSuspendTimer: ReturnType<typeof setTimeout> | null = null;
   let wasOnGround = true;
   let wasCrashed = false;
   let stallTimer = 0;
@@ -197,6 +209,14 @@ export function createAudio(): AudioController {
   let strainTimer = 0;
   let prevAglFt = 0;
   let gpwsPullUpCd = 0;
+  const _audioThrottleSplit = { dryFrac: 0, abFrac: 0 };
+
+  function clearMuteSuspendTimer(): void {
+    if (muteSuspendTimer !== null) {
+      clearTimeout(muteSuspendTimer);
+      muteSuspendTimer = null;
+    }
+  }
 
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
@@ -620,10 +640,13 @@ export function createAudio(): AudioController {
       const active = !paused && (!state.crashed || pilotOut) && ctx.state === 'running' && !muted;
 
       if (!active) {
+        const masterTarget = paused || muted ? 0 : 0.35;
         if (!silencedAll) {
-          master.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.04);
+          setParamTarget(master.gain, masterTarget, now, 0.04, 0.001, true);
           silenceContinuousGains(graph, now, 0.04);
           silencedAll = true;
+        } else {
+          setParamTarget(master.gain, masterTarget, now, 0.04, 0.001);
         }
         rwrTimer = 0;
         stallTimer = 0;
@@ -634,7 +657,7 @@ export function createAudio(): AudioController {
         return;
       }
       if (silencedAll) {
-        master.gain.setTargetAtTime(0.35, now, 0.04);
+        setParamTarget(master.gain, 0.35, now, 0.04, 0.001, true);
         silencedAll = false;
       }
 
@@ -649,50 +672,50 @@ export function createAudio(): AudioController {
             : 1;
 
       if (isJetClass(state.aircraftId)) {
-        engineGain.gain.setTargetAtTime(0, now, 0.04);
+        setParamTarget(engineGain.gain, 0, now, 0.04, 0.001);
 
-        const { dryFrac: dryNorm, abFrac } = computeThrottleSplit(acDef, throttle);
+        const { dryFrac: dryNorm, abFrac } = computeThrottleSplit(acDef, throttle, _audioThrottleSplit);
         const abNorm = state.afterburner ? Math.max(0.1, abFrac) : 0;
         const nozDeg = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
         const liftFanBoost = acDef.vtolMaxNozzleDeg > 0 ? clamp(nozDeg / 90, 0, 1) * 145 : 0;
 
         const whineFreq = (360 + dryNorm * 760 + abNorm * 140 + liftFanBoost) * doppler;
-        jetWhineOsc1.frequency.setTargetAtTime(whineFreq, now, 0.18);
-        jetWhineOsc2.frequency.setTargetAtTime(whineFreq * 1.505, now, 0.18);
-        jetWhineFilter.frequency.setTargetAtTime(whineFreq * 1.2, now, 0.18);
-        jetWhineGain.gain.setTargetAtTime((0.045 + dryNorm * 0.065) * engineAtten, now, 0.12);
+        setParamTarget(jetWhineOsc1.frequency, whineFreq, now, 0.18, 0.5);
+        setParamTarget(jetWhineOsc2.frequency, whineFreq * 1.505, now, 0.18, 0.5);
+        setParamTarget(jetWhineFilter.frequency, whineFreq * 1.2, now, 0.18, 0.5);
+        setParamTarget(jetWhineGain.gain, (0.045 + dryNorm * 0.065) * engineAtten, now, 0.12, 0.001);
 
-        jetRoarFilter.frequency.setTargetAtTime((240 + dryNorm * 420 + abNorm * 480) * doppler, now, 0.12);
-        jetRoarGain.gain.setTargetAtTime((0.05 + dryNorm * 0.18 + abNorm * 0.22) * engineAtten, now, 0.1);
+        setParamTarget(jetRoarFilter.frequency, (240 + dryNorm * 420 + abNorm * 480) * doppler, now, 0.12, 0.5);
+        setParamTarget(jetRoarGain.gain, (0.05 + dryNorm * 0.18 + abNorm * 0.22) * engineAtten, now, 0.1, 0.001);
 
-        jetAbOsc.frequency.setTargetAtTime((62 + abNorm * 24) * doppler, now, 0.08);
-        jetAbGain.gain.setTargetAtTime((abNorm > 0 ? 0.14 + abNorm * 0.16 : 0) * engineAtten, now, 0.07);
+        setParamTarget(jetAbOsc.frequency, (62 + abNorm * 24) * doppler, now, 0.08, 0.25);
+        setParamTarget(jetAbGain.gain, (abNorm > 0 ? 0.14 + abNorm * 0.16 : 0) * engineAtten, now, 0.07, 0.001);
       } else {
-        jetWhineGain.gain.setTargetAtTime(0, now, 0.04);
-        jetRoarGain.gain.setTargetAtTime(0, now, 0.04);
-        jetAbGain.gain.setTargetAtTime(0, now, 0.04);
+        setParamTarget(jetWhineGain.gain, 0, now, 0.04, 0.001);
+        setParamTarget(jetRoarGain.gain, 0, now, 0.04, 0.001);
+        setParamTarget(jetAbGain.gain, 0, now, 0.04, 0.001);
 
         const rpmFreq = (42 + throttle * 74 + Math.min(24, airspeedKt * 0.16)) * doppler;
-        engineOsc1.frequency.setTargetAtTime(rpmFreq, now, 0.06);
-        engineOsc2.frequency.setTargetAtTime(rpmFreq * 2.01, now, 0.06);
-        engineFilter.frequency.setTargetAtTime((140 + throttle * 340) * doppler, now, 0.06);
-        engineGain.gain.setTargetAtTime((0.11 + throttle * 0.2) * engineAtten, now, 0.06);
+        setParamTarget(engineOsc1.frequency, rpmFreq, now, 0.06, 0.25);
+        setParamTarget(engineOsc2.frequency, rpmFreq * 2.01, now, 0.06, 0.5);
+        setParamTarget(engineFilter.frequency, (140 + throttle * 340) * doppler, now, 0.06, 0.5);
+        setParamTarget(engineGain.gain, (0.11 + throttle * 0.2) * engineAtten, now, 0.06, 0.001);
       }
 
       const rainInt = storm?.inRain && Number.isFinite(storm.intensityAtPlayer) ? storm.intensityAtPlayer : 0;
       const rainNorm = clamp(rainInt, 0, 1);
-      rainFilter.frequency.setTargetAtTime(inCockpit ? 2100 : 1450, now, 0.08);
-      rainGain.gain.setTargetAtTime(rainNorm * (inCockpit ? 0.14 : 0.09), now, 0.08);
+      setParamTarget(rainFilter.frequency, inCockpit ? 2100 : 1450, now, 0.08, 1);
+      setParamTarget(rainGain.gain, rainNorm * (inCockpit ? 0.14 : 0.09), now, 0.08, 0.001);
 
       if (pilotOut && eject) {
         const chuteSpeed = safePos(eject.pilotVel.length());
         const chuteNorm = clamp(chuteSpeed / 45, 0, 1.1);
-        windFilter.frequency.setTargetAtTime(480 + chuteNorm * 420, now, 0.08);
-        windGain.gain.setTargetAtTime(eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08);
-        scoopGain.gain.setTargetAtTime(0, now, 0.04);
-        strainGain.gain.setTargetAtTime(0, now, 0.04);
-        stallGain.gain.setTargetAtTime(0, now, 0.02);
-        seekerGain.gain.setTargetAtTime(0, now, 0.03);
+        setParamTarget(windFilter.frequency, 480 + chuteNorm * 420, now, 0.08, 0.5);
+        setParamTarget(windGain.gain, eject.phase === 'landed' ? 0.01 : 0.035 + chuteNorm * 0.12, now, 0.08, 0.001);
+        setParamTarget(scoopGain.gain, 0, now, 0.04, 0.001);
+        setParamTarget(strainGain.gain, 0, now, 0.04, 0.001);
+        setParamTarget(stallGain.gain, 0, now, 0.02, 0.001);
+        setParamTarget(seekerGain.gain, 0, now, 0.03, 0.001);
         rwrTimer = 0;
         seekerTimer = 0;
         stallTimer = 0;
@@ -708,11 +731,11 @@ export function createAudio(): AudioController {
       if (absStrain > 0.32 && !state.onGround) {
         strainTimer += safeDt;
         const breath = 0.55 + 0.45 * Math.sin(strainTimer * 12.5);
-        strainFilter.frequency.setTargetAtTime(360 + absStrain * 320, now, 0.06);
-        strainGain.gain.setTargetAtTime((absStrain - 0.32) * 0.11 * breath, now, 0.05);
+        setParamTarget(strainFilter.frequency, 360 + absStrain * 320, now, 0.06, 0.5);
+        setParamTarget(strainGain.gain, (absStrain - 0.32) * 0.11 * breath, now, 0.05, 0.001);
       } else {
         strainTimer = 0;
-        strainGain.gain.setTargetAtTime(0, now, 0.05);
+        setParamTarget(strainGain.gain, 0, now, 0.05, 0.001);
       }
 
       // Radar Altimeter callout pips (50..10 ft) & GPWS Pull-Up warning
@@ -736,12 +759,12 @@ export function createAudio(): AudioController {
       }
       prevAglFt = aglFt;
 
-      scoopGain.gain.setTargetAtTime(firefighting?.scooping ? 0.14 : 0, now, 0.05);
+      setParamTarget(scoopGain.gain, firefighting?.scooping ? 0.14 : 0, now, 0.05, 0.001);
 
       const speedNorm = Math.min(1.4, airspeedKt / acDef.windAudioRefKt);
       const airbrakeBoost = state.airbrake ? 0.07 : 0;
-      windFilter.frequency.setTargetAtTime(420 + speedNorm * 520 + (state.airbrake ? 180 : 0), now, 0.08);
-      windGain.gain.setTargetAtTime(0.015 + speedNorm * speedNorm * 0.16 + airbrakeBoost, now, 0.08);
+      setParamTarget(windFilter.frequency, 420 + speedNorm * 520 + (state.airbrake ? 180 : 0), now, 0.08, 0.5);
+      setParamTarget(windGain.gain, 0.015 + speedNorm * speedNorm * 0.16 + airbrakeBoost, now, 0.08, 0.001);
 
       // RWR alert overrides seeker lock growl cleanly on the shared tone channel
       if (weapons?.missileWarning || weapons?.ciwsWarning) {
@@ -750,10 +773,10 @@ export function createAudio(): AudioController {
         const rate = weapons.missileWarning ? 8 : 5;
         const rwrOn = Math.floor(rwrTimer * rate) % 2 === 0;
         if (rwrOn) {
-          seekerOsc.frequency.setTargetAtTime(weapons.missileWarning ? 1560 : 940, now, 0.01);
-          seekerGain.gain.setTargetAtTime(weapons.missileWarning ? 0.055 : 0.036, now, 0.01);
+          setParamTarget(seekerOsc.frequency, weapons.missileWarning ? 1560 : 940, now, 0.01, 1);
+          setParamTarget(seekerGain.gain, weapons.missileWarning ? 0.055 : 0.036, now, 0.01, 0.001);
         } else {
-          seekerGain.gain.setTargetAtTime(0, now, 0.015);
+          setParamTarget(seekerGain.gain, 0, now, 0.015, 0.001);
         }
       } else if (
         isJetClass(state.aircraftId) &&
@@ -765,26 +788,26 @@ export function createAudio(): AudioController {
         seekerTimer += safeDt;
         const lockStr = Number.isFinite(weapons.lockStrength) ? clamp(weapons.lockStrength, 0, 1) : 0;
         if (lockStr >= 0.98) {
-          seekerOsc.frequency.setTargetAtTime(1120, now, 0.02);
-          seekerGain.gain.setTargetAtTime(0.032, now, 0.02);
+          setParamTarget(seekerOsc.frequency, 1120, now, 0.02, 1);
+          setParamTarget(seekerGain.gain, 0.032, now, 0.02, 0.001);
         } else {
           const warble = 470 + lockStr * 280 + Math.sin(seekerTimer * 32) * 35;
-          seekerOsc.frequency.setTargetAtTime(warble, now, 0.02);
-          seekerGain.gain.setTargetAtTime(0.02, now, 0.02);
+          setParamTarget(seekerOsc.frequency, warble, now, 0.02, 1);
+          setParamTarget(seekerGain.gain, 0.02, now, 0.02, 0.001);
         }
       } else {
         rwrTimer = 0;
         seekerTimer = 0;
-        seekerGain.gain.setTargetAtTime(0, now, 0.03);
+        setParamTarget(seekerGain.gain, 0, now, 0.03, 0.001);
       }
 
       if (state.stalling) {
         stallTimer += safeDt;
         const beepOn = Math.floor(stallTimer * 4) % 2 === 0;
-        stallGain.gain.setTargetAtTime(beepOn ? 0.14 : 0, now, 0.015);
+        setParamTarget(stallGain.gain, beepOn ? 0.14 : 0, now, 0.015, 0.001);
       } else {
         stallTimer = 0;
-        stallGain.gain.setTargetAtTime(0, now, 0.02);
+        setParamTarget(stallGain.gain, 0, now, 0.02, 0.001);
       }
 
       if (failures?.engineFire) {
@@ -802,15 +825,25 @@ export function createAudio(): AudioController {
     toggleMute(): boolean {
       muted = !muted;
       silencedAll = muted;
+      clearMuteSuspendTimer();
       if (!muted) {
         ensureRunningGraph();
         if (graph) {
-          graph.master.gain.setTargetAtTime(0.35, graph.ctx.currentTime, 0.04);
+          setParamTarget(graph.master.gain, 0.35, graph.ctx.currentTime, 0.04, 0.001, true);
         }
       } else if (graph) {
         const now = graph.ctx.currentTime;
-        graph.master.gain.setTargetAtTime(0, now, 0.02);
+        setParamTarget(graph.master.gain, 0, now, 0.02, 0.001, true);
         silenceContinuousGains(graph, now, 0.02);
+        const ctxRef = graph.ctx;
+        if (typeof ctxRef.suspend === 'function') {
+          muteSuspendTimer = setTimeout(() => {
+            muteSuspendTimer = null;
+            if (muted && graph?.ctx === ctxRef && ctxRef.state === 'running') {
+              void ctxRef.suspend().catch(() => {});
+            }
+          }, 60);
+        }
       }
       return muted;
     },
@@ -833,6 +866,7 @@ export function createAudio(): AudioController {
     },
 
     dispose(): void {
+      clearMuteSuspendTimer();
       if (!graph) return;
       for (const node of [
         graph.noiseNode,

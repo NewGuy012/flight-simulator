@@ -654,6 +654,8 @@ function main(): void {
     customWaypoint = null;
     hangar.open = false;
     hangar.initialLaunch = false;
+    wasHangarOpenInHud = false;
+    hud.setHangarView({ open: false });
     setActiveModal(null);
   }
 
@@ -1524,18 +1526,7 @@ function main(): void {
 
     if (wasHangarOpenInHud) {
       wasHangarOpenInHud = false;
-      hud.setHangarView({
-        open: false,
-        initialLaunch: false,
-        selectedIdx: aircraftIdx,
-        unlockedMask: getUnlockedAircraftMask(),
-        airfieldLabel: '',
-        timeLabel: '',
-        weatherLabel: '',
-        autoRotate: false,
-        muted: audio.isMuted(),
-        quality,
-      });
+      hud.setHangarView({ open: false });
     }
 
     const cameraMode = CAMERA_MODES[cameraIdx];

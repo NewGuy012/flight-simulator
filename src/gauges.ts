@@ -44,17 +44,19 @@ const COMPASS_LABELS = new Map<number, string>([
   [330, '33'],
 ]);
 
-export function getAirspeedTapeStep(isJet: boolean): { major: number; minor: number; pxPerKt: number } {
-  return isJet
-    ? { major: 50, minor: 25, pxPerKt: 0.72 }
-    : { major: 10, minor: 5, pxPerKt: 2.3 };
+const JET_SPEED_STEP = { major: 50, minor: 25, pxPerKt: 0.72 } as const;
+const PROP_SPEED_STEP = { major: 10, minor: 5, pxPerKt: 2.3 } as const;
+const HIGH_ALT_STEP = { major: 200, minor: 100, pxPerFt: 0.16 } as const;
+const LOW_ALT_STEP = { major: 100, minor: 50, pxPerFt: 0.34 } as const;
+const FUEL_TICK_FRACS = [0.25, 0.5, 0.75] as const;
+const VSI_TICK_FRACS = [-1, -0.5, 0, 0.5, 1] as const;
+
+export function getAirspeedTapeStep(isJet: boolean): { readonly major: number; readonly minor: number; readonly pxPerKt: number } {
+  return isJet ? JET_SPEED_STEP : PROP_SPEED_STEP;
 }
 
-export function getAltitudeTapeStep(isJet: boolean, altFt: number): { major: number; minor: number; pxPerFt: number } {
-  if (isJet || Math.abs(altFt) > 6000) {
-    return { major: 200, minor: 100, pxPerFt: 0.16 };
-  }
-  return { major: 100, minor: 50, pxPerFt: 0.34 };
+export function getAltitudeTapeStep(isJet: boolean, altFt: number): { readonly major: number; readonly minor: number; readonly pxPerFt: number } {
+  return isJet || Math.abs(altFt) > 6000 ? HIGH_ALT_STEP : LOW_ALT_STEP;
 }
 
 const canvasCtxCache = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
@@ -63,6 +65,7 @@ export function ensureCanvasSize(
   canvas: HTMLCanvasElement,
   cssW: number,
   cssH: number,
+  maxDpr = 2,
 ): CanvasRenderingContext2D | null {
   if (!(cssW > 0) || !(cssH > 0)) return null;
   let ctx = canvasCtxCache.get(canvas);
@@ -72,7 +75,7 @@ export function ensureCanvasSize(
     canvasCtxCache.set(canvas, next);
     ctx = next;
   }
-  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+  const dpr = Math.min(maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
   const pw = Math.round(cssW * dpr);
   const ph = Math.round(cssH * dpr);
   if (canvas.width !== pw || canvas.height !== ph) {
@@ -331,28 +334,48 @@ function drawScrollingTape(
   const minVal = Math.floor((value - tapeH / (2 * pxPerUnit)) / minor) * minor;
   const startVal = clampMinZero ? Math.max(0, minVal) : minVal;
   const maxVal = Math.ceil((value + tapeH / (2 * pxPerUnit)) / minor) * minor;
-  ctx.font = `600 ${tickFontPx}px ui-monospace, monospace`;
-  ctx.textAlign = align;
+  const rightAligned = align === 'right';
+  const yMin = tapeTop - 6;
+  const yMax = tapeTop + tapeH + 6;
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
   for (let v = startVal; v <= maxVal; v += minor) {
+    if (v % major === 0) continue;
     const y = tapeCy - (v - value) * pxPerUnit;
-    if (y < tapeTop - 6 || y > tapeTop + tapeH + 6) continue;
-    const isMaj = v % major === 0;
-    ctx.strokeStyle = isMaj ? 'rgba(241, 245, 249, 0.85)' : 'rgba(148, 163, 184, 0.45)';
-    ctx.lineWidth = isMaj ? 1.3 : 1;
-    ctx.beginPath();
-    if (align === 'right') {
-      ctx.moveTo(x + w - (isMaj ? 12 : 7), y);
+    if (y < yMin || y > yMax) continue;
+    if (rightAligned) {
+      ctx.moveTo(x + w - 7, y);
       ctx.lineTo(x + w - 4, y);
     } else {
       ctx.moveTo(x + 2, y);
-      ctx.lineTo(x + (isMaj ? 11 : 6), y);
-    }
-    ctx.stroke();
-    if (isMaj) {
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(String(v), align === 'right' ? x + w - 15 : x + 14, y);
+      ctx.lineTo(x + 6, y);
     }
   }
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.lineWidth = 1.3;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = `600 ${tickFontPx}px ui-monospace, monospace`;
+  ctx.textAlign = align;
+  ctx.beginPath();
+  for (let v = startVal; v <= maxVal; v += minor) {
+    if (v % major !== 0) continue;
+    const y = tapeCy - (v - value) * pxPerUnit;
+    if (y < yMin || y > yMax) continue;
+    if (rightAligned) {
+      ctx.moveTo(x + w - 12, y);
+      ctx.lineTo(x + w - 4, y);
+      ctx.fillText(String(v), x + w - 15, y);
+    } else {
+      ctx.moveTo(x + 2, y);
+      ctx.lineTo(x + 11, y);
+      ctx.fillText(String(v), x + 14, y);
+    }
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -362,8 +385,20 @@ export function createMsfsGauges(
   rightCanvas: HTMLCanvasElement,
 ): MsfsGaugeController {
   let compassBg: CanvasGradient | null = null;
+  let lastCompassSig = '';
+  let lastLeftSig = '';
+  let lastRightSig = '';
 
-  function drawCompass(state: FlightState, waypoint: CompassWaypoint, compassJitterDeg = 0): void {
+  function drawCompass(state: FlightState, waypoint: CompassWaypoint, compassJitterDeg: number, dprKey: number): void {
+    const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
+    const brg = Number.isFinite(waypoint.bearingDeg) ? waypoint.bearingDeg : 0;
+    const distNm = Number.isFinite(waypoint.distNm) ? waypoint.distNm : 0;
+    const isJet = isJetClass(state.aircraftId);
+    const glitching = Math.abs(compassJitterDeg) > 1;
+    const sig = `${dprKey}|${Math.round(hdgDeg * 5)}|${Math.round(brg * 2)}|${Math.round(distNm * 10)}|${waypoint.label}|${isJet ? 1 : 0}|${glitching ? 1 : 0}`;
+    if (sig === lastCompassSig) return;
+    lastCompassSig = sig;
+
     const size = 148;
     const ctx = ensureCanvasSize(compassCanvas, size, size);
     if (!ctx) return;
@@ -371,7 +406,6 @@ export function createMsfsGauges(
     const cx = size * 0.5;
     const cy = size * 0.5 + 8;
     const r = 56;
-    const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
 
     if (!compassBg) {
       compassBg = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r + 6);
@@ -387,39 +421,50 @@ export function createMsfsGauges(
     ctx.lineWidth = 1;
     ctx.stroke();
 
+    // Batch 60 minor ticks into 1 stroke and 12 major ticks into 1 stroke
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.5)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
     for (let deg = 0; deg < 360; deg += 5) {
+      if (deg % 30 === 0) continue;
       const a = (deg - hdgDeg) * DEG2RAD;
       const sinA = Math.sin(a);
       const cosA = Math.cos(a);
-      const isMajor = deg % 30 === 0;
-      const isMed = deg % 10 === 0;
-      const inner = isMajor ? r - 8 : isMed ? r - 5 : r - 3;
-
-      ctx.beginPath();
+      const inner = deg % 10 === 0 ? r - 5 : r - 3;
       ctx.moveTo(cx + sinA * inner, cy - cosA * inner);
       ctx.lineTo(cx + sinA * r, cy - cosA * r);
-      ctx.strokeStyle = isMajor ? 'rgba(248, 250, 252, 0.92)' : 'rgba(203, 213, 225, 0.5)';
-      ctx.lineWidth = isMajor ? 1.5 : 0.9;
-      ctx.stroke();
+    }
+    ctx.stroke();
 
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let deg = 0; deg < 360; deg += 30) {
+      const a = (deg - hdgDeg) * DEG2RAD;
+      const sinA = Math.sin(a);
+      const cosA = Math.cos(a);
+      ctx.moveTo(cx + sinA * (r - 8), cy - cosA * (r - 8));
+      ctx.lineTo(cx + sinA * r, cy - cosA * r);
+    }
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lr = r - 17;
+    for (let deg = 0; deg < 360; deg += 30) {
       const lbl = COMPASS_LABELS.get(deg);
-      if (lbl) {
-        const lr = r - 17;
-        const lx = cx + sinA * lr;
-        const ly = cy - cosA * lr;
-        ctx.save();
-        ctx.translate(lx, ly);
-        ctx.rotate(a);
-        ctx.font = lbl === 'N' || lbl === 'E' || lbl === 'S' || lbl === 'W' ? '700 10.5px ui-monospace, monospace' : '600 9.5px ui-monospace, monospace';
-        ctx.fillStyle = lbl === 'N' ? '#67e8f9' : '#f8fafc';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(lbl, 0, 0);
-        ctx.restore();
-      }
+      if (!lbl) continue;
+      const a = (deg - hdgDeg) * DEG2RAD;
+      ctx.save();
+      ctx.translate(cx + Math.sin(a) * lr, cy - Math.cos(a) * lr);
+      ctx.rotate(a);
+      ctx.font = deg % 90 === 0 ? '700 10.5px ui-monospace, monospace' : '600 9.5px ui-monospace, monospace';
+      ctx.fillStyle = deg === 0 ? '#67e8f9' : '#f8fafc';
+      ctx.fillText(lbl, 0, 0);
+      ctx.restore();
     }
 
-    const wpAngle = (waypoint.bearingDeg - hdgDeg) * DEG2RAD;
+    const wpAngle = (brg - hdgDeg) * DEG2RAD;
     const bx = cx + Math.sin(wpAngle) * (r + 1);
     const by = cy - Math.cos(wpAngle) * (r + 1);
     ctx.save();
@@ -450,7 +495,7 @@ export function createMsfsGauges(
     ctx.setLineDash([]);
     ctx.restore();
 
-    drawOwnAircraftSymbol(ctx, cx, cy, 0, false, false);
+    drawOwnAircraftSymbol(ctx, cx, cy, 0, isJet, false);
 
     ctx.beginPath();
     ctx.moveTo(cx, cy - r + 2);
@@ -460,7 +505,6 @@ export function createMsfsGauges(
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
 
-    const glitching = Math.abs(compassJitterDeg) > 1;
     roundRectPath(ctx, cx - 23, 2, 46, 18, 4);
     ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
     ctx.fill();
@@ -481,8 +525,6 @@ export function createMsfsGauges(
     ctx.fillText(formatHeadingDeg(hdgDeg), 24, 11);
 
     ctx.textAlign = 'right';
-    const brg = Number.isFinite(waypoint.bearingDeg) ? waypoint.bearingDeg : 0;
-    const distNm = Number.isFinite(waypoint.distNm) ? waypoint.distNm : 0;
     ctx.fillStyle = '#e879f9';
     ctx.fillText(formatHeadingDeg(brg), size - 4, 11);
     ctx.fillStyle = '#94a3b8';
@@ -497,7 +539,19 @@ export function createMsfsGauges(
     ctx.fillText(`${waypoint.label} · ${distNm.toFixed(1)}NM`, cx, size - 7.5, 84);
   }
 
-  function drawLeftCluster(state: FlightState, refuelMode: RefuelMode): void {
+  function drawLeftCluster(state: FlightState, refuelMode: RefuelMode, dprKey: number): void {
+    const ias = Number.isFinite(state.airspeedKnots) ? Math.max(0, state.airspeedKnots) : 0;
+    const gs = Number.isFinite(state.groundspeedKnots) ? Math.max(0, state.groundspeedKnots) : 0;
+    const mach = Number.isFinite(state.mach) ? state.mach : 0;
+    const gForce = Number.isFinite(state.gForce) ? state.gForce : 1;
+    const fuelOut = state.fuel <= 0;
+    const thrFrac = fuelOut ? 0 : clampFinite(state.throttle, 0, 1, 0);
+    const aoaDeg = Number.isFinite(state.aoaDeg) ? state.aoaDeg : 0;
+    const fuelFrac = clampFinite(state.fuel, 0, 1, 0);
+    const sig = `${dprKey}|${state.aircraftId}|${Math.round(ias * 2)}|${Math.round(gs)}|${Math.round(mach * 100)}|${Math.round(gForce * 10)}|${Math.round(thrFrac * 200)}|${state.afterburner ? 1 : 0}|${Math.round(aoaDeg * 2)}|${state.stalling ? 1 : 0}|${Math.round(fuelFrac * 200)}|${refuelMode}`;
+    if (sig === lastLeftSig) return;
+    lastLeftSig = sig;
+
     const w = 276;
     const h = 136;
     const ctx = ensureCanvasSize(leftCanvas, w, h);
@@ -512,10 +566,6 @@ export function createMsfsGauges(
     const tapeTop = 20;
     const tapeH = 92;
     const tapeCy = tapeTop + tapeH * 0.5;
-    const ias = Number.isFinite(state.airspeedKnots) ? Math.max(0, state.airspeedKnots) : 0;
-    const gs = Number.isFinite(state.groundspeedKnots) ? Math.max(0, state.groundspeedKnots) : 0;
-    const mach = Number.isFinite(state.mach) ? state.mach : 0;
-    const gForce = Number.isFinite(state.gForce) ? state.gForce : 1;
     const { major, minor, pxPerKt } = getAirspeedTapeStep(isJet);
 
     drawScrollingTape(ctx, 'AIRSPEED', spdX, spdW, tapeTop, tapeH, ias, major, minor, pxPerKt, 'right', true, 10.5, (cy) => {
@@ -546,8 +596,6 @@ export function createMsfsGauges(
     const startA = Math.PI * 0.72;
     const endA = Math.PI * 2.18;
     const spanA = endA - startA;
-    const fuelOut = state.fuel <= 0;
-    const thrFrac = fuelOut ? 0 : clampFinite(state.throttle, 0, 1, 0);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '700 9px ui-monospace, monospace';
@@ -600,7 +648,6 @@ export function createMsfsGauges(
     const aoaX = 192;
     const aoaTop = 24;
     const aoaH = 82;
-    const aoaDeg = Number.isFinite(state.aoaDeg) ? state.aoaDeg : 0;
     const aoaMaxDeg = Math.max(12, acDef.stallAoaRad * RAD2DEG);
     const aoaFrac = clamp(aoaDeg / aoaMaxDeg, 0, 1);
 
@@ -632,7 +679,6 @@ export function createMsfsGauges(
 
     const fuelX = 234;
     const fuelW = 16;
-    const fuelFrac = clampFinite(state.fuel, 0, 1, 0);
     const fuelColor = getFuelColor(fuelFrac, refuelMode !== 'none');
 
     drawVerticalBarFrame(
@@ -659,13 +705,13 @@ export function createMsfsGauges(
 
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
     ctx.lineWidth = 1;
-    for (const frac of [0.25, 0.5, 0.75] as const) {
+    ctx.beginPath();
+    for (const frac of FUEL_TICK_FRACS) {
       const ty = aoaTop + 2 + innerH * (1 - frac);
-      ctx.beginPath();
       ctx.moveTo(fuelX + 2, ty);
       ctx.lineTo(fuelX + fuelW - 2, ty);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 7.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
@@ -673,7 +719,18 @@ export function createMsfsGauges(
     ctx.fillText('E', fuelX + fuelW + 4, aoaTop + aoaH - 4);
   }
 
-  function drawRightCluster(state: FlightState, ils: IlsGuidance, bestScore: number | null): void {
+  function drawRightCluster(state: FlightState, ils: IlsGuidance, bestScore: number | null, dprKey: number): void {
+    const nozRaw = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
+    const nozDeg = Math.round(nozRaw);
+    const flaps = clampFinite(state.flaps, 0, 1, 0);
+    const trim = clampFinite(state.trim, -1, 1, 0);
+    const altFt = Number.isFinite(state.altitudeFeet) ? state.altitudeFeet : 0;
+    const aglFt = Number.isFinite(state.aglFeet) ? state.aglFeet : 0;
+    const vsiFpm = Number.isFinite(state.vsiFpm) ? state.vsiFpm : 0;
+    const sig = `${dprKey}|${state.aircraftId}|${nozDeg}|${Math.round(flaps * 50)}|${Math.round(trim * 100)}|${Math.round(altFt)}|${Math.round(aglFt)}|${Math.round(vsiFpm / 5)}|${bestScore ?? -1}|${ils.visible && ils.showGlideslope ? Math.round(ils.gsPx * 2) : 'n'}`;
+    if (sig === lastRightSig) return;
+    lastRightSig = sig;
+
     const w = 252;
     const h = 136;
     const ctx = ensureCanvasSize(rightCanvas, w, h);
@@ -687,10 +744,6 @@ export function createMsfsGauges(
     const barTop = 24;
     const barH = 82;
     const hasNoz = acDef.vtolMaxNozzleDeg > 0;
-    const nozRaw = state.nozzleDeg !== undefined && Number.isFinite(state.nozzleDeg) ? state.nozzleDeg : 0;
-    const nozDeg = Math.round(nozRaw);
-    const flaps = clampFinite(state.flaps, 0, 1, 0);
-    const trim = clampFinite(state.trim, -1, 1, 0);
     const barActive = hasNoz ? nozDeg > 15 : flaps > 0.5;
     const barColor = hasNoz ? (barActive ? '#67e8f9' : '#4ade80') : barActive ? '#fbbf24' : '#4ade80';
     drawVerticalBarFrame(
@@ -727,8 +780,6 @@ export function createMsfsGauges(
     const tapeTop = 20;
     const tapeH = 92;
     const tapeCy = tapeTop + tapeH * 0.5;
-    const altFt = Number.isFinite(state.altitudeFeet) ? state.altitudeFeet : 0;
-    const aglFt = Number.isFinite(state.aglFeet) ? state.aglFeet : 0;
     const { major, minor, pxPerFt } = getAltitudeTapeStep(isJet, altFt);
 
     drawScrollingTape(ctx, 'ALTITUDE', altX, altW, tapeTop, tapeH, altFt, major, minor, pxPerFt, 'left', false, 10);
@@ -748,7 +799,6 @@ export function createMsfsGauges(
     const vsX = 196;
     const vsW = 46;
     const vsScaleMax = isJet ? 6000 : 2000;
-    const vsiFpm = Number.isFinite(state.vsiFpm) ? state.vsiFpm : 0;
     const vsNorm = clamp(vsiFpm / vsScaleMax, -1, 1);
     const vsMidY = tapeTop + tapeH * 0.5;
 
@@ -763,17 +813,24 @@ export function createMsfsGauges(
 
     ctx.font = '600 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    for (const frac of [-1, -0.5, 0, 0.5, 1] as const) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    for (const frac of VSI_TICK_FRACS) {
       const ty = vsMidY - frac * (tapeH * 0.42);
-      ctx.strokeStyle = frac === 0 ? 'rgba(241, 245, 249, 0.7)' : 'rgba(148, 163, 184, 0.45)';
-      ctx.beginPath();
-      ctx.moveTo(vsX + 4, ty);
-      ctx.lineTo(vsX + 10, ty);
-      ctx.stroke();
+      if (frac !== 0) {
+        ctx.moveTo(vsX + 4, ty);
+        ctx.lineTo(vsX + 10, ty);
+      }
       const labelNum = isJet ? Math.round(frac * 6) : Math.round(frac * 20);
-      ctx.fillStyle = '#94a3b8';
       ctx.fillText(String(Math.abs(labelNum)), vsX + 12, ty);
     }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.7)';
+    ctx.beginPath();
+    ctx.moveTo(vsX + 4, vsMidY);
+    ctx.lineTo(vsX + 10, vsMidY);
+    ctx.stroke();
 
     const vsBarH = vsNorm * (tapeH * 0.42);
     ctx.fillStyle = vsNorm >= 0 ? '#4ade80' : '#fbbf24';
@@ -801,9 +858,10 @@ export function createMsfsGauges(
       refuelMode: RefuelMode = 'none',
       compassJitterDeg = 0,
     ): void {
-      drawCompass(state, waypoint, compassJitterDeg);
-      drawLeftCluster(state, refuelMode);
-      drawRightCluster(state, ils, bestScore);
+      const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
+      drawCompass(state, waypoint, compassJitterDeg, dprKey);
+      drawLeftCluster(state, refuelMode, dprKey);
+      drawRightCluster(state, ils, bestScore, dprKey);
     },
   };
 }

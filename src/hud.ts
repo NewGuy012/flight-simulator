@@ -153,7 +153,7 @@ interface HangarViewState {
 
 interface HudController {
   update(state: FlightState, view: HudViewState): void;
-  setHangarView(view: HangarViewState): void;
+  setHangarView(view: HangarViewState | { open: false }): void;
   showStunt(ev: StuntEvent, nowMs?: number): void;
   toggleHelp(): void;
   isHelpOpen(): boolean;
@@ -231,23 +231,44 @@ function makeDiv(className: string, text?: string): HTMLDivElement {
   return el;
 }
 
+const textCache = new WeakMap<Element, string>();
+const classCache = new WeakMap<Element, string>();
+const hiddenCache = new WeakMap<HTMLElement, boolean>();
+const attrCache = new WeakMap<Element, Map<string, string>>();
+const transformCache = new WeakMap<HTMLElement, string>();
+
 function setText(el: Element, text: string): void {
+  if (textCache.get(el) === text) return;
+  textCache.set(el, text);
   if (el.textContent !== text) el.textContent = text;
 }
 
 function setClass(el: Element, cls: string): void {
+  if (classCache.get(el) === cls) return;
+  classCache.set(el, cls);
   if (el.className !== cls) el.className = cls;
 }
 
 function setHidden(el: HTMLElement, hidden: boolean): void {
+  if (hiddenCache.get(el) === hidden) return;
+  hiddenCache.set(el, hidden);
   if (el.hidden !== hidden) el.hidden = hidden;
 }
 
 function setAttr(el: Element, name: string, val: string): void {
+  let map = attrCache.get(el);
+  if (!map) {
+    map = new Map();
+    attrCache.set(el, map);
+  }
+  if (map.get(name) === val) return;
+  map.set(name, val);
   if (el.getAttribute(name) !== val) el.setAttribute(name, val);
 }
 
 function setTransform(el: HTMLElement, val: string): void {
+  if (transformCache.get(el) === val) return;
+  transformCache.set(el, val);
   if (el.style.transform !== val) el.style.transform = val;
 }
 
@@ -274,6 +295,18 @@ interface HudCallbacks {
 
 export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudController {
   const { onSelectMission } = callbacks;
+  let cachedVw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  let cachedVh = typeof window !== 'undefined' ? window.innerHeight : 720;
+  if (typeof window !== 'undefined') {
+    window.addEventListener(
+      'resize',
+      () => {
+        cachedVw = window.innerWidth;
+        cachedVh = window.innerHeight;
+      },
+      { signal },
+    );
+  }
   const hudEl = getEl('hud');
   const aircraftEl = getEl('hud-aircraft');
   const missionBtnEl = getEl('hud-mission');
@@ -730,7 +763,6 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           setClass(ejectBtnEl, 'hud-btn compact empty');
         }
 
-        const failLabels = failures ? getActiveFailureLabels(failures) : [];
         const anyFail = failures ? hasActiveFailure(failures) : false;
         setClass(
           emergBtnEl,
@@ -741,9 +773,10 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
               : 'hud-btn compact muted',
         );
         setAttr(emergBtnEl, 'aria-pressed', String(emergPanelOpen));
-        setHidden(cautionEl, !anyFail || pilotOut || state.crashed);
-        if (!cautionEl.hidden) {
-          setText(cautionEl, `CAUTION · ${failLabels.join(' · ')}`);
+        const showCaution = anyFail && !pilotOut && !state.crashed;
+        setHidden(cautionEl, !showCaution);
+        if (showCaution && failures) {
+          setText(cautionEl, `CAUTION · ${getActiveFailureLabels(failures).join(' · ')}`);
         }
         const showBottle = Boolean(failures?.engineFire && !pilotOut && !state.crashed);
         setHidden(fireBottleBtnEl, !showBottle);
@@ -882,8 +915,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           Number.isFinite(targetCue.screen.y)
         ) {
           setHidden(targetBoxEl, false);
-          const w = window.innerWidth;
-          const h = window.innerHeight;
+          const w = cachedVw;
+          const h = cachedVh;
           let sx = targetCue.screen.x;
           let sy = targetCue.screen.y;
           if (!targetCue.screen.inFront) {
@@ -945,14 +978,17 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           Number.isFinite(waypointCue.screen.y) &&
           waypointCue.distNm >= 0.1
         ) {
-          const w = window.innerWidth;
-          const h = window.innerHeight;
+          const w = cachedVw;
+          const h = cachedVh;
           setHidden(waypointPinEl, false);
           const wx = clamp(waypointCue.screen.x, 70, Math.max(70, w - 70)).toFixed(1);
           const wy = clamp(waypointCue.screen.y, 72, Math.max(72, h - 165)).toFixed(1);
           setTransform(waypointPinEl, `translate3d(${wx}px, ${wy}px, 0) translate(-50%, -100%)`);
           setText(waypointNameEl, waypointCue.label);
-          setText(waypointDistEl, `${waypointCue.distNm.toFixed(2)} NM`);
+          setText(
+            waypointDistEl,
+            `${waypointCue.distNm < 0.5 ? waypointCue.distNm.toFixed(2) : waypointCue.distNm.toFixed(1)} NM`,
+          );
         } else {
           setHidden(waypointPinEl, true);
         }
@@ -985,7 +1021,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
         const showMinimap = view.minimapVisible ?? true;
         setHidden(minimapEl, !showMinimap);
-        if (showMinimap) {
+        if (showMinimap && !anyModalOpen) {
           const rangeNm = view.minimapRangeNm ?? MINIMAP_RANGES_NM[DEFAULT_MINIMAP_RANGE_IDX];
           const orient = view.minimapOrient ?? 'heading';
           setText(minimapOrientEl, orient === 'heading' ? 'HDG' : 'N-UP');
@@ -994,6 +1030,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
             rangeNm,
             orient,
             targetAirfield,
+            viewportWidth: cachedVw,
+            paused: isPaused,
             weapons,
             ambient,
             carrier,
@@ -1061,16 +1099,18 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           setText(radioEl, radioStaticActive ? `⚡ [STATIC] ${radioText}` : `📻 ${radioText}`);
         }
 
-        if (waypointCue) {
-          compassWp.label = waypointCue.label;
-          compassWp.bearingDeg = waypointCue.bearingDeg;
-          compassWp.distNm = waypointCue.distNm;
-        } else {
-          compassWp.label = `${afLabel} ${ils.runwayNumber}`;
-          compassWp.bearingDeg = rwyBrg;
-          compassWp.distNm = rwyDistNm;
+        if (!anyModalOpen) {
+          if (waypointCue) {
+            compassWp.label = waypointCue.label;
+            compassWp.bearingDeg = waypointCue.bearingDeg;
+            compassWp.distNm = waypointCue.distNm;
+          } else {
+            compassWp.label = `${afLabel} ${ils.runwayNumber}`;
+            compassWp.bearingDeg = rwyBrg;
+            compassWp.distNm = rwyDistNm;
+          }
+          gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none', compassJitterDeg);
         }
-        gauges.update(state, compassWp, ils, bestScore, refuel?.mode ?? 'none', compassJitterDeg);
       }
 
       if (!mapModalEl.hidden) {
@@ -1093,31 +1133,38 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       const showRainOverlay = Boolean(cameraMode === 'cockpit' && !pilotOut && storm?.inRain);
       setHidden(rainCanvasEl, !showRainOverlay);
       if (showRainOverlay && storm) {
-        const rw = Math.max(320, Math.round(window.innerWidth));
-        const rh = Math.max(240, Math.round(window.innerHeight));
-        const rCtx = ensureCanvasSize(rainCanvasEl, rw, rh);
-        if (rCtx) {
-          const count = Math.max(8, Math.round(rainDrops.length * clamp(storm.intensityAtPlayer, 0.2, 1)));
-          const dtRain = lastRainMs >= 0 && !isPaused ? clamp((nowMs - lastRainMs) * 0.001, 0, 0.05) : 0;
-          lastRainMs = nowMs;
-          const speedScale = 0.5 + clamp(state.airspeedKnots / 220, 0, 1.5);
-          rCtx.strokeStyle = `rgba(203, 213, 225, ${(0.22 + storm.intensityAtPlayer * 0.28).toFixed(2)})`;
-          rCtx.lineWidth = 1.4;
-          rCtx.beginPath();
-          for (let i = 0; i < count; i++) {
-            const d = rainDrops[i];
-            if (dtRain > 0) d.y = (d.y + dtRain * d.speed * speedScale) % 1;
-            const px = d.x * rw;
-            const py = d.y * rh;
-            const dx = (d.x - 0.5) * 18 * speedScale;
-            const dy = -d.len * (0.65 + speedScale * 0.55);
-            rCtx.moveTo(px, py);
-            rCtx.lineTo(px + dx, py + dy);
+        const rw = Math.max(320, Math.round(cachedVw));
+        const rh = Math.max(240, Math.round(cachedVh));
+        const rainPausedUnchanged = isPaused && lastRainMs >= 0 && rainCanvasEl.width === rw && rainCanvasEl.height === rh;
+        if (!rainPausedUnchanged) {
+          const rCtx = ensureCanvasSize(rainCanvasEl, rw, rh, 1);
+          if (rCtx) {
+            const count = Math.max(8, Math.round(rainDrops.length * clamp(storm.intensityAtPlayer, 0.2, 1)));
+            const dtRain = lastRainMs >= 0 && !isPaused ? clamp((nowMs - lastRainMs) * 0.001, 0, 0.05) : 0;
+            lastRainMs = nowMs;
+            const speedScale = 0.5 + clamp(state.airspeedKnots / 220, 0, 1.5);
+            rCtx.strokeStyle = `rgba(203, 213, 225, ${(0.22 + storm.intensityAtPlayer * 0.28).toFixed(2)})`;
+            rCtx.lineWidth = 1.4;
+            rCtx.beginPath();
+            for (let i = 0; i < count; i++) {
+              const d = rainDrops[i];
+              if (dtRain > 0) d.y = (d.y + dtRain * d.speed * speedScale) % 1;
+              const px = d.x * rw;
+              const py = d.y * rh;
+              const dx = (d.x - 0.5) * 18 * speedScale;
+              const dy = -d.len * (0.65 + speedScale * 0.55);
+              rCtx.moveTo(px, py);
+              rCtx.lineTo(px + dx, py + dy);
+            }
+            rCtx.stroke();
           }
-          rCtx.stroke();
         }
       } else {
         lastRainMs = -1;
+        if (rainCanvasEl.width !== 0 || rainCanvasEl.height !== 0) {
+          rainCanvasEl.width = 0;
+          rainCanvasEl.height = 0;
+        }
       }
 
       const strain = !pilotOut && !state.crashed && Number.isFinite(state.gStrain) ? clamp(state.gStrain!, -1, 1) : 0;
@@ -1129,6 +1176,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         if (gVignetteEl.style.opacity !== nextOp) gVignetteEl.style.opacity = nextOp;
       } else {
         setHidden(gVignetteEl, true);
+        if (gVignetteEl.style.opacity !== '0') gVignetteEl.style.opacity = '0';
       }
 
       if (replayInfo) {
@@ -1224,10 +1272,11 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       }
     },
 
-    setHangarView(view: HangarViewState): void {
+    setHangarView(view: HangarViewState | { open: false }): void {
       const modalCovering = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
       hudEl.classList.toggle('hangar-open', view.open);
-      hangarEl.hidden = !view.open || modalCovering;
+      const nextHangarHidden = !view.open || modalCovering;
+      if (hangarEl.hidden !== nextHangarHidden) hangarEl.hidden = nextHangarHidden;
       if (!view.open) {
         lastHangarDockSig = '';
         return;
@@ -1279,7 +1328,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           if (!isActiveGroup) continue;
 
           const groupEl = makeDiv(
-            `hangar-fleet-group active${groupAllLocked ? ' locked' : ''}`,
+            `hangar-fleet-group${groupAllLocked ? ' locked' : ''}`,
           );
           groupEl.setAttribute('role', 'group');
           groupEl.setAttribute('aria-label', group.label);
@@ -1334,7 +1383,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
           [hangarBarThrustEl, hangarValThrustEl, selectedBriefing.ratings.thrust],
           [hangarBarRangeEl, hangarValRangeEl, selectedBriefing.ratings.range],
         ] as const) {
-          barEl.style.width = `${clamp(rating, 0, 100)}%`;
+          barEl.style.transform = `scaleX(${(clamp(rating, 0, 100) / 100).toFixed(3)})`;
           valEl.textContent = selectedBriefing.locked ? '--' : String(rating);
         }
 

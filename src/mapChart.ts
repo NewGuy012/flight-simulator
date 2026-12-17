@@ -160,6 +160,7 @@ const MAP_CHART_MIN_HALF_SPAN_M = 600;
 const MAP_CHART_MAX_HALF_SPAN_M = 13500;
 export const MAP_CHART_DEFAULT_HALF_SPAN_M = 7200;
 const MAP_CHART_BITMAP_SIZE = 560;
+export const MAP_CHART_ROWS_PER_STEP = 28; // 560 / 20 frames (~4 ms/slice)
 const MAP_PAN_LIMIT_M = 12500;
 
 const CATEGORY_LABELS: Record<MapCategoryFilter, string> = {
@@ -686,17 +687,25 @@ export function hitTestChartLandmark(
   return best;
 }
 
-/** Renders the static topographic terrain & bathymetry relief bitmap into RGBA output. */
-export function renderChartTerrainBitmap(
+/** Renders a contiguous row slice [startRow, endRow) into RGBA output using a shared height scratch buffer. */
+export function renderChartTerrainRows(
   out: Uint8ClampedArray,
+  heights: Float32Array,
   size: number,
-  halfWorldSpanM = MAP_CHART_HALF_SPAN_M,
+  halfWorldSpanM: number,
+  startRow: number,
+  endRow: number,
 ): void {
+  const r0 = Math.max(0, startRow);
+  const r1 = Math.min(size, endRow);
+  if (r0 >= r1) return;
   const step = (halfWorldSpanM * 2) / size;
   const minCoord = -halfWorldSpanM + step * 0.5;
-  const heights = new Float32Array(size * size);
+  // Sample 1 lookahead row so shoreline/slope neighbors at r1 - 1 are ready; subsequent slices reuse r0
+  const sampleStart = r0 === 0 ? 0 : r0 + 1;
+  const sampleEnd = Math.min(size, r1 + 1);
 
-  for (let py = 0; py < size; py++) {
+  for (let py = sampleStart; py < sampleEnd; py++) {
     const wz = minCoord + py * step;
     const row = py * size;
     for (let px = 0; px < size; px++) {
@@ -704,7 +713,7 @@ export function renderChartTerrainBitmap(
     }
   }
 
-  for (let py = 0; py < size; py++) {
+  for (let py = r0; py < r1; py++) {
     const wz = minCoord + py * step;
     const row = py * size;
     for (let px = 0; px < size; px++) {
@@ -795,6 +804,16 @@ export function renderChartTerrainBitmap(
   }
 }
 
+/** Renders the static topographic terrain & bathymetry relief bitmap into RGBA output. */
+export function renderChartTerrainBitmap(
+  out: Uint8ClampedArray,
+  size: number,
+  halfWorldSpanM = MAP_CHART_HALF_SPAN_M,
+): void {
+  const heights = new Float32Array(size * size);
+  renderChartTerrainRows(out, heights, size, halfWorldSpanM, 0, size);
+}
+
 function formatElevLabel(elevationM: number): string {
   if (elevationM <= 0) return 'SEA LEVEL';
   return `${Math.round(elevationM * M_TO_FEET)} FT (${Math.round(elevationM)} m)`;
@@ -819,6 +838,11 @@ export function createWorldMap(
 ): WorldMapController {
   const { canvas } = dom;
   let bitmapCanvas: HTMLCanvasElement | null = null;
+  let bitmapCtx: CanvasRenderingContext2D | null = null;
+  let bitmapImg: ImageData | null = null;
+  let bitmapHeights: Float32Array | null = null;
+  let bitmapRow = 0;
+  let bitmapRafId = 0;
   const vp: ChartViewport = { centerX: 0, centerZ: -300, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M };
   const layers: MapLayerVisibility = { grid: true, weather: true, traffic: true, trail: true };
 
@@ -830,9 +854,14 @@ export function createWorldMap(
   let lastState: FlightState | null = null;
   let lastLive: MapLiveData | null = null;
   let lastSidebarSignature = '';
+  let lastListSignature = '';
   let lastSidebarDistSignature = '';
-  let sidebarDistNodes: { readonly item: MapLandmarkEntry; readonly el: HTMLSpanElement }[] = [];
+  let sidebarRows: { readonly btn: HTMLButtonElement; readonly item: MapLandmarkEntry; readonly distEl: HTMLSpanElement }[] = [];
   let lastDrawSignature = '';
+  let uiRafId = 0;
+  let pendingRedraw = false;
+  let pendingHoverClientX: number | null = null;
+  let pendingHoverClientY: number | null = null;
 
   let dragging = false;
   let dragMovedPx = 0;
@@ -843,18 +872,89 @@ export function createWorldMap(
   let activePointerId: number | null = null;
   let cachedMetrics: { left: number; top: number; rectW: number; rectH: number; w: number; h: number } | null = null;
 
+  function stepTerrainBitmapSlice(): void {
+    if (!bitmapCanvas || !bitmapCtx || !bitmapImg || !bitmapHeights || bitmapRow >= MAP_CHART_BITMAP_SIZE) {
+      bitmapRafId = 0;
+      return;
+    }
+    const start = bitmapRow;
+    const end = Math.min(MAP_CHART_BITMAP_SIZE, start + MAP_CHART_ROWS_PER_STEP);
+    renderChartTerrainRows(bitmapImg.data, bitmapHeights, MAP_CHART_BITMAP_SIZE, MAP_CHART_HALF_SPAN_M, start, end);
+    bitmapCtx.putImageData(bitmapImg, 0, 0, 0, start, MAP_CHART_BITMAP_SIZE, end - start);
+    bitmapRow = end;
+    if (bitmapRow >= MAP_CHART_BITMAP_SIZE) {
+      bitmapHeights = null;
+      bitmapImg = null;
+      bitmapRafId = 0;
+    } else if (typeof requestAnimationFrame !== 'undefined') {
+      bitmapRafId = requestAnimationFrame(() => {
+        bitmapRafId = 0;
+        stepTerrainBitmapSlice();
+      });
+    }
+    if (isOpen && lastState && lastLive) {
+      drawChart(lastState, lastLive);
+    }
+  }
+
   function ensureTerrainBitmap(): HTMLCanvasElement | null {
-    if (bitmapCanvas) return bitmapCanvas;
+    if (bitmapCanvas) {
+      if (bitmapRow < MAP_CHART_BITMAP_SIZE && !bitmapRafId && typeof requestAnimationFrame !== 'undefined') {
+        bitmapRafId = requestAnimationFrame(() => {
+          bitmapRafId = 0;
+          stepTerrainBitmapSlice();
+        });
+      }
+      return bitmapCanvas;
+    }
     const off = document.createElement('canvas');
     off.width = MAP_CHART_BITMAP_SIZE;
     off.height = MAP_CHART_BITMAP_SIZE;
     const ctx = off.getContext('2d');
     if (!ctx) return null;
-    const img = ctx.createImageData(MAP_CHART_BITMAP_SIZE, MAP_CHART_BITMAP_SIZE);
-    renderChartTerrainBitmap(img.data, MAP_CHART_BITMAP_SIZE, MAP_CHART_HALF_SPAN_M);
-    ctx.putImageData(img, 0, 0);
     bitmapCanvas = off;
+    bitmapCtx = ctx;
+    bitmapImg = ctx.createImageData(MAP_CHART_BITMAP_SIZE, MAP_CHART_BITMAP_SIZE);
+    bitmapHeights = new Float32Array(MAP_CHART_BITMAP_SIZE * MAP_CHART_BITMAP_SIZE);
+    bitmapRow = 0;
+    if (typeof requestAnimationFrame === 'undefined') {
+      renderChartTerrainRows(bitmapImg.data, bitmapHeights, MAP_CHART_BITMAP_SIZE, MAP_CHART_HALF_SPAN_M, 0, MAP_CHART_BITMAP_SIZE);
+      ctx.putImageData(bitmapImg, 0, 0);
+      bitmapRow = MAP_CHART_BITMAP_SIZE;
+      bitmapHeights = null;
+      bitmapImg = null;
+    } else {
+      stepTerrainBitmapSlice();
+    }
     return bitmapCanvas;
+  }
+
+  function flushPendingUiFrame(): void {
+    uiRafId = 0;
+    if (pendingHoverClientX !== null && pendingHoverClientY !== null) {
+      const m = getCanvasMetrics();
+      const sx = (pendingHoverClientX - m.left) * (m.w / m.rectW);
+      const sy = (pendingHoverClientY - m.top) * (m.h / m.rectH);
+      pendingHoverClientX = null;
+      pendingHoverClientY = null;
+      const worldPt = chartToWorld(sx, sy, vp, m.w, m.h);
+      hoverWorld = { x: worldPt.x, z: worldPt.z, elevationM: getTerrainHeight(worldPt.x, worldPt.z) };
+      updateCursorReadout();
+    }
+    if (pendingRedraw) {
+      pendingRedraw = false;
+      redraw(true);
+    }
+  }
+
+  function scheduleUiFrame(wantRedraw: boolean): void {
+    if (wantRedraw) pendingRedraw = true;
+    if (uiRafId !== 0) return;
+    if (typeof requestAnimationFrame === 'undefined') {
+      flushPendingUiFrame();
+      return;
+    }
+    uiRafId = requestAnimationFrame(flushPendingUiFrame);
   }
 
   function invalidateCanvasMetrics(): void {
@@ -886,6 +986,22 @@ export function createWorldMap(
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', invalidateCanvasMetrics, { signal });
   }
+  const modalScroller = canvas.closest('.map-modal');
+  modalScroller?.addEventListener('scroll', invalidateCanvasMetrics, { passive: true, signal });
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (bitmapRafId) {
+        cancelAnimationFrame(bitmapRafId);
+        bitmapRafId = 0;
+      }
+      if (uiRafId) {
+        cancelAnimationFrame(uiRafId);
+        uiRafId = 0;
+      }
+    },
+    { once: true },
+  );
 
   function reconcileSelectedEntry(entries: readonly MapLandmarkEntry[]): MapLandmarkEntry {
     if (selectedId !== null) {
@@ -940,7 +1056,8 @@ export function createWorldMap(
       ? `${live.customWaypoint.id ?? 'c'}:${live.customWaypoint.x.toFixed(0)}:${live.customWaypoint.z.toFixed(0)}`
       : 'none';
     const selSig = customSpot && selectedId === null ? `c:${customSpot.x.toFixed(0)}:${customSpot.z.toFixed(0)}` : (selectedId ?? '');
-    const sig = `${activeCategory}|${selSig}|${pinSig}|${live.targetAirfield.id}|${unlockedCount}|${filtered.length}`;
+    const listSig = `${activeCategory}|${unlockedCount}|${filtered.length}`;
+    const sig = `${listSig}|${selSig}|${pinSig}|${live.targetAirfield.id}`;
     const distSig = `${Math.round(state.position.x / 50)}:${Math.round(state.position.z / 50)}`;
     const structChanged = sig !== lastSidebarSignature;
     if (!structChanged && distSig === lastSidebarDistSignature) return;
@@ -948,41 +1065,57 @@ export function createWorldMap(
     lastSidebarDistSignature = distSig;
 
     if (structChanged) {
-      buildCategoryButtons();
+      const targetAirportId = getAirfieldAirportId(live.targetAirfield);
+      if (listSig !== lastListSignature) {
+        lastListSignature = listSig;
+        buildCategoryButtons();
 
-      const listFrag = document.createDocumentFragment();
-      sidebarDistNodes = [];
-      for (const item of filtered) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        const isSelected = selectedId === item.id;
-        const isPinned =
-          (live.customWaypoint?.id === item.id) ||
-          (!live.customWaypoint && item.airfieldId !== undefined && getAirfieldAirportId(live.targetAirfield) === item.airfieldId);
-        btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
-        btn.dataset.mapId = item.id;
-        btn.setAttribute('role', 'listitem');
-        if (isSelected) btn.setAttribute('aria-current', 'true');
+        const listFrag = document.createDocumentFragment();
+        sidebarRows = [];
+        for (const item of filtered) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isSelected = selectedId === item.id;
+          const isPinned =
+            (live.customWaypoint?.id === item.id) ||
+            (!live.customWaypoint && item.airfieldId !== undefined && targetAirportId === item.airfieldId);
+          btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
+          btn.dataset.mapId = item.id;
+          btn.setAttribute('role', 'listitem');
+          if (isSelected) btn.setAttribute('aria-current', 'true');
 
-        const left = document.createElement('span');
-        left.className = 'map-dir-name';
-        const unlocked = item.stuntId ? live.logbook.unlockedIds.has(item.stuntId) : false;
-        left.textContent = unlocked ? `✓ ${item.name}` : item.name;
+          const left = document.createElement('span');
+          left.className = 'map-dir-name';
+          const unlocked = item.stuntId ? live.logbook.unlockedIds.has(item.stuntId) : false;
+          left.textContent = unlocked ? `✓ ${item.name}` : item.name;
 
-        const right = document.createElement('span');
-        right.className = 'map-dir-dist';
-        sidebarDistNodes.push({ item, el: right });
+          const right = document.createElement('span');
+          right.className = 'map-dir-dist';
+          sidebarRows.push({ btn, item, distEl: right });
 
-        btn.append(left, right);
-        listFrag.appendChild(btn);
+          btn.append(left, right);
+          listFrag.appendChild(btn);
+        }
+        dom.listEl.replaceChildren(listFrag);
+      } else {
+        // Patch selection/pin classes in-place to preserve scroll position and keyboard focus
+        for (const row of sidebarRows) {
+          const isSelected = selectedId === row.item.id;
+          const isPinned =
+            (live.customWaypoint?.id === row.item.id) ||
+            (!live.customWaypoint && row.item.airfieldId !== undefined && targetAirportId === row.item.airfieldId);
+          row.btn.classList.toggle('selected', isSelected);
+          row.btn.classList.toggle('pinned', isPinned);
+          if (isSelected) row.btn.setAttribute('aria-current', 'true');
+          else row.btn.removeAttribute('aria-current');
+        }
       }
-      dom.listEl.replaceChildren(listFrag);
     }
 
-    for (const row of sidebarDistNodes) {
+    for (const row of sidebarRows) {
       const brg = formatHeadingDeg(computeBearingDeg(state.position.x, state.position.z, row.item.x, row.item.z));
       const distNm = Math.hypot(row.item.x - state.position.x, row.item.z - state.position.z) / NM_TO_METERS;
-      row.el.textContent = `${brg}° · ${distNm.toFixed(1)} NM`;
+      row.distEl.textContent = `${brg}° · ${distNm.toFixed(1)} NM`;
     }
 
     const sel = getSelectedTarget();
@@ -1507,15 +1640,34 @@ export function createWorldMap(
     const wp = live.customWaypoint;
     const car = live.carrier;
     const obj = live.missionObjective;
-    const trk = live.ambient?.enabled
-      ? live.ambient.traffic.map((t) => `${t.alive ? 1 : 0}:${Math.round(t.position.x)},${Math.round(t.position.z)},${Math.round(t.headingRad * 50)}`).join(';')
-      : '';
-    const vsl = live.worldLife
-      ? `${live.worldLife.vessels.map((v) => `${Math.round(v.position.x)},${Math.round(v.position.z)}`).join(';')}/${live.worldLife.balloons.map((b) => `${b.active ? 1 : 0}:${Math.round(b.position.x)},${Math.round(b.position.z)}`).join(';')}`
-      : '';
-    const fires = live.firefighting?.active
-      ? live.firefighting.fires.map((f) => `${f.extinguished ? 1 : 0}:${Math.round(f.intensity * 10)}`).join(',')
-      : '';
+    const tkr = live.refuel?.tanker;
+    const dsp = live.worldLife?.dispatch;
+    let trk = '';
+    if (layers.traffic && live.ambient?.enabled) {
+      for (let i = 0; i < live.ambient.traffic.length; i++) {
+        const t = live.ambient.traffic[i];
+        trk += `${t.alive ? 1 : 0}:${Math.round(t.position.x)},${Math.round(t.position.z)},${Math.round(t.headingRad * 50)};`;
+      }
+    }
+    let vsl = '';
+    if (layers.traffic && live.worldLife) {
+      for (let i = 0; i < live.worldLife.vessels.length; i++) {
+        const v = live.worldLife.vessels[i];
+        vsl += `${Math.round(v.position.x)},${Math.round(v.position.z)};`;
+      }
+      vsl += '/';
+      for (let i = 0; i < live.worldLife.balloons.length; i++) {
+        const b = live.worldLife.balloons[i];
+        vsl += `${b.active ? 1 : 0}:${Math.round(b.position.x)},${Math.round(b.position.z)};`;
+      }
+    }
+    let fires = '';
+    if (live.firefighting?.active) {
+      for (let i = 0; i < live.firefighting.fires.length; i++) {
+        const f = live.firefighting.fires[i];
+        fires += `${f.extinguished ? 1 : 0}:${Math.round(f.intensity * 10)},`;
+      }
+    }
     return [
       w,
       h,
@@ -1533,6 +1685,8 @@ export function createWorldMap(
       live.storm?.active ? `${Math.round(live.storm.centerX)}:${Math.round(live.storm.centerZ)}` : '',
       fires,
       car ? `${car.sunk ? 1 : 0}:${Math.round(car.position.x)}:${Math.round(car.position.z)}:${Math.round(car.headingRad * 100)}` : '',
+      tkr ? `${Math.round(tkr.position.x)}:${Math.round(tkr.position.z)}` : '',
+      dsp ? `${dsp.kind}:${Math.round(dsp.position.x)}:${Math.round(dsp.position.z)}` : '',
       vsl,
       trk,
       live.trail ? `${live.trail.count}:${live.trail.head}` : '',
@@ -1543,10 +1697,14 @@ export function createWorldMap(
 
   function redraw(force = true): void {
     if (!isOpen || !lastState || !lastLive) return;
-    const { w, h } = getCanvasMetrics();
-    const sig = buildDrawSignature(lastState, lastLive, w, h);
-    if (!force && sig === lastDrawSignature) return;
-    lastDrawSignature = sig;
+    if (!force) {
+      const { w, h } = getCanvasMetrics();
+      const sig = buildDrawSignature(lastState, lastLive, w, h);
+      if (sig === lastDrawSignature) return;
+      lastDrawSignature = sig;
+    } else {
+      lastDrawSignature = '';
+    }
     updateSidebarDom(lastState, lastLive);
     drawChart(lastState, lastLive);
     updateCursorReadout();
@@ -1582,7 +1740,8 @@ export function createWorldMap(
       });
     }
     lastSidebarSignature = '';
-    redraw();
+    lastDrawSignature = '';
+    scheduleUiFrame(true);
   }
 
   const zoomByFactor = (factor: number): void => {
@@ -1604,14 +1763,11 @@ export function createWorldMap(
   }, { signal });
 
   canvas.addEventListener('pointermove', (e) => {
-    const m = getCanvasMetrics();
-    const sx = (e.clientX - m.left) * (m.w / m.rectW);
-    const sy = (e.clientY - m.top) * (m.h / m.rectH);
-    const worldPt = chartToWorld(sx, sy, vp, m.w, m.h);
-    hoverWorld = { x: worldPt.x, z: worldPt.z, elevationM: getTerrainHeight(worldPt.x, worldPt.z) };
-    updateCursorReadout();
-
+    pendingHoverClientX = e.clientX;
+    pendingHoverClientY = e.clientY;
+    let wantRedraw = false;
     if (dragging && activePointerId === e.pointerId) {
+      const m = getCanvasMetrics();
       const dx = (e.clientX - lastPtrX) * (m.w / m.rectW);
       const dy = (e.clientY - lastPtrY) * (m.h / m.rectH);
       lastPtrX = e.clientX;
@@ -1621,8 +1777,9 @@ export function createWorldMap(
       vp.centerX -= dx / pxPerM;
       vp.centerZ -= dy / pxPerM;
       clampChartViewport(vp);
-      redraw();
+      wantRedraw = true;
     }
+    scheduleUiFrame(wantRedraw);
   }, { signal });
 
   const selectPointAtClient = (clientX: number, clientY: number): void => {
@@ -1662,6 +1819,8 @@ export function createWorldMap(
   canvas.addEventListener('pointerup', (e) => endDrag(e, true), { signal });
   canvas.addEventListener('pointercancel', (e) => endDrag(e, false), { signal });
   canvas.addEventListener('pointerleave', () => {
+    pendingHoverClientX = null;
+    pendingHoverClientY = null;
     hoverWorld = null;
     updateCursorReadout();
   }, { signal });
@@ -1678,7 +1837,7 @@ export function createWorldMap(
       const m = getCanvasMetrics();
       const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0014);
       zoomChartAtPoint(vp, factor, (e.clientX - m.left) * (m.w / m.rectW), (e.clientY - m.top) * (m.h / m.rectH), m.w, m.h);
-      redraw();
+      scheduleUiFrame(true);
     },
     { passive: false, signal },
   );
@@ -1715,7 +1874,8 @@ export function createWorldMap(
   dom.clearPinBtnEl.addEventListener('click', () => {
     callbacks.onClearWaypoint();
     lastSidebarSignature = '';
-    redraw();
+    lastDrawSignature = '';
+    scheduleUiFrame(true);
     dom.clearPinBtnEl.blur();
   }, { signal });
   dom.focusBtnEl.addEventListener('click', () => {
@@ -1766,11 +1926,15 @@ export function createWorldMap(
       if (!open) {
         dragging = false;
         activePointerId = null;
+        pendingHoverClientX = null;
+        pendingHoverClientY = null;
+        pendingRedraw = false;
         hoverWorld = null;
         updateCursorReadout();
         return;
       }
       lastSidebarSignature = '';
+      lastListSignature = '';
       ensureTerrainBitmap();
       redraw();
     },

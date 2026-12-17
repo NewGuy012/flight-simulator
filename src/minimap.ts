@@ -61,6 +61,8 @@ interface MinimapViewState {
   rangeNm: number;
   orient: MinimapOrient;
   targetAirfield: AirfieldDef;
+  viewportWidth?: number;
+  paused?: boolean;
   weapons?: WeaponSystemState;
   ambient?: AmbientState;
   carrier?: CarrierState;
@@ -282,6 +284,22 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
   let pendingRangeM = 0;
   let carrierAirfield: ReturnType<typeof carrierToAirfieldDef> | null = null;
   const runwaysWithCarrier: AirfieldDef[] = [...AIRFIELDS];
+  const projA: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
+  const projB: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
+  let lastPausedSig = '';
+  const roadBounds = SCENIC_ROADS.map((road) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [px, pz] of road.points) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    return { road, minX, maxX, minZ, maxZ };
+  });
 
   function rebuildTerrainCacheSync(acX: number, acZ: number, rangeMeters: number): void {
     if (!cacheCtx || !stagingImg) return;
@@ -334,16 +352,31 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
 
   return {
     update(state: FlightState, view: MinimapViewState): void {
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const vw = view.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
       const cssSize = vw <= 720 ? 92 : vw <= 1240 ? 108 : 124;
-      const ctx = ensureCanvasSize(canvas, cssSize, cssSize);
-      if (!ctx) return;
-
       const rangeMeters = Math.max(500, view.rangeNm * NM_TO_METERS);
       const acX = state.position.x;
       const acZ = state.position.z;
+
+      if (view.paused && cacheReady && !rebuilding && cacheRangeM === rangeMeters) {
+        const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
+        const wp = view.customWaypoint;
+        const mObj = view.missionObjective;
+        const pSig = `${cssSize}|${dprKey}|${view.rangeNm}|${view.orient}|${Math.round(acX)}|${Math.round(acZ)}|${Math.round(state.headingDeg * 2)}|${state.aircraftId}|${view.targetAirfield.id}|${wp ? `${Math.round(wp.x)}:${Math.round(wp.z)}` : ''}|${mObj ? `${Math.round(mObj.x)}:${Math.round(mObj.z)}` : ''}|${view.storm?.active ? 1 : 0}|${view.ambient?.enabled ? 1 : 0}`;
+        if (pSig === lastPausedSig) return;
+        lastPausedSig = pSig;
+      } else {
+        lastPausedSig = '';
+      }
+
+      const ctx = ensureCanvasSize(canvas, cssSize, cssSize);
+      if (!ctx) return;
+
       const headingRad = state.headingDeg * DEG2RAD;
-      const mapRotRad = view.orient === 'heading' ? -headingRad : 0;
+      const headingUp = view.orient === 'heading';
+      const mapRotRad = headingUp ? -headingRad : 0;
+      const cosH = headingUp ? Math.cos(headingRad) : 1;
+      const sinH = headingUp ? Math.sin(headingRad) : 0;
 
       stepAmortizedTerrainCache(acX, acZ, rangeMeters);
 
@@ -351,10 +384,43 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const cy = cssSize * 0.5;
       const radiusPx = cssSize * 0.5 - 3;
       const pxPerMeter = radiusPx / rangeMeters;
-      const projA: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
-      const projB: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
-      const project = (wx: number, wz: number, pad = 3, out = projA) =>
-        worldToMinimap(wx, wz, acX, acZ, state.headingDeg, view.orient, cx, cy, radiusPx, rangeMeters, radiusPx - pad, out);
+      const visLimitM = rangeMeters * 1.15;
+
+      const project = (wx: number, wz: number, pad = 3, out = projA): MinimapPoint => {
+        const dx = wx - acX;
+        const dz = wz - acZ;
+        const relX = headingUp ? dx * cosH + dz * sinH : dx;
+        const relY = headingUp ? -dx * sinH + dz * cosH : dz;
+        const sx = relX * pxPerMeter;
+        const sy = relY * pxPerMeter;
+        const distPx = Math.hypot(sx, sy);
+        const clampR = radiusPx - pad;
+        const clampScale = distPx > 1e-4 ? Math.min(1, clampR / distPx) : 0;
+        out.x = cx + sx;
+        out.y = cy + sy;
+        out.inRange = distPx <= clampR;
+        out.clampedX = cx + sx * clampScale;
+        out.clampedY = cy + sy * clampScale;
+        out.bearingRad = Math.atan2(sx, -sy);
+        return out;
+      };
+
+      const drawDotGroup = (
+        items: readonly { readonly active: boolean; readonly position: { readonly x: number; readonly z: number } }[],
+        radius: number,
+        color: string,
+      ): void => {
+        ctx.fillStyle = color;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item.active) continue;
+          const pt = project(item.position.x, item.position.z, 2);
+          if (!pt.inRange) continue;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
 
       let runways: readonly AirfieldDef[] = AIRFIELDS;
       if (view.carrier) {
@@ -390,19 +456,25 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         );
       }
 
-      // Area 52 R-4808N restricted airspace ring
-      ctx.save();
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.arc((AREA_52_POS.x - acX) * pxPerMeter, (AREA_52_POS.z - acZ) * pxPerMeter, AREA_52_RESTRICTED_RADIUS_M * pxPerMeter, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+      // Area 52 R-4808N restricted airspace ring & runway strip (range-culled)
+      const a52Dx = AREA_52_POS.x - acX;
+      const a52Dz = AREA_52_POS.z - acZ;
+      if (Math.abs(a52Dx) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M && Math.abs(a52Dz) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(a52Dx * pxPerMeter, a52Dz * pxPerMeter, AREA_52_RESTRICTED_RADIUS_M * pxPerMeter, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       for (const zoneList of MINIMAP_PAVED_ZONES) {
         for (const z of zoneList) {
+          const zRad = Math.max(z.width, z.length) * 0.5 + visLimitM;
+          if (Math.abs(z.cx - acX) > zRad || Math.abs(z.cz - acZ) > zRad) continue;
           drawRotatedRect(
             ctx,
             (z.cx - acX) * pxPerMeter,
@@ -415,15 +487,17 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         }
       }
 
-      drawRotatedRect(
-        ctx,
-        (AREA_52_POS.x - acX) * pxPerMeter,
-        (AREA_52_POS.z - acZ) * pxPerMeter,
-        0,
-        Math.max(3, AREA_52_POS.width * pxPerMeter),
-        Math.max(9, AREA_52_POS.length * pxPerMeter),
-        '#c084fc',
-      );
+      if (Math.abs(a52Dx) <= visLimitM + AREA_52_POS.length * 0.5 && Math.abs(a52Dz) <= visLimitM + AREA_52_POS.length * 0.5) {
+        drawRotatedRect(
+          ctx,
+          a52Dx * pxPerMeter,
+          a52Dz * pxPerMeter,
+          0,
+          Math.max(3, AREA_52_POS.width * pxPerMeter),
+          Math.max(9, AREA_52_POS.length * pxPerMeter),
+          '#c084fc',
+        );
+      }
 
       for (const af of runways) {
         const isCarrier = af.id === 'CVN';
@@ -556,10 +630,14 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       // Scenic roads & key civilization infrastructure (Port, Dam, Helipads)
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
       ctx.lineWidth = 1;
-      for (const road of SCENIC_ROADS) {
+      for (const rb of roadBounds) {
+        if (acX + visLimitM < rb.minX || acX - visLimitM > rb.maxX || acZ + visLimitM < rb.minZ || acZ - visLimitM > rb.maxZ) {
+          continue;
+        }
         ctx.beginPath();
-        for (let i = 0; i < road.points.length; i++) {
-          const rp = project(road.points[i][0], road.points[i][1], 0);
+        const pts = rb.road.points;
+        for (let i = 0; i < pts.length; i++) {
+          const rp = project(pts[i][0], pts[i][1], 0);
           if (i === 0) ctx.moveTo(rp.x, rp.y);
           else ctx.lineTo(rp.x, rp.y);
         }
@@ -645,25 +723,11 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           }
         }
 
-        const projectileGroups = armed
-          ? ([
-              [weapons.missiles, 2.2, '#fde047'],
-              [weapons.playerBullets, 1.5, '#67e8f9'],
-              [weapons.flares, 1.5, '#fef08a'],
-            ] as const)
-          : ([[weapons.flares, 1.5, '#fef08a']] as const);
-
-        for (const [items, radius, color] of projectileGroups) {
-          ctx.fillStyle = color;
-          for (const item of items) {
-            if (!item.active) continue;
-            const pt = project(item.position.x, item.position.z, 2);
-            if (!pt.inRange) continue;
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        if (armed) {
+          drawDotGroup(weapons.missiles, 2.2, '#fde047');
+          drawDotGroup(weapons.playerBullets, 1.5, '#67e8f9');
         }
+        drawDotGroup(weapons.flares, 1.5, '#fef08a');
 
         ctx.fillStyle = '#ef4444';
         for (const em of weapons.enemyMissiles) {
@@ -868,15 +932,27 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         ctx.lineWidth = 1.2;
         ctx.setLineDash([2, 3]);
         ctx.beginPath();
+        let penDown = false;
+        const ghostCull = visLimitM * 1.4;
         for (let i = 0; i < samples.length; i += step) {
           const s = samples[i];
+          if (Math.abs(s.x - acX) > ghostCull || Math.abs(s.z - acZ) > ghostCull) {
+            penDown = false;
+            continue;
+          }
           const pt = project(s.x, s.z, 0);
-          if (i === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+          if (!penDown) {
+            ctx.moveTo(pt.x, pt.y);
+            penDown = true;
+          } else {
+            ctx.lineTo(pt.x, pt.y);
+          }
         }
         const last = samples[samples.length - 1];
-        const endPt = project(last.x, last.z, 0);
-        ctx.lineTo(endPt.x, endPt.y);
+        if (penDown && Math.abs(last.x - acX) <= ghostCull && Math.abs(last.z - acZ) <= ghostCull) {
+          const endPt = project(last.x, last.z, 0);
+          ctx.lineTo(endPt.x, endPt.y);
+        }
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
@@ -958,16 +1034,23 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
       ctx.stroke();
 
-      for (let i = 0; i < 8; i++) {
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.sin(mapRotRad) * (radiusPx - 4.5), cy - Math.cos(mapRotRad) * (radiusPx - 4.5));
+      ctx.lineTo(cx + Math.sin(mapRotRad) * radiusPx, cy - Math.cos(mapRotRad) * radiusPx);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(148, 197, 255, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 1; i < 8; i++) {
         const a = (i * Math.PI) / 4 + mapRotRad;
         const inner = i % 2 === 0 ? radiusPx - 4.5 : radiusPx - 2.5;
-        ctx.beginPath();
         ctx.moveTo(cx + Math.sin(a) * inner, cy - Math.cos(a) * inner);
         ctx.lineTo(cx + Math.sin(a) * radiusPx, cy - Math.cos(a) * radiusPx);
-        ctx.strokeStyle = i === 0 ? 'rgba(103, 232, 249, 0.7)' : 'rgba(148, 197, 255, 0.28)';
-        ctx.lineWidth = i === 0 ? 1.5 : 1;
-        ctx.stroke();
       }
+      ctx.stroke();
     },
   };
 }
