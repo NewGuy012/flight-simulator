@@ -2,7 +2,13 @@ import { Vector3 } from 'three';
 import { clamp, segmentIntersectsBox } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
-import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
+import {
+  AIRFIELDS,
+  BRIDGE_ANCHOR_SPEC,
+  getTerrainHeight,
+  getTowerPosition,
+  sampleAlpineWater,
+} from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
 interface HarborHouseSpec {
@@ -10,40 +16,53 @@ interface HarborHouseSpec {
   readonly y: number;
   readonly z: number;
   readonly rotY: number;
-  readonly kind: 'cottage' | 'pier';
+  readonly kind: 'cottage' | 'house' | 'warehouse' | 'pier';
 }
 
-export const BRIDGE_SPEC = (() => {
-  const startX = 1650;
-  const startZ = -415;
-  const endX = 2180;
-  const endZ = -1080;
-  const dx = endX - startX;
-  const dz = endZ - startZ;
-  const length = Math.hypot(dx, dz);
-  const dirX = dx / length;
-  const dirZ = dz / length;
-  return {
-    startX,
-    startZ,
-    endX,
-    endZ,
-    midX: (startX + endX) * 0.5,
-    midZ: (startZ + endZ) * 0.5,
-    length,
-    dirX,
-    dirZ,
-    // Right-handed perp in XZ plane
-    normX: -dirZ,
-    normZ: dirX,
-    headingRad: Math.atan2(dirX, dirZ),
-    deckY: 48,
-    deckWidth: 16,
-    towerAlong: 225,
-    towerTopY: 122,
-    carCount: 10,
-  } as const;
-})();
+export interface OutpostSpec {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly rotY: number;
+  readonly kind: 'cabin' | 'aframe' | 'dock';
+}
+
+export interface MooredBoatSpec {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly rotY: number;
+  readonly kind: 'sail' | 'fisher';
+}
+
+export interface CivilizationTowerSpec {
+  readonly id: string;
+  readonly kind: 'lookout' | 'relay' | 'turbine';
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly height: number;
+  readonly radius: number;
+  readonly reason: string;
+}
+
+export interface ScenicRoadDef {
+  readonly id: string;
+  readonly widthM: number;
+  readonly points: readonly (readonly [number, number])[];
+}
+
+export const BRIDGE_SPEC = {
+  ...BRIDGE_ANCHOR_SPEC,
+  deckWidth: 16,
+  towerAlong: 225,
+  towerTopY: 122,
+  carCount: 12,
+  portalWidth: 29,
+  portalHeight: 16.5,
+  archWidth: 16.8,
+  archHeight: 9.2,
+} as const;
 
 export const SEA_ARCH_SPEC = {
   cx: 3560,
@@ -76,20 +95,49 @@ export const BLIMP_HANGAR_SPEC = {
 
 export const HARBOR_STRUCTURES: readonly HarborHouseSpec[] = (() => {
   const specs: HarborHouseSpec[] = [];
-  const rawSpots: readonly [number, number, number, 'cottage' | 'pier'][] = [
+  const rawSpots: readonly [number, number, number, HarborHouseSpec['kind']][] = [
+    // Valley South Bay Harbor village & marina piers
+    [-455, 1465, 0.35, 'house'],
+    [-420, 1475, 0.15, 'cottage'],
     [-390, 1495, 0.25, 'cottage'],
+    [-355, 1472, -0.1, 'house'],
     [-345, 1480, -0.1, 'cottage'],
+    [-315, 1500, 0.18, 'warehouse'],
+    [-275, 1478, -0.22, 'cottage'],
     [-255, 1515, 0.4, 'cottage'],
+    [-220, 1485, 0.05, 'house'],
     [-205, 1495, -0.35, 'cottage'],
-    [-195, 1776, 0.1, 'pier'],
+    [-175, 1525, 0.12, 'warehouse'],
+    [-142, 1492, -0.14, 'house'],
+    [-110, 1520, 0.22, 'cottage'],
+    [-72, 1506, -0.08, 'house'],
+    [-35, 1512, 0.1, 'cottage'],
+    [5, 1498, -0.15, 'warehouse'],
+    [42, 1510, 0.08, 'house'],
     [95, 1495, -0.2, 'cottage'],
+    [128, 1518, 0.16, 'house'],
     [145, 1505, 0.3, 'cottage'],
+    [182, 1488, -0.12, 'warehouse'],
     [210, 1465, -0.45, 'cottage'],
+    [248, 1472, 0.2, 'house'],
+    [288, 1458, -0.18, 'cottage'],
+    [325, 1442, 0.26, 'house'],
+    [-195, 1776, 0.1, 'pier'],
+    [45, 1790, 0.02, 'pier'],
     [290, 1770, 0.15, 'pier'],
+    // Ridge East Strait Cove waterfront town & piers
+    [1718, -1482, 0.48, 'house'],
+    [1742, -1498, -0.2, 'cottage'],
     [1755, -1455, 0.6, 'cottage'],
+    [1778, -1472, 0.15, 'warehouse'],
     [1795, -1430, 0.35, 'cottage'],
+    [1818, -1452, -0.12, 'house'],
     [1830, -1405, -0.25, 'cottage'],
+    [1858, -1425, 0.3, 'house'],
+    [1878, -1382, -0.4, 'cottage'],
+    [1902, -1410, 0.22, 'warehouse'],
     [1625, -1095, 0.8, 'pier'],
+    [1545, -1145, 0.95, 'pier'],
   ];
   for (const [x, z, rotY, kind] of rawSpots) {
     const groundY = getTerrainHeight(x, z);
@@ -103,6 +151,151 @@ export const HARBOR_STRUCTURES: readonly HarborHouseSpec[] = (() => {
   }
   return specs;
 })();
+
+export const OUTPOST_STRUCTURES: readonly OutpostSpec[] = (() => {
+  const rawSpots: readonly [number, number, number, OutpostSpec['kind']][] = [
+    // Emerald Cirque Tarn wooden dock & lakeside A-frames
+    [-698, 680, Math.PI * 0.5, 'dock'],
+    [-655, 650, -0.35, 'aframe'],
+    [-655, 708, 0.25, 'aframe'],
+    [-680, 608, 0.12, 'aframe'],
+    // Backcountry mountain cabins & hillside chalets
+    [-455, -965, 0.4, 'cabin'],
+    [-510, -1010, -0.2, 'aframe'],
+    [585, 420, 0.65, 'cabin'],
+    [650, 360, -0.3, 'aframe'],
+    [640, -180, 0.2, 'cabin'],
+    [1965, -1825, 0.22, 'cabin'],
+    [2180, -1660, -0.4, 'aframe'],
+    [2695, -1605, 0.5, 'cabin'],
+    [2760, -2140, -0.15, 'cabin'],
+    [-1165, 490, 0.7, 'aframe'],
+    [470, -1290, -0.5, 'cabin'],
+  ];
+  return rawSpots.map(([x, z, rotY, kind]) => {
+    const waterY = kind === 'dock' ? sampleAlpineWater(x, z) : null;
+    return {
+      x,
+      y: waterY !== null ? waterY + 0.35 : Math.max(2.0, getTerrainHeight(x, z)),
+      z,
+      rotY,
+      kind,
+    };
+  });
+})();
+
+export const MOORED_BOATS: readonly MooredBoatSpec[] = (() => {
+  const raw: readonly [number, number, number, MooredBoatSpec['kind']][] = [
+    // South Bay Harbor marina
+    [-212, 1802, 0.12, 'fisher'],
+    [-178, 1798, -0.18, 'sail'],
+    [-195, 1830, 0.25, 'sail'],
+    [28, 1810, 0.05, 'fisher'],
+    [62, 1808, -0.15, 'sail'],
+    [45, 1836, 0.35, 'fisher'],
+    [272, 1796, -0.08, 'sail'],
+    [308, 1794, 0.2, 'fisher'],
+    [292, 1824, -0.28, 'sail'],
+    // East Strait Cove marina
+    [1578, -1085, 0.85, 'fisher'],
+    [1592, -1108, 0.72, 'sail'],
+    [1500, -1140, 0.92, 'fisher'],
+    [1490, -1158, 1.05, 'sail'],
+    // Emerald Cirque Tarn moored boat
+    [-714, 686, 0.3, 'sail'],
+  ];
+  return raw.map(([x, z, rotY, kind]) => ({
+    x,
+    y: sampleAlpineWater(x, z) ?? 0,
+    z,
+    rotY,
+    kind,
+  }));
+})();
+
+export const CIVILIZATION_TOWERS: readonly CivilizationTowerSpec[] = (() => {
+  const raw: readonly [string, CivilizationTowerSpec['kind'], number, number, number, number, string][] = [
+    ['lookout-vly-se', 'lookout', 1020, 760, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['lookout-vly-sw', 'lookout', -750, 1020, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['lookout-rdg-n', 'lookout', 2280, -2480, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['relay-vly-n', 'relay', 740, -1180, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['relay-vly-w', 'relay', -960, -680, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['relay-rdg-s', 'relay', 2540, -1360, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['turbine-nw-1', 'turbine', -1260, -1090, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine-nw-2', 'turbine', -1315, -1005, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine-nw-3', 'turbine', -1365, -920, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine-nw-4', 'turbine', -1395, -835, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+  ];
+  return raw.map(([id, kind, x, z, height, radius, reason]) => ({
+    id,
+    kind,
+    x,
+    y: Math.max(1.0, getTerrainHeight(x, z)),
+    z,
+    height,
+    radius,
+    reason,
+  }));
+})();
+
+interface CompiledRoad {
+  readonly id: string;
+  readonly widthM: number;
+  readonly points: readonly (readonly [number, number])[];
+  readonly segLengths: readonly number[];
+  readonly totalLength: number;
+}
+
+function compileScenicRoad(def: ScenicRoadDef): CompiledRoad {
+  const segLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < def.points.length - 1; i++) {
+    const [ax, az] = def.points[i];
+    const [bx, bz] = def.points[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    segLengths.push(len);
+    totalLength += len;
+  }
+  return { ...def, segLengths, totalLength };
+}
+
+export const SCENIC_ROADS: readonly CompiledRoad[] = [
+  compileScenicRoad({
+    id: 'vly-south-bay',
+    widthM: 9.5,
+    points: [
+      [210, 486],
+      [185, 760],
+      [145, 1050],
+      [105, 1320],
+      [75, 1498],
+    ],
+  }),
+  compileScenicRoad({
+    id: 'south-bay-blvd',
+    widthM: 9.0,
+    points: [
+      [-445, 1470],
+      [-250, 1495],
+      [0, 1498],
+      [255, 1470],
+      [335, 1445],
+    ],
+  }),
+  compileScenicRoad({
+    id: 'rdg-east-cove',
+    widthM: 8.5,
+    points: [
+      [2328, -1868],
+      [2210, -1795],
+      [2060, -1680],
+      [1925, -1555],
+      [1815, -1455],
+    ],
+  }),
+];
+
+export const SCENIC_ROAD_CAR_COUNT = 18;
 
 interface LandmarkCollision {
   readonly reason: string;
@@ -157,8 +350,26 @@ const BRIDGE_BOXES: readonly LandmarkCollisionBox[] = [
     maxX: BRIDGE_SPEC.deckWidth * 0.5,
     minY: BRIDGE_SPEC.deckY - 2.6,
     maxY: BRIDGE_SPEC.deckY + 1.4,
-    minZ: -BRIDGE_SPEC.length * 0.5,
-    maxZ: BRIDGE_SPEC.length * 0.5,
+    minZ: BRIDGE_SPEC.valleyPortalAlong - BRIDGE_SPEC.boreDepth,
+    maxZ: BRIDGE_SPEC.ridgePortalAlong + BRIDGE_SPEC.boreDepth,
+  },
+  {
+    reason: 'CRASHED INTO TUNNEL PORTAL',
+    minX: -BRIDGE_SPEC.portalWidth * 0.55,
+    maxX: BRIDGE_SPEC.portalWidth * 0.55,
+    minY: BRIDGE_SPEC.deckY - 4,
+    maxY: BRIDGE_SPEC.deckY + BRIDGE_SPEC.portalHeight + 2.5,
+    minZ: BRIDGE_SPEC.valleyPortalAlong - BRIDGE_SPEC.boreDepth,
+    maxZ: BRIDGE_SPEC.valleyPortalAlong + 2.2,
+  },
+  {
+    reason: 'CRASHED INTO TUNNEL PORTAL',
+    minX: -BRIDGE_SPEC.portalWidth * 0.55,
+    maxX: BRIDGE_SPEC.portalWidth * 0.55,
+    minY: BRIDGE_SPEC.deckY - 4,
+    maxY: BRIDGE_SPEC.deckY + BRIDGE_SPEC.portalHeight + 2.5,
+    minZ: BRIDGE_SPEC.ridgePortalAlong - 2.2,
+    maxZ: BRIDGE_SPEC.ridgePortalAlong + BRIDGE_SPEC.boreDepth,
   },
   ...[-BRIDGE_SPEC.towerAlong, BRIDGE_SPEC.towerAlong].flatMap((along): LandmarkCollisionBox[] => [
     {
@@ -258,6 +469,7 @@ const LANDMARK_MAX_Y =
       SEA_ARCH_SPEC.crownTopY,
       LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height,
       BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 4,
+      ...CIVILIZATION_TOWERS.map((t) => t.y + t.height),
     ),
   ) + 4;
 
@@ -379,6 +591,29 @@ export function getLandmarkCollision(
     );
   }
 
+  // Tall mountaintop lookouts, summit radio towers & coastal wind turbines
+  for (const tower of CIVILIZATION_TOWERS) {
+    if (Math.hypot(midX - tower.x, midZ - tower.z) > tower.radius + 12 + halfSegXZ) continue;
+    const t = segmentIntersectsBox(
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      tower.x - tower.radius - opts.padXZ,
+      tower.x + tower.radius + opts.padXZ,
+      tower.y - 2,
+      tower.y + tower.height + opts.gearHeight + opts.padY,
+      tower.z - tower.radius - opts.padXZ,
+      tower.z + tower.radius + opts.padXZ,
+    );
+    if (t !== null && t < bestT) {
+      bestT = t;
+      bestReason = tower.reason;
+    }
+  }
+
   if (!bestReason) return null;
   return {
     reason: bestReason,
@@ -474,14 +709,61 @@ export function getBridgeCarPosition(
 ): void {
   const lane = index % 2 === 0 ? 1 : -1;
   const speedMps = 22 + (index % 3) * 4;
-  const span = BRIDGE_SPEC.length - 40;
-  const raw = ((elapsedSec * speedMps + index * 88) % span) / span;
-  const along = (lane > 0 ? raw - 0.5 : 0.5 - raw) * span;
+  const minAlong = BRIDGE_SPEC.valleyPortalAlong - 12;
+  const maxAlong = BRIDGE_SPEC.ridgePortalAlong + 12;
+  const span = maxAlong - minAlong;
+  const raw = (((elapsedSec * speedMps + index * 78) % span) + span) % span / span;
+  const along = lane > 0 ? minAlong + raw * span : maxAlong - raw * span;
   const lat = lane * 3.2;
   out.x = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * along + BRIDGE_SPEC.normX * lat;
   out.y = BRIDGE_SPEC.deckY + 0.8;
   out.z = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * along + BRIDGE_SPEC.normZ * lat;
   out.fwdSign = lane;
+}
+
+export function getScenicRoadCarPosition(
+  index: number,
+  elapsedSec: number,
+  out: { x: number; y: number; z: number; headingRad: number; dirX: number; dirZ: number },
+): void {
+  const road = SCENIC_ROADS[index % SCENIC_ROADS.length];
+  const dirSign = Math.floor(index / SCENIC_ROADS.length) % 2 === 0 ? 1 : -1;
+  const speedMps = 16 + (index % 4) * 2.5;
+  const rawDist = (((elapsedSec * speedMps + index * 137) % road.totalLength) + road.totalLength) % road.totalLength;
+  let distAlong = dirSign > 0 ? rawDist : road.totalLength - rawDist;
+
+  let ax = road.points[0][0];
+  let az = road.points[0][1];
+  let bx = road.points[1][0];
+  let bz = road.points[1][1];
+  let segLen = Math.max(1, road.segLengths[0]);
+  for (let i = 0; i < road.segLengths.length; i++) {
+    const sl = road.segLengths[i];
+    if (distAlong <= sl || i === road.segLengths.length - 1) {
+      ax = road.points[i][0];
+      az = road.points[i][1];
+      bx = road.points[i + 1][0];
+      bz = road.points[i + 1][1];
+      segLen = Math.max(1, sl);
+      break;
+    }
+    distAlong -= sl;
+  }
+
+  const t = clamp(distAlong / segLen, 0, 1);
+  const segDx = ((bx - ax) / segLen) * dirSign;
+  const segDz = ((bz - az) / segLen) * dirSign;
+  const laneOff = 2.0;
+  const latX = -segDz * laneOff;
+  const latZ = segDx * laneOff;
+  const x = ax + (bx - ax) * t + latX;
+  const z = az + (bz - az) * t + latZ;
+  out.x = x;
+  out.z = z;
+  out.y = Math.max(0.5, getTerrainHeight(x, z)) + 0.9;
+  out.dirX = segDx;
+  out.dirZ = segDz;
+  out.headingRad = Math.atan2(segDx, segDz);
 }
 
 export function computeLiveSolarPhase(simSec: number, offsetPhase = 0): number {
