@@ -33,6 +33,7 @@ import {
   RAD2DEG,
 } from './math';
 import type { FailureState } from './failures';
+import { sampleElevatedHelipadAt, type ElevatedHelipadSpec } from './civilization';
 import { getLandmarkCollision } from './landmarks';
 import {
   AIRFIELDS,
@@ -382,6 +383,7 @@ function resolveSurfaceTouchdown(
   crashMsg: string | null,
   carrier?: CarrierState,
   onWater = false,
+  helipad?: ElevatedHelipadSpec,
 ): void {
   const descentMps = Math.max(0, -state.velocity.y);
   const fpm = Math.round(descentMps * MPS_TO_FPM);
@@ -423,6 +425,19 @@ function resolveSurfaceTouchdown(
     const wire = isVtolLanding || bellySafe ? null : detectCarrierWire(local.along);
     state.arrestingWire = wire;
     state.lastTouchdown = buildCarrierTouchdownReport(local.along, local.lateral, fpm, wire, isVtolLanding, bellySafe);
+  } else if (helipad) {
+    const centerErr = Math.round(Math.hypot(state.position.x - helipad.x, state.position.z - helipad.z) * 10) / 10;
+    const fpmPenalty = Math.max(0, (fpm - 160) / 18);
+    const clPenalty = Math.min(25, centerErr * 1.4);
+    const score = Math.round(clamp(100 - fpmPenalty - clPenalty, 45, 100));
+    state.lastTouchdown = {
+      fpm,
+      airfieldId: helipad.id,
+      onRunway: true,
+      centerlineErrorM: centerErr,
+      score,
+      grade: bellySafe ? 'BELLY SAFE' : isVtolLanding ? 'VTOL OK' : fpm <= 160 ? 'BUTTER' : 'GREAT',
+    };
   } else {
     state.lastTouchdown = buildTouchdownReport(
       state.position.x,
@@ -441,13 +456,17 @@ export function getSurfaceHeight(
   y: number,
   onCarrier: boolean,
   carrier?: CarrierState,
+  gearHeight = 0,
 ): number {
   const onDeck =
     carrier !== undefined &&
     !carrier.sunk &&
     isOnCarrierDeck(x, z, carrier) &&
     (onCarrier || y >= CARRIER_DECK_Y - 2);
-  return onDeck ? CARRIER_DECK_Y : Math.max(0, getTerrainHeight(x, z));
+  if (onDeck) return CARRIER_DECK_Y;
+  const pad = sampleElevatedHelipadAt(x, z, y, gearHeight);
+  const terrainY = Math.max(0, getTerrainHeight(x, z));
+  return pad ? Math.max(terrainY, pad.y) : terrainY;
 }
 
 export function syncTelemetry(state: FlightState, wind?: Vector3, carrier?: CarrierState): void {
@@ -461,11 +480,15 @@ export function syncTelemetry(state: FlightState, wind?: Vector3, carrier?: Carr
 
   const airspeed = _vAirWorld.length();
   const vFwd = -_vLocal.z;
-  const groundY = getSurfaceHeight(state.position.x, state.position.z, state.position.y, state.onCarrier, carrier);
+  const groundY = getSurfaceHeight(state.position.x, state.position.z, state.position.y, state.onCarrier, carrier, aircraft.gearHeight);
 
   state.airspeedKnots = airspeed * MPS_TO_KNOTS;
   state.groundspeedKnots = Math.hypot(state.velocity.x, state.velocity.z) * MPS_TO_KNOTS;
-  state.onPaved = state.onGround && (state.onCarrier || isOnPavedSurface(state.position.x, state.position.z));
+  state.onPaved =
+    state.onGround &&
+    (state.onCarrier ||
+      isOnPavedSurface(state.position.x, state.position.z) ||
+      sampleElevatedHelipadAt(state.position.x, state.position.z, state.position.y, aircraft.gearHeight) !== null);
   state.mach = airspeed / getSpeedOfSound(state.position.y);
   state.altitudeFeet = state.position.y * M_TO_FEET;
   state.aglFeet = Math.max(0, (state.position.y - aircraft.gearHeight - groundY) * M_TO_FEET);
@@ -884,8 +907,11 @@ export function stepPhysics(
     let relVz = state.velocity.z - refVz;
     const relSpeed = Math.hypot(relVx, relVz);
 
-    const onWaterNow = !onDeck && Boolean(aircraft.canWaterLand) && getTerrainHeight(state.position.x, state.position.z) < 0;
-    const onRunway = onDeck || isOnPavedSurface(state.position.x, state.position.z);
+    const padBefore = !onDeck
+      ? sampleElevatedHelipadAt(state.position.x, state.position.z, state.position.y, aircraft.gearHeight)
+      : null;
+    const onWaterNow = !onDeck && !padBefore && Boolean(aircraft.canWaterLand) && getTerrainHeight(state.position.x, state.position.z) < 0;
+    const onRunway = onDeck || padBefore !== null || isOnPavedSurface(state.position.x, state.position.z);
     const bellySlide = Boolean(failures?.gearJam && !onWaterNow);
     const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : onWaterNow ? 0.045 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
     const normalForce = Math.max(0, -_force.y);
@@ -946,8 +972,17 @@ export function stepPhysics(
     state.position.addScaledVector(state.velocity, dt);
 
     const stillOnDeck = onDeck && isOnCarrierDeck(state.position.x, state.position.z, carrier);
-    const nextTerrainY = onDeck ? CARRIER_DECK_Y : getTerrainHeight(state.position.x, state.position.z);
-    const nextMinY = (onDeck ? CARRIER_DECK_Y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
+    const padAfter =
+      padBefore && Math.hypot(state.position.x - padBefore.x, state.position.z - padBefore.z) <= padBefore.radiusM
+        ? padBefore
+        : null;
+    const rolledOffPad = padBefore !== null && padAfter === null;
+    const nextTerrainY = onDeck
+      ? CARRIER_DECK_Y
+      : padAfter
+        ? padAfter.y
+        : getTerrainHeight(state.position.x, state.position.z);
+    const nextMinY = (onDeck ? CARRIER_DECK_Y : padAfter ? padAfter.y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
     const deckObstacleHit = onDeck
       ? getCarrierHitboxCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, carrier, {
           padXZ: 0.6,
@@ -977,13 +1012,18 @@ export function stepPhysics(
       crashAircraft(state, state.position.y, worldHit.reason);
     } else if (isUnsafeAttitude(state.quaternion)) {
       crashAircraft(state, nextMinY, onDeck ? 'CRASHED INTO CVN-71' : null, false, onDeck);
-    } else if ((state.onCarrier && !onDeck) || (onDeck && !stillOnDeck) || (lifting && state.position.y > nextMinY + 0.02)) {
+    } else if (
+      (state.onCarrier && !onDeck) ||
+      (onDeck && !stillOnDeck) ||
+      rolledOffPad ||
+      (lifting && state.position.y > nextMinY + 0.02)
+    ) {
       state.onGround = false;
       state.onCarrier = false;
       state.arrestingWire = null;
       state.catapultArmed = false;
       state.catapultTimer = 0;
-    } else if (!onDeck && nextTerrainY < 0 && !aircraft.canWaterLand) {
+    } else if (!onDeck && !padAfter && nextTerrainY < 0 && !aircraft.canWaterLand) {
       crashAircraft(state, aircraft.gearHeight);
     } else if (!lifting || state.position.y < nextMinY) {
       state.position.y = nextMinY;
@@ -1061,39 +1101,56 @@ export function stepPhysics(
         state.velocity.multiplyScalar(0.25);
         crashAircraft(state, shipHit.hitY, 'CRASHED INTO CVN-71', true);
       } else {
-        const worldHit = findWorldObstacleOrTrafficHit(
-          prevX,
-          prevY,
-          prevZ,
-          state,
-          1.35,
-          0.35,
-          aircraft.gearHeight,
-          env?.ambient,
-          true,
-        );
-        if (worldHit) {
-          crashAircraft(state, worldHit.hitY, worldHit.reason);
+        const helipad = sampleElevatedHelipadAt(state.position.x, state.position.z, prevY, aircraft.gearHeight);
+        if (helipad && prevWheelY >= helipad.y - 0.45 && state.position.y <= helipad.y + aircraft.gearHeight) {
+          resolveSurfaceTouchdown(
+            state,
+            aircraft,
+            helipad.y + aircraft.gearHeight,
+            failures,
+            true,
+            false,
+            aircraft.maxSafeDescentMps + 1.5,
+            failures?.gearJam ? 'GEAR-UP CRASH ON HELIPAD' : helipad.crashReason,
+            undefined,
+            false,
+            helipad,
+          );
         } else {
-          const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
-          const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+          const worldHit = findWorldObstacleOrTrafficHit(
+            prevX,
+            prevY,
+            prevZ,
+            state,
+            1.35,
+            0.35,
+            aircraft.gearHeight,
+            env?.ambient,
+            true,
+          );
+          if (worldHit) {
+            crashAircraft(state, worldHit.hitY, worldHit.reason);
+          } else {
+            const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+            const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
 
-          if (state.position.y <= nextMinY) {
-            const onWaterTouch = nextTerrainY < 0;
-            const canFloatWater = onWaterTouch && Boolean(aircraft.canWaterLand);
-            const onPavedRunway = !onWaterTouch && isOnPavedSurface(state.position.x, state.position.z);
-            resolveSurfaceTouchdown(
-              state,
-              aircraft,
-              nextMinY,
-              failures,
-              onPavedRunway,
-              onWaterTouch && !canFloatWater,
-              canFloatWater ? aircraft.maxSafeDescentMps + 1.0 : aircraft.maxSafeDescentMps,
-              failures?.gearJam && !onWaterTouch ? 'GEAR-UP CRASH LANDING' : null,
-              undefined,
-              onWaterTouch,
-            );
+            if (state.position.y <= nextMinY) {
+              const onWaterTouch = nextTerrainY < 0;
+              const canFloatWater = onWaterTouch && Boolean(aircraft.canWaterLand);
+              const onPavedRunway = !onWaterTouch && isOnPavedSurface(state.position.x, state.position.z);
+              resolveSurfaceTouchdown(
+                state,
+                aircraft,
+                nextMinY,
+                failures,
+                onPavedRunway,
+                onWaterTouch && !canFloatWater,
+                canFloatWater ? aircraft.maxSafeDescentMps + 1.0 : aircraft.maxSafeDescentMps,
+                failures?.gearJam && !onWaterTouch ? 'GEAR-UP CRASH LANDING' : null,
+                undefined,
+                onWaterTouch,
+              );
+            }
           }
         }
       }

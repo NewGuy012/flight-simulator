@@ -19,12 +19,15 @@ export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
   { id: 'polaroid', title: 'Foreign Relations', points: 450, category: 'aerobatics', hint: 'Fly inverted within 65 m directly above VIPER-2 or a bandit.' },
   { id: 'bridge-thread', title: 'Needle Thread', points: 350, category: 'aerobatics', hint: 'Thread underneath the East Strait Suspension Bridge.' },
   { id: 'arch-thread', title: 'Arch Runner', points: 400, category: 'aerobatics', hint: 'Fly cleanly through the Coastal Sea Arch SE of Ridge Strip.' },
+  { id: 'dam-skim', title: 'Dam Skim', points: 350, category: 'aerobatics', hint: 'Buzz low and fast across the Sentinel Falls Hydro Dam spillway.' },
 
-  // Expedition (10)
+  // Expedition (12)
   { id: 'tower-buzz', title: 'Tower Buzz', points: 150, category: 'expedition', hint: 'Buzz low and fast past Valley Control Tower.' },
   { id: 'carrier-buzz', title: 'Pri-Fly Spill', points: 200, category: 'expedition', hint: 'Streak low and fast across the CVN-71 flight deck.' },
   { id: 'hangar-park', title: 'Hangar Parking', points: 150, category: 'expedition', hint: 'Taxi safely inside Valley Hangar 2 and come to a stop.' },
   { id: 'hangar-thread', title: 'Barnstormer', points: 400, category: 'expedition', hint: 'Fly straight through the open-ended outer SW Blimp Hangar.' },
+  { id: 'rig-touchdown', title: 'Rig Touchdown', points: 400, category: 'expedition', hint: 'Land and stop cleanly on the Deepwater Rig Alpha helipad.' },
+  { id: 'skyline-pad', title: 'Skyline Pad', points: 350, category: 'expedition', hint: 'Land and stop cleanly on the South Bay Bayview Tower rooftop helipad.' },
   { id: 'island-hopper', title: 'Island Hopper', points: 350, category: 'expedition', hint: 'Land and stop cleanly on an outer archipelago islet.' },
   { id: 'stratosphere', title: 'Stratosphere', points: 300, category: 'expedition', hint: 'Climb above 10,000 ft MSL into the jet stream.' },
   { id: 'off-the-chart', title: 'Off the Chart', points: 250, category: 'expedition', hint: 'Fly past 5.0 NM (9,260 m) out into the oceanic squall line.' },

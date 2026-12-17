@@ -569,15 +569,15 @@ describe('F-16 weapons & missile system', () => {
 
   test('ambient traffic can be shot down manually by jet turret or unlocked missile, locks out weapons, and stays safe from auto-fire', () => {
     const ambient = createAmbientState();
-    const targetTraffic = ambient.traffic.find((t) => t.callsign === 'N172V')!;
+    const targetTraffic = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
     const weapons = createWeaponState('jet');
     disableTargets(weapons);
 
-    // Put airborne Jet 300m behind N172V pointing straight at it
-    const jetShooter = airborneJet(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 300, -120);
+    // Put airborne Jet 260m behind JANET-52 pointing straight at it
+    const jetShooter = airborneJet(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 260, -180);
     const dirToT = new Vector3().copy(targetTraffic.position).sub(jetShooter.position).normalize();
     jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
-    jetShooter.velocity.copy(dirToT).multiplyScalar(120);
+    jetShooter.velocity.copy(dirToT).multiplyScalar(180);
 
     // TURRET: AUTO must NEVER auto-engage ambient traffic
     toggleTurretMode(weapons);
@@ -590,13 +590,13 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.friendlyFirePenalty).toBeNull();
 
     // Manual burst fire (/ or 4) tracks and shoots down ambient traffic without adding combat kills
-    jetShooter.position.set(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 280);
-    dirToT.copy(targetTraffic.position).sub(jetShooter.position).normalize();
-    jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
-
     let trafficDownEv: WeaponEvent | undefined;
     for (let i = 0; i < Math.round(4.0 / DT) && targetTraffic.alive; i++) {
       stepAmbient(ambient, jetShooter, DT);
+      dirToT.copy(targetTraffic.position).sub(jetShooter.position).normalize();
+      jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
+      jetShooter.velocity.copy(dirToT).multiplyScalar(180);
+      jetShooter.position.copy(targetTraffic.position).addScaledVector(dirToT, -220);
       const evs = stepWeapons(weapons, jetShooter, DT, undefined, undefined, false, true, ambient);
       const hit = evs.find((e) => e.type === 'impact' && e.kind === 'traffic');
       if (hit) trafficDownEv = hit;
@@ -606,11 +606,11 @@ describe('F-16 weapons & missile system', () => {
     expect(weapons.friendlyFirePenalty).toContain(targetTraffic.callsign);
     expect(weapons.kills).toBe(0);
 
-    // Unlocked bore AIM-9 shot downs airliner, locks out further firing, and resets cleanly
+    // Unlocked bore AIM-9 shoots down JANET-52, locks out further firing, and resets cleanly
     resetAmbient(ambient);
     resetWeapons(weapons, 'jet');
     disableTargets(weapons);
-    const airliner = ambient.traffic.find((t) => t.callsign === 'A320')!;
+    const airliner = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
     const jet = airborneJet(airliner.position.x, airliner.position.y, airliner.position.z + 750, -240);
     const dirA = new Vector3().copy(airliner.position).sub(jet.position).normalize();
     jet.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirA);
@@ -628,8 +628,8 @@ describe('F-16 weapons & missile system', () => {
       if (hit) missileKillEv = hit;
     }
     expect(airliner.alive).toBe(false);
-    expect(missileKillEv?.type === 'impact' && missileKillEv.trafficCallsign).toBe('A320');
-    expect(weapons.friendlyFirePenalty).toContain('A320');
+    expect(missileKillEv?.type === 'impact' && missileKillEv.trafficCallsign).toBe('JANET-52');
+    expect(weapons.friendlyFirePenalty).toContain('JANET-52');
     expect(fireMissile(weapons, jet)).toBeNull();
 
     resetAmbient(ambient);

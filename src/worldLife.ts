@@ -8,7 +8,7 @@ import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
 import { findRunwayAt, getTerrainHeight, isOnPavedSurface, sampleAlpineWater } from './terrain';
 
 interface VesselState {
-  readonly kind: 'ferry' | 'freighter' | 'sailboat';
+  readonly kind: 'ferry' | 'freighter' | 'sailboat' | 'cruise' | 'trawler' | 'tug';
   readonly cx: number;
   readonly cz: number;
   readonly rx: number;
@@ -176,6 +176,10 @@ const VESSEL_SPECS: readonly {
   { kind: 'freighter', cx: 1400, cz: 2100, rx: 900, rz: 380, speed: -0.011, phase: 1.9 },
   { kind: 'sailboat', cx: 350, cz: 1950, rx: 320, rz: 160, speed: 0.024, phase: 0.8 },
   { kind: 'sailboat', cx: -1450, cz: 1650, rx: 320, rz: 220, speed: -0.022, phase: 3.6 },
+  { kind: 'cruise', cx: -800, cz: 2950, rx: 900, rz: 230, speed: 0.009, phase: 1.1 },
+  { kind: 'trawler', cx: -2450, cz: -450, rx: 280, rz: 700, speed: -0.018, phase: 2.5 },
+  { kind: 'trawler', cx: 1350, cz: -2950, rx: 420, rz: 220, speed: 0.019, phase: 0.7 },
+  { kind: 'tug', cx: 1020, cz: 1880, rx: 380, rz: 140, speed: -0.026, phase: 3.1 },
 ];
 
 const BALLOON_SPECS: readonly [number, number, number, number, boolean][] = [

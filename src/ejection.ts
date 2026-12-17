@@ -8,6 +8,7 @@ import {
   type CarrierState,
 } from './carrier';
 import { clamp, DEG2RAD, GRAVITY, M_TO_FEET, MPS_TO_FPM, wrapAngleRad } from './math';
+import { sampleElevatedHelipadAt } from './civilization';
 import type { FlightState } from './physics';
 import { AIRFIELDS, findRunwayAt, getTerrainHeight, getTowerPosition } from './terrain';
 import type { TargetEntity } from './weapons';
@@ -214,7 +215,8 @@ function stepDebrisBody(
   }
 
   const deckY = carrier && isOnCarrierDeck(pos.x, pos.z, carrier) ? CARRIER_DECK_Y : -Infinity;
-  const surfaceY = Math.max(0, getTerrainHeight(pos.x, pos.z), deckY);
+  const pad = sampleElevatedHelipadAt(pos.x, pos.z, pos.y);
+  const surfaceY = Math.max(0, getTerrainHeight(pos.x, pos.z), deckY, pad ? pad.y : -Infinity);
   return pos.y > surfaceY + 0.15;
 }
 
@@ -234,12 +236,14 @@ function findAliveFrigateAt(
 
 function getPilotSurfaceInfo(
   x: number,
+  y: number,
   z: number,
   carrier?: CarrierState,
   targets?: readonly TargetEntity[],
-): { overCarrier: boolean; frigate: TargetEntity | null; terrainY: number; groundY: number } {
+): { overCarrier: boolean; frigate: TargetEntity | null; onHelipad: boolean; terrainY: number; groundY: number } {
   const overCarrier = carrier !== undefined && isOnCarrierDeck(x, z, carrier);
   const frigate = overCarrier ? null : findAliveFrigateAt(x, z, targets);
+  const pad = overCarrier || frigate ? null : sampleElevatedHelipadAt(x, z, y);
   const terrainY = getTerrainHeight(x, z);
   const onTowerRoof = Math.abs(x - TOWER_POS[0]) <= 6.2 && Math.abs(z - TOWER_POS[2]) <= 6.2;
   const roofY = onTowerRoof ? TOWER_POS[1] - 0.2 : 0;
@@ -247,8 +251,8 @@ function getPilotSurfaceInfo(
     ? Math.max(CARRIER_DECK_Y, terrainY)
     : frigate
       ? Math.max(FRIGATE_DECK_Y, terrainY)
-      : Math.max(0, terrainY, roofY);
-  return { overCarrier, frigate, terrainY, groundY };
+      : Math.max(0, terrainY, roofY, pad ? pad.y : 0);
+  return { overCarrier, frigate, onHelipad: pad !== null, terrainY, groundY };
 }
 
 export function stepEjection(
@@ -332,7 +336,7 @@ export function stepEjection(
     eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
-    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets).groundY + 0.9;
+    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.y, eject.pilotPos.z, carrier, targets).groundY + 0.9;
     if (eject.pilotPos.y < floorY) {
       eject.pilotPos.y = floorY;
       eject.pilotVel.y = Math.max(0, eject.pilotVel.y);
@@ -377,7 +381,13 @@ export function stepEjection(
     eject.pilotVel.y += (-sinkRate + wy - eject.pilotVel.y) * velAlpha;
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
 
-    const { overCarrier, frigate, terrainY, groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets);
+    const { overCarrier, frigate, onHelipad, terrainY, groundY } = getPilotSurfaceInfo(
+      eject.pilotPos.x,
+      eject.pilotPos.y,
+      eject.pilotPos.z,
+      carrier,
+      targets,
+    );
 
     if (eject.pilotPos.y <= groundY + 0.9) {
       eject.pilotPos.y = groundY + 0.9;
@@ -396,7 +406,7 @@ export function stepEjection(
         eject.onCarrier = false;
         eject.landedFrigateId = frigate.id;
         eject.pilotVel.copy(frigate.velocity);
-      } else if (terrainY <= 0) {
+      } else if (terrainY <= 0 && !onHelipad) {
         surface = 'water';
         eject.onCarrier = false;
         eject.landedFrigateId = null;
@@ -455,7 +465,7 @@ export function getEjectionTelemetry(
   carrier?: CarrierState,
   targets?: readonly TargetEntity[],
 ): EjectionTelemetry {
-  const { groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.z, carrier, targets);
+  const { groundY } = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.y, eject.pilotPos.z, carrier, targets);
   const surfaceY = eject.onCarrier ? CARRIER_DECK_Y : groundY;
   const aglMeters = Math.max(0, eject.pilotPos.y - 0.9 - surfaceY);
   const fpm = Math.round(eject.pilotVel.y * MPS_TO_FPM);

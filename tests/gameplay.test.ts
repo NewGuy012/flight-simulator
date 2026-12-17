@@ -245,11 +245,11 @@ describe('missions', () => {
 
     // Any ambient traffic accepts tight formation alignment (not limited to VIPER-2)
     resetAmbient(ambient);
-    const liner = ambient.traffic.find((t) => t.callsign === 'A320')!;
+    const janet = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
     const formJet = createInitialState(VLY, 'jet');
     formJet.onGround = false;
-    formJet.headingDeg = ((liner.headingRad * RAD2DEG) % 360 + 360) % 360;
-    formJet.position.set(liner.position.x - Math.cos(liner.headingRad) * 90, liner.position.y, liner.position.z - Math.sin(liner.headingRad) * 90);
+    formJet.headingDeg = ((janet.headingRad * RAD2DEG) % 360 + 360) % 360;
+    formJet.position.set(janet.position.x - Math.cos(janet.headingRad) * 90, janet.position.y, janet.position.z - Math.sin(janet.headingRad) * 90);
     stepAmbient(ambient, formJet, 0.02);
     expect(ambient.nearestTraffic?.isFormation).toBe(true);
 
@@ -257,9 +257,9 @@ describe('missions', () => {
     const escort = getMissionById('jet-viper-escort')!;
     const { state: eState } = spawnMissionFlightState(escort);
     const rtEscort = createMissionRuntime(escort);
-    const airlinerLead = ambient.traffic.find((t) => t.callsign === 'A320')!;
-    eState.position.copy(airlinerLead.position).add(new Vector3(70, 0, 0));
-    eState.headingDeg = airlinerLead.headingRad * RAD2DEG;
+    const janetLead = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
+    eState.position.copy(janetLead.position).add(new Vector3(70, 0, 0));
+    eState.headingDeg = janetLead.headingRad * RAD2DEG;
     stepMission(rtEscort, eState, eState.position.x, eState.position.y, eState.position.z, 8.2, [], ambient, carrier);
     expect(rtEscort.stepIndex).toBe(0);
 
@@ -303,14 +303,14 @@ describe('missions', () => {
       type: 'impact',
       position: new Vector3(0, 420, -200),
       kind: 'traffic',
-      trafficCallsign: 'N172V',
-      trafficKind: 'ga-prop',
+      trafficCallsign: 'JANET-52',
+      trafficKind: 'airliner',
       destroyed: true,
     };
     const failRes = stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.2, [tfcKill], ambient, carrier);
     expect(failRes.justFailed).toBe(true);
     expect(rtHop.failed).toBe(true);
-    expect(rtHop.failReason).toContain('N172V');
+    expect(rtHop.failReason).toContain('JANET-52');
     expect(formatMissionStepText(rtHop)).toContain('FAILED');
     expect(getMissionObjectiveView(rtHop, hopState, jetWeapons, ambient, carrier)).toBeNull();
     expect(stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.5, [], ambient, carrier).justCompleted).toBe(false);
@@ -567,23 +567,21 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
   test('active airport AI holds short/goes around for occupied runways, lands with tire smoke, and ground vehicles yield off runways', () => {
     const ambient = createAmbientState();
+    expect(ambient.traffic.length).toBe(2);
+    expect(ambient.airportTraffic.length).toBe(2);
     const playerOn36 = createInitialState(VLY, 'prop'); // sitting at VLY 36 spawn (0, 520)
     const events: AmbientEvent[] = [];
 
     const skyhawk74 = ambient.airportTraffic.find((t) => t.callsign === 'SKYHAWK 74')!;
-    const islander5 = ambient.airportTraffic.find((t) => t.callsign === 'ISLANDER 5')!;
     const pacific412 = ambient.airportTraffic.find((t) => t.callsign === 'PACIFIC 412')!;
-    const coastal208 = ambient.airportTraffic.find((t) => t.callsign === 'COASTAL 208')!;
 
     let sawHoldShort = false;
     let sawTouchdown = false;
-    let sawGoAround = false;
     let vehicleOnRunway = false;
 
     for (let i = 0; i < 720; i++) {
       stepAmbient(ambient, playerOn36, 0.1, events);
       if (skyhawk74.airportPhase === 'hold-short') sawHoldShort = true;
-      if (islander5.airportPhase === 'go-around') sawGoAround = true;
       if (events.some((e) => e.type === 'ai-touchdown' && e.callsign === 'PACIFIC 412' && e.heavy)) sawTouchdown = true;
       for (const gv of ambient.groundVehicles) {
         if (findRunwayAt(gv.position.x, gv.position.z) !== null) vehicleOnRunway = true;
@@ -592,19 +590,30 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
     expect(sawHoldShort).toBe(true);
     expect(skyhawk74.airportPhase).toBe('hold-short');
-    expect(sawGoAround).toBe(true);
     expect(sawTouchdown).toBe(true);
     expect(vehicleOnRunway).toBe(false);
     expect(pacific412.airportPhase === 'taxi-in' || pacific412.airportPhase === 'parked').toBe(true);
 
+    // Occupying VLY-H forces approaching PACIFIC 412 into a go-around
+    resetAmbient(ambient);
+    const pacificApproach = ambient.airportTraffic.find((t) => t.callsign === 'PACIFIC 412')!;
+    const playerOnHeavy = createInitialState(AIRFIELDS[2], 'jet');
+    let sawGoAround = false;
+    for (let i = 0; i < 400 && !sawGoAround; i++) {
+      stepAmbient(ambient, playerOnHeavy, 0.1, events);
+      if (pacificApproach.airportPhase === 'go-around') sawGoAround = true;
+    }
+    expect(sawGoAround).toBe(true);
+
     // Service vehicles mutually yield when another service vehicle blocks their forward path
+    resetAmbient(ambient);
     const gv0 = ambient.groundVehicles[0];
     const gv1 = ambient.groundVehicles[1];
     gv1.position.set(gv0.position.x + Math.sin(gv0.headingRad) * 12, gv0.position.y, gv0.position.z - Math.cos(gv0.headingRad) * 12);
     stepAmbient(ambient, playerOn36, 0.05, events);
     expect(gv0.yielding).toBe(true);
 
-    // Once player flies clear away from VLY 36, SKYHAWK 74 and COASTAL 208 complete lineup and take off
+    // Once player flies clear away from VLY 36, SKYHAWK 74 completes lineup and takes off
     const departed = createInitialState(VLY, 'prop');
     departed.onGround = false;
     departed.position.set(-2000, 600, -2000);
@@ -612,10 +621,6 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       stepAmbient(ambient, departed, 0.1, events);
     }
     expect(['takeoff-roll', 'climbout', 'pattern']).toContain(skyhawk74.airportPhase);
-    for (let i = 0; i < 1600 && coastal208.airportPhase !== 'climbout'; i++) {
-      stepAmbient(ambient, departed, 0.1, events);
-    }
-    expect(coastal208.airportPhase).toBe('climbout');
 
     // Ground service vehicle brakes to a halt when player blocks its forward path
     resetAmbient(ambient);
@@ -1336,7 +1341,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
 describe('logbook, combos & easter eggs', () => {
   test('validates logbook JSON, scales stunt combos, triggers secret stunts & radio sequences', () => {
-    expect(DISCOVERY_CATALOG.length).toBe(30);
+    expect(DISCOVERY_CATALOG.length).toBe(33);
     const bad = parseLogbookJson('{"unlockedIds":["bogus",123],"bestCombo":-5,"totalScore":"x"}');
     expect(bad.unlockedIds.size).toBe(0);
     expect(bad.bestCombo).toBe(0);

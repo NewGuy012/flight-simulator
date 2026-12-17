@@ -1,4 +1,12 @@
 import { Vector3 } from 'three';
+import {
+  CIVILIZATION_MAX_Y,
+  compileTerrainPolyline,
+  getCivilizationCollision,
+  HYDRO_DAM_SPEC,
+  sampleTerrainPolyline,
+  type TerrainPolyline,
+} from './civilization';
 import { clamp, segmentIntersectsBox } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
@@ -238,64 +246,97 @@ export const CIVILIZATION_TOWERS: readonly CivilizationTowerSpec[] = (() => {
   }));
 })();
 
-interface CompiledRoad {
-  readonly id: string;
-  readonly widthM: number;
-  readonly points: readonly (readonly [number, number])[];
-  readonly segLengths: readonly number[];
-  readonly totalLength: number;
-}
-
-function compileScenicRoad(def: ScenicRoadDef): CompiledRoad {
-  const segLengths: number[] = [];
-  let totalLength = 0;
-  for (let i = 0; i < def.points.length - 1; i++) {
-    const [ax, az] = def.points[i];
-    const [bx, bz] = def.points[i + 1];
-    const len = Math.hypot(bx - ax, bz - az);
-    segLengths.push(len);
-    totalLength += len;
-  }
-  return { ...def, segLengths, totalLength };
-}
-
-export const SCENIC_ROADS: readonly CompiledRoad[] = [
-  compileScenicRoad({
-    id: 'vly-south-bay',
-    widthM: 9.5,
-    points: [
+export const SCENIC_ROADS: readonly TerrainPolyline[] = [
+  compileTerrainPolyline(
+    'vly-south-bay',
+    9.5,
+    [
       [210, 486],
-      [185, 760],
-      [145, 1050],
-      [105, 1320],
-      [75, 1498],
+      [280, 740],
+      [310, 1020],
+      [330, 1280],
+      [410, 1580],
+      [435, 1695],
     ],
-  }),
-  compileScenicRoad({
-    id: 'south-bay-blvd',
-    widthM: 9.0,
-    points: [
+    12,
+  ),
+  compileTerrainPolyline(
+    'south-bay-blvd',
+    9.0,
+    [
       [-445, 1470],
       [-250, 1495],
       [0, 1498],
       [255, 1470],
-      [335, 1445],
+      [410, 1560],
     ],
-  }),
-  compileScenicRoad({
-    id: 'rdg-east-cove',
-    widthM: 8.5,
-    points: [
+    12,
+  ),
+  compileTerrainPolyline(
+    'valley-south-farm-loop',
+    8.5,
+    [
+      [-445, 1470],
+      [-360, 1180],
+      [-260, 920],
+      [-160, 740],
+      [280, 740],
+    ],
+    12,
+  ),
+  compileTerrainPolyline(
+    'north-shore-hwy',
+    9.0,
+    [
+      [-1140, -1240],
+      [-880, -1380],
+      [-560, -1420],
+      [-300, -1420],
+      [0, -1430],
+      [280, -1410],
+      [430, -1460],
+    ],
+    12,
+  ),
+  compileTerrainPolyline(
+    'rdg-east-cove',
+    8.5,
+    [
       [2328, -1868],
       [2210, -1795],
       [2060, -1680],
       [1925, -1555],
       [1815, -1455],
     ],
-  }),
+    12,
+  ),
+  compileTerrainPolyline(
+    'rdg-south-bench',
+    8.5,
+    [
+      [1815, -1455],
+      [2040, -1590],
+      [2340, -1680],
+      [2680, -1670],
+      [2990, -1710],
+    ],
+    12,
+  ),
+  compileTerrainPolyline(
+    'rdg-north-bench',
+    8.5,
+    [
+      [2328, -1932],
+      [2160, -2060],
+      [2420, -2140],
+      [2760, -2130],
+      [2950, -2110],
+    ],
+    12,
+  ),
 ];
 
-export const SCENIC_ROAD_CAR_COUNT = 18;
+export const SCENIC_ROAD_CAR_COUNT = 30;
 
 interface LandmarkCollision {
   readonly reason: string;
@@ -462,7 +503,8 @@ const BLIMP_BOXES: readonly LandmarkCollisionBox[] = [
   },
 ];
 
-const LANDMARK_MAX_Y =
+const LANDMARK_MAX_Y = Math.max(
+  CIVILIZATION_MAX_Y,
   Math.ceil(
     Math.max(
       BRIDGE_SPEC.towerTopY,
@@ -471,7 +513,8 @@ const LANDMARK_MAX_Y =
       BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 4,
       ...CIVILIZATION_TOWERS.map((t) => t.y + t.height),
     ),
-  ) + 4;
+  ) + 4,
+);
 
 export function getLandmarkCollision(
   ax: number,
@@ -614,6 +657,15 @@ export function getLandmarkCollision(
     }
   }
 
+  const civHit = getCivilizationCollision(ax, ay, az, bx, by, bz, opts);
+  if (civHit) {
+    const segDy = by - ay;
+    const civT = Math.abs(segDy) > 1e-6 ? clamp((civHit.hitY - ay) / segDy, 0, 1) : 0;
+    if (!bestReason || civT < bestT) {
+      return civHit;
+    }
+  }
+
   if (!bestReason) return null;
   return {
     reason: bestReason,
@@ -700,6 +752,17 @@ export function stepLandmarksAndThreads(
   ) {
     awardCustomStunt(opts.stunts, 'hangar-thread', 'BARNSTORMER', 'BLIMP HANGAR', 15, opts.stuntEvents);
   }
+
+  // Sentinel Falls Hydro Dam low-pass spillway skim
+  if (
+    !opts.stunts.cooldowns.has('dam-skim') &&
+    state.airspeedKnots >= 70 &&
+    py >= HYDRO_DAM_SPEC.crestY + 1.5 &&
+    py <= HYDRO_DAM_SPEC.crestY + 34 &&
+    Math.hypot(px - HYDRO_DAM_SPEC.cx, pz - HYDRO_DAM_SPEC.cz) <= 46
+  ) {
+    awardCustomStunt(opts.stunts, 'dam-skim', 'DAM SKIM', 'SENTINEL DAM', 12, opts.stuntEvents);
+  }
 }
 
 export function getBridgeCarPosition(
@@ -727,43 +790,12 @@ export function getScenicRoadCarPosition(
   out: { x: number; y: number; z: number; headingRad: number; dirX: number; dirZ: number },
 ): void {
   const road = SCENIC_ROADS[index % SCENIC_ROADS.length];
-  const dirSign = Math.floor(index / SCENIC_ROADS.length) % 2 === 0 ? 1 : -1;
+  const dirSign: 1 | -1 = Math.floor(index / SCENIC_ROADS.length) % 2 === 0 ? 1 : -1;
   const speedMps = 16 + (index % 4) * 2.5;
   const rawDist = (((elapsedSec * speedMps + index * 137) % road.totalLength) + road.totalLength) % road.totalLength;
-  let distAlong = dirSign > 0 ? rawDist : road.totalLength - rawDist;
-
-  let ax = road.points[0][0];
-  let az = road.points[0][1];
-  let bx = road.points[1][0];
-  let bz = road.points[1][1];
-  let segLen = Math.max(1, road.segLengths[0]);
-  for (let i = 0; i < road.segLengths.length; i++) {
-    const sl = road.segLengths[i];
-    if (distAlong <= sl || i === road.segLengths.length - 1) {
-      ax = road.points[i][0];
-      az = road.points[i][1];
-      bx = road.points[i + 1][0];
-      bz = road.points[i + 1][1];
-      segLen = Math.max(1, sl);
-      break;
-    }
-    distAlong -= sl;
-  }
-
-  const t = clamp(distAlong / segLen, 0, 1);
-  const segDx = ((bx - ax) / segLen) * dirSign;
-  const segDz = ((bz - az) / segLen) * dirSign;
-  const laneOff = 2.0;
-  const latX = -segDz * laneOff;
-  const latZ = segDx * laneOff;
-  const x = ax + (bx - ax) * t + latX;
-  const z = az + (bz - az) * t + latZ;
-  out.x = x;
-  out.z = z;
-  out.y = Math.max(0.5, getTerrainHeight(x, z)) + 0.9;
-  out.dirX = segDx;
-  out.dirZ = segDz;
-  out.headingRad = Math.atan2(segDx, segDz);
+  const distAlong = dirSign > 0 ? rawDist : road.totalLength - rawDist;
+  sampleTerrainPolyline(road, distAlong, dirSign, 2.0, out);
+  out.y += 0.9;
 }
 
 export function computeLiveSolarPhase(simSec: number, offsetPhase = 0): number {

@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { isWaterBomberCapable } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
+import { sampleElevatedHelipadAt } from './civilization';
 import type { ChuteLandingSurface } from './ejection';
 import { getDiscoveryPoints } from './logbook';
 import { DEG2RAD, NM_TO_METERS } from './math';
@@ -53,7 +54,10 @@ type StuntKind =
   | 'bridge-thread'
   | 'arch-thread'
   | 'hangar-thread'
-  | 'whale-watcher';
+  | 'whale-watcher'
+  | 'dam-skim'
+  | 'rig-touchdown'
+  | 'skyline-pad';
 
 export interface StuntEvent {
   readonly kind: StuntKind;
@@ -272,6 +276,14 @@ export function stepStunts(
     if (!state.crashed && state.groundspeedKnots < 4) {
       const px = state.position.x;
       const pz = state.position.z;
+      const pad = sampleElevatedHelipadAt(px, pz, state.position.y);
+      if (pad && state.groundspeedKnots < 2.5) {
+        if (pad.id === 'offshore-rig' && !tracker.cooldowns.has('rig-touchdown')) {
+          emitStunt(tracker, 'rig-touchdown', 'RIG TOUCHDOWN', pad.label, getDiscoveryPoints('rig-touchdown'), 60, outEvents);
+        } else if (pad.id === 'skyline-tower' && !tracker.cooldowns.has('skyline-pad')) {
+          emitStunt(tracker, 'skyline-pad', 'SKYLINE PAD', pad.label, getDiscoveryPoints('skyline-pad'), 60, outEvents);
+        }
+      }
       if (!tracker.cooldowns.has('secret-base') && isOnArea52Strip(px, pz)) {
         emitStunt(tracker, 'secret-base', 'SECRET BASE', 'AREA 52', getDiscoveryPoints('secret-base'), 60, outEvents);
       } else if (!tracker.cooldowns.has('hangar-52') && isInsideHangar52(px, state.position.y, pz)) {
@@ -494,19 +506,27 @@ export function recordChuteLandingStunt(
   ) {
     detail = 'TOWER ROOF';
     points = 400;
-  } else if (
-    surface === 'frigate' ||
-    (landingPos &&
-      targets?.some(
-        (t) =>
-          t.kind === 'frigate' &&
-          t.alive &&
-          Math.hypot(landingPos.x - t.position.x, landingPos.z - t.position.z) <= 26,
-      ))
+  } else if (landingPos) {
+    const pad = sampleElevatedHelipadAt(landingPos.x, landingPos.z, landingPos.y);
+    if (pad) {
+      detail = pad.detail;
+      points = 450;
+    }
+  }
+  if (
+    !detail &&
+    (surface === 'frigate' ||
+      (landingPos &&
+        targets?.some(
+          (t) =>
+            t.kind === 'frigate' &&
+            t.alive &&
+            Math.hypot(landingPos.x - t.position.x, landingPos.z - t.position.z) <= 26,
+        )))
   ) {
     detail = 'FRIGATE DECK';
     points = 450;
-  } else if (landingPos) {
+  } else if (!detail && landingPos) {
     const pyreR = Math.hypot(landingPos.x - MT_PYRE_POS.x, landingPos.z - MT_PYRE_POS.z);
     if (pyreR >= 160 && pyreR <= 255 && getTerrainHeight(landingPos.x, landingPos.z) >= 360) {
       detail = 'VOLCANO RIM';
