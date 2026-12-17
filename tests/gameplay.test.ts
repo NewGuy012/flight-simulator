@@ -47,9 +47,20 @@ import {
   LIGHTHOUSE_SPEC,
   MOORED_BOATS,
   SCENIC_ROAD_CAR_COUNT,
+  SCENIC_ROADS,
   SEA_ARCH_SPEC,
   stepLandmarksAndThreads,
 } from '../src/landmarks';
+import {
+  ELEVATED_HELIPADS,
+  getGondolaCabinPose,
+  getTrainCarPose,
+  GONDOLA_CABIN_COUNT,
+  HYDRO_DAM_SPEC,
+  OUTER_OUTPOSTS,
+  RAIL_LINE,
+  TRAIN_CAR_COUNT,
+} from '../src/civilization';
 import { DISCOVERY_CATALOG, getDiscoveryPoints, loadLogbook, parseLogbookJson, recordDiscovery, saveLogbook } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
@@ -1789,5 +1800,70 @@ describe('logbook, combos & easter eggs', () => {
     expect(resolveDefaultDepartureIndex(getAircraftDef('float'), carrierIdx, carrierIdx)).toBe(0);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), carrierIdx, carrierIdx)).toBe(carrierIdx);
     expect(resolveDefaultDepartureIndex(getAircraftDef('jet'), 1, carrierIdx)).toBe(1);
+  });
+
+  test('civilization rail, gondola, vessels, outposts, dam skim, and elevated helipad stunts work cleanly', () => {
+    for (const road of SCENIC_ROADS) {
+      expect(road.heights.length).toBeGreaterThanOrEqual(2);
+      for (const h of road.heights) expect(h).toBeGreaterThan(2);
+    }
+    expect(RAIL_LINE.heights.length).toBeGreaterThan(10);
+    for (const h of RAIL_LINE.heights) expect(h).toBeGreaterThan(2);
+
+    const trainA = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 1 };
+    const trainB = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 1 };
+    getTrainCarPose(0, 12, trainA);
+    getTrainCarPose(TRAIN_CAR_COUNT - 1, 12, trainB);
+    expect(Math.hypot(trainA.x - trainB.x, trainA.z - trainB.z)).toBeGreaterThan(45);
+    expect(trainA.y).toBeGreaterThan(2);
+
+    const gondUp = { x: 0, y: 0, z: 0, headingRad: 0 };
+    const gondDown = { x: 0, y: 0, z: 0, headingRad: 0 };
+    getGondolaCabinPose(0, 5, gondUp);
+    getGondolaCabinPose(GONDOLA_CABIN_COUNT / 2, 5, gondDown);
+    expect(gondUp.y).toBeGreaterThan(10);
+    expect(Math.abs(gondUp.headingRad - gondDown.headingRad)).toBeGreaterThan(2.5);
+
+    const wl = createWorldLifeState();
+    expect(wl.vessels.length).toBe(8);
+    for (let step = 0; step < 36; step++) {
+      for (const v of wl.vessels) {
+        expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(0);
+      }
+      stepWorldLife(wl, createInitialState(VLY, 'prop'), 10, { activeMission: false, isNight: false });
+    }
+    for (const outpost of OUTER_OUTPOSTS) {
+      expect(outpost.elevationM).toBeGreaterThan(0);
+      expect(outpost.structures.length).toBeGreaterThanOrEqual(6);
+    }
+
+    const tracker = createStuntTracker();
+    const lm = createLandmarkState();
+    const jet = createInitialState(VLY, 'jet');
+    jet.onGround = false;
+    jet.airspeedKnots = 180;
+    jet.position.set(HYDRO_DAM_SPEC.cx, HYDRO_DAM_SPEC.crestY + 12, HYDRO_DAM_SPEC.cz);
+    const damEvents: StuntEvent[] = [];
+    stepLandmarksAndThreads(lm, jet, 0.1, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: damEvents });
+    expect(damEvents.some((e) => e.kind === 'dam-skim')).toBe(true);
+
+    for (const [pad, expectedKind] of [
+      [ELEVATED_HELIPADS[0], 'rig-touchdown'],
+      [ELEVATED_HELIPADS[1], 'skyline-pad'],
+    ] as const) {
+      const vtol = createInitialState(VLY, 'vtol');
+      vtol.onGround = true;
+      vtol.groundspeedKnots = 0;
+      vtol.position.set(pad.x, pad.y + 1.8, pad.z);
+      const padEvents: StuntEvent[] = [];
+      stepStunts(tracker, vtol, undefined, 0.1, padEvents);
+      expect(padEvents.some((e) => e.kind === expectedKind)).toBe(true);
+
+      resetStuntTracker(tracker);
+      const chuteEvents: StuntEvent[] = [];
+      recordChuteLandingStunt(tracker, 'land', chuteEvents, new Vector3(pad.x, pad.y + 0.9, pad.z));
+      expect(chuteEvents[0]?.kind).toBe('chute-bullseye');
+      expect(chuteEvents[0]?.detail).toBe(pad.detail);
+    }
   });
 });

@@ -30,6 +30,16 @@ import {
   LIGHTHOUSE_SPEC,
   SEA_ARCH_SPEC,
 } from '../src/landmarks';
+import {
+  CITY_BUILDINGS,
+  ELEVATED_HELIPADS,
+  HYDRO_DAM_SPEC,
+  OBSERVATORY_SPEC,
+  OFFSHORE_RIG_SPEC,
+  OUTER_OUTPOSTS,
+  PORT_CRANES,
+  POWER_PYLONS,
+} from '../src/civilization';
 import { wrapDeltaDeg } from '../src/math';
 import {
   crashAircraft,
@@ -1013,6 +1023,41 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     for (const tw of CIVILIZATION_TOWERS) {
       expect(getLandmarkCollision(tw.x, tw.y + tw.height * 0.5, tw.z, tw.x, tw.y + tw.height * 0.5, tw.z, opts)?.reason).toBe(tw.reason);
       expect(findRunwayAt(tw.x, tw.z)).toBeNull();
+    }
+
+    // Tall PNW civilization setpieces collide accurately while clearing all runways
+    const bv = CITY_BUILDINGS[0];
+    expect(getLandmarkCollision(bv.x, bv.y + 20, bv.z, bv.x, bv.y + 20, bv.z, opts)?.reason).toBe('CRASHED INTO BAYVIEW TOWER');
+    expect(getLandmarkCollision(PORT_CRANES[0].x, 25, PORT_CRANES[0].z, PORT_CRANES[0].x, 25, PORT_CRANES[0].z, opts)?.reason).toBe('CRASHED INTO PORT CRANE');
+    expect(getLandmarkCollision(HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, opts)?.reason).toBe('CRASHED INTO HYDRO DAM');
+    expect(getLandmarkCollision(OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, opts)?.reason).toBe('CRASHED INTO OBSERVATORY');
+    expect(getLandmarkCollision(OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, opts)?.reason).toBe('CRASHED INTO RIG DERRICK');
+    expect(getLandmarkCollision(POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, opts)?.reason).toBe('CRASHED INTO POWER PYLON');
+    const cascadeLh = OUTER_OUTPOSTS.find((o) => o.id === 'outpost-cascade')!.lighthouse!;
+    expect(getLandmarkCollision(cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, opts)?.reason).toBe('CRASHED INTO OUTER LIGHTHOUSE');
+    for (const b of CITY_BUILDINGS) expect(findRunwayAt(b.x, b.z)).toBeNull();
+    for (const p of POWER_PYLONS) expect(findRunwayAt(p.x, p.z)).toBeNull();
+  });
+
+  test('elevated helipads support VTOL landings, measure AGL to deck, and roll off edge back into flight', () => {
+    const vtolDef = getAircraftDef('vtol');
+    for (const pad of ELEVATED_HELIPADS) {
+      expect(getSurfaceHeight(pad.x, pad.z, pad.y + 10, false, undefined, vtolDef.gearHeight)).toBeCloseTo(pad.y, 3);
+      const craft = airborne(pad.y + vtolDef.gearHeight + 2.2, 0, pad.x, pad.z, 'vtol');
+      craft.velocity.set(0, -1.6, 0);
+      craft.nozzleDeg = 90;
+      stepSeconds(craft, 3.0, () => neutralInput({ throttle: 0.1, brake: true, nozzleTargetDeg: 90 }));
+      expect(craft.crashed).toBe(false);
+      expect(craft.onGround).toBe(true);
+      expect(craft.onPaved).toBe(true);
+      expect(craft.position.y).toBeCloseTo(pad.y + vtolDef.gearHeight, 2);
+      expect(craft.lastTouchdown?.airfieldId).toBe(pad.id);
+      expect(craft.lastTouchdown?.onRunway).toBe(true);
+
+      // Rolling off the pad perimeter smoothly transitions back to airborne
+      craft.position.x = pad.x + pad.radiusM + 1.5;
+      stepPhysics(craft, neutralInput({ throttle: 0, nozzleTargetDeg: 90 }), DT);
+      expect(craft.onGround).toBe(false);
     }
   });
 

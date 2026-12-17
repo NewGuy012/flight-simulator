@@ -1016,6 +1016,7 @@ export function stepPhysics(
       (state.onCarrier && !onDeck) ||
       (onDeck && !stillOnDeck) ||
       rolledOffPad ||
+      (!onDeck && state.position.y > nextMinY + 0.5) ||
       (lifting && state.position.y > nextMinY + 0.02)
     ) {
       state.onGround = false;

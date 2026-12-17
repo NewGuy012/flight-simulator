@@ -440,6 +440,11 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(entries.some((e) => e.id === 'area-52')).toBe(true);
     expect(entries.some((e) => e.id === 'hangar-52')).toBe(true);
     expect(entries.some((e) => e.id === 'sub-level-4')).toBe(true);
+    expect(entries.some((e) => e.id === 'offshore-rig')).toBe(true);
+    expect(entries.some((e) => e.id === 'sentinel-dam')).toBe(true);
+    expect(entries.some((e) => e.id === 'ridge-observatory')).toBe(true);
+    expect(entries.some((e) => e.id === 'ski-gondola')).toBe(true);
+    expect(entries.some((e) => e.id === 'outpost-cascade')).toBe(true);
     expect(entries.some((e) => e.id === 'texaco-1')).toBe(true);
     expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
     expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);
