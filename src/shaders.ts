@@ -245,7 +245,8 @@ export function createOceanShader(): OceanController {
         vec3 foamColor = mix(uHorizonColor * 0.85, vec3(0.92, 0.96, 1.0), 0.78) * (0.55 + 0.45 * cloudShadow);
 
         // Dual-lobe sun glitter path modulated by cloud shadow (soft-capped below bloom threshold)
-        vec3 H = normalize(uSunDir + V);
+        vec3 hSum = uSunDir + V;
+        vec3 H = hSum / max(length(hSum), 1e-4);
         float NdotH = max(dot(N, H), 0.0);
         float specTight = min(pow(NdotH, 320.0) * 3.2, 2.15);
         float specBroad = pow(NdotH, 38.0) * 0.18;

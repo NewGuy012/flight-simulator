@@ -181,6 +181,7 @@ interface EffectsEnvParams {
 }
 
 interface EffectsManager {
+  setVisible(visible: boolean): void;
   handleEvents(events: readonly WeaponEvent[]): void;
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
@@ -472,7 +473,7 @@ export function createEffectsManager(
         vec3 sunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
         float sunLit = clamp(dot(nView, sunView) * 0.5 + 0.55, 0.0, 1.0);
         vec3 litTint = mix(uTint * 0.72, uTint + uSunColor * 0.30, sunLit);
-        float emissiveBoost = clamp(max(vColorAlpha.r, vColorAlpha.g) - 1.0, 0.0, 1.0);
+        float emissiveBoost = clamp(max(max(vColorAlpha.r, vColorAlpha.g), vColorAlpha.b) - 1.0, 0.0, 1.0);
         vec3 col = tex.rgb * vColorAlpha.rgb * mix(litTint, vec3(1.0), emissiveBoost);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
@@ -1116,6 +1117,10 @@ export function createEffectsManager(
   }
 
   return {
+    setVisible(visible: boolean): void {
+      root.visible = visible;
+    },
+
     handleEvents(events): void {
       for (const ev of events) {
         if (ev.type === 'launch') {
@@ -2429,7 +2434,7 @@ export function createEffectsManager(
       // Dispose shared target template resources in case slots were never lazily instantiated
       for (const r of [
         droneFuseGeo, droneNoseGeo, droneWingGeo, droneTipGeo, droneVTailGeo, droneHTailGeo, droneBeaconGeo, dronePropGeo,
-        banditFuseGeo, banditNoseGeo, banditWingGeo, banditStabGeo, banditTailGeo, banditCanopyGeo, banditNacelleGeo, banditBurnerGeo,
+        banditFuseGeo, banditNoseGeo, banditWingGeo, banditStabGeo, banditTailGeo, banditCanopyGeo, banditNacelleGeo, banditIntakeGeo, banditNozzleGeo, banditBurnerGeo,
         bargeHullGeo, bargeDeckGeo, bargeTowerGeo, bargeBeaconGeo,
         frigateHullGeo, frigateBowGeo, frigateDeckGeo, frigateBridgeGeo, frigateMastGeo, frigateRadarBarGeo, frigateTurretGeo, frigateBarrelGeo, frigateWakeGeo,
         radarPadGeo, radarShelterGeo, radarTowerGeo, radarDishGeo, radarBeaconGeo,

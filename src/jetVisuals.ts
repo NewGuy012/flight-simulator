@@ -299,7 +299,7 @@ function createSweptControlSurface(
   const dx = xOut - xIn;
   const dz = zOut - zIn;
   const span = Math.hypot(dx, dz);
-  const sweepY = Math.atan2(-dz, dx);
+  const sweepY = Math.atan2(-dz * Math.sign(dx || 1), Math.abs(dx));
   const avgChord = (chordIn + chordOut) * 0.5;
   const geo = createTaperedAirfoilWing(
     [
@@ -383,7 +383,7 @@ function createSculptedCanopy(
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  const glass = addMesh(parent, geo, glassMat, 0, 0, 0, true, false);
+  const glass = addMesh(parent, geo, glassMat, 0, 0, 0, false, false);
 
   const frames: THREE.Object3D[] = [];
   for (const fi of frameIndices) {

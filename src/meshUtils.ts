@@ -108,13 +108,14 @@ export function updateBirdFlockRig(
   defaultScale: number,
   colorsInitialized: boolean,
 ): boolean {
-  rig.bodyMesh.count = count;
-  rig.leftWingMesh.count = count;
-  rig.rightWingMesh.count = count;
-  if (count === 0) return colorsInitialized;
+  const safeCount = Math.min(count, birds.length, rig.bodyMesh.instanceMatrix.count);
+  rig.bodyMesh.count = safeCount;
+  rig.leftWingMesh.count = safeCount;
+  rig.rightWingMesh.count = safeCount;
+  if (safeCount === 0) return colorsInitialized;
 
   const paintColors = !colorsInitialized && birds[0].kind !== undefined;
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < safeCount; i++) {
     const b = birds[i];
     setCraftOrientation(_birdQBase, b.headingRad, b.pitchRad ?? 0, b.bankRad);
     _birdDummy.position.copy(b.position);
@@ -458,9 +459,10 @@ export function disposeObjectTree(
       geometry?: THREE.BufferGeometry;
       material?: THREE.Material | THREE.Material[];
       isInstancedMesh?: boolean;
+      isSprite?: boolean;
       dispose?: () => void;
     };
-    if (item.geometry && !excludeGeos?.has(item.geometry)) geometries.add(item.geometry);
+    if (item.geometry && !item.isSprite && !excludeGeos?.has(item.geometry)) geometries.add(item.geometry);
     if (item.material) {
       if (Array.isArray(item.material)) {
         for (const m of item.material) collectMat(m);
@@ -508,7 +510,7 @@ export function pushRibbonQuad(
     bz + rz * halfW,
   );
   for (let k = 0; k < 4; k++) buf.norm.push(0, 1, 0);
-  buf.idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  buf.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
 }
 
 export function createRibbonGeometry(buf: RibbonBuffers): THREE.BufferGeometry {

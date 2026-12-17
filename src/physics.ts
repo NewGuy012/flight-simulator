@@ -605,11 +605,7 @@ export function stepPhysics(
       if (state.position.y <= nextMinY) {
         crashAircraft(state, nextMinY);
       }
-    } else if (
-      carrier &&
-      state.crashReason?.includes('CVN-71') &&
-      state.position.y > Math.max(0, getTerrainHeight(state.position.x, state.position.z)) + aircraft.gearHeight + 0.5
-    ) {
+    } else if (carrier && state.onCarrier) {
       if (!carrier.sunk && isOnCarrierDeck(state.position.x, state.position.z, carrier)) {
         getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _deckVel);
         state.position.addScaledVector(_deckVel, dt);
@@ -620,6 +616,7 @@ export function stepPhysics(
           state.quaternion.copy(_dq).normalize();
         }
       } else {
+        state.onCarrier = false;
         state.onGround = false;
       }
     }
@@ -678,7 +675,14 @@ export function stepPhysics(
   const beta = airspeed > 1.5 ? Math.atan2(_vLocal.x, Math.max(0.5, vFwd)) : 0;
 
   // Ground effect within ~1 wingspan of surface (terrain or carrier deck)
-  const surfaceY = getSurfaceHeight(state.position.x, state.position.z, state.position.y, state.onCarrier, carrier);
+  const surfaceY = getSurfaceHeight(
+    state.position.x,
+    state.position.z,
+    state.position.y,
+    state.onCarrier,
+    carrier,
+    aircraft.gearHeight,
+  );
   const aglMeters = Math.max(0, state.position.y - (surfaceY + aircraft.gearHeight));
   const ge = !state.onGround && aglMeters < aircraft.groundEffectSpan ? 1 - aglMeters / aircraft.groundEffectSpan : 0;
   const geLiftScale = 1 + 0.14 * ge * ge;

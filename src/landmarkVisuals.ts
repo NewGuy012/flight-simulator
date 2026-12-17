@@ -248,6 +248,9 @@ export function createLandmarkVisuals(
   carTailMat.color.setRGB(3.2, 0.35, 0.25);
   const carHeadMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.5, 0.4), carHeadMat, BRIDGE_SPEC.carCount);
   const carTailMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.45, 0.35), carTailMat, BRIDGE_SPEC.carCount);
+  carBodyMesh.frustumCulled = false;
+  carHeadMesh.frustumCulled = false;
+  carTailMesh.frustumCulled = false;
   const carDummy = new THREE.Object3D();
   const carPos = { x: 0, y: 0, z: 0, fwdSign: 1 };
   root.add(carBodyMesh, carHeadMesh, carTailMesh);
@@ -642,6 +645,9 @@ export function createLandmarkVisuals(
     carTailMat,
     SCENIC_ROAD_CAR_COUNT,
   );
+  roadCarBodyMesh.frustumCulled = false;
+  roadCarHeadMesh.frustumCulled = false;
+  roadCarTailMesh.frustumCulled = false;
   const roadCarColors = [0xe2e8f0, 0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x475569];
   const rColor = new THREE.Color();
   for (let i = 0; i < SCENIC_ROAD_CAR_COUNT; i++) {
@@ -811,7 +817,10 @@ export function createLandmarkVisuals(
       boatHullMesh.visible = boatsVisible;
       boatCabinMesh.visible = boatsVisible;
       boatMastMesh.visible = boatsVisible;
-      if (boatsVisible && (distHome < 900 || lm.elapsedSec - lastBoatUpdateSec >= 0.05 || lastBoatUpdateSec < 0)) {
+      if (
+        boatsVisible &&
+        (distHome < 900 || lm.elapsedSec < lastBoatUpdateSec || lm.elapsedSec - lastBoatUpdateSec >= 0.05 || lastBoatUpdateSec < 0)
+      ) {
         lastBoatUpdateSec = lm.elapsedSec;
         let mastIdx = 0;
         for (let i = 0; i < MOORED_BOATS.length; i++) {

@@ -4,12 +4,14 @@ import { addBox, addMesh, createBirdFlockRig, disposeObjectTree, updateBirdFlock
 import type { WorldLifeState } from './worldLife';
 
 interface WorldLifeVisuals {
+  setVisible(visible: boolean): void;
   update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3): void;
   dispose(): void;
 }
 
 export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const root = new THREE.Group();
+  root.visible = false;
 
   // Shared materials
   const navyHullMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
@@ -285,6 +287,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   root.add(sleighGrp);
 
   let lastGroundWildlifeSec = -1;
+  let groundWildlifeCulled = false;
   const groundWildlifeMeshes = [
     elkBodyMesh,
     elkHeadMesh,
@@ -304,7 +307,12 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   scene.add(root);
 
   return {
+    setVisible(visible: boolean): void {
+      root.visible = visible;
+    },
+
     update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3): void {
+      root.visible = true;
       const night = clamp(duskNightFrac, 0, 1);
       const cabinScale = 0.25 + night * 2.2;
       cabinGlowMat.color.setRGB(cabinScale * 1.15, cabinScale * 1.0, cabinScale * 0.42);
@@ -362,7 +370,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
       // 3b. Alpine Wildlife Instances
       const eagleCount = Math.min(MAX_EAGLES, wl.eagles.length);
-      updateBirdFlockRig(eagleRig, wl.eagles, eagleCount, 0, 1.55, true);
+      updateBirdFlockRig(eagleRig, wl.eagles, eagleCount, 0, 1, true);
       let baldCount = 0;
       for (let i = 0; i < eagleCount; i++) {
         const e = wl.eagles[i];
@@ -387,7 +395,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       }
 
       const geeseCount = Math.min(MAX_GEESE, wl.geese.length);
-      updateBirdFlockRig(geeseRig, wl.geese, geeseCount, 0, 1.25, true);
+      updateBirdFlockRig(geeseRig, wl.geese, geeseCount, 0, 1, true);
       gooseWhiteMesh.count = geeseCount;
       for (let i = 0; i < geeseCount; i++) {
         const g = wl.geese[i];
@@ -404,8 +412,18 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       const distHome = focusPos ? Math.hypot(focusPos.x - 600, focusPos.z) : 0;
       const showGroundWildlife = !focusPos || (focusPos.y <= 950 && distHome < 3400);
       if (!showGroundWildlife) {
-        for (const m of groundWildlifeMeshes) m.count = 0;
-      } else if (distHome < 900 || wl.elapsedSec - lastGroundWildlifeSec >= 0.05 || lastGroundWildlifeSec < 0) {
+        if (!groundWildlifeCulled) {
+          for (const m of groundWildlifeMeshes) m.count = 0;
+          groundWildlifeCulled = true;
+        }
+      } else if (
+        groundWildlifeCulled ||
+        distHome < 900 ||
+        wl.elapsedSec < lastGroundWildlifeSec ||
+        wl.elapsedSec - lastGroundWildlifeSec >= 0.05 ||
+        lastGroundWildlifeSec < 0
+      ) {
+        groundWildlifeCulled = false;
         lastGroundWildlifeSec = wl.elapsedSec;
         const elkCount = Math.min(MAX_ELK, wl.elk.length);
         elkBodyMesh.count = elkCount;

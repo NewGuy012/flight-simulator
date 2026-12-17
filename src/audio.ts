@@ -317,7 +317,7 @@ export function createAudio(): AudioController {
       graph = null;
     }
     initGraph();
-    if (graph && graph.ctx.state === 'suspended') {
+    if (graph && graph.ctx.state !== 'running' && graph.ctx.state !== 'closed') {
       void graph.ctx.resume().catch(() => {});
     }
   }

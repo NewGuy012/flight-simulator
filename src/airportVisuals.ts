@@ -466,7 +466,7 @@ export function createAirportVisuals(
   const fuelGroup = new THREE.Group();
   fuelGroup.position.set(VLY_FUEL_FARM.cx, VLY_ELEV, VLY_FUEL_FARM.cz);
   addBox(fuelGroup, 36, 0.8, 26, apronMat, 0, 0.4, 0, true, true);
-  addBox(fuelGroup, 36.2, 0.4, 26.2, yellowLineMat, 0, 0.82, 0);
+  addBox(fuelGroup, 36.3, 0.72, 26.3, yellowLineMat, 0, 0.36, 0);
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48, metalness: 0.25 });
   const tankRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.15 });
   const tankGeo = new THREE.CylinderGeometry(2.6, 2.6, 18, 14);
@@ -625,7 +625,7 @@ export function createAirportVisuals(
     addMesh(parent, ringGeo, yellowLineMat, cx, y + 0.06, cz);
     addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx - 1.5, y + 0.06, cz);
     addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx + 1.5, y + 0.06, cz);
-    addBox(parent, 3.0, 0.02, 0.7, lightMetalMat, cx, y + 0.06, cz);
+    addBox(parent, 2.3, 0.02, 0.7, lightMetalMat, cx, y + 0.06, cz);
   };
 
   // Circular Alpine Helipad H on western RDG apron

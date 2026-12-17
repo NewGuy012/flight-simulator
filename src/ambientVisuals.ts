@@ -20,6 +20,7 @@ import {
 import type { ProceduralTextures } from './textures';
 
 interface AmbientVisuals {
+  setVisible(visible: boolean): void;
   update(ambient: AmbientState, renderLagSec?: number): void;
   dispose(): void;
 }
@@ -46,6 +47,7 @@ export function createAmbientVisuals(
   sharedGeos: ReturnType<typeof createSharedCraftGeometries>,
 ): AmbientVisuals {
   const root = new THREE.Group();
+  root.visible = false;
   scene.add(root);
   const sharedGeoSet = new Set<THREE.BufferGeometry>(Object.values(sharedGeos));
 
@@ -286,6 +288,10 @@ export function createAmbientVisuals(
   }
 
   return {
+    setVisible(visible: boolean): void {
+      root.visible = visible;
+    },
+
     update(ambient: AmbientState, renderLagSec = 0): void {
       root.visible = ambient.enabled;
       if (!ambient.enabled) return;

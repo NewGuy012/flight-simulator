@@ -706,11 +706,12 @@ export function isJetClass(id: AircraftId): boolean {
 }
 
 export function isWaterBomberCapable(id: AircraftId): boolean {
-  return id === 'prop' || Boolean(AIRCRAFT_BY_ID[id].canWaterLand);
+  const ac = getAircraftDef(id);
+  return ac.id === 'prop' || Boolean(ac.canWaterLand);
 }
 
 export function isArmedAircraft(id: AircraftId): boolean {
-  const ac = AIRCRAFT_BY_ID[id];
+  const ac = getAircraftDef(id);
   return ac.missileHardpoints.length > 0 || ac.turretMount !== null;
 }
 

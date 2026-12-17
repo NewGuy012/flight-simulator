@@ -5,12 +5,14 @@ import { TANKER_DROGUE_LOCAL, type RefuelState } from './refuel';
 import type { ProceduralTextures } from './textures';
 
 interface RefuelVisuals {
+  setVisible(visible: boolean): void;
   update(refuel: RefuelState, renderLagSec?: number): void;
   dispose(): void;
 }
 
 export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralTextures): RefuelVisuals {
   const root = new THREE.Group();
+  root.visible = false;
   scene.add(root);
 
   const fuselageMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.44, metalness: 0.25 });
@@ -151,7 +153,12 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   root.add(basketMesh, ringMesh, drogueHalo);
 
   return {
+    setVisible(visible: boolean): void {
+      root.visible = visible;
+    },
+
     update(refuel: RefuelState, renderLagSec = 0): void {
+      root.visible = true;
       const t = refuel.tanker;
       root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
       setCraftOrientation(root.quaternion, t.headingRad, 0, t.bankRad);

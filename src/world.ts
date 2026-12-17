@@ -3806,6 +3806,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.worldLife) {
         worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac, focusPos);
+      } else {
+        worldLifeVisuals.setVisible(false);
       }
 
       const mObj = updateOpts?.missionObjective;
@@ -3862,6 +3864,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         effects.handleWorldLifeEvents(updateOpts.worldLifeEvents);
       }
       if (updateOpts?.weapons && !showcaseMode) {
+        effects.setVisible(true);
         effects.update(
           updateOpts.weapons,
           state,
@@ -3887,6 +3890,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts.failures,
           renderLagSec,
         );
+      } else {
+        effects.setVisible(false);
       }
       ejectionVisuals.update(eject, elapsedVisualTime, inCockpit && pilotOut);
 
@@ -3939,12 +3944,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.ambient) {
         ambientVisuals.update(updateOpts.ambient, renderLagSec);
+      } else {
+        ambientVisuals.setVisible(false);
       }
       if (updateOpts?.carrier) {
         carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier), renderLagSec);
       }
       if (updateOpts?.refuel) {
         refuelVisuals.update(updateOpts.refuel, renderLagSec);
+      } else {
+        refuelVisuals.setVisible(false);
       }
 
       const showShadowBlob = !hideAircraft && (isSimple || aglMeters > 160);

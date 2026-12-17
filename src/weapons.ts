@@ -790,6 +790,12 @@ function updateSeeker(
   dt: number,
   suppressCarrierAutoLock = false,
 ): void {
+  // Clear dead/expired manual designation even if seeker is currently safed or Winchester
+  const designated = getDesignatedTarget(weapons);
+  if (weapons.designatedTargetId !== null && !designated) {
+    weapons.designatedTargetId = null;
+  }
+
   // Safe seeker on ground (WOW), when crashed/pilotless, unarmed, or out of missiles
   if (weapons.maxAmmo === 0 || state.crashed || state.pilotless || state.onGround || weapons.ammoRemaining <= 0) {
     weapons.lockedTargetId = null;
@@ -798,12 +804,6 @@ function updateSeeker(
   }
 
   _fwd.set(0, 0, -1).applyQuaternion(state.quaternion).normalize();
-
-  // Clear dead/expired manual designation so seeker can fall back cleanly to auto boresight
-  const designated = getDesignatedTarget(weapons);
-  if (weapons.designatedTargetId !== null && !designated) {
-    weapons.designatedTargetId = null;
-  }
 
   let bestId: string | null = null;
   let bestScore = SEEKER_CONE_COS;

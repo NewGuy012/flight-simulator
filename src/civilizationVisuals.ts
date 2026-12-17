@@ -535,6 +535,8 @@ export function createCivilizationVisuals(
     false,
   );
   const trainWinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(3.18, 0.85, 10.6), warmWindowMat, TRAIN_CAR_COUNT);
+  trainCarMesh.frustumCulled = false;
+  trainWinMesh.frustumCulled = false;
   const trainHeadMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 0.45), headlightMat);
   const trainColors = [0xdc2626, 0x2563eb, 0x2563eb, 0x16a34a, 0xd97706, 0x475569];
   for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
@@ -699,6 +701,8 @@ export function createCivilizationVisuals(
     craneRedMat,
   );
   const gondolaWinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2.48, 0.9, 2.4), warmWindowMat, GONDOLA_CABIN_COUNT);
+  gondolaCabMesh.frustumCulled = false;
+  gondolaWinMesh.frustumCulled = false;
   skiRoot.add(gondolaCabMesh, gondolaWinMesh);
 
   // 8. Offshore Deepwater Rig Alpha & Channel Buoys
@@ -1014,7 +1018,8 @@ export function createCivilizationVisuals(
         buoyLampMesh.visible = !hideHigh;
         if (!hideHigh) {
           const distBuoys = Math.hypot(focusPos.x - 950, focusPos.z - 500);
-          const throttleOk = distBuoys < 900 || elapsedSec - lastSlowUpdateSec >= 0.05;
+          const throttleOk =
+            distBuoys < 900 || elapsedSec < lastSlowUpdateSec || elapsedSec - lastSlowUpdateSec >= 0.05;
           if (throttleOk) {
             lastSlowUpdateSec = elapsedSec;
             for (let i = 0; i < CHANNEL_BUOYS.length; i++) {

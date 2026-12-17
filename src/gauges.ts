@@ -311,7 +311,7 @@ function drawScrollingTape(
   align: 'left' | 'right',
   clampMinZero: boolean,
   tickFontPx: number,
-  onClipped: (tapeCy: number) => void,
+  onClipped?: (tapeCy: number) => void,
 ): void {
   const tapeCy = tapeTop + tapeH * 0.5;
   ctx.fillStyle = '#cbd5e1';
@@ -326,7 +326,7 @@ function drawScrollingTape(
   ctx.fill();
   ctx.clip();
 
-  onClipped(tapeCy);
+  onClipped?.(tapeCy);
 
   const minVal = Math.floor((value - tapeH / (2 * pxPerUnit)) / minor) * minor;
   const startVal = clampMinZero ? Math.max(0, minVal) : minVal;
@@ -731,14 +731,13 @@ export function createMsfsGauges(
     const aglFt = Number.isFinite(state.aglFeet) ? state.aglFeet : 0;
     const { major, minor, pxPerFt } = getAltitudeTapeStep(isJet, altFt);
 
-    drawScrollingTape(ctx, 'ALTITUDE', altX, altW, tapeTop, tapeH, altFt, major, minor, pxPerFt, 'left', false, 10, (cy) => {
-      if (ils.visible && ils.showGlideslope) {
-        const gsY = cy + (ils.gsPx / 38) * (tapeH * 0.42);
-        drawDiamondPin(ctx, altX + altW - 6, gsY, 2.8, '#4ade80');
-      }
-    });
+    drawScrollingTape(ctx, 'ALTITUDE', altX, altW, tapeTop, tapeH, altFt, major, minor, pxPerFt, 'left', false, 10);
 
     drawPointerBox(ctx, altX + 28, tapeCy, 66, 22, 'left', String(Math.round(altFt)), '#67e8f9');
+    if (ils.visible && ils.showGlideslope) {
+      const gsY = clamp(tapeCy + (ils.gsPx / 38) * (tapeH * 0.42), tapeTop + 4, tapeTop + tapeH - 4);
+      drawDiamondPin(ctx, altX + altW - 5, gsY, 3.0, '#4ade80');
+    }
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 9px ui-monospace, monospace';
