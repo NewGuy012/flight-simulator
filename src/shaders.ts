@@ -708,7 +708,6 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uIntensity: { value: 0 },
-      uColor: { value: new THREE.Color(0xfff4d6) },
     },
     transparent: true,
     depthWrite: false,
@@ -717,7 +716,6 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
     vertexShader: FRESNEL_VIEW_VERT_GLSL,
     fragmentShader: /* glsl */ `
       uniform float uIntensity;
-      uniform vec3 uColor;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
@@ -727,7 +725,7 @@ export function createLandingBeamMaterial(): THREE.ShaderMaterial {
         float axial = smoothstep(0.0, 0.85, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
         float alpha = edge * axial * uIntensity;
         if (alpha < 0.004) discard;
-        gl_FragColor = vec4(uColor * (1.2 + uIntensity * 1.4), alpha);
+        gl_FragColor = vec4(vec3(1.0, 0.905, 0.672) * (1.2 + uIntensity * 1.4), alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -1207,6 +1205,7 @@ export function createMachCone(): MachConeVisual {
         float axialFade = smoothstep(0.0, 0.32, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y));
         float shimmer = 0.85 + 0.15 * sin(vUv.x * 38.0 + uTime * 28.0);
         float alpha = uOpacity * axialFade * pow(rim, 1.35) * shimmer;
+        if (alpha < 0.004) discard;
         gl_FragColor = vec4(0.92, 0.96, 1.0, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -316,7 +316,7 @@ export function buildLandingGearGroup(
   return gearGroup;
 }
 
-type SharedCraftAirframeKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
+type SharedCraftAirframeKind = 'ga-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
 
 export function buildSharedCraftAirframe(
   group: THREE.Group,
@@ -330,7 +330,7 @@ export function buildSharedCraftAirframe(
   },
   geos: {
     airlinerWing: THREE.BufferGeometry;
-    widebodyWing?: THREE.BufferGeometry;
+    widebodyWing: THREE.BufferGeometry;
     patrolWing: THREE.BufferGeometry;
   },
   castShadow = false,
@@ -357,20 +357,6 @@ export function buildSharedCraftAirframe(
     addPartLocal(new THREE.BoxGeometry(3.3, 0.1, 0.65), mats.livery, 0, 0.16, 3.85);
     addPartLocal(new THREE.BoxGeometry(0.94, 0.44, 1.1), mats.glass, 0, 0.4, -1.2, 0, 0, false);
     props.push(addPartLocal(new THREE.BoxGeometry(1.9, 0.12, 0.05), mats.dark, 0, -0.02, -3.32, 0, 0, false));
-  } else if (kind === 'twin-prop') {
-    addPartLocal(new THREE.CylinderGeometry(0.75, 0.58, 11.2, 10), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPartLocal(new THREE.ConeGeometry(0.72, 1.8, 10), mats.accent, 0, -0.04, -6.5, -Math.PI / 2);
-    addPartLocal(new THREE.BoxGeometry(16.6, 0.22, 2.0), mats.livery, 0, 0.55, -0.4);
-    addPartLocal(new THREE.BoxGeometry(0.18, 2.4, 1.7), mats.accent, 0, 1.35, 4.8);
-    addPartLocal(new THREE.BoxGeometry(5.6, 0.14, 1.1), mats.livery, 0, 2.45, 5.1);
-    addPartLocal(new THREE.BoxGeometry(1.1, 0.42, 1.1), mats.glass, 0, 0.42, -4.6, 0, 0, false);
-    const nacelleGeo = new THREE.CylinderGeometry(0.32, 0.28, 2.1, 8);
-    nacelleGeo.rotateX(Math.PI / 2);
-    const propGeo = new THREE.BoxGeometry(2.3, 0.15, 0.06);
-    for (const sx of [-3.1, 3.1] as const) {
-      addPartLocal(nacelleGeo, mats.accent, sx, 0.35, -1.1);
-      props.push(addPartLocal(propGeo, mats.dark, sx, 0.35, -2.22, 0, 0, false));
-    }
   } else if (kind === 'airliner') {
     addPartLocal(new THREE.CylinderGeometry(1.52, 1.45, 25.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
     const noseSphere = addPartLocal(new THREE.SphereGeometry(1.52, 14, 10), mats.livery, 0, -0.08, -12.5);
@@ -390,7 +376,7 @@ export function buildSharedCraftAirframe(
       addPartLocal(podGeo, mats.accent, sx, -1.05, -0.6);
       addPartLocal(pylonGeo, mats.livery, sx, -0.65, -0.4);
     }
-  } else if (kind === 'widebody-airliner' && geos.widebodyWing) {
+  } else if (kind === 'widebody-airliner') {
     addPartLocal(new THREE.CylinderGeometry(2.25, 2.05, 36.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
     addPartLocal(new THREE.ConeGeometry(2.2, 4.8, 14), mats.livery, 0, -0.1, -20.4, -Math.PI / 2);
     addPartLocal(new THREE.ConeGeometry(2.05, 6.2, 14), mats.livery, 0, 0.2, 21.1, Math.PI / 2);
@@ -519,4 +505,63 @@ export function createRibbonGeometry(buf: RibbonBuffers): THREE.BufferGeometry {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.norm, 3));
   geo.setIndex(buf.idx);
   return geo;
+}
+
+/** Adds a circular helipad deck/apron, yellow ring, non-overlapping H emblem, and optional perimeter light points. */
+export function addHelipadVisual(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  deckMat: THREE.Material,
+  ringMat: THREE.Material,
+  hMat: THREE.Material,
+  opts?: {
+    deckThickness?: number;
+    greenPoints?: number[];
+  },
+): THREE.Mesh {
+  const thickness = opts?.deckThickness ?? 0;
+  let padMesh: THREE.Mesh;
+  if (thickness > 0) {
+    padMesh = addMesh(
+      parent,
+      new THREE.CylinderGeometry(radius, radius * 0.96, thickness, 20),
+      deckMat,
+      x,
+      y - thickness * 0.5,
+      z,
+      false,
+      true,
+    );
+  } else {
+    const padGeo = new THREE.CircleGeometry(radius, 20);
+    padGeo.rotateX(-Math.PI / 2);
+    padMesh = addMesh(parent, padGeo, deckMat, x, y + 0.052, z);
+  }
+  const ringIn = radius * (thickness > 0 ? 0.78 : 0.875);
+  const ringOut = radius * (thickness > 0 ? 0.87 : 0.958);
+  const ringGeo = new THREE.RingGeometry(ringIn, ringOut, thickness > 0 ? 24 : 20);
+  ringGeo.rotateX(-Math.PI / 2);
+  addMesh(parent, ringGeo, ringMat, x, y + (thickness > 0 ? 0.03 : 0.06), z);
+
+  const s = thickness > 0 ? 1 : 0.72;
+  const barW = 0.9 * s;
+  const barL = 6.2 * s;
+  const halfSpan = 2.1 * s;
+  const crossW = Math.max(0.2, halfSpan * 2 - barW);
+  const hThick = thickness > 0 ? 0.04 : 0.02;
+  const hy = y + (thickness > 0 ? 0.04 : 0.06);
+  addBox(parent, barW, hThick, barL, hMat, x - halfSpan, hy, z);
+  addBox(parent, barW, hThick, barL, hMat, x + halfSpan, hy, z);
+  addBox(parent, crossW, hThick, barW, hMat, x, hy, z);
+
+  if (opts?.greenPoints) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      opts.greenPoints.push(x + Math.cos(a) * (radius * 0.93), y + 0.18, z + Math.sin(a) * (radius * 0.93));
+    }
+  }
+  return padMesh;
 }

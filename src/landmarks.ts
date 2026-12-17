@@ -44,7 +44,6 @@ interface MooredBoatSpec {
 }
 
 interface CivilizationTowerSpec {
-  readonly id: string;
   readonly kind: 'lookout' | 'relay' | 'turbine';
   readonly x: number;
   readonly y: number;
@@ -216,20 +215,19 @@ export const MOORED_BOATS: readonly MooredBoatSpec[] = (() => {
 })();
 
 export const CIVILIZATION_TOWERS: readonly CivilizationTowerSpec[] = (() => {
-  const raw: readonly [string, CivilizationTowerSpec['kind'], number, number, number, number, string][] = [
-    ['lookout-vly-se', 'lookout', 1020, 760, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
-    ['lookout-vly-sw', 'lookout', -750, 1020, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
-    ['lookout-rdg-n', 'lookout', 2280, -2480, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
-    ['relay-vly-n', 'relay', 740, -1180, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
-    ['relay-vly-w', 'relay', -960, -680, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
-    ['relay-rdg-s', 'relay', 2540, -1360, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
-    ['turbine-nw-1', 'turbine', -1260, -1090, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
-    ['turbine-nw-2', 'turbine', -1315, -1005, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
-    ['turbine-nw-3', 'turbine', -1365, -920, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
-    ['turbine-nw-4', 'turbine', -1395, -835, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+  const raw: readonly [CivilizationTowerSpec['kind'], number, number, number, number, string][] = [
+    ['lookout', 1020, 760, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['lookout', -750, 1020, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['lookout', 2280, -2480, 14, 4.2, 'CRASHED INTO FIRE LOOKOUT'],
+    ['relay', 740, -1180, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['relay', -960, -680, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['relay', 2540, -1360, 34, 3.6, 'CRASHED INTO RADIO TOWER'],
+    ['turbine', -1260, -1090, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine', -1315, -1005, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine', -1365, -920, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
+    ['turbine', -1395, -835, 67, 10.5, 'CRASHED INTO WIND TURBINE'],
   ];
-  return raw.map(([id, kind, x, z, height, radius, reason]) => ({
-    id,
+  return raw.map(([kind, x, z, height, radius, reason]) => ({
     kind,
     x,
     y: Math.max(1.0, getTerrainHeight(x, z)),

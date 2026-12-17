@@ -258,8 +258,6 @@ interface FarmPlotSpec {
 }
 
 interface FarmSpec {
-  readonly id: string;
-  readonly region: 'north-vly' | 'south-vly' | 'ridge';
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -269,16 +267,12 @@ interface FarmSpec {
 
 export const FARM_SPECS: readonly FarmSpec[] = (() => {
   const raw: readonly {
-    id: string;
-    region: FarmSpec['region'];
     x: number;
     z: number;
     rotY: number;
     plots: readonly [number, number, number, number, number, number][];
   }[] = [
     {
-      id: 'farm-nw',
-      region: 'north-vly',
       x: -320,
       z: -1120,
       rotY: 0.15,
@@ -289,8 +283,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-ne',
-      region: 'north-vly',
       x: 280,
       z: -1180,
       rotY: -0.2,
@@ -300,8 +292,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-sw',
-      region: 'south-vly',
       x: -215,
       z: 920,
       rotY: 0.08,
@@ -312,8 +302,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-se1',
-      region: 'south-vly',
       x: 220,
       z: 880,
       rotY: -0.12,
@@ -323,8 +311,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-se2',
-      region: 'south-vly',
       x: 195,
       z: 1140,
       rotY: 0.25,
@@ -334,8 +320,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-rdg-s',
-      region: 'ridge',
       x: 2960,
       z: -1700,
       rotY: 0.05,
@@ -345,8 +329,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
       ],
     },
     {
-      id: 'farm-rdg-n',
-      region: 'ridge',
       x: 2920,
       z: -2130,
       rotY: -0.1,
@@ -357,8 +339,6 @@ export const FARM_SPECS: readonly FarmSpec[] = (() => {
     },
   ];
   return raw.map((f) => ({
-    id: f.id,
-    region: f.region,
     x: f.x,
     y: Math.max(2.0, getTerrainHeight(f.x, f.z)),
     z: f.z,
@@ -932,17 +912,15 @@ const CIV_REGIONS: readonly CivRegion[] = (() => {
   ];
 })();
 
-export const CIVILIZATION_MAX_Y =
-  Math.ceil(
-    Math.max(
-      OBSERVATORY_SPEC.y + OBSERVATORY_SPEC.height,
-      SKI_RESORT_SPEC.summit.y + 16,
-      HYDRO_DAM_SPEC.crestY + 2,
-      OFFSHORE_RIG_SPEC.derrickTopY,
-      ...CITY_BUILDINGS.map((b) => b.y + b.height),
-      ...POWER_PYLONS.map((p) => p.y + p.height),
-    ),
-  ) + 4;
+export const CIVILIZATION_MAX_Y = (() => {
+  let maxY = HYDRO_DAM_SPEC.crestY + 1.5;
+  for (const reg of CIV_REGIONS) {
+    for (const box of reg.boxes) {
+      if (box.maxY > maxY) maxY = box.maxY;
+    }
+  }
+  return Math.ceil(maxY) + 4;
+})();
 
 /** Tests world segment (a -> b) against solid civilization towers, cranes, dam, pylons, rig, and outer lighthouses. */
 export function getCivilizationCollision(

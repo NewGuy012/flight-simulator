@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, DEG2RAD, setCraftOrientation } from './math';
 import {
   addBox,
+  addHelipadVisual,
   addMesh,
   buildLandingGearGroup,
   buildSharedCraftAirframe,
@@ -638,21 +639,8 @@ export function createAirportVisuals(
   addBox(rdgGroup, 0.32, 1.5, 4.2, windowMat, shedX - 6.02, 2.6, shedZ);
   addBox(rdgGroup, 1.2, 1.8, 0.9, drumMat, shedX - 8.2, 0.9, shedZ + 6.5, true, true);
 
-  // Circular Helipad H helper shared by RDG & Area 52
-  const addHelipad = (parent: THREE.Object3D, cx: number, y: number, cz: number): void => {
-    const padGeo = new THREE.CircleGeometry(7.2, 20);
-    padGeo.rotateX(-Math.PI / 2);
-    addMesh(parent, padGeo, stoneMat, cx, y + 0.052, cz);
-    const ringGeo = new THREE.RingGeometry(6.3, 6.9, 20);
-    ringGeo.rotateX(-Math.PI / 2);
-    addMesh(parent, ringGeo, yellowLineMat, cx, y + 0.06, cz);
-    addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx - 1.5, y + 0.06, cz);
-    addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx + 1.5, y + 0.06, cz);
-    addBox(parent, 2.3, 0.02, 0.7, lightMetalMat, cx, y + 0.06, cz);
-  };
-
   // Circular Alpine Helipad H on western RDG apron
-  addHelipad(rdgGroup, 28, 0, 12);
+  addHelipadVisual(rdgGroup, 28, 0, 12, 7.2, stoneMat, yellowLineMat, lightMetalMat);
 
   const drumGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8);
   for (const [dx, dz] of [
@@ -771,7 +759,7 @@ export function createAirportVisuals(
   }
   addSegmentLine(AREA_52_POS.x + 58, AREA_52_HANGAR_52.cz, AREA_52_HANGAR_52.cx + 4, AREA_52_HANGAR_52.cz, 0.36, a52LineY, a52WorldRoot);
   addSegmentLine(AREA_52_POS.x + 58, MONOLITH_POS.z, MONOLITH_POS.x - 18, MONOLITH_POS.z, 0.34, a52LineY, a52WorldRoot);
-  addHelipad(a52WorldRoot, AREA_52_HELIPAD_POS.x, a52Elev, AREA_52_HELIPAD_POS.z);
+  addHelipadVisual(a52WorldRoot, AREA_52_HELIPAD_POS.x, a52Elev, AREA_52_HELIPAD_POS.z, 7.2, stoneMat, yellowLineMat, lightMetalMat);
 
   // 10b. Clearance-Gated Tactical Runway & Taxiway Lighting
   const a52EdgeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });

@@ -36,7 +36,7 @@ export interface AircraftVisual {
   ): number | void;
 }
 
-export interface FuselageStation {
+interface FuselageStation {
   readonly z: number;
   readonly y: number;
   readonly rx: number;
@@ -46,7 +46,7 @@ export interface FuselageStation {
   readonly spineH?: number;
 }
 
-export interface WingStation {
+interface WingStation {
   readonly x: number;
   readonly y: number;
   readonly zLe: number;
@@ -55,7 +55,7 @@ export interface WingStation {
   readonly camber?: number;
 }
 
-export interface FinStation {
+interface FinStation {
   readonly y: number;
   readonly zLe: number;
   readonly zTe: number;

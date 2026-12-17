@@ -49,8 +49,91 @@ function configureTexture(
     tex.colorSpace = THREE.SRGBColorSpace;
   }
   tex.anisotropy = anisotropy;
-  tex.needsUpdate = true;
   return tex;
+}
+
+function fillSolidImage(data: Uint8ClampedArray, r: number, g: number, b: number): void {
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+    data[i + 3] = 255;
+  }
+}
+
+function fillRectPixels(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  rw: number,
+  rh: number,
+  r: number,
+  g: number,
+  b: number,
+): void {
+  const x0 = Math.max(0, x | 0);
+  const y0 = Math.max(0, y | 0);
+  const x1 = Math.min(w, Math.ceil(x + rw));
+  const y1 = Math.min(h, Math.ceil(y + rh));
+  for (let py = y0; py < y1; py++) {
+    let off = (py * w + x0) * 4;
+    for (let px = x0; px < x1; px++) {
+      data[off] = r;
+      data[off + 1] = g;
+      data[off + 2] = b;
+      off += 4;
+    }
+  }
+}
+
+function blendRectPixels(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  rw: number,
+  rh: number,
+  r: number,
+  g: number,
+  b: number,
+  alpha: number,
+  wrap = false,
+): void {
+  const invA = 1 - alpha;
+  const x0 = x | 0;
+  const y0 = y | 0;
+  const x1 = Math.ceil(x + rw);
+  const y1 = Math.ceil(y + rh);
+  for (let py = y0; py < y1; py++) {
+    const sy = wrap ? ((py % h) + h) % h : py;
+    if (!wrap && (sy < 0 || sy >= h)) continue;
+    const rowOff = sy * w;
+    for (let px = x0; px < x1; px++) {
+      const sx = wrap ? ((px % w) + w) % w : px;
+      if (!wrap && (sx < 0 || sx >= w)) continue;
+      const off = (rowOff + sx) * 4;
+      data[off] = (data[off] * invA + r * alpha + 0.5) | 0;
+      data[off + 1] = (data[off + 1] * invA + g * alpha + 0.5) | 0;
+      data[off + 2] = (data[off + 2] * invA + b * alpha + 0.5) | 0;
+    }
+  }
+}
+
+/** Sets RGB of fully transparent pixels to foreground tint to prevent bilinear dark fringes. */
+function bleedTransparentRgb(ctx: CanvasRenderingContext2D, w: number, h: number, r: number, g: number, b: number): void {
+  const img = ctx.getImageData(0, 0, w, h);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) {
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function createRunwayTextures(anisotropy: number): {
@@ -63,24 +146,24 @@ function createRunwayTextures(anisotropy: number): {
   const { canvas: bumpC, ctx: bumpCtx } = makeCanvas(size, size);
   const rand = createRng(9012);
 
-  albedoCtx.fillStyle = '#252930';
-  albedoCtx.fillRect(0, 0, size, size);
-  bumpCtx.fillStyle = '#808080';
-  bumpCtx.fillRect(0, 0, size, size);
+  const albedoImg = albedoCtx.createImageData(size, size);
+  const bumpImg = bumpCtx.createImageData(size, size);
+  fillSolidImage(albedoImg.data, 37, 41, 48);
+  fillSolidImage(bumpImg.data, 128, 128, 128);
 
-  // Mineral aggregate speckle & tar surface variation
+  // Mineral aggregate speckle & tar surface variation via direct pixel writes
   for (let i = 0; i < 18000; i++) {
     const x = rand() * size;
     const y = rand() * size;
     const w = 1 + rand() * 2.2;
-    const v = Math.floor(26 + rand() * 34);
-    albedoCtx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    albedoCtx.fillRect(x, y, w, w);
+    const v = (26 + rand() * 34) | 0;
+    fillRectPixels(albedoImg.data, size, size, x, y, w, w, v, v + 2, v + 5);
 
-    const b = Math.floor(105 + rand() * 55);
-    bumpCtx.fillStyle = `rgb(${b},${b},${b})`;
-    bumpCtx.fillRect(x, y, w, w);
+    const b = (105 + rand() * 55) | 0;
+    fillRectPixels(bumpImg.data, size, size, x, y, w, w, b, b, b);
   }
+  albedoCtx.putImageData(albedoImg, 0, 0);
+  bumpCtx.putImageData(bumpImg, 0, 0);
 
   // Subtle longitudinal pavement wear & centerline oil track
   const trackGrad = albedoCtx.createLinearGradient(0, 0, size, 0);
@@ -107,7 +190,6 @@ function createRunwayTextures(anisotropy: number): {
 
   // Touchdown rubber skid overlay
   const { canvas: skidC, ctx: skidCtx } = makeCanvas(256, 256);
-  skidCtx.clearRect(0, 0, 256, 256);
   for (let i = 0; i < 42; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const x = 128 + side * (16 + rand() * 34);
@@ -142,18 +224,18 @@ function createAircraftPanelMaps(anisotropy: number): {
 
   bumpCtx.fillStyle = '#888888';
   bumpCtx.fillRect(0, 0, size, size);
-  roughCtx.fillStyle = '#7c7c7c';
-  roughCtx.fillRect(0, 0, size, size);
 
-  // Subtle brushed aluminum grain
+  // Subtle brushed aluminum grain via direct pixel buffer
+  const roughImg = roughCtx.createImageData(size, size);
+  fillSolidImage(roughImg.data, 124, 124, 124);
   for (let i = 0; i < 1200; i++) {
     const x = rand() * size;
     const y = rand() * size;
     const len = 10 + rand() * 30;
-    const v = Math.floor(110 + rand() * 35);
-    roughCtx.fillStyle = `rgb(${v},${v},${v})`;
-    roughCtx.fillRect(x, y, len, 1);
+    const v = (110 + rand() * 35) | 0;
+    fillRectPixels(roughImg.data, size, size, x, y, len, 1, v, v, v);
   }
+  roughCtx.putImageData(roughImg, 0, 0);
 
   // Panel grid seams, secondary hatches & fastener rivets
   const step = 64;
@@ -210,22 +292,20 @@ function createStealthPanelMaps(anisotropy: number): {
   const { canvas: roughC, ctx: roughCtx } = makeCanvas(size, size);
   const rand = createRng(5535);
 
-  // Satin Have Glass V radar-absorbent base
+  // Satin Have Glass V radar-absorbent base + subtle composite tonal variation
   bumpCtx.fillStyle = '#848484';
   bumpCtx.fillRect(0, 0, size, size);
-  roughCtx.fillStyle = '#686868';
-  roughCtx.fillRect(0, 0, size, size);
-
-  // Subtle composite tonal variation (no heavy aluminum brush streaks)
+  const roughImg = roughCtx.createImageData(size, size);
+  fillSolidImage(roughImg.data, 104, 104, 104);
   for (let i = 0; i < 650; i++) {
     const x = rand() * size;
     const y = rand() * size;
     const w = 6 + rand() * 18;
     const h = 4 + rand() * 12;
-    const v = Math.floor(92 + rand() * 28);
-    roughCtx.fillStyle = `rgba(${v},${v},${v},0.45)`;
-    roughCtx.fillRect(x, y, w, h);
+    const v = (92 + rand() * 28) | 0;
+    blendRectPixels(roughImg.data, size, size, x, y, w, h, v, v, v, 0.45);
   }
+  roughCtx.putImageData(roughImg, 0, 0);
 
   // Sawtooth / chevron RAM tape seams & diamond stealth access hatches
   const drawSawtoothSeam = (ctx: CanvasRenderingContext2D, yBase: number, stroke: string, lineW: number): void => {
@@ -292,7 +372,6 @@ function createJetInsigniaTexture(anisotropy: number): THREE.CanvasTexture {
   const w = 256;
   const h = 128;
   const { canvas, ctx } = makeCanvas(w, h);
-  ctx.clearRect(0, 0, w, h);
 
   const cx = w * 0.5;
   const cy = h * 0.5;
@@ -374,17 +453,16 @@ function createTerrainDetailTexture(anisotropy: number): THREE.CanvasTexture {
     });
   }
 
-  // Fine mineral & turf speckle for close-up ground speed cue
+  // Fine mineral & turf speckle for close-up ground speed cue (wrapped direct pixel blend)
+  const detailImg = ctx.getImageData(0, 0, size, size);
   for (let i = 0; i < 3600; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
     const w = 1.2 + rand() * 2.2;
-    const v = Math.floor(196 + rand() * 58);
-    ctx.fillStyle = `rgba(${v},${v + 1},${v - 2},0.22)`;
-    drawWrapped(cx, cy, w, (px, py) => {
-      ctx.fillRect(px, py, w, w);
-    });
+    const v = (196 + rand() * 58) | 0;
+    blendRectPixels(detailImg.data, size, size, cx, cy, w, w, v, v + 1, v - 2, 0.22, true);
   }
+  ctx.putImageData(detailImg, 0, 0);
 
   const tex = configureTexture(canvas, true, true, anisotropy);
   tex.repeat.set(56, 56);
@@ -396,8 +474,6 @@ function createPuffTexture(size: number, lobes: number, seed: number, coreAlpha:
   const rand = createRng(seed);
   const cx = size * 0.5;
   const cy = size * 0.5;
-
-  ctx.clearRect(0, 0, size, size);
 
   // Overlapping soft radial lobes create irregular organic cloud/smoke silhouettes
   for (let i = 0; i < lobes; i++) {
@@ -416,6 +492,7 @@ function createPuffTexture(size: number, lobes: number, seed: number, coreAlpha:
     ctx.arc(lx, ly, radius, 0, Math.PI * 2);
     ctx.fill();
   }
+  bleedTransparentRgb(ctx, size, size, 248, 250, 252);
 
   return configureTexture(canvas, false, true, 1);
 }
@@ -467,14 +544,14 @@ function createCarrierDeckTexture(anisotropy: number): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(w, h);
   const rand = createRng(7171);
 
-  // Non-skid slate flight deck base + tonal grit
-  ctx.fillStyle = '#252c38';
-  ctx.fillRect(0, 0, w, h);
+  // Non-skid slate flight deck base + tonal grit via direct pixel buffer
+  const deckImg = ctx.createImageData(w, h);
+  fillSolidImage(deckImg.data, 37, 44, 56);
   for (let i = 0; i < 4800; i++) {
-    const shade = 28 + Math.floor(rand() * 26);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 14})`;
-    ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 5, 2 + rand() * 9);
+    const shade = 28 + ((rand() * 26) | 0);
+    fillRectPixels(deckImg.data, w, h, rand() * w, rand() * h, 2 + rand() * 5, 2 + rand() * 9, shade, shade + 5, shade + 14);
   }
+  ctx.putImageData(deckImg, 0, 0);
 
   // JBD & catapult exhaust grime
   const bowWash = ctx.createLinearGradient(0, 120, 0, 520);
@@ -583,7 +660,6 @@ function createCorrugatedBumpTexture(anisotropy: number): THREE.CanvasTexture {
 
 function createRunwayNumberTexture(label: string, anisotropy: number): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(128, 128);
-  ctx.clearRect(0, 0, 128, 128);
   ctx.save();
   ctx.translate(64, 66);
   ctx.scale(0.82, 1.28);
@@ -593,6 +669,7 @@ function createRunwayNumberTexture(label: string, anisotropy: number): THREE.Can
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 0, 0);
   ctx.restore();
+  bleedTransparentRgb(ctx, 128, 128, 241, 245, 249);
   return configureTexture(canvas, false, true, anisotropy);
 }
 

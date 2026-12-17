@@ -23,7 +23,7 @@ import {
   type PolylineSampleOut,
 } from './civilization';
 import { clamp, lerp } from './math';
-import { addBox, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
+import { addBox, addHelipadVisual, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
 import { getTerrainHeight } from './terrain';
 
 interface CivilizationVisuals {
@@ -131,32 +131,6 @@ function buildRailBallastAndTrackGeometries(): {
   const railLineGeo = new THREE.BufferGeometry();
   railLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
   return { ballastGeo: createRibbonGeometry(ballastBuf), railLineGeo };
-}
-
-function addRooftopHelipadVisual(
-  parent: THREE.Object3D,
-  x: number,
-  y: number,
-  z: number,
-  radius: number,
-  deckMat: THREE.Material,
-  ringMat: THREE.Material,
-  hMat: THREE.Material,
-  greenPoints: number[],
-): THREE.Mesh {
-  const padGeo = new THREE.CylinderGeometry(radius, radius * 0.96, 0.6, 20);
-  const padMesh = addMesh(parent, padGeo, deckMat, x, y - 0.3, z, false, true);
-  const ringGeo = new THREE.RingGeometry(radius * 0.78, radius * 0.87, 24);
-  ringGeo.rotateX(-Math.PI * 0.5);
-  addMesh(parent, ringGeo, ringMat, x, y + 0.03, z);
-  addBox(parent, 0.9, 0.04, 6.2, hMat, x - 2.1, y + 0.04, z);
-  addBox(parent, 0.9, 0.04, 6.2, hMat, x + 2.1, y + 0.04, z);
-  addBox(parent, 3.3, 0.04, 0.9, hMat, x, y + 0.04, z);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    greenPoints.push(x + Math.cos(a) * (radius * 0.93), y + 0.18, z + Math.sin(a) * (radius * 0.93));
-  }
-  return padMesh;
 }
 
 export function createCivilizationVisuals(
@@ -321,7 +295,7 @@ export function createCivilizationVisuals(
   addBox(bvGroup, 28.4, 30, 28.4, coolWindowMat, 0, 19, 0);
   addBox(bvGroup, 24.4, 11, 24.4, coolWindowMat, 0, 42.5, 0);
   registerTiered(
-    addRooftopHelipadVisual(
+    addHelipadVisual(
       southBayRoot,
       ELEVATED_HELIPADS[1].x,
       ELEVATED_HELIPADS[1].y,
@@ -330,7 +304,7 @@ export function createCivilizationVisuals(
       concreteMat.simple,
       yellowPadMat,
       helipadHMat,
-      greenPadPts,
+      { deckThickness: 0.6, greenPoints: greenPadPts },
     ),
     concreteMat,
     false,
@@ -745,7 +719,7 @@ export function createCivilizationVisuals(
   rigGrp.add(rigFlareHalo);
   // Cantilevered East Helipad (y = 26 m)
   registerTiered(
-    addRooftopHelipadVisual(
+    addHelipadVisual(
       offshoreRigRoot,
       OFFSHORE_RIG_SPEC.helipadX,
       OFFSHORE_RIG_SPEC.helipadY,
@@ -754,7 +728,7 @@ export function createCivilizationVisuals(
       darkSteelMat.simple,
       yellowPadMat,
       helipadHMat,
-      greenPadPts,
+      { deckThickness: 0.6, greenPoints: greenPadPts },
     ),
     darkSteelMat,
     false,

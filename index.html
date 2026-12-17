@@ -116,8 +116,8 @@
           <div class="dock-row">
             <button type="button" id="hud-nozzle" class="hud-btn compact muted" title="F-35B STOVL Nozzle Preset (9 or ; / ')" hidden>NOZ 0°</button>
             <button type="button" id="hud-water" class="hud-btn compact muted" title="C172 / Beaver Float Water Bomber: Toggle / Drop Water (Space or 8)">FIRE OPS</button>
-            <button type="button" id="hud-squawk" class="hud-btn compact" title="Transponder Squawk Code (7700 / 7600 / 0051 / 1986)">SQK 1200</button>
-            <button type="button" id="hud-emerg" class="hud-btn compact muted" title="Emergency Drills &amp; Failure Panel (`)">EMERG</button>
+            <button type="button" id="hud-squawk" class="hud-btn compact" aria-expanded="false" title="Transponder Squawk Code (7700 / 7600 / 0051 / 1986)">SQK 1200</button>
+            <button type="button" id="hud-emerg" class="hud-btn compact muted" aria-pressed="false" title="Emergency Drills &amp; Failure Panel (`)">EMERG</button>
             <button type="button" id="hud-eject" class="hud-btn compact empty" title="Eject seat &amp; parachute (0 twice)">EJECT</button>
           </div>
         </div>
@@ -400,7 +400,7 @@
             </div>
             <div class="map-sidebar">
               <div id="hud-map-cats" class="map-cat-tabs" role="group" aria-label="Landmark Categories"></div>
-              <div id="hud-map-list" class="map-directory" role="list"></div>
+              <div id="hud-map-list" class="map-directory" aria-label="Landmark Directory"></div>
               <div class="map-inspector">
                 <div class="mission-item-top">
                   <span id="hud-map-inspector-title" class="mission-item-name">Valley Intl Airport (VLY)</span>

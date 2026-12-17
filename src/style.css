@@ -322,7 +322,8 @@ body.gfx-advanced .mission-modal {
   max-width: 276px;
 }
 
-.hud-alerts:not(:has(:not([hidden]))) {
+.hud-alerts:not(:has(:not([hidden]))),
+.dock-row:not(:has(:not([hidden]))) {
   display: none;
 }
 

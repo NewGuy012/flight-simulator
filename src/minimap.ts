@@ -19,13 +19,11 @@ import {
 } from './storm';
 import {
   AIRFIELDS,
-  AREA_52_PAVED_ZONES,
+  ALL_PAVED_ZONES,
   AREA_52_POS,
   AREA_52_RESTRICTED_RADIUS_M,
   getAirfieldAirportId,
   getTerrainHeight,
-  RDG_PAVED_ZONES,
-  VLY_PAVED_ZONES,
   type AirfieldDef,
 } from './terrain';
 import {
@@ -46,7 +44,6 @@ export const CACHE_ROWS_PER_STEP = 14; // 112 / 8 frames
 const CACHE_COVERAGE_SCALE = 1.45;
 const CACHE_REBUILD_DRIFT = 0.22;
 const _seenAirportLabels = new Set<string>();
-const MINIMAP_PAVED_ZONES = [VLY_PAVED_ZONES, RDG_PAVED_ZONES, AREA_52_PAVED_ZONES] as const;
 
 interface MinimapPoint {
   x: number;
@@ -471,20 +468,18 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         ctx.restore();
       }
 
-      for (const zoneList of MINIMAP_PAVED_ZONES) {
-        for (const z of zoneList) {
-          const zRad = Math.max(z.width, z.length) * 0.5 + visLimitM;
-          if (Math.abs(z.cx - acX) > zRad || Math.abs(z.cz - acZ) > zRad) continue;
-          drawRotatedRect(
-            ctx,
-            (z.cx - acX) * pxPerMeter,
-            (z.cz - acZ) * pxPerMeter,
-            z.headingDeg * DEG2RAD,
-            Math.max(2, z.width * pxPerMeter),
-            Math.max(2, z.length * pxPerMeter),
-            'rgba(100, 116, 139, 0.45)',
-          );
-        }
+      for (const z of ALL_PAVED_ZONES) {
+        const zRad = Math.max(z.width, z.length) * 0.5 + visLimitM;
+        if (Math.abs(z.cx - acX) > zRad || Math.abs(z.cz - acZ) > zRad) continue;
+        drawRotatedRect(
+          ctx,
+          (z.cx - acX) * pxPerMeter,
+          (z.cz - acZ) * pxPerMeter,
+          z.headingDeg * DEG2RAD,
+          Math.max(2, z.width * pxPerMeter),
+          Math.max(2, z.length * pxPerMeter),
+          'rgba(100, 116, 139, 0.45)',
+        );
       }
 
       if (Math.abs(a52Dx) <= visLimitM + AREA_52_POS.length * 0.5 && Math.abs(a52Dz) <= visLimitM + AREA_52_POS.length * 0.5) {

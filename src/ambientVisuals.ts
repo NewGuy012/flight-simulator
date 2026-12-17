@@ -32,6 +32,7 @@ interface TrafficVisualSlot {
   readonly strobeHalo: THREE.Sprite;
   readonly beaconMat: THREE.MeshBasicMaterial;
   readonly gearGroup?: THREE.Group;
+  readonly gearHeight?: number;
   readonly landingLightMesh?: THREE.Object3D;
   readonly landingHalo?: THREE.Sprite;
 }
@@ -137,7 +138,7 @@ export function createAmbientVisuals(
     mainZ: number,
     tireScale: number,
     lightPos: readonly [number, number, number],
-  ): { gearGroup: THREE.Group; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite } {
+  ): { gearGroup: THREE.Group; gearHeight: number; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite } {
     const gearGroup = buildLandingGearGroup(sharedGeos, darkMetalMat, gearHeight, noseZ, mainX, mainZ, tireScale);
     group.add(gearGroup);
 
@@ -149,7 +150,7 @@ export function createAmbientVisuals(
     landingHalo.scale.setScalar(7.5 + tireScale * 2.5);
     group.add(landingLightMesh, landingHalo);
 
-    return { gearGroup, landingLightMesh, landingHalo };
+    return { gearGroup, gearHeight, landingLightMesh, landingHalo };
   }
 
   function buildTrafficSlot(t: TrafficAircraftBase, withGear: boolean): TrafficVisualSlot {
@@ -166,14 +167,11 @@ export function createAmbientVisuals(
     );
     let strobeMesh: THREE.Object3D;
     let strobeHalo: THREE.Sprite;
-    let gearExtras: { gearGroup: THREE.Group; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite } | undefined;
+    let gearExtras: { gearGroup: THREE.Group; gearHeight: number; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite } | undefined;
 
     if (t.kind === 'ga-prop') {
       ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 5.3, 0.65, -0.2, 1.42, 4.0, beaconMat));
       if (withGear) gearExtras = addLandingGearAndLight(group, 1.35, -2.4, 1.1, 0.4, 0.85, [0, -0.15, -3.28]);
-    } else if (t.kind === 'twin-prop') {
-      ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 8.3, 0.55, -0.4, 2.6, 5.3, beaconMat));
-      if (withGear) gearExtras = addLandingGearAndLight(group, 1.55, -5.2, 2.0, 0.2, 1.0, [0, -0.35, -7.2]);
     } else if (t.kind === 'airliner') {
       ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 15.8, -0.2, 7.2, 5.65, 12.2, beaconMat));
       if (withGear) gearExtras = addLandingGearAndLight(group, 2.7, -11.5, 3.4, 1.4, 1.5, [0, -1.25, -12.2]);
@@ -192,6 +190,7 @@ export function createAmbientVisuals(
       strobeHalo,
       beaconMat,
       gearGroup: gearExtras?.gearGroup,
+      gearHeight: gearExtras?.gearHeight,
       landingLightMesh: gearExtras?.landingLightMesh,
       landingHalo: gearExtras?.landingHalo,
     };
@@ -280,7 +279,7 @@ export function createAmbientVisuals(
     if (slot.gearGroup) {
       const deploy = apt ? apt.gearDeploy : 0;
       slot.gearGroup.visible = deploy > 0.05;
-      slot.gearGroup.scale.y = deploy;
+      slot.gearGroup.position.y = (1 - deploy) * (slot.gearHeight ?? 1.5);
     }
     if (slot.landingLightMesh && slot.landingHalo) {
       const lightsOn = Boolean(apt?.landingLightsOn);

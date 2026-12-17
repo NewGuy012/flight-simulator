@@ -45,10 +45,10 @@ import {
 } from './storm';
 import {
   AIRFIELDS,
+  ALL_PAVED_ZONES,
   ALPINE_CREEKS,
   ALPINE_TARNS,
   AREA_52_HANGAR_52,
-  AREA_52_PAVED_ZONES,
   AREA_52_POS,
   AREA_52_RESTRICTED_RADIUS_M,
   AREA_52_SHELTERS,
@@ -58,11 +58,9 @@ import {
   getTerrainHeight,
   MONOLITH_POS,
   MT_PYRE_POS,
-  RDG_PAVED_ZONES,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   VLY_HANGARS,
-  VLY_PAVED_ZONES,
   type AirfieldDef,
 } from './terrain';
 import { BERMUDA_CENTER } from './weather';
@@ -71,7 +69,6 @@ import { WHALE_POD_SPOTS, type WorldLifeState } from './worldLife';
 type MapLandmarkCategory = 'airfields' | 'coastal' | 'wonders' | 'secrets' | 'ops';
 type MapCategoryFilter = 'all' | MapLandmarkCategory;
 const CHART_HANGARS = [...VLY_HANGARS, AREA_52_HANGAR_52, ...AREA_52_SHELTERS] as const;
-const CHART_PAVED_ZONES = [VLY_PAVED_ZONES, RDG_PAVED_ZONES, AREA_52_PAVED_ZONES] as const;
 
 export interface MapWaypoint {
   readonly id: string | null;
@@ -1081,7 +1078,6 @@ export function createWorldMap(
             (!live.customWaypoint && item.airfieldId !== undefined && targetAirportId === item.airfieldId);
           btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
           btn.dataset.mapId = item.id;
-          btn.setAttribute('role', 'listitem');
           if (isSelected) btn.setAttribute('aria-current', 'true');
 
           const left = document.createElement('span');
@@ -1329,19 +1325,17 @@ export function createWorldMap(
     ctx.setLineDash([]);
     ctx.restore();
 
-    for (const zoneList of CHART_PAVED_ZONES) {
-      for (const z of zoneList) {
-        const zPt = pt(z.cx, z.cz);
-        drawRotatedRect(
-          ctx,
-          zPt.x,
-          zPt.y,
-          z.headingDeg * DEG2RAD,
-          Math.max(1.5, z.width * pxPerM),
-          Math.max(1.5, z.length * pxPerM),
-          'rgba(148, 163, 184, 0.42)',
-        );
-      }
+    for (const z of ALL_PAVED_ZONES) {
+      const zPt = pt(z.cx, z.cz);
+      drawRotatedRect(
+        ctx,
+        zPt.x,
+        zPt.y,
+        z.headingDeg * DEG2RAD,
+        Math.max(1.5, z.width * pxPerM),
+        Math.max(1.5, z.length * pxPerM),
+        'rgba(148, 163, 184, 0.42)',
+      );
     }
     for (const h of CHART_HANGARS) {
       if (h.width * pxPerM < 2.2) continue;

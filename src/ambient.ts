@@ -27,7 +27,7 @@ import {
   type AirfieldDef,
 } from './terrain';
 
-type TrafficKind = 'ga-prop' | 'twin-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
+type TrafficKind = 'ga-prop' | 'airliner' | 'widebody-airliner' | 'patrol-jet';
 type BirdKind = 'gull' | 'hawk';
 
 type AirportTrafficPhase =
@@ -891,7 +891,7 @@ function stepAirportAircraft(
   const groundY = AIRPORT_ELEV + spec.gearHeight;
 
   syncBeaconAndStrobe(t, ambient.elapsedSec, t.specIndex * 0.31, t.specIndex * 1.3);
-  if (t.kind === 'ga-prop' || t.kind === 'twin-prop') {
+  if (t.kind === 'ga-prop') {
     const propRate = t.airportPhase === 'parked' ? 8 : t.speedMps < 15 ? 20 : 38;
     t.propAngle += propRate * dt;
   }
@@ -1393,7 +1393,6 @@ function syncBirdKinematics(flock: BirdFlock, b: BirdEntity, dt: number, elapsed
 
 const TRAFFIC_COMBAT_SPECS: Record<TrafficKind, { hitRadius: number; maxBulletHits: number }> = {
   'ga-prop': { hitRadius: 11, maxBulletHits: 3 },
-  'twin-prop': { hitRadius: 13, maxBulletHits: 4 },
   'patrol-jet': { hitRadius: 13, maxBulletHits: 4 },
   airliner: { hitRadius: 20, maxBulletHits: 6 },
   'widebody-airliner': { hitRadius: 26, maxBulletHits: 8 },
@@ -1875,7 +1874,7 @@ export function stepAmbient(
       continue;
     }
     t.phase += t.angularSpeed * dt;
-    t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * dt;
+    t.propAngle += 34 * dt;
 
     if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
       if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
