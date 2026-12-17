@@ -544,7 +544,7 @@ function createFeatheredNozzle(
   liningMat: THREE.Material,
   petals = 12,
   serrated = false,
-): THREE.Group {
+): void {
   const g = new THREE.Group();
   g.position.set(x, y, z);
 
@@ -571,16 +571,22 @@ function createFeatheredNozzle(
       })()
     : new THREE.BoxGeometry(petalW, 0.045, length * 0.92);
 
+  const petalMesh = new THREE.InstancedMesh(petalGeo, metalMat, petals);
+  const petalTilt = Math.atan2(outerR - innerR, length) + (serrated ? 0.05 : 0.08);
+  const petalR = (outerR + innerR) * 0.5;
+  const petalZ = length * 0.48;
+  const petalDummy = new THREE.Object3D();
   for (let i = 0; i < petals; i++) {
     const a = (i / petals) * Math.PI * 2;
-    const p = new THREE.Group();
-    p.rotation.z = a;
-    const flap = addMesh(p, petalGeo, metalMat, 0, (outerR + innerR) * 0.5, length * 0.48, true, false);
-    flap.rotation.x = Math.atan2(outerR - innerR, length) + (serrated ? 0.05 : 0.08);
-    g.add(p);
+    petalDummy.position.set(-Math.sin(a) * petalR, Math.cos(a) * petalR, petalZ);
+    petalDummy.rotation.set(petalTilt, 0, a, 'ZXY');
+    petalDummy.updateMatrix();
+    petalMesh.setMatrixAt(i, petalDummy.matrix);
   }
+  petalMesh.instanceMatrix.needsUpdate = true;
+  petalMesh.computeBoundingSphere();
+  g.add(petalMesh);
   parent.add(g);
-  return g;
 }
 
 /** Builds visible pilot helmet/visor, ejection seat & HUD glass pushed cleanly to cabinHideable. */

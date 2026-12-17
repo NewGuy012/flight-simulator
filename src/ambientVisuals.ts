@@ -21,7 +21,7 @@ import type { ProceduralTextures } from './textures';
 
 interface AmbientVisuals {
   setVisible(visible: boolean): void;
-  update(ambient: AmbientState, renderLagSec?: number): void;
+  update(ambient: AmbientState, renderLagSec?: number, focusPos?: THREE.Vector3): void;
   dispose(): void;
 }
 
@@ -57,6 +57,8 @@ export function createAmbientVisuals(
   const birdRig = createBirdFlockRig(root, MAX_BIRDS, birdMat, 1);
 
   let birdColorsInitialized = false;
+  let birdsCulled = false;
+  let groundVehiclesCulled = false;
 
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.15, metalness: 0.5 });
@@ -292,19 +294,29 @@ export function createAmbientVisuals(
       root.visible = visible;
     },
 
-    update(ambient: AmbientState, renderLagSec = 0): void {
+    update(ambient: AmbientState, renderLagSec = 0, focusPos?: THREE.Vector3): void {
       root.visible = ambient.enabled;
       if (!ambient.enabled) return;
 
-      flatBirds.length = 0;
-      for (const flock of ambient.flocks) {
-        for (const b of flock.birds) {
-          if (flatBirds.length < MAX_BIRDS) flatBirds.push(b);
+      const nearVly = !focusPos || (focusPos.y <= 1200 && Math.hypot(focusPos.x, focusPos.z) < 3400);
+      if (!nearVly) {
+        if (!birdsCulled) {
+          birdRig.bodyMesh.count = 0;
+          birdRig.leftWingMesh.count = 0;
+          birdRig.rightWingMesh.count = 0;
+          birdsCulled = true;
         }
+      } else {
+        birdsCulled = false;
+        flatBirds.length = 0;
+        for (const flock of ambient.flocks) {
+          for (const b of flock.birds) {
+            if (flatBirds.length < MAX_BIRDS) flatBirds.push(b);
+          }
+        }
+        const birdCount = flatBirds.length;
+        birdColorsInitialized = updateBirdFlockRig(birdRig, flatBirds, birdCount, renderLagSec, 1, birdColorsInitialized);
       }
-
-      const birdCount = flatBirds.length;
-      birdColorsInitialized = updateBirdFlockRig(birdRig, flatBirds, birdCount, renderLagSec, 1, birdColorsInitialized);
 
       for (const t of ambient.traffic) {
         let slot = trafficSlots.get(t.id);
@@ -324,16 +336,25 @@ export function createAmbientVisuals(
         updateAircraftSlot(apt, slot, renderLagSec, apt);
       }
 
-      for (const gv of ambient.groundVehicles) {
-        let slot = vehicleSlots.get(gv.id);
-        if (!slot) {
-          slot = buildGroundVehicleSlot(gv);
-          vehicleSlots.set(gv.id, slot);
+      if (!nearVly) {
+        if (!groundVehiclesCulled) {
+          for (const slot of vehicleSlots.values()) slot.root.visible = false;
+          groundVehiclesCulled = true;
         }
-        slot.root.position.copy(gv.position).addScaledVector(gv.velocity, renderLagSec);
-        slot.root.rotation.y = -gv.headingRad;
-        const aPulse = 0.5 + 2.8 * gv.beaconPulse;
-        slot.beaconMat.color.setRGB(aPulse, 0.72 * aPulse, 0.1 * aPulse);
+      } else {
+        groundVehiclesCulled = false;
+        for (const gv of ambient.groundVehicles) {
+          let slot = vehicleSlots.get(gv.id);
+          if (!slot) {
+            slot = buildGroundVehicleSlot(gv);
+            vehicleSlots.set(gv.id, slot);
+          }
+          slot.root.visible = true;
+          slot.root.position.copy(gv.position).addScaledVector(gv.velocity, renderLagSec);
+          slot.root.rotation.y = -gv.headingRad;
+          const aPulse = 0.5 + 2.8 * gv.beaconPulse;
+          slot.beaconMat.color.setRGB(aPulse, 0.72 * aPulse, 0.1 * aPulse);
+        }
       }
 
       if (ambient.ufo.active) {

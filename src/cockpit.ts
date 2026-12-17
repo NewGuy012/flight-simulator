@@ -59,6 +59,8 @@ function makePanelCanvas(width: number, height: number): {
   const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
   return { ctx, texture };
 }
 
@@ -158,14 +160,18 @@ function drawDialTicks(
   spanRad = Math.PI * 2,
 ): void {
   ctx.strokeStyle = '#e5e7eb';
-  for (let i = 0; i <= count; i++) {
-    const a = startRad + (i / count) * spanRad;
-    const major = i % 2 === 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const major = pass === 0;
     const inner = r - (major ? 6 : 4);
     ctx.lineWidth = major ? 1.4 : 0.9;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-    ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+    for (let i = pass; i <= count; i += 2) {
+      const a = startRad + (i / count) * spanRad;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      ctx.moveTo(cx + cosA * inner, cy + sinA * inner);
+      ctx.lineTo(cx + cosA * (r - 2), cy + sinA * (r - 2));
+    }
     ctx.stroke();
   }
 }
@@ -505,6 +511,8 @@ export function createPropCockpit(): CockpitInterior {
   group.add(flapsLever);
 
   const dashDuck = buildDashboardDuck(group, 0.24, 0.308, -0.97);
+  let lastPropPanelMs = -Infinity;
+  let lastPropAircraftId = '';
 
   return {
     group,
@@ -519,8 +527,13 @@ export function createPropCockpit(): CockpitInterior {
       rightYoke.wheel.rotation.z = -rollIn * 0.68;
       throttleRod.position.z = -0.92 - state.throttle * 0.065;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
-      updateCockpitCharmMotion(dashDuck, state, input, nowMs, false);
       if (!refreshPanels) return;
+      updateCockpitCharmMotion(dashDuck, state, input, nowMs, false);
+      if (state.aircraftId === lastPropAircraftId && nowMs - lastPropPanelMs < 33 && nowMs >= lastPropPanelMs) {
+        return;
+      }
+      lastPropPanelMs = nowMs;
+      lastPropAircraftId = state.aircraftId;
 
       const ctx = panelCanvas.ctx;
       if (!ctx) return;
@@ -697,13 +710,25 @@ function addMfdWithBezel(
   addPart(mfd, new THREE.PlaneGeometry(0.205, 0.205), screenMat, 0, 0, 0.001);
 
   const btnGeo = new THREE.BoxGeometry(0.015, 0.015, 0.01);
+  const btnMesh = new THREE.InstancedMesh(btnGeo, buttonMat, 20);
+  const btnDummy = new THREE.Object3D();
+  let btnIdx = 0;
   for (let i = -2; i <= 2; i++) {
     const off = i * 0.038;
-    addPart(mfd, btnGeo, buttonMat, off, 0.114, -0.002);
-    addPart(mfd, btnGeo, buttonMat, off, -0.114, -0.002);
-    addPart(mfd, btnGeo, buttonMat, -0.114, off, -0.002);
-    addPart(mfd, btnGeo, buttonMat, 0.114, off, -0.002);
+    for (const [bx, by] of [
+      [off, 0.114],
+      [off, -0.114],
+      [-0.114, off],
+      [0.114, off],
+    ] as const) {
+      btnDummy.position.set(bx, by, -0.002);
+      btnDummy.updateMatrix();
+      btnMesh.setMatrixAt(btnIdx++, btnDummy.matrix);
+    }
   }
+  btnMesh.instanceMatrix.needsUpdate = true;
+  btnMesh.computeBoundingSphere();
+  mfd.add(btnMesh);
 }
 
 export function createJetCockpit(): CockpitInterior {
@@ -815,8 +840,8 @@ export function createJetCockpit(): CockpitInterior {
       stickPivot.rotation.x = pitchIn * 0.25;
       stickPivot.rotation.z = -rollIn * 0.3;
       throttlePivot.position.z = -2.94 - state.throttle * 0.10;
-      updateCockpitCharmMotion(jetCharm, state, input, nowMs, true);
       if (!refreshPanels) return;
+      updateCockpitCharmMotion(jetCharm, state, input, nowMs, true);
 
       const threatActive = Boolean(weapons && (weapons.missileWarning || weapons.ciwsWarning));
       if (threatActive) {
@@ -1134,8 +1159,8 @@ export function createVtolCockpit(): CockpitInterior {
       vtolStickPivot.rotation.x = (input?.pitch ?? 0) * 0.22;
       vtolStickPivot.rotation.z = -(input?.roll ?? 0) * 0.26;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
-      updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
       if (!refreshPanels) return;
+      updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
 
       const nozDeg = Math.round(state.nozzleDeg ?? 0);
       const inHoverMode = nozDeg >= 25;

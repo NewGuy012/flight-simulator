@@ -5,7 +5,7 @@ import type { WorldLifeState } from './worldLife';
 
 interface WorldLifeVisuals {
   setVisible(visible: boolean): void;
-  update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3): void;
+  update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3, renderLagSec?: number): void;
   dispose(): void;
 }
 
@@ -204,15 +204,15 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
   for (const vg of vesselGroups) root.add(vg);
 
-  // 2. Hot-Air Balloons (10 slots, synced dynamically from b.colorHex)
+  // 2. Hot-Air Balloons (7 slots matching BALLOON_SPECS, synced dynamically from b.colorHex)
   const balloonSlots: { group: THREE.Group; envMat: THREE.MeshStandardMaterial; burnerMat: THREE.MeshBasicMaterial; lastHex: number }[] = [];
   const envelopeGeo = new THREE.SphereGeometry(6.8, 12, 9);
   const basketGeo = new THREE.BoxGeometry(1.9, 1.5, 1.9);
   const burnerGeo = new THREE.SphereGeometry(0.95, 8, 8);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 7; i++) {
     const bGrp = new THREE.Group();
     const envMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
-    const env = addMesh(bGrp, envelopeGeo, envMat, 0, 7.5, 0, true, false);
+    const env = addMesh(bGrp, envelopeGeo, envMat, 0, 7.5, 0, false, false);
     env.scale.set(1, 1.26, 1);
     addMesh(bGrp, basketGeo, basketMat, 0, -2.5, 0);
     const burnerMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
@@ -231,7 +231,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   for (let i = 0; i < 2; i++) {
     const podGrp = new THREE.Group();
     const body = new THREE.Group();
-    const torso = addMesh(body, whaleTorsoGeo, whaleMat, 0, 0, 0, true, false);
+    const torso = addMesh(body, whaleTorsoGeo, whaleMat, 0, 0, 0, false, false);
     torso.scale.set(1.15, 1.15, 4.2);
     addMesh(body, whaleFlukeGeo, whaleMat, 0, 0, 6.2);
     addMesh(body, whaleFinGeo, whaleMat, 0, -0.4, -1.6);
@@ -288,6 +288,18 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
   let lastGroundWildlifeSec = -1;
   let groundWildlifeCulled = false;
+  let airBirdsCulled = false;
+  const airBirdMeshes = [
+    eagleRig.bodyMesh,
+    eagleRig.leftWingMesh,
+    eagleRig.rightWingMesh,
+    eagleBaldHeadMesh,
+    eagleBaldTailMesh,
+    geeseRig.bodyMesh,
+    geeseRig.leftWingMesh,
+    geeseRig.rightWingMesh,
+    gooseWhiteMesh,
+  ];
   const groundWildlifeMeshes = [
     elkBodyMesh,
     elkHeadMesh,
@@ -311,7 +323,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       root.visible = visible;
     },
 
-    update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3): void {
+    update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3, renderLagSec = 0): void {
       root.visible = true;
       const night = clamp(duskNightFrac, 0, 1);
       const cabinScale = 0.25 + night * 2.2;
@@ -320,7 +332,9 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
       for (let i = 0; i < wl.vessels.length && i < vesselGroups.length; i++) {
         const v = wl.vessels[i];
-        vesselGroups[i].position.copy(v.position);
+        const vLagX = -Math.sin(v.phase) * v.rx * v.angularSpeed * renderLagSec;
+        const vLagZ = Math.cos(v.phase) * v.rz * v.angularSpeed * renderLagSec;
+        vesselGroups[i].position.set(v.position.x + vLagX, v.position.y, v.position.z + vLagZ);
         vesselGroups[i].rotation.y = -v.headingRad;
         if (i < vesselWakes.length) {
           const farWake = focusPos
@@ -369,47 +383,56 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       }
 
       // 3b. Alpine Wildlife Instances
-      const eagleCount = Math.min(MAX_EAGLES, wl.eagles.length);
-      updateBirdFlockRig(eagleRig, wl.eagles, eagleCount, 0, 1, true);
-      let baldCount = 0;
-      for (let i = 0; i < eagleCount; i++) {
-        const e = wl.eagles[i];
-        if (!e.isBald) continue;
-        const fwdX = Math.sin(e.headingRad);
-        const fwdZ = -Math.cos(e.headingRad);
-        _wDummy.position.set(e.position.x + fwdX * 0.85, e.position.y + 0.08, e.position.z + fwdZ * 0.85);
-        _wDummy.rotation.set(0, -e.headingRad, -e.bankRad, 'YXZ');
-        _wDummy.scale.setScalar(1);
-        _wDummy.updateMatrix();
-        eagleBaldHeadMesh.setMatrixAt(baldCount, _wDummy.matrix);
-
-        _wDummy.position.set(e.position.x - fwdX * 0.92, e.position.y + 0.02, e.position.z - fwdZ * 0.92);
-        _wDummy.updateMatrix();
-        eagleBaldTailMesh.setMatrixAt(baldCount++, _wDummy.matrix);
-      }
-      eagleBaldHeadMesh.count = baldCount;
-      eagleBaldTailMesh.count = baldCount;
-      if (baldCount > 0) {
-        eagleBaldHeadMesh.instanceMatrix.needsUpdate = true;
-        eagleBaldTailMesh.instanceMatrix.needsUpdate = true;
-      }
-
-      const geeseCount = Math.min(MAX_GEESE, wl.geese.length);
-      updateBirdFlockRig(geeseRig, wl.geese, geeseCount, 0, 1, true);
-      gooseWhiteMesh.count = geeseCount;
-      for (let i = 0; i < geeseCount; i++) {
-        const g = wl.geese[i];
-        const fwdX = Math.sin(g.headingRad);
-        const fwdZ = -Math.cos(g.headingRad);
-        _wDummy.position.set(g.position.x + fwdX * 0.55, g.position.y + 0.06, g.position.z + fwdZ * 0.55);
-        _wDummy.rotation.set(0, -g.headingRad, -g.bankRad, 'YXZ');
-        _wDummy.scale.setScalar(1);
-        _wDummy.updateMatrix();
-        gooseWhiteMesh.setMatrixAt(i, _wDummy.matrix);
-      }
-      if (geeseCount > 0) gooseWhiteMesh.instanceMatrix.needsUpdate = true;
-
       const distHome = focusPos ? Math.hypot(focusPos.x - 600, focusPos.z) : 0;
+      const showAirBirds = !focusPos || (focusPos.y <= 1400 && distHome < 4200);
+      if (!showAirBirds) {
+        if (!airBirdsCulled) {
+          for (const m of airBirdMeshes) m.count = 0;
+          airBirdsCulled = true;
+        }
+      } else {
+        airBirdsCulled = false;
+        const eagleCount = Math.min(MAX_EAGLES, wl.eagles.length);
+        updateBirdFlockRig(eagleRig, wl.eagles, eagleCount, 0, 1, true);
+        let baldCount = 0;
+        for (let i = 0; i < eagleCount; i++) {
+          const e = wl.eagles[i];
+          if (!e.isBald) continue;
+          const fwdX = Math.sin(e.headingRad);
+          const fwdZ = -Math.cos(e.headingRad);
+          _wDummy.position.set(e.position.x + fwdX * 0.85, e.position.y + 0.08, e.position.z + fwdZ * 0.85);
+          _wDummy.rotation.set(0, -e.headingRad, -e.bankRad, 'YXZ');
+          _wDummy.scale.setScalar(1);
+          _wDummy.updateMatrix();
+          eagleBaldHeadMesh.setMatrixAt(baldCount, _wDummy.matrix);
+
+          _wDummy.position.set(e.position.x - fwdX * 0.92, e.position.y + 0.02, e.position.z - fwdZ * 0.92);
+          _wDummy.updateMatrix();
+          eagleBaldTailMesh.setMatrixAt(baldCount++, _wDummy.matrix);
+        }
+        eagleBaldHeadMesh.count = baldCount;
+        eagleBaldTailMesh.count = baldCount;
+        if (baldCount > 0) {
+          eagleBaldHeadMesh.instanceMatrix.needsUpdate = true;
+          eagleBaldTailMesh.instanceMatrix.needsUpdate = true;
+        }
+
+        const geeseCount = Math.min(MAX_GEESE, wl.geese.length);
+        updateBirdFlockRig(geeseRig, wl.geese, geeseCount, 0, 1, true);
+        gooseWhiteMesh.count = geeseCount;
+        for (let i = 0; i < geeseCount; i++) {
+          const g = wl.geese[i];
+          const fwdX = Math.sin(g.headingRad);
+          const fwdZ = -Math.cos(g.headingRad);
+          _wDummy.position.set(g.position.x + fwdX * 0.55, g.position.y + 0.06, g.position.z + fwdZ * 0.55);
+          _wDummy.rotation.set(0, -g.headingRad, -g.bankRad, 'YXZ');
+          _wDummy.scale.setScalar(1);
+          _wDummy.updateMatrix();
+          gooseWhiteMesh.setMatrixAt(i, _wDummy.matrix);
+        }
+        if (geeseCount > 0) gooseWhiteMesh.instanceMatrix.needsUpdate = true;
+      }
+
       const showGroundWildlife = !focusPos || (focusPos.y <= 950 && distHome < 3400);
       if (!showGroundWildlife) {
         if (!groundWildlifeCulled) {
@@ -571,9 +594,17 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         sarGrp.visible = false;
       } else {
         sarGrp.visible = true;
-        sarGrp.position.copy(wl.sar.position);
+        if (wl.sar.phase === 'rescued' && renderLagSec !== 0) {
+          sarGrp.position.set(
+            wl.sar.position.x + Math.sin(wl.sar.headingRad) * 28 * renderLagSec,
+            wl.sar.position.y + 6 * renderLagSec,
+            wl.sar.position.z - Math.cos(wl.sar.headingRad) * 28 * renderLagSec,
+          );
+        } else {
+          sarGrp.position.copy(wl.sar.position);
+        }
         sarGrp.rotation.y = -wl.sar.headingRad;
-        rotorHub.rotation.y = wl.sar.rotorPhase;
+        rotorHub.rotation.y = wl.sar.rotorPhase + 28 * renderLagSec;
         const beamOn = wl.sar.phase === 'hovering' || wl.sar.phase === 'hoisting' || duskNightFrac > 0.35;
         searchCone.visible = beamOn;
         searchMat.opacity = wl.sar.phase === 'hovering' || wl.sar.phase === 'hoisting' ? 0.32 : 0.16;
@@ -590,7 +621,11 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
       sleighGrp.visible = wl.sleigh.active;
       if (wl.sleigh.active) {
-        sleighGrp.position.copy(wl.sleigh.position);
+        sleighGrp.position.set(
+          wl.sleigh.position.x + 175 * renderLagSec,
+          wl.sleigh.position.y,
+          wl.sleigh.position.z,
+        );
       }
     },
 

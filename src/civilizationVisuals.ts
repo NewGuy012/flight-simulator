@@ -780,7 +780,19 @@ export function createCivilizationVisuals(
   if (buoyLampMesh.instanceColor) buoyLampMesh.instanceColor.needsUpdate = true;
   buoysRoot.add(buoyBodyMesh, buoyLampMesh);
 
-  // 9. Outer Fjord Island Outposts (terrain-window clipped)
+  // 10. Single-draw THREE.Points Beacon & Helipad Light Buffers
+  const redPointsMat = new THREE.PointsMaterial({
+    map: glowTexture,
+    color: 0xf87171,
+    size: 16,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  // 9. Outer Fjord Island Outposts (terrain-window clipped; beacons stay inside outpost group)
   const outerEntries: { cx: number; cz: number; group: THREE.Group; lhPivot?: THREE.Group; lhBeamMat?: THREE.MeshBasicMaterial }[] = [];
   for (const cluster of OUTER_OUTPOSTS) {
     const og = new THREE.Group();
@@ -855,7 +867,9 @@ export function createCivilizationVisuals(
     if (cluster.beaconMast) {
       const bm = cluster.beaconMast;
       registerTiered(addMesh(og, new THREE.CylinderGeometry(0.4, 0.9, bm.height, 6), darkSteelMat.simple, bm.x, bm.y + bm.height * 0.5, bm.z), darkSteelMat);
-      redBeaconPts.push(bm.x, bm.y + bm.height + 0.4, bm.z);
+      const bmGeo = new THREE.BufferGeometry();
+      bmGeo.setAttribute('position', new THREE.Float32BufferAttribute([bm.x, bm.y + bm.height + 0.4, bm.z], 3));
+      og.add(new THREE.Points(bmGeo, redPointsMat));
     }
 
     og.visible = false;
@@ -863,19 +877,8 @@ export function createCivilizationVisuals(
     outerEntries.push({ cx: cluster.cx, cz: cluster.cz, group: og, lhPivot, lhBeamMat });
   }
 
-  // 10. Single-draw THREE.Points Beacon & Helipad Light Buffers
   const redGeo = new THREE.BufferGeometry();
   redGeo.setAttribute('position', new THREE.Float32BufferAttribute(redBeaconPts, 3));
-  const redPointsMat = new THREE.PointsMaterial({
-    map: glowTexture,
-    color: 0xf87171,
-    size: 16,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.78,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
   const redBeaconCloud = new THREE.Points(redGeo, redPointsMat);
 
   const greenGeo = new THREE.BufferGeometry();
@@ -911,6 +914,8 @@ export function createCivilizationVisuals(
 
   const trainSample: PolylineSampleOut = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 1 };
   const gondolaSample = { x: 0, y: 0, z: 0, headingRad: 0 };
+  let lastTrainUpdateSec = -1;
+  let lastGondolaUpdateSec = -1;
 
   const syncClusterVisibility = (focusPos?: THREE.Vector3): void => {
     const fx = focusPos ? focusPos.x : anchorX;
@@ -966,26 +971,42 @@ export function createCivilizationVisuals(
       greenPointsMat.opacity = 0.32 + nightGlow * 0.58;
 
       if (railRoot.visible) {
-        for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
-          getTrainCarPose(i, elapsedSec, trainSample);
-          dummy.position.set(trainSample.x, trainSample.y + 1.6, trainSample.z);
-          dummy.rotation.set(0, trainSample.headingRad, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          trainCarMesh.setMatrixAt(i, dummy.matrix);
-          trainWinMesh.setMatrixAt(i, dummy.matrix);
-          if (i === 0) {
-            trainHeadMesh.position.set(
-              trainSample.x + trainSample.dirX * 6.85,
-              trainSample.y + 1.6,
-              trainSample.z + trainSample.dirZ * 6.85,
-            );
-            trainHeadMesh.rotation.set(0, trainSample.headingRad, 0);
-            trainHeadMesh.visible = nightGlow > 0.12;
+        const showTrain = focusPos.y <= 1200;
+        trainCarMesh.visible = showTrain;
+        trainWinMesh.visible = showTrain;
+        if (!showTrain) {
+          trainHeadMesh.visible = false;
+        } else {
+          const distRail = Math.hypot(focusPos.x - 80, focusPos.z - 1000);
+          if (
+            distRail < 1200 ||
+            elapsedSec < lastTrainUpdateSec ||
+            elapsedSec - lastTrainUpdateSec >= 0.05 ||
+            lastTrainUpdateSec < 0
+          ) {
+            lastTrainUpdateSec = elapsedSec;
+            for (let i = 0; i < TRAIN_CAR_COUNT; i++) {
+              getTrainCarPose(i, elapsedSec, trainSample);
+              dummy.position.set(trainSample.x, trainSample.y + 1.6, trainSample.z);
+              dummy.rotation.set(0, trainSample.headingRad, 0);
+              dummy.scale.setScalar(1);
+              dummy.updateMatrix();
+              trainCarMesh.setMatrixAt(i, dummy.matrix);
+              trainWinMesh.setMatrixAt(i, dummy.matrix);
+              if (i === 0) {
+                trainHeadMesh.position.set(
+                  trainSample.x + trainSample.dirX * 6.85,
+                  trainSample.y + 1.6,
+                  trainSample.z + trainSample.dirZ * 6.85,
+                );
+                trainHeadMesh.rotation.set(0, trainSample.headingRad, 0);
+                trainHeadMesh.visible = nightGlow > 0.12;
+              }
+            }
+            trainCarMesh.instanceMatrix.needsUpdate = true;
+            trainWinMesh.instanceMatrix.needsUpdate = true;
           }
         }
-        trainCarMesh.instanceMatrix.needsUpdate = true;
-        trainWinMesh.instanceMatrix.needsUpdate = true;
       }
 
       if (northInfraRoot.visible) {
@@ -993,17 +1014,31 @@ export function createCivilizationVisuals(
       }
 
       if (skiRoot.visible) {
-        for (let i = 0; i < GONDOLA_CABIN_COUNT; i++) {
-          getGondolaCabinPose(i, elapsedSec, gondolaSample);
-          dummy.position.set(gondolaSample.x, gondolaSample.y, gondolaSample.z);
-          dummy.rotation.set(0, gondolaSample.headingRad, 0);
-          dummy.scale.setScalar(1);
-          dummy.updateMatrix();
-          gondolaCabMesh.setMatrixAt(i, dummy.matrix);
-          gondolaWinMesh.setMatrixAt(i, dummy.matrix);
+        const showGondola = focusPos.y <= 1200;
+        gondolaCabMesh.visible = showGondola;
+        gondolaWinMesh.visible = showGondola;
+        if (showGondola) {
+          const distSki = Math.hypot(focusPos.x - 840, focusPos.z - 250);
+          if (
+            distSki < 1200 ||
+            elapsedSec < lastGondolaUpdateSec ||
+            elapsedSec - lastGondolaUpdateSec >= 0.05 ||
+            lastGondolaUpdateSec < 0
+          ) {
+            lastGondolaUpdateSec = elapsedSec;
+            for (let i = 0; i < GONDOLA_CABIN_COUNT; i++) {
+              getGondolaCabinPose(i, elapsedSec, gondolaSample);
+              dummy.position.set(gondolaSample.x, gondolaSample.y, gondolaSample.z);
+              dummy.rotation.set(0, gondolaSample.headingRad, 0);
+              dummy.scale.setScalar(1);
+              dummy.updateMatrix();
+              gondolaCabMesh.setMatrixAt(i, dummy.matrix);
+              gondolaWinMesh.setMatrixAt(i, dummy.matrix);
+            }
+            gondolaCabMesh.instanceMatrix.needsUpdate = true;
+            gondolaWinMesh.instanceMatrix.needsUpdate = true;
+          }
         }
-        gondolaCabMesh.instanceMatrix.needsUpdate = true;
-        gondolaWinMesh.instanceMatrix.needsUpdate = true;
       }
 
       if (offshoreRigRoot.visible) {

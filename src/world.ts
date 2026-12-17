@@ -3764,6 +3764,39 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     }
   }
 
+  const terrainShaderEnv = {
+    sunDir: lightDirVec,
+    sunColor: 0xfff5e4,
+    fogColor: 0x9ac8e4,
+    fogDensity: 0.00024,
+    cloudDriftX: 0,
+    cloudDriftZ: 0,
+    cloudCoverage: 0.35,
+    cloudShadowStrength: 0.35,
+    sunInScatter: 0.14,
+    timeSec: 0,
+    volcanoPulse: 0,
+  };
+  const airportArea52Opts = {
+    cleared: false,
+    intruder: false,
+    monolithAwake: false,
+    siloOpenFrac: 0,
+  };
+  const effectsEnvOpts: Parameters<ReturnType<typeof createEffectsManager>['update']>[4] = {
+    tintHex: 0xffffff,
+    fogColorHex: 0x9ac8e4,
+    fogDensity: 0.00024,
+    sunDir: lightDirVec,
+    sunColorHex: 0xfff5e4,
+    simpleGraphics: true,
+    smokeEnabled: false,
+    smokePalette: 'default',
+    showThermals: false,
+    volcanoErupting: false,
+    windVector: undefined,
+  };
+
   return {
     update(state: FlightState, cameraMode: CameraMode, dt: number, updateOpts?: WorldUpdateOptions): void {
       if (!Number.isFinite(dt) || dt < 0) dt = 0;
@@ -3804,9 +3837,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       elapsedVisualTime += dt;
+      const shaderTime = elapsedVisualTime % 3600;
       const isSimple = activeQuality === 'simple';
       if (!isSimple && adv) {
-        (adv.sky.material.uniforms.time.value as number) = elapsedVisualTime;
+        (adv.sky.material.uniforms.time.value as number) = shaderTime;
       }
 
       const eject = updateOpts?.eject;
@@ -3935,7 +3969,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       if (!isSimple && alpineWater.group.visible) {
         const awu = alpineWater.material.uniforms;
-        (awu.uTime.value as number) = elapsedVisualTime;
+        (awu.uTime.value as number) = shaderTime;
         (awu.uSunDir.value as THREE.Vector3).copy(lightDirVec);
         (awu.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
         (awu.uSkyColor.value as THREE.Color).setHex(todPreset.oceanSky);
@@ -3961,21 +3995,19 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         (oceanCtrl.material.uniforms.uFogColor.value as THREE.Color).copy(fog.color);
         (oceanCtrl.material.uniforms.uFogDensity.value as number) = effectiveFogDensity;
         oceanCtrl.setCloudDrift(cloudDriftX, cloudDriftZ);
-        oceanCtrl.update(elapsedVisualTime, lightDirVec);
+        oceanCtrl.update(shaderTime, lightDirVec);
 
-        terrain.updateShader({
-          sunDir: lightDirVec,
-          sunColor: todPreset.sunColor,
-          fogColor: fogHex,
-          fogDensity: effectiveFogDensity,
-          cloudDriftX,
-          cloudDriftZ,
-          cloudCoverage,
-          cloudShadowStrength,
-          sunInScatter,
-          timeSec: elapsedVisualTime,
-          volcanoPulse: volcanoAct.intensity,
-        });
+        terrainShaderEnv.sunColor = todPreset.sunColor;
+        terrainShaderEnv.fogColor = fogHex;
+        terrainShaderEnv.fogDensity = effectiveFogDensity;
+        terrainShaderEnv.cloudDriftX = cloudDriftX;
+        terrainShaderEnv.cloudDriftZ = cloudDriftZ;
+        terrainShaderEnv.cloudCoverage = cloudCoverage;
+        terrainShaderEnv.cloudShadowStrength = cloudShadowStrength;
+        terrainShaderEnv.sunInScatter = sunInScatter;
+        terrainShaderEnv.timeSec = shaderTime;
+        terrainShaderEnv.volcanoPulse = volcanoAct.intensity;
+        terrain.updateShader(terrainShaderEnv);
       }
 
       const shadowCarrier = pilotOut && eject ? eject.onCarrier : state.onCarrier;
@@ -4053,13 +4085,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         setRunwayEdgeLights(1 + todPreset.runwayGlowBoost, todPreset.haloOpacity);
       }
 
+      const renderLagSec = updateOpts?.renderLagSec ?? 0;
       updatePapiLights(state, acDef.gearHeight);
-      airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity, {
-        cleared: updateOpts?.area52Cleared ?? false,
-        intruder: updateOpts?.area52Intruder ?? false,
-        monolithAwake: updateOpts?.monolithAwake ?? false,
-        siloOpenFrac: updateOpts?.siloOpenFrac ?? 0,
-      });
+      airportArea52Opts.cleared = updateOpts?.area52Cleared ?? false;
+      airportArea52Opts.intruder = updateOpts?.area52Intruder ?? false;
+      airportArea52Opts.monolithAwake = updateOpts?.monolithAwake ?? false;
+      airportArea52Opts.siloOpenFrac = updateOpts?.siloOpenFrac ?? 0;
+      airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity, airportArea52Opts);
       const lmElapsed = updateOpts?.landmarks?.elapsedSec ?? elapsedVisualTime;
       const fogActiveNow = (updateOpts?.fogScale ?? 1) > 1.5;
       civilizationVisuals.update(lmElapsed, activeDuskNightFrac, fogActiveNow, focusPos);
@@ -4067,7 +4099,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, fogActiveNow, focusPos);
       }
       if (updateOpts?.worldLife) {
-        worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac, focusPos);
+        worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac, focusPos, renderLagSec);
       } else {
         worldLifeVisuals.setVisible(false);
       }
@@ -4092,7 +4124,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         nextGateRing.visible = false;
       }
 
-      const renderLagSec = updateOpts?.renderLagSec ?? 0;
       const inCockpit = effectiveCamMode === 'cockpit';
       const inAircraftCockpit = inCockpit && !pilotOut;
       let burnerIntensity = 0;
@@ -4101,7 +4132,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         activeVisual.root.quaternion.copy(state.quaternion);
         activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed);
         burnerIntensity =
-          activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures) ?? 0;
+          activeVisual.updateVisuals(state, input, dt, shaderTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures) ?? 0;
       }
       landingSpotLight.visible = !isSimple;
       if (!isSimple && !hideAircraft && !state.crashed && todPreset.landingLight > 0.01) {
@@ -4145,24 +4176,22 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (updateOpts?.weapons && !showcaseMode) {
         effects.setVisible(true);
+        effectsEnvOpts.tintHex = todPreset.cloudMid;
+        effectsEnvOpts.fogColorHex = fog.color.getHex();
+        effectsEnvOpts.fogDensity = effectiveFogDensity;
+        effectsEnvOpts.sunColorHex = todPreset.sunColor;
+        effectsEnvOpts.simpleGraphics = isSimple;
+        effectsEnvOpts.smokeEnabled = updateOpts.smokeEnabled;
+        effectsEnvOpts.smokePalette = updateOpts.smokePalette;
+        effectsEnvOpts.showThermals = updateOpts.showThermals;
+        effectsEnvOpts.volcanoErupting = updateOpts.volcanoErupting;
+        effectsEnvOpts.windVector = windVec;
         effects.update(
           updateOpts.weapons,
           state,
           dt,
           elapsedVisualTime,
-          {
-            tintHex: todPreset.cloudMid,
-            fogColorHex: fog.color.getHex(),
-            fogDensity: effectiveFogDensity,
-            sunDir: lightDirVec,
-            sunColorHex: todPreset.sunColor,
-            simpleGraphics: isSimple,
-            smokeEnabled: updateOpts.smokeEnabled,
-            smokePalette: updateOpts.smokePalette,
-            showThermals: updateOpts.showThermals,
-            volcanoErupting: updateOpts.volcanoErupting,
-            windVector: windVec,
-          },
+          effectsEnvOpts,
           updateOpts.ambient,
           updateOpts.carrier,
           eject,
@@ -4223,12 +4252,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         trailLine.visible = false;
       }
       if (updateOpts?.ambient) {
-        ambientVisuals.update(updateOpts.ambient, renderLagSec);
+        ambientVisuals.update(updateOpts.ambient, renderLagSec, focusPos);
       } else {
         ambientVisuals.setVisible(false);
       }
       if (updateOpts?.carrier) {
-        carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier), renderLagSec);
+        carrierVisuals.update(updateOpts.carrier, state, Boolean(towerTarget?.onCarrier), renderLagSec, dt);
       }
       if (updateOpts?.refuel) {
         refuelVisuals.update(updateOpts.refuel, renderLagSec);
@@ -4489,17 +4518,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       if (snapCamera) {
-        if (Math.abs(camera.fov - desiredFov) > 0.05) {
+        if (Math.abs(camera.fov - desiredFov) > 0.02) {
           camera.fov = desiredFov;
           projDirty = true;
         }
-      } else {
+      } else if (Math.abs(desiredFov - camera.fov) > 0.02) {
         const fovAlpha = 1 - Math.exp(-6 * lookDt);
         const nextFov = camera.fov + (desiredFov - camera.fov) * fovAlpha;
-        if (Math.abs(camera.fov - nextFov) > 0.02) {
-          camera.fov = nextFov;
-          projDirty = true;
-        }
+        camera.fov = Math.abs(desiredFov - nextFov) <= 0.02 ? desiredFov : nextFov;
+        projDirty = true;
       }
       if (projDirty) {
         camera.updateProjectionMatrix();

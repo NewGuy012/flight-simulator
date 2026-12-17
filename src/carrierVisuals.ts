@@ -16,7 +16,7 @@ import type { FlightState } from './physics';
 import type { ProceduralTextures } from './textures';
 
 interface CarrierVisuals {
-  update(carrier: CarrierState, state: FlightState, hideIsland?: boolean, renderLagSec?: number): void;
+  update(carrier: CarrierState, state: FlightState, hideIsland?: boolean, renderLagSec?: number, dt?: number): void;
   dispose(): void;
 }
 
@@ -391,6 +391,7 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   );
   const hNozzleGeo = new THREE.CylinderGeometry(0.25, 0.30, 0.72, 12, 1, true);
   hNozzleGeo.rotateX(Math.PI / 2);
+  const hTailCapGeo = new THREE.BoxGeometry(0.10, 0.24, 0.68);
   const hStrutGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.88, 6);
   const hWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.16, 10);
   hWheelGeo.rotateZ(Math.PI / 2);
@@ -408,7 +409,6 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     fuse.castShadow = true;
     const nose = new THREE.Mesh(hNoseGeo, hornetDarkMat);
     nose.position.set(0, -0.02, -4.60);
-    nose.castShadow = true;
     const spine = new THREE.Mesh(hSpineGeo, hornetDarkMat);
     spine.position.set(0, 0.40, 0.65);
     const canopy = new THREE.Mesh(hCanopyGeo, hornetGlassMat);
@@ -426,20 +426,17 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
       const innerWing = new THREE.Mesh(hInnerWingGeo, hornetGreyMat);
       if (side < 0) innerWing.scale.x = -1;
       innerWing.position.set(0, 0.02, -0.2);
-      innerWing.castShadow = true;
 
       const tip = new THREE.Mesh(hFoldTipGeo, hornetGreyMat);
       if (side < 0) tip.scale.x = -1;
       tip.position.set(side * 2.52, 0.05, 0.62);
       tip.rotation.z = side * 1.38;
-      tip.castShadow = true;
 
       const tail = new THREE.Mesh(hTailGeo, hornetDarkMat);
       tail.position.set(side * 0.56, 0.24, 2.55);
       tail.rotation.z = -side * 0.32;
-      tail.castShadow = true;
 
-      const tailCap = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 0.68), hornetBlueMat);
+      const tailCap = new THREE.Mesh(hTailCapGeo, hornetBlueMat);
       tailCap.position.set(side * 1.06, 1.72, 3.08);
       tailCap.rotation.z = -side * 0.32;
 
@@ -517,10 +514,13 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   samPod.rotation.x = 0.42;
   root.add(samSponson, samBase, samPod);
 
+  let curJbdAngle = 0;
+
   return {
-    update(carrier: CarrierState, state: FlightState, hideIsland = false, renderLagSec = 0): void {
+    update(carrier: CarrierState, state: FlightState, hideIsland = false, renderLagSec = 0, dt = 0): void {
       const sink = carrier.sunk ? carrier.sinkProgress : 0;
       root.visible = !carrier.sunk || sink < 0.99;
+      if (!root.visible) return;
       root.position.set(
         carrier.position.x + carrier.velocity.x * renderLagSec,
         -26 * sink,
@@ -543,9 +543,14 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
       sternFoamLeft.scale.z = foamPulse;
       sternFoamRight.scale.z = foamPulse;
 
-      const jbdAngle = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? 0.58 : 0;
+      const targetJbdAngle = state.onCarrier && (state.catapultArmed || state.catapultTimer > 0) ? 0.58 : 0;
+      if (dt > 0) {
+        const slew = 1 - Math.exp(-6.5 * dt);
+        curJbdAngle += (targetJbdAngle - curJbdAngle) * slew;
+        if (Math.abs(targetJbdAngle - curJbdAngle) < 0.002) curJbdAngle = targetJbdAngle;
+      }
       for (const jbdPivot of jbdPivots) {
-        jbdPivot.rotation.x = jbdAngle;
+        jbdPivot.rotation.x = curJbdAngle;
       }
 
       const firing = carrier.ciwsFiring && !carrier.sunk;

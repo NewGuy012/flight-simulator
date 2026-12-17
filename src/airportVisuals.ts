@@ -7,7 +7,6 @@ import {
   buildSharedCraftAirframe,
   type createSharedCraftGeometries,
   disposeObjectTree,
-  makeHaloMat,
 } from './meshUtils';
 import {
   AIRFIELDS,
@@ -105,9 +104,10 @@ export function createAirportVisuals(
   sharedCraftGeos: ReturnType<typeof createSharedCraftGeometries>,
 ): AirportVisuals {
   const root = new THREE.Group();
+  const vlyWorldRoot = new THREE.Group();
   const rdgWorldRoot = new THREE.Group();
   const a52WorldRoot = new THREE.Group();
-  root.add(rdgWorldRoot, a52WorldRoot);
+  root.add(vlyWorldRoot, rdgWorldRoot, a52WorldRoot);
   scene.add(root);
 
   const taxiwayMat = new THREE.MeshStandardMaterial({
@@ -156,17 +156,34 @@ export function createAirportVisuals(
   const signYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.18, metalness: 0.5 });
   textures.corrugatedBump.repeat.set(8, 2);
+  const makeHaloPointsMat = (color: number, opacity: number, size: number): THREE.PointsMaterial =>
+    new THREE.PointsMaterial({
+      map: textures.glowHalo,
+      color,
+      size,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+  const addHaloCloud = (parent: THREE.Object3D, pts: readonly number[], mat: THREE.PointsMaterial): void => {
+    if (pts.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    parent.add(new THREE.Points(geo, mat));
+  };
   const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const blueHaloMat = makeHaloMat(textures.glowHalo, 0x38bdf8, 0.15);
+  const blueHaloMat = makeHaloPointsMat(0x38bdf8, 0.15, 2.6);
   const hangarGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   const floodLampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-  const floodHaloMat = makeHaloMat(textures.glowHalo, 0xfef3c7, 0.14);
+  const floodHaloMat = makeHaloPointsMat(0xfef3c7, 0.14, 8.5);
   const sharedGeoSet = new Set<THREE.BufferGeometry>(Object.values(sharedCraftGeos));
   const radarBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   radarBeaconMat.color.setRGB(3.2, 0.35, 0.2);
 
   // 1. Paved Taxiways, Aprons & Hangar Floors
-  const addPavedZone = (zone: PavedZoneDef, elev: number, parent: THREE.Object3D = root): void => {
+  const addPavedZone = (zone: PavedZoneDef, elev: number, parent: THREE.Object3D = vlyWorldRoot): void => {
     const geo = new THREE.PlaneGeometry(zone.width, zone.length);
     geo.rotateX(-Math.PI / 2);
     const mat = zone.kind === 'taxiway' ? taxiwayMat : zone.kind === 'hangar-floor' ? hangarFloorMat : apronMat;
@@ -177,7 +194,7 @@ export function createAirportVisuals(
     mesh.receiveShadow = true;
     parent.add(mesh);
   };
-  for (const zone of VLY_PAVED_ZONES) addPavedZone(zone, VLY_ELEV, root);
+  for (const zone of VLY_PAVED_ZONES) addPavedZone(zone, VLY_ELEV, vlyWorldRoot);
   for (const zone of RDG_PAVED_ZONES) addPavedZone(zone, RDG.elevation, rdgWorldRoot);
   for (const zone of AREA_52_PAVED_ZONES) addPavedZone(zone, AREA_52_POS.elevation, a52WorldRoot);
 
@@ -190,7 +207,7 @@ export function createAirportVisuals(
     headingDeg: number,
     mat: THREE.Material = yellowLineMat,
     y = VLY_ELEV + 0.05,
-    parent: THREE.Object3D = root,
+    parent: THREE.Object3D = vlyWorldRoot,
   ): void => {
     const geo = new THREE.PlaneGeometry(width, length);
     geo.rotateX(-Math.PI / 2);
@@ -207,7 +224,7 @@ export function createAirportVisuals(
     bz: number,
     width = 0.38,
     y = VLY_ELEV + 0.05,
-    parent: THREE.Object3D = root,
+    parent: THREE.Object3D = vlyWorldRoot,
   ): void => {
     const dx = bx - ax;
     const dz = bz - az;
@@ -267,8 +284,8 @@ export function createAirportVisuals(
     sg.rotation.y = -headingDeg * DEG2RAD;
     addMesh(sg, signPostGeo, darkMetalMat, -0.9, 0.25, 0);
     addMesh(sg, signPostGeo, darkMetalMat, 0.9, 0.25, 0);
-    addMesh(sg, signBoxGeo, mandatory ? signRedMat : signYellowMat, 0, 0.72, 0, true, false);
-    root.add(sg);
+    addMesh(sg, signBoxGeo, mandatory ? signRedMat : signYellowMat, 0, 0.72, 0, false, false);
+    vlyWorldRoot.add(sg);
   };
   for (const zA of [551, 271, -9] as const) addTaxiSign(22.5, zA, 0, true);
   for (const s of [-820, 280, 820] as const) {
@@ -294,6 +311,7 @@ export function createAirportVisuals(
 
   const blueBulbGeo = new THREE.BoxGeometry(0.32, 0.36, 0.32);
   const blueBulbs = new THREE.InstancedMesh(blueBulbGeo, blueLightMat, edgePts.length);
+  const blueHaloPts: number[] = [];
   const lightDummy = new THREE.Object3D();
   for (let i = 0; i < edgePts.length; i++) {
     const [lx, lz] = edgePts[i];
@@ -301,17 +319,15 @@ export function createAirportVisuals(
     lightDummy.updateMatrix();
     blueBulbs.setMatrixAt(i, lightDummy.matrix);
     if (i % 2 === 0) {
-      const sp = new THREE.Sprite(blueHaloMat);
-      sp.position.set(lx, VLY_ELEV + 0.34, lz);
-      sp.scale.setScalar(2.6);
-      root.add(sp);
+      blueHaloPts.push(lx, VLY_ELEV + 0.34, lz);
     }
   }
   blueBulbs.instanceMatrix.needsUpdate = true;
-  root.add(blueBulbs);
+  vlyWorldRoot.add(blueBulbs);
+  addHaloCloud(vlyWorldRoot, blueHaloPts, blueHaloMat);
 
   // 4. Hangars (Corrugated Steel Panels, Structural Pilasters & Hollow Open Bays)
-  const buildHangar = (h: HangarVisualSpec, elev = VLY_ELEV, parent: THREE.Object3D = root): void => {
+  const buildHangar = (h: HangarVisualSpec, elev = VLY_ELEV, parent: THREE.Object3D = vlyWorldRoot): void => {
     const wallMat = new THREE.MeshStandardMaterial({
       color: h.wallHex,
       bumpMap: textures.corrugatedBump,
@@ -382,7 +398,7 @@ export function createAirportVisuals(
     }
     parent.add(g);
   };
-  for (const h of VLY_HANGARS) buildHangar(h, VLY_ELEV, root);
+  for (const h of VLY_HANGARS) buildHangar(h, VLY_ELEV, vlyWorldRoot);
   buildHangar(AREA_52_HANGAR_52, AREA_52_POS.elevation, a52WorldRoot);
   for (const s of AREA_52_SHELTERS) buildHangar(s, AREA_52_POS.elevation, a52WorldRoot);
 
@@ -435,7 +451,7 @@ export function createAirportVisuals(
     addBox(termGroup, 2.6, 2.8, 9.5, shuttleMat, latCenter + tDepth * 0.5 + 7.2, 1.5, sz, true, true);
     addBox(termGroup, 2.68, 0.9, 7.6, windowMat, latCenter + tDepth * 0.5 + 7.2, 2.1, sz);
   }
-  root.add(termGroup);
+  vlyWorldRoot.add(termGroup);
 
   // ARFF Fire Station & 2 Oshkosh Crash Tenders at south apron margin
   const arffGroup = new THREE.Group();
@@ -455,12 +471,12 @@ export function createAirportVisuals(
     addBox(truck, 2.8, 0.28, 0.28, lightMetalMat, -3.2, 3.05, 0);
     for (const wx of [-2.4, 0.6, 2.6] as const) {
       for (const wz of [-1.25, 1.25] as const) {
-        addMesh(truck, tenderTireGeo, darkMetalMat, wx, 0.65, wz, true, false);
+        addMesh(truck, tenderTireGeo, darkMetalMat, wx, 0.65, wz, false, false);
       }
     }
     arffGroup.add(truck);
   }
-  root.add(arffGroup);
+  vlyWorldRoot.add(arffGroup);
 
   // 6. Fuel Farm (Catwalk, Manifold Pipes, Bollards) & Rotating ASR Surveillance Radar
   const fuelGroup = new THREE.Group();
@@ -493,7 +509,7 @@ export function createAirportVisuals(
     addMesh(fuelGroup, bollardGeo, signYellowMat, bx, 1.1, -11.8);
     addMesh(fuelGroup, bollardGeo, signYellowMat, bx, 1.1, 11.8);
   }
-  root.add(fuelGroup);
+  vlyWorldRoot.add(fuelGroup);
 
   const radarGroup = new THREE.Group();
   radarGroup.position.set(VLY_RADAR_POS.cx, VLY_ELEV, VLY_RADAR_POS.cz);
@@ -525,20 +541,26 @@ export function createAirportVisuals(
   rBeacon.position.set(0, 2.1, 0);
   radarRotor.add(dish, rBeacon);
   radarGroup.add(radarRotor);
-  root.add(radarGroup);
+  vlyWorldRoot.add(radarGroup);
 
   // 7. Apron Floodlight Masts
   const floodPoleGeo = new THREE.CylinderGeometry(0.18, 0.28, 18, 6);
   const floodHeadGeo = new THREE.BoxGeometry(2.4, 0.6, 0.9);
-  const addFloodMast = (wx: number, wz: number, elev = VLY_ELEV, parent: THREE.Object3D = root): void => {
+  const vlyFloodHaloPts: number[] = [];
+  const a52FloodHaloPts: number[] = [];
+  const addFloodMast = (
+    wx: number,
+    wz: number,
+    haloPts: number[],
+    elev = VLY_ELEV,
+    parent: THREE.Object3D = vlyWorldRoot,
+  ): void => {
     const pole = new THREE.Mesh(floodPoleGeo, darkMetalMat);
     pole.position.set(wx, elev + 9, wz);
     pole.castShadow = true;
     addMesh(parent, floodHeadGeo, floodLampMat, wx, elev + 18.1, wz);
-    const sp = new THREE.Sprite(floodHaloMat);
-    sp.position.set(wx, elev + 18.1, wz);
-    sp.scale.setScalar(8.5);
-    parent.add(pole, sp);
+    haloPts.push(wx, elev + 18.1, wz);
+    parent.add(pole);
   };
   for (const [fx, fz] of [
     [130, 265],
@@ -548,8 +570,9 @@ export function createAirportVisuals(
     heavyRunwayLocalToWorld(230, 212),
     heavyRunwayLocalToWorld(340, 212),
   ] as const) {
-    addFloodMast(fx, fz);
+    addFloodMast(fx, fz, vlyFloodHaloPts);
   }
+  addHaloCloud(vlyWorldRoot, vlyFloodHaloPts, floodHaloMat);
 
   // 8. Static Parked Aircraft at Valley Intl
   const placeStatic = (
@@ -570,7 +593,7 @@ export function createAirportVisuals(
       kind === 'jet' ? 'patrol-jet' : kind,
       { livery: livMat, accent: accMat, dark: darkMetalMat, glass: glassMat },
       sharedCraftGeos,
-      true,
+      false,
     );
     const [gearH, noseZ, mainX, mainZ, tireScale] = PARKED_GEAR_SPECS[kind];
     craft.add(buildLandingGearGroup(sharedCraftGeos, darkMetalMat, gearH, noseZ, mainX, mainZ, tireScale));
@@ -581,12 +604,12 @@ export function createAirportVisuals(
 
   const g1 = heavyRunwayLocalToWorld(135, 168);
   const g4 = heavyRunwayLocalToWorld(325, 168);
-  placeStatic(root, 'airliner', 0xf8fafc, 0x2563eb, g1[0], VLY_ELEV, g1[1], 150);
-  placeStatic(root, 'airliner', 0xfef3c7, 0xd97706, g4[0], VLY_ELEV, g4[1], 150);
-  placeStatic(root, 'ga-prop', 0xf8fafc, 0x0284c7, 88, VLY_ELEV, 305, 270);
-  placeStatic(root, 'jet', 0x64748b, 0xf59e0b, 88, VLY_ELEV, 345, 270);
-  placeStatic(root, 'ga-prop', 0xfef9c3, 0x16a34a, 108, VLY_ELEV, 195, 290);
-  placeStatic(root, 'ga-prop', 0xf8fafc, 0x10b981, 155, VLY_ELEV, 422, 270);
+  placeStatic(vlyWorldRoot, 'airliner', 0xf8fafc, 0x2563eb, g1[0], VLY_ELEV, g1[1], 150);
+  placeStatic(vlyWorldRoot, 'airliner', 0xfef3c7, 0xd97706, g4[0], VLY_ELEV, g4[1], 150);
+  placeStatic(vlyWorldRoot, 'ga-prop', 0xf8fafc, 0x0284c7, 88, VLY_ELEV, 305, 270);
+  placeStatic(vlyWorldRoot, 'jet', 0x64748b, 0xf59e0b, 88, VLY_ELEV, 345, 270);
+  placeStatic(vlyWorldRoot, 'ga-prop', 0xfef9c3, 0x16a34a, 108, VLY_ELEV, 195, 290);
+  placeStatic(vlyWorldRoot, 'ga-prop', 0xf8fafc, 0x10b981, 155, VLY_ELEV, 422, 270);
 
   // 9. Ridge Strip (RDG) Alpine Timber Lodge & Helipad H
   const rdgGroup = new THREE.Group();
@@ -755,10 +778,10 @@ export function createAirportVisuals(
   const a52GreenMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
   const a52RedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const a52BlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const a52EdgeHaloMat = makeHaloMat(textures.glowHalo, 0xf59e0b, 0.34);
-  const a52GreenHaloMat = makeHaloMat(textures.glowHalo, 0x10b981, 0.36);
-  const a52RedHaloMat = makeHaloMat(textures.glowHalo, 0xef4444, 0.36);
-  const a52BlueHaloMat = makeHaloMat(textures.glowHalo, 0x38bdf8, 0.28);
+  const a52EdgeHaloMat = makeHaloPointsMat(0xf59e0b, 0.34, 3.4);
+  const a52GreenHaloMat = makeHaloPointsMat(0x10b981, 0.36, 3.5);
+  const a52RedHaloMat = makeHaloPointsMat(0xef4444, 0.36, 3.5);
+  const a52BlueHaloMat = makeHaloPointsMat(0x38bdf8, 0.28, 2.5);
   const a52HaloGroup = new THREE.Group();
   a52HaloGroup.visible = false;
   a52Group.add(a52HaloGroup);
@@ -766,27 +789,25 @@ export function createAirportVisuals(
   const placeLightRow = (
     pts: readonly (readonly [number, number])[],
     mat: THREE.MeshBasicMaterial,
-    haloMat: THREE.SpriteMaterial,
+    haloMat: THREE.PointsMaterial,
     y: number,
-    haloScale: number,
     haloEvery = 1,
   ): void => {
     if (pts.length === 0) return;
     const bulbs = new THREE.InstancedMesh(blueBulbGeo, mat, pts.length);
+    const haloPts: number[] = [];
     for (let i = 0; i < pts.length; i++) {
       const [lx, lz] = pts[i];
       lightDummy.position.set(lx, y, lz);
       lightDummy.updateMatrix();
       bulbs.setMatrixAt(i, lightDummy.matrix);
       if (i % haloEvery === 0) {
-        const sp = new THREE.Sprite(haloMat);
-        sp.position.set(lx, y + 0.16, lz);
-        sp.scale.setScalar(haloScale);
-        a52HaloGroup.add(sp);
+        haloPts.push(lx, y + 0.16, lz);
       }
     }
     bulbs.instanceMatrix.needsUpdate = true;
     a52Group.add(bulbs);
+    addHaloCloud(a52HaloGroup, haloPts, haloMat);
   };
 
   const a52RwyEdgePts: Array<[number, number]> = [];
@@ -808,10 +829,10 @@ export function createAirportVisuals(
     a52TaxiPts.push([48.5, dz]);
     if (dz < -220 || (dz > 195 && dz < 210) || dz > 350) a52TaxiPts.push([67.5, dz]);
   }
-  placeLightRow(a52RwyEdgePts, a52EdgeMat, a52EdgeHaloMat, 0.24, 3.4);
-  placeLightRow(a52GreenPts, a52GreenMat, a52GreenHaloMat, 0.26, 3.5);
-  placeLightRow(a52RedPts, a52RedMat, a52RedHaloMat, 0.26, 3.5);
-  placeLightRow(a52TaxiPts, a52BlueMat, a52BlueHaloMat, 0.2, 2.5, 2);
+  placeLightRow(a52RwyEdgePts, a52EdgeMat, a52EdgeHaloMat, 0.24);
+  placeLightRow(a52GreenPts, a52GreenMat, a52GreenHaloMat, 0.26);
+  placeLightRow(a52RedPts, a52RedMat, a52RedHaloMat, 0.26);
+  placeLightRow(a52TaxiPts, a52BlueMat, a52BlueHaloMat, 0.2, 2);
 
   // 10c. Hangar 52 Black Project Saucer & Doorway Beacons
   const saucerGroup = new THREE.Group();
@@ -1048,8 +1069,9 @@ export function createAirportVisuals(
     [AREA_52_POS.x + 86, AREA_52_POS.z + 185],
     [AREA_52_POS.x + 86, AREA_52_POS.z + 335],
   ] as const) {
-    addFloodMast(fx, fz, a52Elev, a52WorldRoot);
+    addFloodMast(fx, fz, a52FloodHaloPts, a52Elev, a52WorldRoot);
   }
+  addHaloCloud(a52WorldRoot, a52FloodHaloPts, floodHaloMat);
 
   // 10j. Static Parked JANET Airliner & Stealth Test Jets
   placeStatic(a52WorldRoot, 'airliner', 0xf8fafc, 0xdc2626, AREA_52_POS.x + 126, a52Elev, AREA_52_POS.z - 165, 270);
@@ -1057,6 +1079,7 @@ export function createAirportVisuals(
   placeStatic(a52WorldRoot, 'jet', 0x1e293b, 0x475569, AREA_52_POS.x + 134, a52Elev, AREA_52_POS.z + 60, 270);
 
   const syncAnchorVisibility = (ax: number, az: number): void => {
+    vlyWorldRoot.visible = Math.abs(ax) < 2180 && Math.abs(az) < 2180;
     a52WorldRoot.visible = Math.abs(AREA_52_POS.x - ax) < 2180 && Math.abs(AREA_52_POS.z - az) < 2180;
     rdgWorldRoot.visible = Math.abs(RDG.cx - ax) < 2180 && Math.abs(RDG.cz - az) < 2180;
   };
@@ -1066,7 +1089,9 @@ export function createAirportVisuals(
     setTerrainAnchor: syncAnchorVisibility,
 
     update(elapsedSec: number, runwayGlowBoost: number, haloOpacity: number, area52?: Area52VisualState): void {
-      radarRotor.rotation.y = elapsedSec * 1.35;
+      if (vlyWorldRoot.visible) {
+        radarRotor.rotation.y = elapsedSec * 1.35;
+      }
       const bBoost = 1 + runwayGlowBoost;
       blueLightMat.color.setHex(0x38bdf8).multiplyScalar(bBoost);
       blueHaloMat.opacity = haloOpacity * 0.88;

@@ -575,9 +575,8 @@ export function createCumulusCloudMaterial(cloudPuff: THREE.Texture): THREE.Shad
         vec3 toCam = cameraPosition - wpCenter.xyz;
         float dist = length(toCam);
         vec3 viewDir = toCam / max(dist, 0.001);
-        vec3 refUp = abs(viewDir.y) > 0.995 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-        vec3 right = normalize(cross(refUp, viewDir));
-        vec3 up = cross(viewDir, right);
+        vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         float ca = cos(aPuffData.x);
         float sa = sin(aPuffData.x);
         vec2 rot = vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca);
@@ -1131,10 +1130,11 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       if (auroraCurtain.visible && dt > 0) {
         (auroraMat.uniforms.uTime.value as number) += dt;
       }
-      if (!showMeteors || dt <= 0) {
+      if (!showMeteors) {
         meteorLine.visible = false;
         return;
       }
+      if (dt <= 0) return;
       if (meteorAge < 0) {
         meteorCooldown -= dt;
         meteorLine.visible = false;

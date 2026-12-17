@@ -87,6 +87,7 @@ declare module 'three' {
     anisotropy: number;
     minFilter: number;
     magFilter: number;
+    generateMipmaps: boolean;
     needsUpdate: boolean;
     dispose(): void;
   }

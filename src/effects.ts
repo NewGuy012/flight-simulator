@@ -73,7 +73,6 @@ function rainbowRgb(phase: number, out: [number, number, number], boost = 1): [n
 const _tmpVec = new THREE.Vector3();
 const _primaryFlarePos = new THREE.Vector3();
 const _tracerDir = new THREE.Vector3();
-const _tracerQuat = new THREE.Quaternion();
 const _negZ = new THREE.Vector3(0, 0, -1);
 const _tracerDummy = new THREE.Object3D();
 
@@ -81,6 +80,30 @@ const _viperQuat = new THREE.Quaternion();
 const _exhaustDefaultX: readonly number[] = [0];
 const _exhaustHornetX: readonly number[] = [-0.5, 0.5];
 const _exhaustBlackbirdX: readonly number[] = [-2.65, 2.65];
+
+const AIRSHOW_NOZZLES_BLACKBIRD: readonly (readonly [number, number, number])[] = [
+  [-2.65, 0.04, 5.1],
+  [2.65, 0.04, 5.1],
+];
+const AIRSHOW_NOZZLES_HORNET_TRI: readonly (readonly [number, number, number])[] = [
+  [-6.24, 0.04, 2.15],
+  [0, 0.04, 5.3],
+  [6.24, 0.04, 2.15],
+];
+const AIRSHOW_NOZZLES_HORNET: readonly (readonly [number, number, number])[] = [
+  [-6.24, 0.04, 2.15],
+  [6.24, 0.04, 2.15],
+];
+const AIRSHOW_NOZZLES_JET_TRI: readonly (readonly [number, number, number])[] = [
+  [-4.95, 0.02, 1.85],
+  [0, 0.04, 5.6],
+  [4.95, 0.02, 1.85],
+];
+const AIRSHOW_NOZZLES_JET: readonly (readonly [number, number, number])[] = [
+  [-4.95, 0.02, 1.85],
+  [4.95, 0.02, 1.85],
+];
+const AIRSHOW_NOZZLES_PROP: readonly (readonly [number, number, number])[] = [[0, 0.05, 3.3]];
 
 function getExhaustAnchor(
   aircraftId: FlightState['aircraftId'],
@@ -100,21 +123,21 @@ function syncTracerInstancedMesh(
 ): void {
   const count = Math.min(maxCount, tracers.length);
   mesh.count = count;
+  if (count === 0) return;
   for (let i = 0; i < count; i++) {
     const tr = tracers[i];
     _tracerDummy.position.copy(tr.position).addScaledVector(tr.velocity, renderLagSec);
     if (tr.velocity.lengthSq() > 1) {
       _tracerDir.copy(tr.velocity).normalize();
-      _tracerQuat.setFromUnitVectors(_negZ, _tracerDir);
-      _tracerDummy.quaternion.copy(_tracerQuat);
+      _tracerDummy.quaternion.setFromUnitVectors(_negZ, _tracerDir);
     }
     _tracerDummy.scale.set(1, 1, 1);
     _tracerDummy.updateMatrix();
     mesh.setMatrixAt(i, _tracerDummy.matrix);
   }
-  if (count > 0) {
-    mesh.instanceMatrix.needsUpdate = true;
-  }
+  mesh.instanceMatrix.clearUpdateRanges();
+  mesh.instanceMatrix.addUpdateRange(0, count * 16);
+  mesh.instanceMatrix.needsUpdate = true;
 }
 
 interface PuffSlot {
@@ -334,6 +357,7 @@ export function createEffectsManager(
   const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
   tracerMat.color.setRGB(6.5, 4.2, 0.9);
   const tracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, MAX_CIWS_TRACERS);
+  tracerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   tracerMesh.frustumCulled = false;
   tracerMesh.count = 0;
   root.add(tracerMesh);
@@ -342,6 +366,7 @@ export function createEffectsManager(
   const playerBulletMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
   playerBulletMat.color.setRGB(2.4, 5.2, 6.2);
   const playerBulletMesh = new THREE.InstancedMesh(playerBulletGeo, playerBulletMat, MAX_PLAYER_BULLETS);
+  playerBulletMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   playerBulletMesh.frustumCulled = false;
   playerBulletMesh.count = 0;
   root.add(playerBulletMesh);
@@ -350,6 +375,7 @@ export function createEffectsManager(
   const flareCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
   flareCoreMat.color.setRGB(9.5, 6.8, 2.2);
   const flareCoreMesh = new THREE.InstancedMesh(flareCoreGeo, flareCoreMat, MAX_ACTIVE_FLARES);
+  flareCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   flareCoreMesh.frustumCulled = false;
   flareCoreMesh.count = 0;
   root.add(flareCoreMesh);
@@ -368,14 +394,9 @@ export function createEffectsManager(
   missileLight.visible = false;
   root.add(missileLight);
 
-  const MAX_EXPLOSION_LIGHTS = 2;
-  const explosionLights: THREE.PointLight[] = [];
-  for (let i = 0; i < MAX_EXPLOSION_LIGHTS; i++) {
-    const l = new THREE.PointLight(0xff8c2b, 0, 220, 1.3);
-    l.visible = false;
-    root.add(l);
-    explosionLights.push(l);
-  }
+  const explosionLight = new THREE.PointLight(0xff8c2b, 0, 220, 1.3);
+  explosionLight.visible = false;
+  root.add(explosionLight);
 
   // Wildfire perimeter glow rings & beacon halos (up to 4 zones)
   const MAX_FIRE_MARKERS = 4;
@@ -409,7 +430,9 @@ export function createEffectsManager(
   const puffColorAlpha = new Float32Array(MAX_PUFFS * 4);
   const puffAngle = new Float32Array(MAX_PUFFS);
   const colorAlphaAttr = new THREE.InstancedBufferAttribute(puffColorAlpha, 4);
+  colorAlphaAttr.setUsage(THREE.DynamicDrawUsage);
   const angleAttr = new THREE.InstancedBufferAttribute(puffAngle, 1);
+  angleAttr.setUsage(THREE.DynamicDrawUsage);
   puffGeo.setAttribute('aColorAlpha', colorAlphaAttr);
   puffGeo.setAttribute('aAngle', angleAttr);
 
@@ -427,14 +450,17 @@ export function createEffectsManager(
     vertexShader: /* glsl */ `
       attribute vec4 aColorAlpha;
       attribute float aAngle;
+      uniform vec3 uSunDir;
+      uniform float uFogDensity;
       varying vec2 vUv;
       varying vec4 vColorAlpha;
-      varying float vViewDist;
-      varying float vAngle;
+      varying vec2 vRot;
+      varying vec3 vSunView;
+      varying float vEmissiveBoost;
+      varying float vFogFactor;
       void main() {
         vUv = uv;
         vColorAlpha = aColorAlpha;
-        vAngle = aAngle;
         #ifdef USE_INSTANCING
           vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           float s = length(instanceMatrix[0].xyz);
@@ -443,9 +469,13 @@ export function createEffectsManager(
           float s = 1.0;
         #endif
         vec4 mvCenter = modelViewMatrix * wp;
-        vViewDist = -mvCenter.z;
+        float viewDist = -mvCenter.z;
         float ca = cos(aAngle);
         float sa = sin(aAngle);
+        vRot = vec2(ca, sa);
+        vSunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vEmissiveBoost = clamp(max(max(aColorAlpha.r, aColorAlpha.g), aColorAlpha.b) - 1.0, 0.0, 1.0);
+        vFogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * viewDist * viewDist), 0.0, 1.0);
         mvCenter.xy += vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca) * s;
         gl_Position = projectionMatrix * mvCenter;
       }
@@ -453,30 +483,25 @@ export function createEffectsManager(
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       uniform vec3 uTint;
-      uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec3 uFogColor;
-      uniform float uFogDensity;
       varying vec2 vUv;
       varying vec4 vColorAlpha;
-      varying float vViewDist;
-      varying float vAngle;
+      varying vec2 vRot;
+      varying vec3 vSunView;
+      varying float vEmissiveBoost;
+      varying float vFogFactor;
       void main() {
         vec4 tex = texture2D(uMap, vUv);
         float alpha = tex.a * vColorAlpha.a;
         if (alpha < 0.01) discard;
         vec2 p = vUv * 2.0 - 1.0;
-        float ca = cos(vAngle);
-        float sa = sin(vAngle);
-        vec2 pr = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+        vec2 pr = vec2(p.x * vRot.x - p.y * vRot.y, p.x * vRot.y + p.y * vRot.x);
         vec3 nView = normalize(vec3(pr.x, pr.y, sqrt(max(0.08, 1.0 - clamp(dot(pr, pr), 0.0, 1.0) * 0.7))));
-        vec3 sunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-        float sunLit = clamp(dot(nView, sunView) * 0.5 + 0.55, 0.0, 1.0);
+        float sunLit = clamp(dot(nView, vSunView) * 0.5 + 0.55, 0.0, 1.0);
         vec3 litTint = mix(uTint * 0.72, uTint + uSunColor * 0.30, sunLit);
-        float emissiveBoost = clamp(max(max(vColorAlpha.r, vColorAlpha.g), vColorAlpha.b) - 1.0, 0.0, 1.0);
-        vec3 col = tex.rgb * vColorAlpha.rgb * mix(litTint, vec3(1.0), emissiveBoost);
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
-        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+        vec3 col = tex.rgb * vColorAlpha.rgb * mix(litTint, vec3(1.0), vEmissiveBoost);
+        col = mix(col, uFogColor, vFogFactor);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -485,6 +510,7 @@ export function createEffectsManager(
   });
 
   const puffsMesh = new THREE.InstancedMesh(puffGeo, puffMat, MAX_PUFFS);
+  puffsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   puffsMesh.frustumCulled = false;
   puffsMesh.renderOrder = 2;
   puffsMesh.count = 0;
@@ -499,6 +525,7 @@ export function createEffectsManager(
   const lavaBombMat = new THREE.MeshBasicMaterial({ color: 0xff7b1c });
   lavaBombMat.color.setRGB(5.2, 1.5, 0.24);
   const lavaBombMesh = new THREE.InstancedMesh(lavaBombGeo, lavaBombMat, MAX_LAVA_BOMBS);
+  lavaBombMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   lavaBombMesh.frustumCulled = false;
   lavaBombMesh.count = 0;
   root.add(lavaBombMesh);
@@ -519,6 +546,7 @@ export function createEffectsManager(
   const puffs: PuffSlot[] = [];
   const puffPool: PuffSlot[] = [];
   let puffsDirty = false;
+  let nextEvictIdx = 0;
 
   function spawnPuff(opts: {
     x: number;
@@ -563,17 +591,8 @@ export function createEffectsManager(
       };
       puffs.push(slot);
     } else {
-      let oldestIdx = 0;
-      let maxAgeFrac = -1;
-      for (let i = 0; i < puffs.length; i++) {
-        const p = puffs[i];
-        const frac = p.age / Math.max(0.01, p.life);
-        if (frac > maxAgeFrac) {
-          maxAgeFrac = frac;
-          oldestIdx = i;
-        }
-      }
-      slot = puffs[oldestIdx];
+      slot = puffs[nextEvictIdx];
+      nextEvictIdx = (nextEvictIdx + 1) % MAX_PUFFS;
     }
     slot.x = opts.x;
     slot.y = opts.y;
@@ -992,13 +1011,51 @@ export function createEffectsManager(
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
-    acc[id] = 0;
+    acc[id] = Math.min(acc[id] - interval, interval);
     return true;
   };
 
+  function emitTrafficContrail(
+    t: TrafficAircraftBase,
+    minAltM: number,
+    stepDt: number,
+    trafficInterval: number,
+    renderLagSec: number,
+  ): void {
+    if (!t.alive || !t.hasContrail || t.position.y < minAltM) return;
+    t.contrailAcc += stepDt;
+    if (t.contrailAcc < trafficInterval) return;
+    t.contrailAcc = Math.min(t.contrailAcc - trafficInterval, trafficInterval);
+    const invSpd = 1 / Math.max(1, t.speedMps);
+    const isWide = t.kind === 'widebody-airliner';
+    const isJetliner = t.kind === 'airliner' || isWide;
+    const trailBack = isWide ? 20.5 : isJetliner ? 14.5 : 6.4;
+    spawnPuff({
+      x: t.position.x + t.velocity.x * renderLagSec - t.velocity.x * invSpd * trailBack,
+      y: t.position.y + t.velocity.y * renderLagSec - t.velocity.y * invSpd * trailBack,
+      z: t.position.z + t.velocity.z * renderLagSec - t.velocity.z * invSpd * trailBack,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: isWide ? 6.2 : isJetliner ? 5.5 : 3.8,
+      startScale: isWide ? 1.25 : isJetliner ? 0.95 : 0.5,
+      endScale: isWide ? 6.4 : isJetliner ? 5.2 : 3.2,
+      startAlpha: 0.34,
+      c0: [0.96, 0.98, 1.0],
+      c1: [0.84, 0.9, 0.96],
+      drag: 1.1,
+      buoyancy: 0.12,
+    });
+  }
+
   function triggerExplosion(pos: THREE.Vector3, isWater: boolean, scale = 1): void {
-    let slot = explosions.find((e) => !e.active);
-    if (!slot) slot = explosions[0];
+    let slot = explosions[0];
+    for (let i = 0; i < explosions.length; i++) {
+      if (!explosions[i].active) {
+        slot = explosions[i];
+        break;
+      }
+    }
 
     slot.active = true;
     slot.age = 0;
@@ -1434,6 +1491,8 @@ export function createEffectsManager(
       }
       flareCoreMesh.count = flareIdx;
       if (flareIdx > 0) {
+        flareCoreMesh.instanceMatrix.clearUpdateRanges();
+        flareCoreMesh.instanceMatrix.addUpdateRange(0, flareIdx * 16);
         flareCoreMesh.instanceMatrix.needsUpdate = true;
       }
 
@@ -1463,19 +1522,28 @@ export function createEffectsManager(
           targetVisuals.set(t.id, slot);
         }
         slot.root.visible = t.alive;
-        if (!t.alive) continue;
+        if (!t.alive) {
+          slot.prevHeadingRad = undefined;
+          slot.bankRad = undefined;
+          slot.smokeAcc = 0;
+          continue;
+        }
 
         slot.root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
         if (t.kind === 'drone' || t.kind === 'bandit') {
           const horizSpd = Math.hypot(t.velocity.x, t.velocity.z);
           const pitchRad = horizSpd > 2 ? clamp(Math.atan2(t.velocity.y, horizSpd), -0.55, 0.55) : 0;
-          let targetBank = t.angularSpeed > 0 ? 0.35 : -0.35;
-          if (slot.prevHeadingRad !== undefined && stepDt > 1e-4) {
-            const turnRate = wrapAngleRad(t.headingRad - slot.prevHeadingRad) / stepDt;
-            targetBank = clamp(turnRate * 1.5, -0.92, 0.92);
+          let targetBank = slot.bankRad ?? (t.angularSpeed > 0 ? 0.35 : -0.35);
+          if (stepDt > 1e-4) {
+            if (slot.prevHeadingRad !== undefined) {
+              const turnRate = wrapAngleRad(t.headingRad - slot.prevHeadingRad) / stepDt;
+              targetBank = clamp(turnRate * 1.5, -0.92, 0.92);
+            }
+            slot.prevHeadingRad = t.headingRad;
+            slot.bankRad = slot.bankRad === undefined ? targetBank : lerp(slot.bankRad, targetBank, 1 - Math.exp(-6 * stepDt));
+          } else if (slot.bankRad === undefined) {
+            slot.bankRad = targetBank;
           }
-          slot.prevHeadingRad = t.headingRad;
-          slot.bankRad = slot.bankRad === undefined ? targetBank : lerp(slot.bankRad, targetBank, 1 - Math.exp(-6 * Math.max(stepDt, 1 / 60)));
           setCraftOrientation(slot.root.quaternion, t.headingRad, pitchRad, slot.bankRad);
           if (slot.spinner && stepDt > 0) {
             slot.spinner.rotation.z += 36 * stepDt;
@@ -1485,7 +1553,7 @@ export function createEffectsManager(
           const distressed = t.bulletHits > 0 || (t.evadeTimerSec ?? 0) > 0;
           const smokeInterval = distressed ? (simple ? 0.2 : 0.07) : simple ? 0.44 : isBandit ? 0.2 : 0.24;
           if (slot.smokeAcc >= smokeInterval) {
-            slot.smokeAcc = 0;
+            slot.smokeAcc = Math.min(slot.smokeAcc - smokeInterval, smokeInterval);
             spawnPuff({
               x: slot.root.position.x,
               y: slot.root.position.y,
@@ -1778,12 +1846,11 @@ export function createEffectsManager(
         stepDt > 0 &&
         consumeCadence(ACC_VTOL_WASH, stepDt, simple ? 0.065 : 0.028)
       ) {
-        const overWater = !state.onCarrier && getTerrainHeight(state.position.x, state.position.z) <= 0;
+        const groundY = state.onCarrier ? CARRIER_DECK_Y : getTerrainHeight(state.position.x, state.position.z);
+        const overWater = !state.onCarrier && groundY <= 0;
         const ang = Math.random() * Math.PI * 2;
         const spd = 8 + Math.random() * 10;
-        const surfaceY = state.onCarrier
-          ? CARRIER_DECK_Y + 0.3
-          : Math.max(0.3, getTerrainHeight(state.position.x, state.position.z) + 0.3);
+        const surfaceY = state.onCarrier ? CARRIER_DECK_Y + 0.3 : Math.max(0.3, groundY + 0.3);
         spawnPuff({
           x: state.position.x + Math.cos(ang) * 2.2,
           y: surfaceY,
@@ -1806,35 +1873,18 @@ export function createEffectsManager(
         const isJet = isJetClass(state.aircraftId);
         const isHornet = state.aircraftId === 'hornet';
         const palette = env.smokePalette ?? 'default';
-        const nozzles: readonly (readonly [number, number, number])[] =
+        const nozzles =
           state.aircraftId === 'blackbird'
-            ? [
-                [-2.65, 0.04, 5.1],
-                [2.65, 0.04, 5.1],
-              ]
+            ? AIRSHOW_NOZZLES_BLACKBIRD
             : isHornet && palette === 'tricolor'
-              ? [
-                  [-6.24, 0.04, 2.15],
-                  [0, 0.04, 5.3],
-                  [6.24, 0.04, 2.15],
-                ]
+              ? AIRSHOW_NOZZLES_HORNET_TRI
               : isHornet
-                ? [
-                    [-6.24, 0.04, 2.15],
-                    [6.24, 0.04, 2.15],
-                  ]
+                ? AIRSHOW_NOZZLES_HORNET
                 : isJet && palette === 'tricolor'
-                  ? [
-                      [-4.95, 0.02, 1.85],
-                      [0, 0.04, 5.6],
-                      [4.95, 0.02, 1.85],
-                    ]
+                  ? AIRSHOW_NOZZLES_JET_TRI
                   : isJet
-                    ? [
-                        [-4.95, 0.02, 1.85],
-                        [4.95, 0.02, 1.85],
-                      ]
-                    : [[0, 0.05, 3.3]];
+                    ? AIRSHOW_NOZZLES_JET
+                    : AIRSHOW_NOZZLES_PROP;
         for (let ni = 0; ni < nozzles.length; ni++) {
           const [nx, ny, nz] = nozzles[ni];
           let c0: [number, number, number];
@@ -1873,7 +1923,14 @@ export function createEffectsManager(
           });
         }
         if (ambient?.enabled && ambient.viperSmokeOn) {
-          const viper = ambient.traffic.find((t) => t.callsign === 'VIPER-2' && t.alive);
+          let viper: TrafficAircraftBase | undefined;
+          for (let i = 0; i < ambient.traffic.length; i++) {
+            const candidate = ambient.traffic[i];
+            if (candidate.callsign === 'VIPER-2' && candidate.alive) {
+              viper = candidate;
+              break;
+            }
+          }
           if (viper) {
             const c0: [number, number, number] = palette === 'cyan' ? [0.25, 0.92, 1.08] : palette === 'tricolor' ? [0.22, 0.56, 1.1] : [0.98, 0.99, 1.0];
             const c1: [number, number, number] = palette === 'cyan' ? [0.55, 0.92, 0.98] : palette === 'tricolor' ? [0.45, 0.72, 0.98] : [0.85, 0.89, 0.94];
@@ -1970,8 +2027,9 @@ export function createEffectsManager(
           fw.y += fw.vy * stepDt;
           fw.z += fw.vz * stepDt;
           fw.trailAcc += stepDt;
-          if (fw.trailAcc >= (simple ? 0.07 : 0.032)) {
-            fw.trailAcc = 0;
+          const fwInterval = simple ? 0.07 : 0.032;
+          if (fw.trailAcc >= fwInterval) {
+            fw.trailAcc = Math.min(fw.trailAcc - fwInterval, fwInterval);
             spawnPuff({
               x: fw.x,
               y: fw.y,
@@ -2103,34 +2161,8 @@ export function createEffectsManager(
 
       if (ambient?.enabled && stepDt > 0) {
         const trafficInterval = simple ? 0.42 : 0.18;
-        const emitTrafficContrail = (t: TrafficAircraftBase, minAltM: number): void => {
-          if (!t.alive || !t.hasContrail || t.position.y < minAltM) return;
-          t.contrailAcc += stepDt;
-          if (t.contrailAcc < trafficInterval) return;
-          t.contrailAcc = 0;
-          const invSpd = 1 / Math.max(1, t.speedMps);
-          const isWide = t.kind === 'widebody-airliner';
-          const isJetliner = t.kind === 'airliner' || isWide;
-          const trailBack = isWide ? 20.5 : isJetliner ? 14.5 : 6.4;
-          spawnPuff({
-            x: t.position.x + t.velocity.x * renderLagSec - t.velocity.x * invSpd * trailBack,
-            y: t.position.y + t.velocity.y * renderLagSec - t.velocity.y * invSpd * trailBack,
-            z: t.position.z + t.velocity.z * renderLagSec - t.velocity.z * invSpd * trailBack,
-            vx: 0,
-            vy: 0,
-            vz: 0,
-            life: isWide ? 6.2 : isJetliner ? 5.5 : 3.8,
-            startScale: isWide ? 1.25 : isJetliner ? 0.95 : 0.5,
-            endScale: isWide ? 6.4 : isJetliner ? 5.2 : 3.2,
-            startAlpha: 0.34,
-            c0: [0.96, 0.98, 1.0],
-            c1: [0.84, 0.9, 0.96],
-            drag: 1.1,
-            buoyancy: 0.12,
-          });
-        };
-        for (const t of ambient.traffic) emitTrafficContrail(t, 0);
-        for (const apt of ambient.airportTraffic) emitTrafficContrail(apt, 320);
+        for (const t of ambient.traffic) emitTrafficContrail(t, 0, stepDt, trafficInterval, renderLagSec);
+        for (const apt of ambient.airportTraffic) emitTrafficContrail(apt, 320, stepDt, trafficInterval, renderLagSec);
       }
 
       const erupting = Boolean(env?.volcanoErupting);
@@ -2175,7 +2207,13 @@ export function createEffectsManager(
         (erupting || volcanoAct.burstFrac > 0.25) &&
         consumeCadence(ACC_VOLCANO_BOMB, stepDt, erupting ? 0.08 : simple ? 0.24 : 0.14)
       ) {
-        const slot = lavaBombs.find((b) => !b.active);
+        let slot: (typeof lavaBombs)[number] | undefined;
+        for (let i = 0; i < lavaBombs.length; i++) {
+          if (!lavaBombs[i].active) {
+            slot = lavaBombs[i];
+            break;
+          }
+        }
         if (slot) {
           const ang = Math.random() * Math.PI * 2;
           const radialSpd = 22 + Math.random() * (erupting ? 46 : 32);
@@ -2274,8 +2312,9 @@ export function createEffectsManager(
           b.y += b.vy * stepDt;
           b.z += b.vz * stepDt;
           b.trailAcc += stepDt;
-          if (b.trailAcc >= (simple ? 0.14 : 0.075)) {
-            b.trailAcc = 0;
+          const bombTrailInterval = simple ? 0.14 : 0.075;
+          if (b.trailAcc >= bombTrailInterval) {
+            b.trailAcc = Math.min(b.trailAcc - bombTrailInterval, bombTrailInterval);
             spawnPuff({
               x: b.x,
               y: b.y,
@@ -2302,6 +2341,8 @@ export function createEffectsManager(
       }
       lavaBombMesh.count = activeBombs;
       if (activeBombs > 0) {
+        lavaBombMesh.instanceMatrix.clearUpdateRanges();
+        lavaBombMesh.instanceMatrix.addUpdateRange(0, activeBombs * 16);
         lavaBombMesh.instanceMatrix.needsUpdate = true;
         dummy.rotation.set(0, 0, 0);
       }
@@ -2331,8 +2372,9 @@ export function createEffectsManager(
       }
 
       if (puffsDirty) {
-        puffsMesh.count = puffs.length;
-        for (let i = 0; i < puffs.length; i++) {
+        const activePuffs = puffs.length;
+        puffsMesh.count = activePuffs;
+        for (let i = 0; i < activePuffs; i++) {
           const p = puffs[i];
           const t = p.age / p.life;
           const s = p.startScale + (p.endScale - p.startScale) * Math.pow(t, 0.72);
@@ -2350,20 +2392,23 @@ export function createEffectsManager(
           puffColorAlpha[i * 4 + 3] = alpha;
           puffAngle[i] = p.angle;
         }
-        if (puffs.length > 0) {
+        if (activePuffs > 0) {
+          puffsMesh.instanceMatrix.clearUpdateRanges();
+          puffsMesh.instanceMatrix.addUpdateRange(0, activePuffs * 16);
           puffsMesh.instanceMatrix.needsUpdate = true;
+          colorAlphaAttr.clearUpdateRanges();
+          colorAlphaAttr.addUpdateRange(0, activePuffs * 4);
           colorAlphaAttr.needsUpdate = true;
+          angleAttr.clearUpdateRanges();
+          angleAttr.addUpdateRange(0, activePuffs);
           angleAttr.needsUpdate = true;
         }
         puffsDirty = false;
       }
 
-      // Update active explosion flashes & shockwaves; drive 2 pooled lights in Advanced mode
-      for (const l of explosionLights) {
-        l.visible = !simple;
-        l.intensity = 0;
-      }
-      let nextExpLight = 0;
+      // Update active explosion flashes & shockwaves; drive 1 pooled light in Advanced mode
+      explosionLight.visible = !simple;
+      explosionLight.intensity = 0;
       for (const e of explosions) {
         if (!e.active) continue;
         e.age += stepDt;
@@ -2380,12 +2425,11 @@ export function createEffectsManager(
           e.core.visible = coreFrac < 1;
           e.core.scale.setScalar((1.5 + coreFrac * 18) * e.scale);
           e.coreMat.opacity = (1 - coreFrac) * 0.95;
-          if (!simple && nextExpLight < MAX_EXPLOSION_LIGHTS) {
+          if (!simple) {
             const intensity = Math.max(0, 28 * (1 - frac * 2.2));
-            if (intensity > 0.1) {
-              const l = explosionLights[nextExpLight++];
-              l.position.set(e.core.position.x, e.core.position.y + 4, e.core.position.z);
-              l.intensity = intensity;
+            if (intensity > explosionLight.intensity && intensity > 0.1) {
+              explosionLight.position.set(e.core.position.x, e.core.position.y + 4, e.core.position.z);
+              explosionLight.intensity = intensity;
             }
           }
         }
@@ -2400,6 +2444,7 @@ export function createEffectsManager(
     reset(): void {
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;
+      nextEvictIdx = 0;
       puffsMesh.count = 0;
       puffsDirty = false;
       tracerMesh.count = 0;
@@ -2409,6 +2454,11 @@ export function createEffectsManager(
       for (const b of lavaBombs) b.active = false;
       for (const sp of flareHalos) sp.visible = false;
       for (const fw of fireworks) fw.active = false;
+      for (const slot of targetVisuals.values()) {
+        slot.prevHeadingRad = undefined;
+        slot.bankRad = undefined;
+        slot.smokeAcc = 0;
+      }
       wasOnGround = true;
       wasCrashed = false;
       wasPilotLanded = false;
@@ -2423,9 +2473,7 @@ export function createEffectsManager(
         e.core.visible = false;
         e.ring.visible = false;
       }
-      for (const l of explosionLights) {
-        l.intensity = 0;
-      }
+      explosionLight.intensity = 0;
     },
 
     dispose(): void {

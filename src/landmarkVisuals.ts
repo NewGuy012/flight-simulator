@@ -538,6 +538,8 @@ export function createLandmarkVisuals(
   strobeBeaconMat.color.setRGB(4.5, 0.45, 0.3);
   const towerBeaconHalos: { sprite: THREE.Sprite; phase: number }[] = [];
   const turbineRotors: { group: THREE.Group; phase: number }[] = [];
+  const turbineBladeGeo = new THREE.BoxGeometry(1.25, 20.5, 0.28);
+  turbineBladeGeo.translate(0, 10.6, 0);
 
   for (let i = 0; i < CIVILIZATION_TOWERS.length; i++) {
     const t = CIVILIZATION_TOWERS[i];
@@ -597,10 +599,8 @@ export function createLandmarkVisuals(
       const rotorGroup = new THREE.Group();
       rotorGroup.position.set(0, 0, -2.5);
       addMesh(rotorGroup, new THREE.ConeGeometry(1.1, 2.2, 8), turbineMat, 0, 0, -0.8).rotation.x = -Math.PI * 0.5;
-      const bladeGeo = new THREE.BoxGeometry(1.25, 20.5, 0.28);
-      bladeGeo.translate(0, 10.6, 0);
       for (let b = 0; b < 3; b++) {
-        const blade = new THREE.Mesh(bladeGeo, turbineMat);
+        const blade = new THREE.Mesh(turbineBladeGeo, turbineMat);
         blade.rotation.z = (b * Math.PI * 2) / 3;
         blade.castShadow = true;
         rotorGroup.add(blade);
@@ -709,6 +709,8 @@ export function createLandmarkVisuals(
   root.add(aldisPivot);
 
   let activeRoadCarCount = Math.min(16, SCENIC_ROAD_CAR_COUNT);
+  let lastTrafficUpdateSec = -1;
+  let lastTrafficLightsOn = false;
   let lastBoatUpdateSec = -1;
   const applyRoadCarCap = (): void => {
     roadCarBodyMesh.count = activeRoadCarCount;
@@ -735,7 +737,7 @@ export function createLandmarkVisuals(
       const nightGlow = clamp(duskNightFrac, 0, 1);
       const showCarLights = nightGlow > 0.15;
       const distHome = focusPos ? Math.hypot(focusPos.x - 600, focusPos.z) : 0;
-      const inTrafficZone = distHome < 4200;
+      const inTrafficZone = distHome < 4200 && (!focusPos || focusPos.y <= 1200);
 
       carBodyMesh.visible = inTrafficZone;
       carHeadMesh.visible = inTrafficZone && showCarLights;
@@ -744,7 +746,16 @@ export function createLandmarkVisuals(
       roadCarHeadMesh.visible = inTrafficZone && showCarLights;
       roadCarTailMesh.visible = inTrafficZone && showCarLights;
 
-      if (inTrafficZone) {
+      if (
+        inTrafficZone &&
+        (distHome < 1200 ||
+          showCarLights !== lastTrafficLightsOn ||
+          lm.elapsedSec < lastTrafficUpdateSec ||
+          lm.elapsedSec - lastTrafficUpdateSec >= 0.05 ||
+          lastTrafficUpdateSec < 0)
+      ) {
+        lastTrafficUpdateSec = lm.elapsedSec;
+        lastTrafficLightsOn = showCarLights;
         // Moving bridge vehicles
         const carHeading = BRIDGE_SPEC.headingRad;
         for (let i = 0; i < BRIDGE_SPEC.carCount; i++) {
@@ -847,13 +858,15 @@ export function createLandmarkVisuals(
         if (mastIdx > 0) boatMastMesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Wind turbines & summit beacon strobes
-      for (const tr of turbineRotors) {
-        tr.group.rotation.z = -(lm.elapsedSec * 1.15 + tr.phase);
-      }
-      for (const tb of towerBeaconHalos) {
-        const pulse = Math.sin(lm.elapsedSec * 4.2 + tb.phase) > 0.35 ? 1 : 0.15;
-        tb.sprite.scale.setScalar((11 + nightGlow * 9) * pulse);
+      // Wind turbines & summit beacon strobes (skip when far from home island)
+      if (distHome < 4500) {
+        for (const tr of turbineRotors) {
+          tr.group.rotation.z = -(lm.elapsedSec * 1.15 + tr.phase);
+        }
+        for (const tb of towerBeaconHalos) {
+          const pulse = Math.sin(lm.elapsedSec * 4.2 + tb.phase) > 0.35 ? 1 : 0.15;
+          tb.sprite.scale.setScalar((11 + nightGlow * 9) * pulse);
+        }
       }
 
       // Lamp & tunnel mouth glow scales smoothly at dusk/night
