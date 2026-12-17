@@ -5,11 +5,12 @@ import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
-import { clamp } from './math';
+import { clamp, lerp } from './math';
 import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import type { ProceduralTextures } from './textures';
+import { sampleVolcanoActivity } from './weather';
 import type { WorldLifeEvent } from './worldLife';
 import {
   MAX_ACTIVE_FLARES,
@@ -27,6 +28,7 @@ const MAX_ENEMY_MISSILES = 8;
 const MAX_CIWS_TRACERS = 96;
 const MAX_PLAYER_BULLETS = 96;
 const MAX_FIREWORKS = 8;
+const MAX_LAVA_BOMBS = 28;
 
 export type SmokePalette = 'default' | 'tricolor' | 'cyan' | 'rainbow';
 export const SMOKE_PALETTES: readonly SmokePalette[] = ['default', 'tricolor', 'cyan', 'rainbow'];
@@ -158,6 +160,7 @@ interface EffectsEnvParams {
   smokePalette?: SmokePalette;
   showThermals?: boolean;
   volcanoErupting?: boolean;
+  windVector?: THREE.Vector3;
 }
 
 interface EffectsManager {
@@ -462,6 +465,28 @@ export function createEffectsManager(
     puffsMesh.setMatrixAt(i, dummy.matrix);
   }
   root.add(puffsMesh);
+
+  // Pooled ballistic molten lava bombs for Mt. Pyre strombolian bursts & eruptions
+  const lavaBombGeo = new THREE.SphereGeometry(1.15, 5, 4);
+  const lavaBombMat = new THREE.MeshBasicMaterial({ color: 0xff7b1c });
+  lavaBombMat.color.setRGB(5.2, 1.5, 0.24);
+  const lavaBombMesh = new THREE.InstancedMesh(lavaBombGeo, lavaBombMat, MAX_LAVA_BOMBS);
+  lavaBombMesh.frustumCulled = false;
+  lavaBombMesh.count = 0;
+  root.add(lavaBombMesh);
+  const lavaBombs = Array.from({ length: MAX_LAVA_BOMBS }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    age: 0,
+    life: 2,
+    scale: 1,
+    trailAcc: 0,
+  }));
 
   const puffs: PuffSlot[] = [];
   const puffPool: PuffSlot[] = [];
@@ -916,7 +941,8 @@ export function createEffectsManager(
   const ACC_CAT_STEAM = 14;
   const ACC_VTOL_WASH = 15;
   const ACC_FLOAT_SPRAY = 16;
-  const acc = new Float32Array(17);
+  const ACC_VOLCANO_BOMB = 17;
+  const acc = new Float32Array(18);
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
@@ -2061,31 +2087,108 @@ export function createEffectsManager(
       }
 
       const erupting = Boolean(env?.volcanoErupting);
-      if (
-        stepDt > 0 &&
-        (erupting || Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z) < 3200) &&
-        consumeCadence(ACC_VOLCANO, stepDt, erupting ? 0.045 : simple ? 0.24 : 0.12)
-      ) {
-        const px = MT_PYRE_POS.x + (Math.random() - 0.5) * (erupting ? 95 : 44);
-        const pz = MT_PYRE_POS.z + (Math.random() - 0.5) * (erupting ? 95 : 44);
-        const fiery = erupting && Math.random() < 0.65;
+      const volcanoAct = sampleVolcanoActivity(elapsed, erupting);
+      const pyreViewDist = Math.hypot(state.position.x - MT_PYRE_POS.x, state.position.z - MT_PYRE_POS.z);
+      const pyreVisible = erupting || pyreViewDist < 5800;
+      const plumeInterval = erupting
+        ? 0.045
+        : simple
+          ? lerp(0.22, 0.085, volcanoAct.burstFrac)
+          : lerp(0.11, 0.055, volcanoAct.burstFrac);
+      if (stepDt > 0 && pyreVisible && consumeCadence(ACC_VOLCANO, stepDt, plumeInterval)) {
+        const spread = lerp(42, 95, volcanoAct.burstFrac);
+        const px = MT_PYRE_POS.x + (Math.random() - 0.5) * spread;
+        const pz = MT_PYRE_POS.z + (Math.random() - 0.5) * spread;
+        const fieryProb = erupting ? 0.68 : 0.16 + 0.5 * volcanoAct.burstFrac;
+        const fiery = Math.random() < fieryProb;
+        const windDriftX = (env?.windVector?.x ?? 2.4) * 0.55;
+        const windDriftZ = (env?.windVector?.z ?? -1.2) * 0.55;
+        const burst = erupting ? 1 : volcanoAct.burstFrac;
         spawnPuff({
           x: px,
-          y: Math.max(185, getTerrainHeight(px, pz) + 8),
+          y: Math.max(190, getTerrainHeight(px, pz) + 10),
           z: pz,
-          vx: (Math.random() - 0.5) * (erupting ? 34 : 6),
-          vy: (erupting ? 55 : 18) + Math.random() * (erupting ? 70 : 14),
-          vz: (Math.random() - 0.5) * (erupting ? 34 : 6),
-          life: erupting ? 5.5 : 6.5,
-          startScale: erupting ? 18 : 16,
-          endScale: erupting ? 78 : 68,
-          startAlpha: fiery ? 0.9 : 0.42,
-          c0: fiery ? [4.8, 1.5, 0.28] : [0.32, 0.22, 0.18],
+          vx: windDriftX + (Math.random() - 0.5) * lerp(8, 34, burst),
+          vy: lerp(24, 62, burst) + Math.random() * lerp(18, 72, burst),
+          vz: windDriftZ + (Math.random() - 0.5) * lerp(8, 34, burst),
+          life: lerp(7.8, 5.8, burst),
+          startScale: lerp(18, 22, burst),
+          endScale: lerp(78, 92, burst),
+          startAlpha: fiery ? 0.9 : 0.46,
+          c0: fiery ? [4.8, 1.5, 0.28] : [0.34, 0.23, 0.19],
           c1: fiery ? [0.22, 0.14, 0.14] : [0.16, 0.18, 0.22],
-          drag: erupting ? 0.35 : 0.22,
-          buoyancy: fiery ? 9.5 : 3.4,
+          drag: lerp(0.18, 0.32, burst),
+          buoyancy: fiery ? lerp(5.5, 9.8, burst) : lerp(4.2, 6.8, burst),
         });
       }
+
+      if (
+        stepDt > 0 &&
+        pyreVisible &&
+        (erupting || volcanoAct.burstFrac > 0.25) &&
+        consumeCadence(ACC_VOLCANO_BOMB, stepDt, erupting ? 0.08 : simple ? 0.24 : 0.14)
+      ) {
+        const slot = lavaBombs.find((b) => !b.active);
+        if (slot) {
+          const ang = Math.random() * Math.PI * 2;
+          const radialSpd = 22 + Math.random() * (erupting ? 46 : 32);
+          slot.active = true;
+          slot.age = 0;
+          slot.life = 3.2 + Math.random() * 1.8;
+          slot.scale = 0.8 + Math.random() * 1.1;
+          slot.trailAcc = 0;
+          slot.x = MT_PYRE_POS.x + (Math.random() - 0.5) * 32;
+          slot.y = 212;
+          slot.z = MT_PYRE_POS.z + (Math.random() - 0.5) * 32;
+          slot.vx = Math.cos(ang) * radialSpd;
+          slot.vy = (erupting ? 92 : 66) + Math.random() * 44;
+          slot.vz = Math.sin(ang) * radialSpd;
+        }
+      }
+
+      let activeBombs = 0;
+      for (let i = 0; i < MAX_LAVA_BOMBS; i++) {
+        const b = lavaBombs[i];
+        if (!b.active) continue;
+        if (stepDt > 0) {
+          b.age += stepDt;
+          if (b.age >= b.life) {
+            b.active = false;
+            continue;
+          }
+          b.vy -= 24 * stepDt;
+          b.x += b.vx * stepDt;
+          b.y += b.vy * stepDt;
+          b.z += b.vz * stepDt;
+          b.trailAcc += stepDt;
+          if (b.trailAcc >= (simple ? 0.14 : 0.075)) {
+            b.trailAcc = 0;
+            spawnPuff({
+              x: b.x,
+              y: b.y,
+              z: b.z,
+              vx: 0,
+              vy: 2,
+              vz: 0,
+              life: 0.75,
+              startScale: 1.6,
+              endScale: 4.5,
+              startAlpha: 0.72,
+              c0: [4.2, 1.35, 0.25],
+              c1: [0.22, 0.18, 0.18],
+              drag: 1.4,
+              buoyancy: 2.5,
+            });
+          }
+        }
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.rotation.set(b.age * 3.1, b.age * 2.2, 0);
+        dummy.scale.setScalar(b.scale * (1 - 0.35 * (b.age / b.life)));
+        dummy.updateMatrix();
+        lavaBombMesh.setMatrixAt(activeBombs++, dummy.matrix);
+      }
+      lavaBombMesh.count = activeBombs;
+      if (activeBombs > 0) lavaBombMesh.instanceMatrix.needsUpdate = true;
 
       // Step & upload instanced puff pool
       if (stepDt > 0 && puffs.length > 0) {
@@ -2175,6 +2278,8 @@ export function createEffectsManager(
       tracerMesh.count = 0;
       playerBulletMesh.count = 0;
       flareCoreMesh.count = 0;
+      lavaBombMesh.count = 0;
+      for (const b of lavaBombs) b.active = false;
       for (const sp of flareHalos) sp.visible = false;
       for (const fw of fireworks) fw.active = false;
       wasOnGround = true;

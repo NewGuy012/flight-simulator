@@ -79,6 +79,25 @@ export function sampleMagneticAnomaly(x: number, z: number): number {
 
 const _stormEnvScratch = { rainIntensity: 0, fogBoost: 1 };
 
+/** Deterministic natural strombolian cycle + full eruption boost at Mt. Pyre caldera. */
+export function sampleVolcanoActivity(
+  elapsedSec: number,
+  erupting: boolean,
+): { intensity: number; burstFrac: number; ashRate: number } {
+  if (erupting) {
+    return { intensity: 1, burstFrac: 1, ashRate: 1 };
+  }
+  const t = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+  const periodSec = 34;
+  const cycle = (((t % periodSec) + periodSec) % periodSec) / periodSec;
+  const burstFrac = cycle >= 0.66 && cycle <= 0.94 ? Math.sin(((cycle - 0.66) / 0.28) * Math.PI) : 0;
+  return {
+    intensity: clamp(0.28 + 0.56 * burstFrac + 0.06 * Math.sin(t * 0.9), 0.2, 0.9),
+    burstFrac,
+    ashRate: 0.35 + 0.55 * burstFrac,
+  };
+}
+
 export function sampleLocalWind(
   preset: WeatherPreset,
   elapsedSec: number,
@@ -124,13 +143,16 @@ export function sampleLocalWind(
   const pyreDist = Math.hypot(pos.x - MT_PYRE_POS.x, pos.z - MT_PYRE_POS.z);
   let volcanoUpdraft = 0;
   if (pyreDist < MT_PYRE_POS.craterRadius * 1.15 && pos.y >= 150 && pos.y <= 1500) {
+    const vAct = sampleVolcanoActivity(elapsedSec, erupting);
     const radial = 1 - smoothstep(0, MT_PYRE_POS.craterRadius * 1.15, pyreDist);
     const altFrac = 1 - smoothstep(460, 1500, pos.y);
     volcanoUpdraft = radial * altFrac;
-    outWind.y += volcanoUpdraft * (erupting ? 28.0 : 14.0);
-    if (erupting) {
-      outWind.x += Math.sin(elapsedSec * 5.2 + pos.z * 0.03) * 4.5 * volcanoUpdraft;
-      outWind.z += Math.cos(elapsedSec * 4.7 + pos.x * 0.03) * 4.5 * volcanoUpdraft;
+    const burstWeight = Math.max(erupting ? 1 : 0, vAct.burstFrac * 0.6);
+    outWind.y += volcanoUpdraft * (14.0 + 14.0 * burstWeight);
+    if (erupting || vAct.burstFrac > 0.15) {
+      const turb = erupting ? 1 : vAct.burstFrac * 0.65;
+      outWind.x += Math.sin(elapsedSec * 5.2 + pos.z * 0.03) * 4.5 * volcanoUpdraft * turb;
+      outWind.z += Math.cos(elapsedSec * 4.7 + pos.x * 0.03) * 4.5 * volcanoUpdraft * turb;
     }
   }
 

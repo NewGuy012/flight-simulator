@@ -123,6 +123,7 @@ import type { StormCellState } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
 import { WILDLIFE_CLEARING_ZONES, type WorldLifeEvent, type WorldLifeState } from './worldLife';
 import { createWorldLifeVisuals } from './worldLifeVisuals';
+import { sampleVolcanoActivity } from './weather';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
 type StaticTimeOfDay = 'day' | 'sunset' | 'night';
@@ -3031,6 +3032,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
   const monolithOrb = addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
 
+  // Mt. Pyre Caldera thermal glow halo illuminating smoke column & crater at dusk/night
+  const pyreGlowMat = makeHaloMat(textures.glowHalo, 0xff5a1f, 0.35, true);
+  pyreGlowMat.color.setRGB(3.6, 1.15, 0.25);
+  const pyreGlowHalo = new THREE.Sprite(pyreGlowMat);
+  pyreGlowHalo.position.set(MT_PYRE_POS.x, 228, MT_PYRE_POS.z);
+  pyreGlowHalo.scale.setScalar(380);
+  scene.add(pyreGlowHalo);
+
   // Mission 3D checkpoint gate rings (active + next preview)
   const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
   const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
@@ -3614,6 +3623,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       (awu.uFogDensity.value as number) = effectiveFogDensity;
       (awu.uSunInScatter.value as number) = sunInScatter;
 
+      const volcanoAct = sampleVolcanoActivity(elapsedVisualTime, Boolean(updateOpts?.volcanoErupting));
+      pyreGlowMat.opacity = clamp((0.18 + activeDuskNightFrac * 0.56) * (0.52 + 0.88 * volcanoAct.intensity), 0.1, 0.92);
+      pyreGlowHalo.scale.setScalar(320 + volcanoAct.intensity * 195);
+
       if (!isSimple) {
         const waveScale = clamp(0.65 + windSpeed / 9.5 + stormMood * 0.85, 0.55, 2.2);
         const foamScale = clamp((windSpeed - 3.5) / 11 + stormMood * 0.75, 0.08, 1);
@@ -3638,6 +3651,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           cloudCoverage,
           cloudShadowStrength,
           sunInScatter,
+          timeSec: elapsedVisualTime,
+          volcanoPulse: volcanoAct.intensity,
         });
       }
 
@@ -3802,6 +3817,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             smokePalette: updateOpts.smokePalette,
             showThermals: updateOpts.showThermals,
             volcanoErupting: updateOpts.volcanoErupting,
+            windVector: windVec,
           },
           updateOpts.ambient,
           updateOpts.carrier,
