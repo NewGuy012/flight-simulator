@@ -9,6 +9,7 @@ import { clamp, lerp } from './math';
 import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
+import { CONTAINER_PORT_SPEC, HYDRO_DAM_SPEC, OFFSHORE_RIG_SPEC } from './civilization';
 import type { ProceduralTextures } from './textures';
 import { sampleVolcanoActivity } from './weather';
 import type { WorldLifeEvent } from './worldLife';
@@ -942,7 +943,10 @@ export function createEffectsManager(
   const ACC_VTOL_WASH = 15;
   const ACC_FLOAT_SPRAY = 16;
   const ACC_VOLCANO_BOMB = 17;
-  const acc = new Float32Array(18);
+  const ACC_RIG_FLARE = 18;
+  const ACC_PORT_STACK = 19;
+  const ACC_DAM_MIST = 20;
+  const acc = new Float32Array(21);
   const consumeCadence = (id: number, dt: number, interval: number): boolean => {
     acc[id] += dt;
     if (acc[id] < interval) return false;
@@ -2147,6 +2151,72 @@ export function createEffectsManager(
       }
 
       let activeBombs = 0;
+      if (!simple && stepDt > 0 && puffs.length < MAX_PUFFS * 0.72) {
+        if (
+          Math.hypot(state.position.x - OFFSHORE_RIG_SPEC.flareX, state.position.z - OFFSHORE_RIG_SPEC.flareZ) < 3000 &&
+          consumeCadence(ACC_RIG_FLARE, stepDt, 0.34)
+        ) {
+          spawnPuff({
+            x: OFFSHORE_RIG_SPEC.flareX + (Math.random() - 0.5) * 1.4,
+            y: OFFSHORE_RIG_SPEC.flareY + 5.5,
+            z: OFFSHORE_RIG_SPEC.flareZ + (Math.random() - 0.5) * 1.4,
+            vx: (Math.random() - 0.5) * 2.2 + (env?.windVector?.x ?? 0) * 0.35,
+            vy: 4.2 + Math.random() * 2.4,
+            vz: (Math.random() - 0.5) * 2.2 + (env?.windVector?.z ?? 0) * 0.35,
+            life: 4.2,
+            startScale: 2.2,
+            endScale: 9.5,
+            startAlpha: 0.45,
+            c0: [0.95, 0.42, 0.14],
+            c1: [0.18, 0.18, 0.2],
+            drag: 0.45,
+            buoyancy: 2.8,
+          });
+        }
+        if (
+          Math.hypot(state.position.x - CONTAINER_PORT_SPEC.stackX, state.position.z - CONTAINER_PORT_SPEC.stackZ) < 2500 &&
+          consumeCadence(ACC_PORT_STACK, stepDt, 0.42)
+        ) {
+          spawnPuff({
+            x: CONTAINER_PORT_SPEC.stackX + (Math.random() - 0.5) * 1.2,
+            y: CONTAINER_PORT_SPEC.stackTopY + 1.0,
+            z: CONTAINER_PORT_SPEC.stackZ + (Math.random() - 0.5) * 1.2,
+            vx: (Math.random() - 0.5) * 1.5 + (env?.windVector?.x ?? 0) * 0.4,
+            vy: 3.0 + Math.random() * 1.8,
+            vz: (Math.random() - 0.5) * 1.5 + (env?.windVector?.z ?? 0) * 0.4,
+            life: 4.8,
+            startScale: 2.4,
+            endScale: 10.5,
+            startAlpha: 0.38,
+            c0: [0.85, 0.89, 0.94],
+            c1: [0.65, 0.72, 0.78],
+            drag: 0.4,
+            buoyancy: 2.2,
+          });
+        }
+        if (
+          Math.hypot(state.position.x - HYDRO_DAM_SPEC.cx, state.position.z - HYDRO_DAM_SPEC.cz) < 2200 &&
+          consumeCadence(ACC_DAM_MIST, stepDt, 0.38)
+        ) {
+          spawnPuff({
+            x: HYDRO_DAM_SPEC.cx + (Math.random() - 0.5) * 26,
+            y: HYDRO_DAM_SPEC.baseY + 4,
+            z: HYDRO_DAM_SPEC.cz - 18 + (Math.random() - 0.5) * 6,
+            vx: (Math.random() - 0.5) * 2.5,
+            vy: 2.4 + Math.random() * 2.2,
+            vz: -2.0 + (Math.random() - 0.5) * 2.5,
+            life: 3.4,
+            startScale: 3.5,
+            endScale: 12.5,
+            startAlpha: 0.36,
+            c0: [0.9, 0.96, 1.0],
+            c1: [0.78, 0.9, 0.98],
+            drag: 0.6,
+            buoyancy: 1.4,
+          });
+        }
+      }
+
       for (let i = 0; i < MAX_LAVA_BOMBS; i++) {
         const b = lavaBombs[i];
         if (!b.active) continue;

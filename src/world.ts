@@ -75,6 +75,8 @@ import {
 import { getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
 import { createRefuelVisuals } from './refuelVisuals';
+import { isNearCivilizationStructure } from './civilization';
+import { createCivilizationVisuals } from './civilizationVisuals';
 import { createLandmarkVisuals } from './landmarkVisuals';
 import {
   applyBoundedSkyRadiance,
@@ -1152,6 +1154,7 @@ function isClearGroundSpot(x: number, z: number): boolean {
       if (distPointToSegmentSq(x, 0, z, ax, 0, az, bx, 0, bz) < 121) return false;
     }
   }
+  if (isNearCivilizationStructure(x, z)) return false;
   return true;
 }
 
@@ -1591,7 +1594,7 @@ function createGroundScatter(): {
   const rocks = new THREE.InstancedMesh(rockGeo, rockSimpleMat, Math.max(1, boulders.length));
 
   const allMeshes = [firTrunks, firCrowns, spruceTrunks, spruceCrowns, krummCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks];
-  const shadowCasters = [firTrunks, firCrowns, spruceTrunks, spruceCrowns, broadTrunks, broadCrowns];
+  const shadowCasters = [firCrowns, spruceCrowns, broadCrowns];
   const receiveMeshes = [firCrowns, spruceCrowns, krummCrowns, broadCrowns, shrubMeshes, rocks];
   for (const m of allMeshes) {
     m.castShadow = false;
@@ -2905,7 +2908,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
   const landmarkVisuals = createLandmarkVisuals(scene, textures.glowHalo);
+  const civilizationVisuals = createCivilizationVisuals(scene, textures.glowHalo);
   const worldLifeVisuals = createWorldLifeVisuals(scene);
+  const initAnchorX = terrain.getAnchorX();
+  const initAnchorZ = terrain.getAnchorZ();
+  airportVisuals.setTerrainAnchor(initAnchorX, initAnchorZ);
+  landmarkVisuals.setTerrainAnchor(initAnchorX, initAnchorZ);
+  landmarkVisuals.setSimpleMode(true);
+  civilizationVisuals.setTerrainAnchor(initAnchorX, initAnchorZ);
+  civilizationVisuals.setSimpleMode(true);
 
   // Ghost Racer wireframe silhouette & 3D speed-colored flight path ribbon
   const ghostMat = new THREE.MeshBasicMaterial({
@@ -3329,6 +3340,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     terrain.setSimpleMode(isSimple);
     scatter.setSimpleMode(isSimple);
+    landmarkVisuals.setSimpleMode(isSimple);
+    civilizationVisuals.setSimpleMode(isSimple);
     clouds.setSimpleMode(!cfg.denseClouds);
     ocean.material = cfg.useOceanShader ? oceanCtrl.material : simpleOceanMat;
 
@@ -3549,6 +3562,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           const az = terrain.getAnchorZ();
           oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
           scatter.setTerrainAnchor(ax, az);
+          airportVisuals.setTerrainAnchor(ax, az);
+          landmarkVisuals.setTerrainAnchor(ax, az);
+          civilizationVisuals.setTerrainAnchor(ax, az);
         }
         ocean.position.set(terrainFocusVec.x, 0, terrainFocusVec.z);
       } else {
@@ -3557,6 +3573,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           const az = terrain.getAnchorZ();
           oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
           scatter.setTerrainAnchor(ax, az);
+          airportVisuals.setTerrainAnchor(ax, az);
+          landmarkVisuals.setTerrainAnchor(ax, az);
+          civilizationVisuals.setTerrainAnchor(ax, az);
         }
         ocean.position.set(focusPos.x, 0, focusPos.z);
       }
@@ -3781,11 +3800,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         monolithAwake: updateOpts?.monolithAwake ?? false,
         siloOpenFrac: updateOpts?.siloOpenFrac ?? 0,
       });
+      const lmElapsed = updateOpts?.landmarks?.elapsedSec ?? elapsedVisualTime;
+      const fogActiveNow = (updateOpts?.fogScale ?? 1) > 1.5;
+      civilizationVisuals.update(lmElapsed, activeDuskNightFrac, fogActiveNow, focusPos);
       if (updateOpts?.landmarks) {
-        landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, (updateOpts.fogScale ?? 1) > 1.5);
+        landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, fogActiveNow, focusPos);
       }
       if (updateOpts?.worldLife) {
-        worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac);
+        worldLifeVisuals.update(updateOpts.worldLife, activeDuskNightFrac, focusPos);
       }
 
       const mObj = updateOpts?.missionObjective;
@@ -4270,6 +4292,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       carrierVisuals.dispose();
       refuelVisuals.dispose();
       landmarkVisuals.dispose();
+      civilizationVisuals.dispose();
       worldLifeVisuals.dispose();
       disposeAdvancedPipeline();
       sun.dispose();

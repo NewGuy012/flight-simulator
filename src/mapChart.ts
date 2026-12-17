@@ -5,10 +5,21 @@ import type { FirefightingState } from './firefighting';
 import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
 import { type GhostTrack, TRAIL_MAX_POINTS, type TrailRecorder } from './ghost';
 import {
+  CONTAINER_PORT_SPEC,
+  ELEVATED_HELIPADS,
+  HYDRO_DAM_SPEC,
+  OBSERVATORY_SPEC,
+  OFFSHORE_RIG_SPEC,
+  OUTER_OUTPOSTS,
+  RAIL_LINE,
+  SKI_RESORT_SPEC,
+} from './civilization';
+import {
   BLIMP_HANGAR_SPEC,
   BRIDGE_SPEC,
   HARBOR_STRUCTURES,
   LIGHTHOUSE_SPEC,
+  SCENIC_ROADS,
   SEA_ARCH_SPEC,
 } from './landmarks';
 import { DISCOVERY_CATALOG, type LogbookState } from './logbook';
@@ -255,16 +266,80 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
   },
   {
     id: 'harbor-south',
-    name: 'South Bay Harbor Village',
+    name: 'South Bay City & Container Port',
     shortLabel: 'S HARBOR',
     category: 'coastal',
     x: SOUTH_HARBOR_CENTER.x,
     z: SOUTH_HARBOR_CENTER.z,
     elevationM: SOUTH_HARBOR_CENTER.y,
-    summary: 'Coastal fishing settlement with timber piers and shoreline cottages along Valley Island south bay.',
-    tip: 'Scenic low-level floatplane & seaplane cove; Beaver Float can touch down smoothly right offshore.',
+    summary:
+      'Coastal city skyline, waterfront piers, Bayview Tower rooftop helipad, and SE container port with gantry cranes.',
+    tip: 'Land VTOL/STOL on Bayview Tower rooftop H ("Skyline Pad") or fly floatplanes off the sheltered marina.',
+    stuntId: 'skyline-pad',
     color: '#93c5fd',
   },
+  {
+    id: 'offshore-rig',
+    name: 'Deepwater Rig Alpha',
+    shortLabel: 'OIL RIG',
+    category: 'coastal',
+    x: OFFSHORE_RIG_SPEC.cx,
+    z: OFFSHORE_RIG_SPEC.cz,
+    elevationM: OFFSHORE_RIG_SPEC.helipadY,
+    summary: 'Deep-water offshore platform west of Valley Island with gas flare boom, drilling derrick, and 26 m MSL helipad.',
+    tip: 'Land & stop on the cantilevered eastern helipad (26 m MSL) for "Rig Touchdown" (400 pts).',
+    stuntId: 'rig-touchdown',
+    color: '#fb923c',
+  },
+  {
+    id: 'sentinel-dam',
+    name: 'Sentinel Falls Hydro Dam',
+    shortLabel: 'DAM',
+    category: 'coastal',
+    x: HYDRO_DAM_SPEC.cx,
+    z: HYDRO_DAM_SPEC.cz,
+    elevationM: HYDRO_DAM_SPEC.crestY,
+    summary: 'Concrete hydroelectric dam & spillway spanning Sentinel Falls canyon in northeast Valley Island.',
+    tip: 'Fly low and fast (>= 70 kt) across the dam crest spillway for "Dam Skim" (350 pts).',
+    stuntId: 'dam-skim',
+    color: '#38bdf8',
+  },
+  {
+    id: 'ridge-observatory',
+    name: 'Ridge Summit Observatory',
+    shortLabel: 'OBSERV',
+    category: 'coastal',
+    x: OBSERVATORY_SPEC.x,
+    z: OBSERVATORY_SPEC.z,
+    elevationM: Math.round(OBSERVATORY_SPEC.y + OBSERVATORY_SPEC.height),
+    summary: 'High-altitude astronomical dome perched atop the northern peak of Ridge Peninsula (~254 m MSL).',
+    tip: 'Dramatic mountain turnpoint north of Ridge Strip 09/27; watch for the adjacent fire lookout tower.',
+    color: '#e2e8f0',
+  },
+  {
+    id: 'ski-gondola',
+    name: 'Valley Alpine Ski Gondola',
+    shortLabel: 'SKI PEAK',
+    category: 'coastal',
+    x: SKI_RESORT_SPEC.summit.x,
+    z: SKI_RESORT_SPEC.summit.z,
+    elevationM: Math.round(SKI_RESORT_SPEC.summit.y),
+    summary: 'East Valley alpine ski resort & aerial gondola climbing from the East Foothill rail station to the 287 m summit chalet.',
+    tip: 'Trace the moving red gondola cabins up the eastern ridge east of Valley Intl.',
+    color: '#f87171',
+  },
+  ...OUTER_OUTPOSTS.map((o): MapLandmarkEntry => ({
+    id: o.id,
+    name: o.name,
+    shortLabel: o.shortLabel,
+    category: 'coastal',
+    x: o.cx,
+    z: o.cz,
+    elevationM: o.elevationM,
+    summary: o.summary,
+    tip: o.tip,
+    color: '#93c5fd',
+  })),
   {
     id: 'harbor-east',
     name: 'East Strait Cove',
@@ -1087,6 +1162,32 @@ export function createWorldMap(
       ctx.restore();
     }
 
+    // Scenic highways & coastal railroad
+    ctx.save();
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.32)';
+    ctx.lineWidth = Math.max(1.2, 8 * pxPerM);
+    for (const road of SCENIC_ROADS) {
+      ctx.beginPath();
+      for (let i = 0; i < road.points.length; i++) {
+        const rp = pt(road.points[i][0], road.points[i][1]);
+        if (i === 0) ctx.moveTo(rp.x, rp.y);
+        else ctx.lineTo(rp.x, rp.y);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = Math.max(1.1, 4 * pxPerM);
+    ctx.beginPath();
+    for (let i = 0; i < RAIL_LINE.points.length; i++) {
+      const rp = pt(RAIL_LINE.points[i][0], RAIL_LINE.points[i][1]);
+      if (i === 0) ctx.moveTo(rp.x, rp.y);
+      else ctx.lineTo(rp.x, rp.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
     for (const zoneList of CHART_PAVED_ZONES) {
       for (const z of zoneList) {
         const zPt = pt(z.cx, z.cz);
@@ -1144,6 +1245,24 @@ export function createWorldMap(
     ctx.moveTo(brA.x, brA.y);
     ctx.lineTo(brB.x, brB.y);
     ctx.stroke();
+
+    // Container Port Quay & Elevated Helipads
+    const portPt = pt(CONTAINER_PORT_SPEC.cx, CONTAINER_PORT_SPEC.cz);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+    ctx.fillRect(
+      portPt.x - Math.max(4, CONTAINER_PORT_SPEC.width * pxPerM) * 0.5,
+      portPt.y - Math.max(2, CONTAINER_PORT_SPEC.depth * pxPerM) * 0.5,
+      Math.max(4, CONTAINER_PORT_SPEC.width * pxPerM),
+      Math.max(2, CONTAINER_PORT_SPEC.depth * pxPerM),
+    );
+    for (const pad of ELEVATED_HELIPADS) {
+      const hp = pt(pad.x, pad.z);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, Math.max(3, pad.radiusM * pxPerM), 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (layers.traffic) {
       // CVN-71 patrol ellipse & deck

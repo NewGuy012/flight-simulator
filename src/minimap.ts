@@ -4,7 +4,8 @@ import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from 
 import type { FirefightingState } from './firefighting';
 import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
 import type { GhostTrack } from './ghost';
-import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SEA_ARCH_SPEC } from './landmarks';
+import { CONTAINER_PORT_SPEC, ELEVATED_HELIPADS, HYDRO_DAM_SPEC } from './civilization';
+import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SCENIC_ROADS, SEA_ARCH_SPEC } from './landmarks';
 import type { WorldLifeState } from './worldLife';
 import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
@@ -538,6 +539,36 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       if (bhPt.inRange) {
         ctx.fillStyle = '#fbbf24';
         ctx.fillRect(bhPt.x - 2.5, bhPt.y - 2.5, 5, 5);
+      }
+
+      // Scenic roads & key civilization infrastructure (Port, Dam, Helipads)
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1;
+      for (const road of SCENIC_ROADS) {
+        ctx.beginPath();
+        for (let i = 0; i < road.points.length; i++) {
+          const rp = project(road.points[i][0], road.points[i][1], 0);
+          if (i === 0) ctx.moveTo(rp.x, rp.y);
+          else ctx.lineTo(rp.x, rp.y);
+        }
+        ctx.stroke();
+      }
+      const damPt = project(HYDRO_DAM_SPEC.cx, HYDRO_DAM_SPEC.cz, 6);
+      if (damPt.inRange) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(damPt.x - 3, damPt.y - 1.5, 6, 3);
+      }
+      const portPt = project(CONTAINER_PORT_SPEC.cx, CONTAINER_PORT_SPEC.cz, 6);
+      if (portPt.inRange) {
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(portPt.x - 3.5, portPt.y - 1.5, 7, 3);
+      }
+      for (const pad of ELEVATED_HELIPADS) {
+        const hp = project(pad.x, pad.z, 6);
+        if (!hp.inRange) continue;
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(hp.x - 2.5, hp.y - 2.5, 5, 5);
       }
 
       if (weapons) {
