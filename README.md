@@ -64,7 +64,7 @@ bun run deploy   # Build and deploy to Cloudflare Workers
 
 ## Architecture
 
-New to the codebase? Read [ARCHITECTURE.md](./ARCHITECTURE.md) for a high-level overview of the system layers, module map, 120 Hz simulation loop, and engineering conventions.
+New to the codebase? Read [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for a high-level overview of the system layers, module map, 120 Hz simulation loop, and engineering conventions.
 
 ---
 
