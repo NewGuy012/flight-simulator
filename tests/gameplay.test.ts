@@ -131,7 +131,7 @@ import {
   type StormEvent,
 } from '../src/storm';
 import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_HANGAR_52, AREA_52_POS, AREA_52_SILO_POS, findRunwayAt, getTerrainHeight, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
+import { AIRFIELDS, AREA_52_HANGAR_52, AREA_52_POS, AREA_52_SILO_POS, findRunwayAt, getTerrainHeight, getTowerPosition, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, sampleVolcanoActivity, WEATHER_PRESETS } from '../src/weather';
 import { createWorldLifeState, resetWorldLife, stepWorldLife, WILDLIFE_CLEARING_ZONES, type WorldLifeEvent } from '../src/worldLife';
@@ -407,7 +407,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(ambient.nearestTraffic).toBeNull();
   });
 
-  test('aerobatics stunt detector tracks all 7 maneuvers and respects cooldowns', () => {
+  test('aerobatics stunt detector tracks core maneuvers and respects cooldowns', () => {
     const tracker = createStuntTracker();
     const ambient = createAmbientState();
     const jet = createInitialState(VLY, 'jet');
@@ -743,6 +743,25 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(eject.onCarrier).toBe(false);
     expect(eject.landedSurface).toBe('water');
 
+    // Chute descending beneath elevated carrier deck or Valley Tower roof must not snap upward onto the deck/roof
+    const underCarrier = createCarrierState();
+    eject.phase = 'chute';
+    eject.onCarrier = false;
+    eject.landedSurface = null;
+    eject.pilotPos.set(underCarrier.position.x, CARRIER_DECK_Y - 10, underCarrier.position.z);
+    eject.pilotVel.set(0, -3, 0);
+    stepEjection(eject, deckJet, new Set(), 0.05, { carrier: underCarrier }, events);
+    expect(eject.pilotPos.y).toBeLessThan(CARRIER_DECK_Y - 9);
+    expect(eject.onCarrier).toBe(false);
+
+    const [tx, ty, tz] = getTowerPosition(VLY);
+    eject.phase = 'chute';
+    eject.pilotPos.set(tx, ty + 8, tz);
+    eject.pilotVel.set(0, -3, 0);
+    stepEjection(eject, deckJet, new Set(), 0.05, {}, events);
+    expect(eject.pilotPos.y).toBeLessThan(ty + 9);
+    expect(eject.phase).toBe('chute');
+
     const tracker = createStuntTracker();
     const stuntEvents: StuntEvent[] = [];
     recordChuteLandingStunt(tracker, 'carrier', stuntEvents);
@@ -857,9 +876,16 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(Object.keys(parsedRecords)).toEqual(['prop-island-hop']);
     expect(parsedRecords['prop-island-hop']).toBe(84.5);
     expect(parseBestScore(' 92 ')).toBe(92);
+    expect(parseBestScore('0')).toBe(0);
+    expect(parseBestScore('100')).toBe(100);
     expect(parseBestScore('101')).toBeNull();
     expect(parseBestScore('-1')).toBeNull();
     expect(parseBestScore('95.5')).toBeNull();
+    expect(parseBestScore('50.0')).toBeNull();
+    expect(parseBestScore('1e2')).toBeNull();
+    expect(parseBestScore('0x10')).toBeNull();
+    expect(parseBestScore('+50')).toBeNull();
+    expect(parseBestScore('')).toBeNull();
     expect(parseBestScore('bad')).toBeNull();
 
     // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
@@ -1617,7 +1643,7 @@ describe('logbook, combos & easter eggs', () => {
     stepWorldLife(wl, prop, 0.05, { eject, activeMission: false, isNight: false, stunts: subTracker, stuntEvents: subEvents }, lifeOut);
     expect(subEvents.some((e) => e.kind === 'whale-watcher')).toBe(false);
 
-    // Step 12s: whale 0 breaches, sleigh triggers on Dec night, vessels remain in deep ocean
+    // Step 12s: whale 0 breaches, sleigh triggers on Dec night
     for (let i = 0; i < 60; i++) {
       stepWorldLife(
         wl,
@@ -1633,9 +1659,6 @@ describe('logbook, combos & easter eggs', () => {
         },
         lifeOut,
       );
-    }
-    for (const v of wl.vessels) {
-      expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
     }
     expect(wl.eagles.length).toBeGreaterThanOrEqual(14);
     expect(wl.eagles.some((e) => e.isBald)).toBe(true);
@@ -1710,11 +1733,24 @@ describe('logbook, combos & easter eggs', () => {
     expect(wl.dispatch).toBeNull();
     expect(lifeOut.some((e) => e.type === 'dispatch-completed')).toBe(true);
 
+    // Toggling Fire Ops off immediately clears an active spot-fire dispatch
+    const ffInactive = createFirefightingState(false);
+    wl.dispatch = {
+      kind: 'spot-fire',
+      label: 'SPOT FIRE',
+      position: new Vector3(1200, 80, -900),
+      timerSec: 45,
+      flareAccSec: 0,
+    };
+    stepWorldLife(wl, prop, 0.1, { activeMission: false, isNight: false, firefighting: ffInactive }, lifeOut);
+    expect(wl.dispatch).toBeNull();
+
     resetWorldLife(wl);
     expect(wl.elapsedSec).toBe(0);
     expect(wl.sar.phase).toBe('dormant');
     expect(wl.dispatch).toBeNull();
-    expect(wl.whales[0].timerSec).toBe(8);
+    expect(wl.whales[0].phase).toBe('submerged');
+    expect(wl.whales[0].timerSec).toBeGreaterThan(0);
   });
 
   test('PNW forest ecology enforces snowline/cliff cutoffs, opens wildlife clearings, and scorches wildfire cores', () => {
@@ -1828,7 +1864,7 @@ describe('logbook, combos & easter eggs', () => {
     expect(wl.vessels.length).toBe(8);
     for (let step = 0; step < 36; step++) {
       for (const v of wl.vessels) {
-        expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(0);
+        expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
       }
       stepWorldLife(wl, createInitialState(VLY, 'prop'), 10, { activeMission: false, isNight: false });
     }

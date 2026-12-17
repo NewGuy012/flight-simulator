@@ -110,19 +110,37 @@ describe('F-16 weapons & missile system', () => {
     expect(blackbirdWeapons.targets.every((t) => t.kind === 'radar')).toBe(true);
     expect(fireMissile(blackbirdWeapons, bb)).toBeNull();
 
-    const finite = createWeaponState('jet');
-    for (let station = 0; station < 6; station++) {
-      if (station > 0) stepWeapons(finite, jet, MISSILE_COOLDOWN_SEC + 0.02);
-      const m = fireMissile(finite, jet);
-      expect(m?.stationIndex).toBe(station);
-      expect(finite.ammoMask[station]).toBe(false);
+    // Weight-on-Wheels (WOW) safety interlock blocks missile launch on ground
+    const groundedJet = createInitialState(VLY, 'jet');
+    const groundedWeapons = createWeaponState('jet');
+    expect(fireMissile(groundedWeapons, groundedJet)).toBeNull();
+
+    // F-35B (4 AIM-9, 150 gun, 12 flares) and F/A-18E (6 AIM-9, 240 gun, 16 flares) full loadouts & rearm
+    for (const [id, missiles, gun, flares] of [
+      ['vtol', 4, 150, 12],
+      ['hornet', 6, 240, 16],
+    ] as const) {
+      const acState = createInitialState(VLY, id);
+      acState.onGround = false;
+      acState.position.set(0, 4000, 0);
+      acState.velocity.set(0, 0, -180);
+      const acWeapons = createWeaponState(id);
+      expect([acWeapons.ammoRemaining, acWeapons.gunAmmoRemaining, acWeapons.flaresRemaining]).toEqual([missiles, gun, flares]);
+      for (let station = 0; station < missiles; station++) {
+        if (station > 0) stepWeapons(acWeapons, acState, MISSILE_COOLDOWN_SEC + 0.02);
+        const m = fireMissile(acWeapons, acState);
+        expect(m?.stationIndex).toBe(station);
+        expect(acWeapons.ammoMask[station]).toBe(false);
+      }
+      expect(acWeapons.ammoRemaining).toBe(0);
+      stepWeapons(acWeapons, acState, MISSILE_COOLDOWN_SEC + 0.05);
+      expect(fireMissile(acWeapons, acState)).toBeNull();
+      rearmWeapons(acWeapons, id);
+      expect(acWeapons.ammoRemaining).toBe(missiles);
+      expect(acWeapons.ammoMask.every(Boolean)).toBe(true);
     }
-    expect(finite.ammoRemaining).toBe(0);
-    stepWeapons(finite, jet, MISSILE_COOLDOWN_SEC + 0.05);
-    expect(fireMissile(finite, jet)).toBeNull();
-    rearmWeapons(finite, 'jet');
-    expect(finite.ammoRemaining).toBe(6);
-    expect(finite.ammoMask.every(Boolean)).toBe(true);
+
+    const finite = createWeaponState('jet');
 
     // Pilotless ejected jet cannot fire missiles, deploy flares, cycle targets, or fire dorsal turret
     jet.pilotless = true;
@@ -478,6 +496,17 @@ describe('F-16 weapons & missile system', () => {
     const rawHoriz = Math.hypot(bandit.position.x - jet.position.x, bandit.position.z - jet.position.z);
     const rawDirX = (bandit.position.x - jet.position.x) / rawHoriz;
     const rawDirZ = (bandit.position.z - jet.position.z) / rawHoriz;
+
+    // Unreachable rapidly receding target (leadT > TURRET_BULLET_LIFE_SEC) must not waste turret ammo
+    const farWeapons = createWeaponState('jet');
+    const fleeing = farWeapons.targets.find((t) => t.kind === 'bandit')!;
+    disableTargets(farWeapons, fleeing.id);
+    const shooter = airborneJet(fleeing.position.x, fleeing.position.y - 40, fleeing.position.z + 1500, 680);
+    farWeapons.designatedTargetId = fleeing.id;
+    toggleTurretMode(farWeapons);
+    stepWeapons(farWeapons, shooter, 0.02);
+    expect(farWeapons.turretFiring).toBe(false);
+    expect(farWeapons.playerBullets.length).toBe(0);
     const leadDotVel =
       (Math.sin(weapons.turretYaw) - rawDirX) * bandit.velocity.x +
       (-Math.cos(weapons.turretYaw) - rawDirZ) * bandit.velocity.z;

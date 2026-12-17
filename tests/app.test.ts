@@ -1,8 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
 import { createAudio } from '../src/audio';
+import { createSidewinderGeometries } from '../src/effects';
+import {
+  createBlackbirdModel,
+  createHornetModel,
+  createJetModel,
+  createLoftedFuselage,
+  createTaperedAirfoilWing,
+  createVtolModel,
+} from '../src/jetVisuals';
+import { createNavLightMaterials } from '../src/meshUtils';
 import { createInitialState } from '../src/physics';
 import { createStormCellState } from '../src/storm';
 import { AIRFIELDS } from '../src/terrain';
+import type { ProceduralTextures } from '../src/textures';
 import { createWeaponState } from '../src/weapons';
 
 function installMockAudioWindow() {
@@ -312,8 +324,14 @@ describe('HTML, security & bundle contract', () => {
     }
 
     // GLSL shaders must never use inverted numeric smoothstep(a, b, x) with a >= b
-    const shadersSrc = await Bun.file('src/shaders.ts').text();
-    const glslSmoothsteps = [...shadersSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+    const [shadersSrc, worldSrc] = await Promise.all([
+      Bun.file('src/shaders.ts').text(),
+      Bun.file('src/world.ts').text(),
+    ]);
+    const glslSmoothsteps = [
+      ...shadersSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g),
+      ...worldSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g),
+    ];
     expect(glslSmoothsteps.length).toBeGreaterThan(15);
     for (const m of glslSmoothsteps) {
       expect(Number(m[1])).toBeLessThan(Number(m[2]));
@@ -323,5 +341,74 @@ describe('HTML, security & bundle contract', () => {
     expect(result.success).toBe(true);
     expect(result.outputs.length).toBeGreaterThanOrEqual(4);
     expect(result.outputs.some((o) => o.path.endsWith('.svg'))).toBe(true);
+  });
+
+  test('jet procedural geometry helpers and all 4 jet models satisfy finite bounds and cockpit contracts', () => {
+    const checkGeo = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      expect(pos.count).toBeGreaterThan(12);
+      expect(norm.count).toBe(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
+        expect(Number.isFinite(norm.getX(i) + norm.getY(i) + norm.getZ(i))).toBe(true);
+      }
+      geo.dispose();
+    };
+
+    checkGeo(
+      createLoftedFuselage(
+        [
+          { z: -4, y: 0, rx: 0.05, ry: 0.05 },
+          { z: 0, y: 0.1, rx: 0.9, ry: 0.5, chine: 0.3, flatBot: 0.6, spineH: 0.12 },
+          { z: 4, y: 0, rx: 0.6, ry: 0.45 },
+        ],
+        16,
+        true,
+      ),
+    );
+    checkGeo(
+      createTaperedAirfoilWing([
+        { x: 0.8, y: 0, zLe: -2, zTe: 2, thick: 0.28 },
+        { x: 5.0, y: 0, zLe: 1, zTe: 2, thick: 0.07 },
+      ]),
+    );
+
+    const stubTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    const textures = {
+      aircraftPanelBump: stubTex,
+      aircraftPanelRoughness: stubTex,
+      stealthPanelBump: stubTex,
+      stealthPanelRoughness: stubTex,
+      jetInsignia: stubTex,
+    } as unknown as ProceduralTextures;
+    const navMats = createNavLightMaterials();
+    const swGeos = createSidewinderGeometries();
+    const models = [
+      { id: 'vtol' as const, m: createVtolModel(textures, navMats, swGeos), kind: 'vtol' as const },
+      { id: 'jet' as const, m: createJetModel(textures, navMats, swGeos), kind: 'jet' as const },
+      { id: 'hornet' as const, m: createHornetModel(textures, navMats, swGeos), kind: 'jet' as const },
+      { id: 'blackbird' as const, m: createBlackbirdModel(textures, navMats), kind: 'jet' as const },
+    ];
+    for (const { id, m, kind } of models) {
+      expect(m.cockpitKind).toBe(kind);
+      expect(m.canopyMesh).toBeDefined();
+      expect(m.cabinHideable.length).toBeGreaterThan(3);
+      expect(m.burnerLightOffset).toBeDefined();
+      let meshCount = 0;
+      m.root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) meshCount++;
+        expect(Number.isFinite(obj.position.x + obj.position.y + obj.position.z)).toBe(true);
+      });
+      expect(meshCount).toBeGreaterThan(15);
+      const st = createInitialState(AIRFIELDS[0], id);
+      st.onGround = false;
+      st.throttle = 1;
+      st.afterburner = true;
+      st.nozzleDeg = id === 'vtol' ? 90 : 0;
+      const light = m.updateVisuals(st, undefined, 0.016, 1.5, createWeaponState(id), false);
+      expect(typeof light === 'number' && Number.isFinite(light) && light > 0).toBe(true);
+    }
+    stubTex.dispose();
   });
 });

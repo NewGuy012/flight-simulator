@@ -413,6 +413,12 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(out.position.x).toBeCloseTo(100, 5);
     expect(out.headingDeg).toBeCloseTo(1, 5);
     expect(out.pitchDeg).toBeCloseTo(6, 5);
+
+    // Roll wraps cleanly across the +/-180 deg inverted seam instead of unwinding through 0 deg
+    prev.rollDeg = 175;
+    curr.rollDeg = -175;
+    interpolateFlightPose(prev, curr, 0.5, out);
+    expect(Math.abs(out.rollDeg)).toBeCloseTo(180, 4);
   });
 
   test('projects full-world study chart coordinates, cursor zoom, landmark hits, and terrain relief', () => {

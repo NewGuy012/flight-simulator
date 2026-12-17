@@ -1030,6 +1030,26 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(getLandmarkCollision(bv.x, bv.y + 20, bv.z, bv.x, bv.y + 20, bv.z, opts)?.reason).toBe('CRASHED INTO BAYVIEW TOWER');
     expect(getLandmarkCollision(PORT_CRANES[0].x, 25, PORT_CRANES[0].z, PORT_CRANES[0].x, 25, PORT_CRANES[0].z, opts)?.reason).toBe('CRASHED INTO PORT CRANE');
     expect(getLandmarkCollision(HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, opts)?.reason).toBe('CRASHED INTO HYDRO DAM');
+    // Rotated hydro dam wing hits along its angled crest and misses the unrotated off-axis quadrant
+    const damHitX = HYDRO_DAM_SPEC.cx + HYDRO_DAM_SPEC.cosH * 36;
+    const damHitZ = HYDRO_DAM_SPEC.cz - HYDRO_DAM_SPEC.sinH * 36;
+    const damMissZ = HYDRO_DAM_SPEC.cz + HYDRO_DAM_SPEC.sinH * 36;
+    expect(getLandmarkCollision(damHitX, 75, damHitZ, damHitX, 75, damHitZ, opts)?.reason).toBe('CRASHED INTO HYDRO DAM');
+    expect(getLandmarkCollision(damHitX, 75, damMissZ, damHitX, 75, damMissZ, opts)).toBeNull();
+    // Swept segment crossing Bayview Tower (t ~ 0.02) before Strait Bridge (t ~ 0.35) returns the nearer civilization hit
+    const rayDx = BRIDGE_SPEC.midX - bv.x;
+    const rayDz = BRIDGE_SPEC.midZ - bv.z;
+    expect(
+      getLandmarkCollision(
+        bv.x - rayDx * 0.02,
+        BRIDGE_SPEC.deckY - 1,
+        bv.z - rayDz * 0.02,
+        bv.x + rayDx * 2.8,
+        BRIDGE_SPEC.deckY - 1,
+        bv.z + rayDz * 2.8,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO BAYVIEW TOWER');
     expect(getLandmarkCollision(OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, opts)?.reason).toBe('CRASHED INTO OBSERVATORY');
     expect(getLandmarkCollision(OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, opts)?.reason).toBe('CRASHED INTO RIG DERRICK');
     expect(getLandmarkCollision(POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, opts)?.reason).toBe('CRASHED INTO POWER PYLON');
@@ -1085,7 +1105,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(Math.abs(jet.angularVel.z)).toBeGreaterThan(0.05);
   });
 
-  test('BEAVER FLOAT performs amphibious ocean landings, water takeoffs, and supports water bombing', () => {
+  test('Beaver Floatplane performs amphibious ocean landings, water takeoffs, and supports water bombing', () => {
     const floatDef = getAircraftDef('float');
 
     // Gentle descent over open strait water sets down cleanly as WATER OK
@@ -1113,7 +1133,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(plane.position.y).toBeGreaterThan(15);
   });
 
-  test('X-52 BLACKBIRD is secret, unarmed, and accelerates past Mach 3.0 at high altitude', () => {
+  test('X-52 Blackbird is secret, unarmed, and accelerates past Mach 3.0 at high altitude', () => {
     const bb = airborne(12000, -480, 0, 0, 'blackbird');
     stepSeconds(bb, 55, () => {
       const targetVy = (12000 - bb.position.y) * 0.25;
