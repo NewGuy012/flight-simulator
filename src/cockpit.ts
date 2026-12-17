@@ -716,7 +716,6 @@ export function createJetCockpit(): CockpitInterior {
   const titaniumMat = new THREE.MeshLambertMaterial({ color: 0x3b495e });
   const osbButtonMat = new THREE.MeshLambertMaterial({ color: 0x2b394d });
   const gripMat = new THREE.MeshLambertMaterial({ color: 0x090c11 });
-  const mirrorMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
   const ejectYellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
   const accentMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
   const rwrEyebrowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
@@ -741,22 +740,11 @@ export function createJetCockpit(): CockpitInterior {
   addPart(group, new THREE.BoxGeometry(0.74, 0.042, 0.22), compositeMat, 0, 0.635, -3.42, -0.06, 0, 0);
   addPart(group, new THREE.BoxGeometry(0.84, 0.26, 1.35), consoleMat, 0, 0.36, -4.18, -0.18, 0, 0);
 
-  // Frameless bubble canopy arch behind head + dual upper corner fighter rearview mirrors (NO center windshield post!)
+  // Frameless bubble canopy arch behind head (NO center windshield post!)
   const canopyStrutGeo = new THREE.BoxGeometry(0.04, 0.48, 0.055);
   addPart(group, canopyStrutGeo, titaniumMat, -0.40, 0.76, -2.26, -0.25, 0, 0.18);
   addPart(group, canopyStrutGeo, titaniumMat, 0.40, 0.76, -2.26, -0.25, 0, -0.18);
   addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.00, -2.28);
-
-  for (const side of [-1, 1]) {
-    const mirror = new THREE.Group();
-    mirror.position.set(side * 0.33, 0.93, -3.22);
-    mirror.rotation.y = side * -0.35;
-    mirror.rotation.z = side * -0.14;
-    addPart(mirror, new THREE.BoxGeometry(0.085, 0.042, 0.025), compositeMat, 0, 0, 0);
-    addPart(mirror, new THREE.BoxGeometry(0.072, 0.032, 0.008), mirrorMat, 0, 0, 0.012);
-    addPart(mirror, new THREE.BoxGeometry(0.015, 0.045, 0.015), titaniumMat, side * 0.03, -0.03, -0.01);
-    group.add(mirror);
-  }
 
   // Sculpted wide-angle F-16 HUD projector cradle, glowing collimator lens & dual titanium brackets
   addPart(group, new THREE.BoxGeometry(0.28, 0.055, 0.18), compositeMat, 0, 0.65, -3.35);
