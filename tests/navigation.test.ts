@@ -10,7 +10,9 @@ import {
   clampChartViewport,
   hitTestChartLandmark,
   MAP_CHART_DEFAULT_HALF_SPAN_M,
+  MAP_CHART_ROWS_PER_STEP,
   renderChartTerrainBitmap,
+  renderChartTerrainRows,
   resolveLiveLandmarkEntries,
   worldToChart,
   zoomChartAtPoint,
@@ -21,6 +23,7 @@ import {
   formatHeadingDeg,
   normalizeDeg,
   segmentIntersectsBox,
+  smoothstep,
   wrapAngleRad,
   wrapCoord,
 } from '../src/math';
@@ -87,6 +90,15 @@ describe('math, headings, bearings & runway formatting', () => {
     expect(segmentIntersectsBox(-10, 15, 0, 10, 15, 0, -2, 2, 0, 10, -2, 2)).toBeNull();
     expect(segmentIntersectsBox(0, 5, 0, 0, 5, 0, 4, -4, 0, 10, -2, 2)).toBeNull();
     expect(segmentIntersectsBox(Number.NaN, 5, 0, 10, 5, 0, -2, 2, 0, 10, -2, 2)).toBeNull();
+
+    // smoothstep guards NaN, Infinity, inverted edges, and degenerate equal edges
+    expect(smoothstep(0, 10, Number.NaN)).toBe(0);
+    expect(smoothstep(0, 10, Number.POSITIVE_INFINITY)).toBe(1);
+    expect(smoothstep(0, 10, Number.NEGATIVE_INFINITY)).toBe(0);
+    expect(smoothstep(10, 0, 2)).toBeGreaterThan(0.8);
+    expect(smoothstep(10, 0, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(smoothstep(5, 5, 4.9)).toBe(0);
+    expect(smoothstep(5, 5, 5)).toBe(1);
   });
 });
 
@@ -470,12 +482,20 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(zoomChartAtPoint({ ...guardedVp }, 0, 400, 300, 800, 600)).toEqual(guardedVp);
     expect(zoomChartAtPoint({ ...guardedVp }, 0.5, 400, 300, 0, 600)).toEqual(guardedVp);
 
-    const size = 64;
+    const size = 56;
     const pixels = new Uint8ClampedArray(size * size * 4);
     renderChartTerrainBitmap(pixels, size, 10_000);
     // Corner pixel (-10km, -10km) is deep ocean (blue > red); center VLY (0, 0) is green land (green > blue)
     expect(pixels[2]).toBeGreaterThan(pixels[0]);
     const midIdx = ((size / 2) * size + size / 2) * 4;
     expect(pixels[midIdx + 1]).toBeGreaterThan(pixels[midIdx + 2]);
+
+    // Chunked renderChartTerrainRows matches full bitmap byte-for-byte
+    const chunkedPixels = new Uint8ClampedArray(size * size * 4);
+    const heights = new Float32Array(size * size);
+    for (let row = 0; row < size; row += MAP_CHART_ROWS_PER_STEP) {
+      renderChartTerrainRows(chunkedPixels, heights, size, 10_000, row, row + MAP_CHART_ROWS_PER_STEP);
+    }
+    expect(chunkedPixels).toEqual(pixels);
   });
 });

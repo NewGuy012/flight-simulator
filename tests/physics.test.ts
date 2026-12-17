@@ -928,6 +928,25 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     stepSeconds(hardBelly, 1.0, () => neutralInput({ throttle: 0 }), { failures });
     expect(hardBelly.crashed).toBe(true);
     expect(hardBelly.crashReason).toBe('GEAR-UP CRASH LANDING');
+
+    // gearJam: gentle belly touchdown on CVN-71 deck survives without catching a wire
+    const cvn = createCarrierState();
+    const cvnAf = carrierToAirfieldDef(cvn);
+    const cvnBelly = createInitialState(cvnAf, 'hornet');
+    const hornetDef = getAircraftDef('hornet');
+    carrierLocalToWorld(-40, CARRIER_DECK_Y + hornetDef.gearHeight + 0.35, 0, cvn, cvnBelly.position);
+    cvnBelly.velocity.set(
+      cvn.velocity.x + Math.sin(cvn.headingRad) * 58,
+      -1.5,
+      cvn.velocity.z - Math.cos(cvn.headingRad) * 58,
+    );
+    cvnBelly.onGround = false;
+    cvnBelly.onCarrier = false;
+    stepSeconds(cvnBelly, 1.5, () => neutralInput({ throttle: 0, flaps: 1 }), { carrier: cvn, failures });
+    expect(cvnBelly.crashed).toBe(false);
+    expect(cvnBelly.onCarrier).toBe(true);
+    expect(cvnBelly.arrestingWire).toBeNull();
+    expect(cvnBelly.lastTouchdown?.grade).toBe('BELLY SAFE');
   });
 
   test('fuel burns faster at afterburner than dry cruise, lightens aircraft, and flames out engine at zero fuel', () => {
@@ -1063,6 +1082,8 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const vtolDef = getAircraftDef('vtol');
     for (const pad of ELEVATED_HELIPADS) {
       expect(getSurfaceHeight(pad.x, pad.z, pad.y + 10, false, undefined, vtolDef.gearHeight)).toBeCloseTo(pad.y, 3);
+      // Flying beneath an elevated helipad resolves terrain/water below rather than snapping ground-effect up to the deck
+      expect(getSurfaceHeight(pad.x, pad.z, pad.y - 8, false, undefined, vtolDef.gearHeight)).toBeLessThan(pad.y - 4);
       const craft = airborne(pad.y + vtolDef.gearHeight + 2.2, 0, pad.x, pad.z, 'vtol');
       craft.velocity.set(0, -1.6, 0);
       craft.nozzleDeg = 90;
@@ -1189,5 +1210,22 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(trap.crashed).toBe(false);
     expect(trap.onCarrier).toBe(true);
     expect(trap.lastTouchdown?.grade?.startsWith('WIRE ')).toBe(true);
+
+    // Only wrecks resting on CVN-71 (onCarrier === true) advect with carrier motion
+    const deckWreck = createInitialState(shipAf, 'hornet');
+    deckWreck.crashed = true;
+    deckWreck.onCarrier = true;
+    const deckStartX = deckWreck.position.x;
+    const deckStartZ = deckWreck.position.z;
+    const nonDeckWreck = createInitialState(shipAf, 'hornet');
+    nonDeckWreck.position.y = CARRIER_DECK_Y + 40;
+    nonDeckWreck.crashed = true;
+    nonDeckWreck.onCarrier = false;
+    const nonDeckStartX = nonDeckWreck.position.x;
+    const nonDeckStartZ = nonDeckWreck.position.z;
+    stepSeconds(deckWreck, 1.0, () => neutralInput(), { carrier });
+    stepSeconds(nonDeckWreck, 1.0, () => neutralInput(), { carrier });
+    expect(Math.hypot(deckWreck.position.x - deckStartX, deckWreck.position.z - deckStartZ)).toBeGreaterThan(5);
+    expect(Math.hypot(nonDeckWreck.position.x - nonDeckStartX, nonDeckWreck.position.z - nonDeckStartZ)).toBeLessThan(1e-6);
   });
 });

@@ -7,10 +7,11 @@ import {
   createHornetModel,
   createJetModel,
   createLoftedFuselage,
+  createSweptControlSurface,
   createTaperedAirfoilWing,
   createVtolModel,
 } from '../src/jetVisuals';
-import { createNavLightMaterials } from '../src/meshUtils';
+import { createNavLightMaterials, disposeObjectTree, pushRibbonQuad } from '../src/meshUtils';
 import { createInitialState } from '../src/physics';
 import { createStormCellState } from '../src/storm';
 import { AIRFIELDS } from '../src/terrain';
@@ -21,7 +22,7 @@ function installMockAudioWindow() {
   let createdCount = 0;
   let resumeCount = 0;
   let disconnectCount = 0;
-  let ctxState: 'suspended' | 'running' = 'suspended';
+  let ctxState: 'suspended' | 'running' | 'interrupted' = 'suspended';
   let masterGainParam: ReturnType<typeof makeParam> | null = null;
   const masterGainTargets: number[] = [];
   const subGainTargets: number[] = [];
@@ -132,7 +133,7 @@ function installMockAudioWindow() {
     flushEnded() {
       for (const n of endedNodes) n.onended?.();
     },
-    setState(next: 'suspended' | 'running') {
+    setState(next: 'suspended' | 'running' | 'interrupted') {
       ctxState = next;
     },
   };
@@ -205,6 +206,11 @@ describe('audio controller', () => {
     expect(audio.toggleMute()).toBe(false);
     expect(mock.createdCount).toBe(1);
     expect(mock.resumeCount).toBe(2);
+
+    // Safari iOS 'interrupted' AudioContext state resumes cleanly on user unlock
+    mock.setState('interrupted');
+    audio.unlock();
+    expect(mock.resumeCount).toBe(3);
     audio.dispose();
   });
 
@@ -410,5 +416,88 @@ describe('HTML, security & bundle contract', () => {
       expect(typeof light === 'number' && Number.isFinite(light) && light > 0).toBe(true);
     }
     stubTex.dispose();
+  });
+
+  test('ribbon winding, left-wing control surfaces, and sprite disposal guards hold', () => {
+    // pushRibbonQuad emits CCW +Y upward-facing triangles
+    const buf = { pos: [] as number[], norm: [] as number[], idx: [] as number[] };
+    pushRibbonQuad(buf, 0, 10, 0, 0, 10, -20, 1, 0, 4);
+    expect(buf.idx.length).toBe(6);
+    const v = (i: number) => new THREE.Vector3(buf.pos[i * 3], buf.pos[i * 3 + 1], buf.pos[i * 3 + 2]);
+    const cross = new THREE.Vector3();
+    for (let t = 0; t < 6; t += 3) {
+      const e1 = v(buf.idx[t + 1]).sub(v(buf.idx[t]));
+      const e2 = v(buf.idx[t + 2]).sub(v(buf.idx[t]));
+      expect(cross.crossVectors(e1, e2).y).toBeGreaterThan(0);
+    }
+
+    // Left and right swept control surfaces both trail aft (+Z) and deflect downward (-Y) for positive rotation.x
+    const root = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial();
+    const rightFlap = createSweptControlSurface(root, 1.2, 4.2, 0, 1.6, 2.4, 0.8, 0.5, 0.1, mat);
+    const leftFlap = createSweptControlSurface(root, -1.2, -4.2, 0, 1.6, 2.4, 0.8, 0.5, 0.1, mat);
+    const sampleTeTip = (pivot: THREE.Group, rx: number): THREE.Vector3 => {
+      pivot.rotation.x = rx;
+      let childMesh: (THREE.Mesh & { geometry: THREE.BufferGeometry }) | null = null;
+      pivot.traverse((o) => {
+        if (o instanceof THREE.Mesh) childMesh = o as THREE.Mesh & { geometry: THREE.BufferGeometry };
+      });
+      const mesh = childMesh!;
+      const pos = mesh.geometry.attributes.position;
+      let bestZ = -Infinity;
+      const best = new THREE.Vector3();
+      const tmp = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        tmp
+          .set(pos.getX(i), pos.getY(i), pos.getZ(i))
+          .applyQuaternion(mesh.quaternion)
+          .add(mesh.position)
+          .applyQuaternion(pivot.quaternion)
+          .add(pivot.position);
+        if (tmp.z > bestZ) {
+          bestZ = tmp.z;
+          best.copy(tmp);
+        }
+      }
+      return best;
+    };
+    const rNeutral = sampleTeTip(rightFlap, 0);
+    const lNeutral = sampleTeTip(leftFlap, 0);
+    expect(rNeutral.z).toBeGreaterThan(2.4);
+    expect(lNeutral.z).toBeGreaterThan(2.4);
+    expect(sampleTeTip(rightFlap, 0.35).y).toBeLessThan(rNeutral.y - 0.1);
+    expect(sampleTeTip(leftFlap, 0.35).y).toBeLessThan(lNeutral.y - 0.1);
+
+    // disposeObjectTree disposes mesh geometry & materials but preserves Sprite shared internal geometry
+    const spriteMat = new THREE.SpriteMaterial();
+    const sprite = new THREE.Sprite(spriteMat);
+    const spriteGeo = (sprite as unknown as { geometry: THREE.BufferGeometry }).geometry;
+    const meshGeo = new THREE.BoxGeometry(1, 1, 1);
+    const meshMat = new THREE.MeshBasicMaterial();
+    const disposeRoot = new THREE.Group();
+    disposeRoot.add(sprite, new THREE.Mesh(meshGeo, meshMat));
+    let spriteGeoDisposed = 0;
+    let meshGeoDisposed = 0;
+    let spriteMatDisposed = 0;
+    const origSpriteGeoDispose = spriteGeo.dispose.bind(spriteGeo);
+    spriteGeo.dispose = () => {
+      spriteGeoDisposed++;
+      origSpriteGeoDispose();
+    };
+    const origMeshGeoDispose = meshGeo.dispose.bind(meshGeo);
+    meshGeo.dispose = () => {
+      meshGeoDisposed++;
+      origMeshGeoDispose();
+    };
+    const origSpriteMatDispose = spriteMat.dispose.bind(spriteMat);
+    spriteMat.dispose = () => {
+      spriteMatDisposed++;
+      origSpriteMatDispose();
+    };
+    disposeObjectTree(disposeRoot);
+    disposeObjectTree(root);
+    expect(spriteGeoDisposed).toBe(0);
+    expect(meshGeoDisposed).toBe(1);
+    expect(spriteMatDisposed).toBe(1);
   });
 });

@@ -283,7 +283,7 @@ function createTaperedAirfoilFin(stations: readonly FinStation[]): THREE.BufferG
 }
 
 /** Creates a flush hinged control surface aligned to a swept horizontal trailing edge. */
-function createSweptControlSurface(
+export function createSweptControlSurface(
   parent: THREE.Object3D,
   xIn: number,
   xOut: number,

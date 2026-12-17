@@ -496,6 +496,11 @@ describe('F-16 weapons & missile system', () => {
     const rawHoriz = Math.hypot(bandit.position.x - jet.position.x, bandit.position.z - jet.position.z);
     const rawDirX = (bandit.position.x - jet.position.x) / rawHoriz;
     const rawDirZ = (bandit.position.z - jet.position.z) / rawHoriz;
+    const leadDotVel =
+      (Math.sin(weapons.turretYaw) - rawDirX) * bandit.velocity.x +
+      (-Math.cos(weapons.turretYaw) - rawDirZ) * bandit.velocity.z;
+    expect(weapons.turretTargetId).toBe(bandit.id);
+    expect(leadDotVel).toBeGreaterThan(0.05);
 
     // Unreachable rapidly receding target (leadT > TURRET_BULLET_LIFE_SEC) must not waste turret ammo
     const farWeapons = createWeaponState('jet');
@@ -507,11 +512,6 @@ describe('F-16 weapons & missile system', () => {
     stepWeapons(farWeapons, shooter, 0.02);
     expect(farWeapons.turretFiring).toBe(false);
     expect(farWeapons.playerBullets.length).toBe(0);
-    const leadDotVel =
-      (Math.sin(weapons.turretYaw) - rawDirX) * bandit.velocity.x +
-      (-Math.cos(weapons.turretYaw) - rawDirZ) * bandit.velocity.z;
-    expect(weapons.turretTargetId).toBe(bandit.id);
-    expect(leadDotVel).toBeGreaterThan(0.05);
 
     resetWeapons(weapons, 'jet');
     const drone = weapons.targets.find((t) => t.kind === 'drone')!;
@@ -793,7 +793,7 @@ describe('F-16 weapons & missile system', () => {
     expect(evs.some((e) => e.type === 'flare-deploy')).toBe(true);
     expect(bandit.flaresLeft).toBe(1);
     expect(bandit.evadeTimerSec).toBeGreaterThan(4.0);
-    expect(weapons.flares.length).toBeLessThanOrEqual(MAX_ACTIVE_FLARES);
+    expect(weapons.flares.length).toBe(3);
     stepWeapons(weapons, jet, 0.05);
     expect(m.targetId?.startsWith('flare:')).toBe(true);
 
@@ -804,5 +804,63 @@ describe('F-16 weapons & missile system', () => {
     }
     expect(decoyImpact?.type === 'impact' && decoyImpact.enemyDecoy).toBe(true);
     expect(bandit.alive).toBe(true);
+  });
+
+  test('enforces flare cap eviction, clears dead designated targets while Winchester, and applies CIWS 4-hit shootdown + decay', () => {
+    const jet = airborneJet(0, 600, 0, -220);
+    const weapons = createWeaponState('jet');
+    weapons.flaresRemaining = 40;
+    let firstFlareId: number | null = null;
+    for (let i = 0; i < MAX_ACTIVE_FLARES; i++) {
+      weapons.flareCooldown = 0;
+      expect(deployFlares(weapons, jet)).toBe(true);
+      if (firstFlareId === null) firstFlareId = weapons.flares[0].id;
+    }
+    expect(weapons.flares.length).toBe(MAX_ACTIVE_FLARES);
+    expect(weapons.flares.some((f) => f.id === firstFlareId)).toBe(false);
+
+    // Winchester aircraft still clears dead designatedTargetId when target is destroyed externally
+    const target = weapons.targets.find((t) => t.kind === 'drone')!;
+    weapons.designatedTargetId = target.id;
+    weapons.ammoRemaining = 0;
+    weapons.ammoMask.fill(false);
+    target.alive = false;
+    target.respawnTimer = 60;
+    stepWeapons(weapons, jet, 0.05);
+    expect(weapons.designatedTargetId).toBeNull();
+
+    // Hostile CVN-71 CIWS flak decays after 3.5 s without hits and downs the player on the 4th hit
+    const carrier = createCarrierState();
+    carrier.alertTimer = 40;
+    const w = createWeaponState('jet');
+    const targetJet = airborneJet(carrier.position.x + 2600, 320, carrier.position.z, 0);
+    const spawnDirectTracer = () => {
+      w.ciwsTracers.push({
+        position: targetJet.position.clone().add(new Vector3(0, 0, 4)),
+        velocity: new Vector3(0, 0, -900),
+        age: 0,
+        life: 1.0,
+        active: true,
+      });
+    };
+    spawnDirectTracer();
+    spawnDirectTracer();
+    stepWeapons(w, targetJet, DT, undefined, carrier);
+    expect(w.playerFlakHits).toBe(2);
+    expect(targetJet.crashed).toBe(false);
+
+    // Clear of incoming fire for > 3.5 s resets flak hit counter to 0
+    for (let i = 0; i < 40; i++) stepWeapons(w, targetJet, 0.1, undefined, carrier);
+    expect(w.playerFlakHits).toBe(0);
+
+    // Four fresh direct CIWS hits shoot down the aircraft
+    let shootdownEvents: WeaponEvent[] = [];
+    for (let hit = 1; hit <= 4; hit++) {
+      spawnDirectTracer();
+      shootdownEvents = stepWeapons(w, targetJet, DT, undefined, carrier);
+    }
+    expect(targetJet.crashed).toBe(true);
+    expect(targetJet.crashReason).toBe('SHOT DOWN BY CVN-71');
+    expect(shootdownEvents.some((e) => e.type === 'impact' && e.kind === 'player')).toBe(true);
   });
 });

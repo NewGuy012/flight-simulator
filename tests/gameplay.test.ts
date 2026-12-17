@@ -4,6 +4,7 @@ import { commandViperWingman, createAmbientState, resetAmbient, stepAmbient, typ
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
+  carrierLocalToWorld,
   createCarrierState,
   damageCarrier,
   getCarrierDeckVelocity,
@@ -875,18 +876,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     );
     expect(Object.keys(parsedRecords)).toEqual(['prop-island-hop']);
     expect(parsedRecords['prop-island-hop']).toBe(84.5);
-    expect(parseBestScore(' 92 ')).toBe(92);
-    expect(parseBestScore('0')).toBe(0);
-    expect(parseBestScore('100')).toBe(100);
-    expect(parseBestScore('101')).toBeNull();
-    expect(parseBestScore('-1')).toBeNull();
-    expect(parseBestScore('95.5')).toBeNull();
-    expect(parseBestScore('50.0')).toBeNull();
-    expect(parseBestScore('1e2')).toBeNull();
-    expect(parseBestScore('0x10')).toBeNull();
-    expect(parseBestScore('+50')).toBeNull();
-    expect(parseBestScore('')).toBeNull();
-    expect(parseBestScore('bad')).toBeNull();
+    for (const [raw, expected] of [[' 92 ', 92], ['0', 0], ['100', 100]] as const) {
+      expect(parseBestScore(raw)).toBe(expected);
+    }
+    for (const bad of ['101', '-1', '95.5', '50.0', '1e2', '0x10', '+50', '', 'bad']) {
+      expect(parseBestScore(bad)).toBeNull();
+    }
 
     // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
     const badMonotonic = { ...track, samples: [{ ...track.samples[0], t: 2 }, { ...track.samples[1], t: 1 }] };
@@ -1901,5 +1896,190 @@ describe('logbook, combos & easter eggs', () => {
       expect(chuteEvents[0]?.kind).toBe('chute-bullseye');
       expect(chuteEvents[0]?.detail).toBe(pad.detail);
     }
+  });
+
+  test('covers fire-bottle codes, carrier-wash, frigate chute landing, logbook/ghost storage limits, mission fail/bolter & radio ordering', () => {
+    // Failures: fire-bottle return codes (no-fire -> throttle-high -> extinguished -> no-bottle)
+    const fs = createFailureState();
+    expect(dischargeFireBottle(fs, 0)).toBe('no-fire');
+    resetFailures(fs, { initialFailures: { engineFire: true } });
+    expect(dischargeFireBottle(fs, 0.5)).toBe('throttle-high');
+    expect(fs.engineFire).toBe(true);
+    expect(dischargeFireBottle(fs, 0.1)).toBe('extinguished');
+    expect(fs.engineFire).toBe(false);
+    fs.engineFire = true;
+    fs.fireBottlesRemaining = 0;
+    expect(dischargeFireBottle(fs, 0.05)).toBe('no-bottle');
+
+    // Firefighting: water drop hitting CVN-71 island emits carrier-wash
+    const carrier = createCarrierState();
+    const ff = createFirefightingState(true);
+    resetFirefighting(ff, { active: true, initialLoadFrac: 1 });
+    const bomber = createInitialState(VLY, 'prop');
+    bomber.onGround = false;
+    const islandPos = new Vector3();
+    carrierLocalToWorld(-12, CARRIER_DECK_Y + 8, 19.5, carrier, islandPos);
+    bomber.position.copy(islandPos).add(new Vector3(0, 12, 0));
+    bomber.velocity.copy(carrier.velocity);
+    expect(triggerWaterDrop(ff, bomber)).toBe(true);
+    const ffEvents: FirefightingEvent[] = [];
+    for (let i = 0; i < 60 && !ffEvents.some((e) => e.type === 'carrier-wash'); i++) {
+      stepFirefighting(ff, bomber, 0.05, undefined, ffEvents, carrier);
+    }
+    expect(ffEvents.some((e) => e.type === 'carrier-wash')).toBe(true);
+
+    // Ejection: pilot lands on alive frigate deck & unmanned aircraft crash emits aircraft-impact
+    const eject = createEjectionState();
+    const w = createWeaponState('jet');
+    const frigate = w.targets.find((t) => t.kind === 'frigate')!;
+    const jet = createInitialState(VLY, 'jet');
+    jet.onGround = false;
+    jet.position.set(frigate.position.x, 30, frigate.position.z);
+    jet.velocity.set(0, 0, 0);
+    expect(armOrTriggerEject(eject, jet, 1000, true)).toBe('ejected');
+    const ejectEvents: EjectionEvent[] = [];
+    for (let i = 0; i < 30 && eject.phase !== 'chute'; i++) {
+      stepEjection(eject, jet, new Set(), 0.05, { targets: w.targets }, ejectEvents);
+      deployChuteEarly(eject, ejectEvents);
+    }
+    eject.pilotPos.set(frigate.position.x, 12.5, frigate.position.z);
+    eject.pilotVel.set(0, -4, 0);
+    jet.crashed = true;
+    jet.onGround = true;
+    jet.position.set(0, 0, -2000);
+    for (let i = 0; i < 40; i++) {
+      stepEjection(eject, jet, new Set(), 0.05, { targets: w.targets }, ejectEvents);
+    }
+    expect(eject.phase).toBe('landed');
+    expect(eject.landedSurface).toBe('frigate');
+    expect(eject.landedFrigateId).toBe(frigate.id);
+    expect(ejectEvents.some((e) => e.type === 'aircraft-impact' && e.isWater)).toBe(true);
+
+    // Logbook: parseLogbookJson strips unknown IDs, clamps oversized stats, and preserves valid unlocks
+    const parsedLb = parseLogbookJson(
+      JSON.stringify({
+        unlockedIds: ['forged-id', 'secret-base', 'dam-skim', 42],
+        bestCombo: 999,
+        totalScore: 99_999_999,
+        area52Unlocked: false,
+      }),
+    );
+    expect([...parsedLb.unlockedIds].sort()).toEqual(['dam-skim', 'secret-base']);
+    expect(parsedLb.bestCombo).toBe(99);
+    expect(parsedLb.totalScore).toBe(10_000_000);
+    expect(parsedLb.area52Unlocked).toBe(true);
+
+    // Ghost storage: byte-budget eviction keeps keepKey while evicting older oversized tracks
+    const lsDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, val: string) => {
+          store.set(k, val);
+        },
+      },
+    });
+    try {
+      const makeHeavyTrack = (missionId: string) => ({
+        missionId,
+        aircraftId: 'jet' as const,
+        durationSec: 360,
+        samples: Array.from({ length: 1800 }, (_, i) => ({
+          t: Number((i * 0.2).toFixed(2)),
+          x: i,
+          y: 250,
+          z: -i,
+          qx: 0,
+          qy: 0,
+          qz: 0,
+          qw: 1,
+        })),
+      });
+      const records: Record<string, ReturnType<typeof makeHeavyTrack>> = {
+        'prop-island-hop': makeHeavyTrack('prop-island-hop'),
+        'prop-coastal-recon': makeHeavyTrack('prop-coastal-recon'),
+        'jet-bay-intercept': makeHeavyTrack('jet-bay-intercept'),
+        'jet-harbor-strike': makeHeavyTrack('jet-harbor-strike'),
+        'jet-mach-canyon': makeHeavyTrack('jet-mach-canyon'),
+      };
+      saveMissionGhosts(records, 'jet-mach-canyon');
+      expect('jet-mach-canyon' in records).toBe(true);
+      expect(Object.keys(records).length).toBeLessThan(5);
+      expect('prop-island-hop' in records).toBe(false);
+    } finally {
+      if (lsDesc) Object.defineProperty(globalThis, 'localStorage', lsDesc);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+
+    // Missions: ESCORT LOST failure when VIPER-2 dies & BOLTER does not complete carrier trap
+    const escortMission = getMissionById('jet-viper-escort')!;
+    const escortRt = createMissionRuntime(escortMission);
+    const escortState = spawnMissionFlightState(escortMission).state;
+    const amb = createAmbientState();
+    const viper = amb.traffic.find((t) => t.callsign === 'VIPER-2')!;
+    viper.alive = false;
+    const escortRes = stepMission(
+      escortRt,
+      escortState,
+      escortState.position.x,
+      escortState.position.y,
+      escortState.position.z,
+      0.1,
+      [],
+      amb,
+      carrier,
+    );
+    expect(escortRes.justFailed).toBe(true);
+    expect(escortRt.failReason).toBe('ESCORT LOST (VIPER-2)');
+
+    const trapMission = getMissionById('jet-carrier-trap')!;
+    const trapRt = createMissionRuntime(trapMission);
+    trapRt.stepIndex = 1; // Advance directly to CVN-71 land step
+    const trapState = createInitialState(VLY, 'jet');
+    trapState.onGround = true;
+    trapState.onCarrier = true;
+    trapState.velocity.copy(carrier.velocity);
+    trapState.lastTouchdown = {
+      fpm: 400,
+      airfieldId: CARRIER_ID,
+      onRunway: true,
+      centerlineErrorM: 1,
+      score: 52,
+      grade: 'BOLTER',
+    };
+    const trapRes = stepMission(
+      trapRt,
+      trapState,
+      trapState.position.x,
+      trapState.position.y,
+      trapState.position.z,
+      0.1,
+      [],
+      amb,
+      carrier,
+    );
+    expect(trapRes.justCompleted).toBe(false);
+    expect(trapRt.completed).toBe(false);
+
+    // Radio: out-of-order delayMs sequence sorts and delivers chronologically
+    const radio = createRadioState();
+    expect(
+      queueRadioSequence(
+        radio,
+        'test-seq',
+        [
+          { sender: 'TOWER', text: 'Second', delayMs: 2500 },
+          { sender: 'AWACS', text: 'First', delayMs: 500 },
+        ],
+        1000,
+      ),
+    ).toBe(true);
+    expect(stepRadioQueue(radio, 1200)).toBeNull();
+    expect(stepRadioQueue(radio, 1600)?.text).toBe('First');
+    expect(getActiveRadioLine(radio, 1600)).toBe('AWACS: First');
+    expect(stepRadioQueue(radio, 3600)?.text).toBe('Second');
+    expect(getActiveRadioLine(radio, 3600)).toBe('TOWER: Second');
   });
 });
