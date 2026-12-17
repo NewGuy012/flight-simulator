@@ -15,6 +15,36 @@ export const TOWER_LOCAL_Z = 160;
 export const MT_PYRE_POS = { x: 4800, z: 4800, outerRadius: 950, craterRadius: 210 } as const;
 export const AREA_52_POS = { x: -4800, z: 4400, width: 32, length: 260, elevation: 18 } as const;
 export const MONOLITH_POS = { x: AREA_52_POS.x + 26, y: AREA_52_POS.elevation + 5, z: AREA_52_POS.z - 80 } as const;
+export const BRIDGE_ANCHOR_SPEC = (() => {
+  const startX = 1650;
+  const startZ = -415;
+  const endX = 2180;
+  const endZ = -1080;
+  const dx = endX - startX;
+  const dz = endZ - startZ;
+  const length = Math.hypot(dx, dz);
+  const dirX = dx / length;
+  const dirZ = dz / length;
+  return {
+    startX,
+    startZ,
+    endX,
+    endZ,
+    midX: (startX + endX) * 0.5,
+    midZ: (startZ + endZ) * 0.5,
+    length,
+    dirX,
+    dirZ,
+    // Right-handed perp in XZ plane
+    normX: -dirZ,
+    normZ: dirX,
+    headingRad: Math.atan2(dirX, dirZ),
+    deckY: 48,
+    valleyPortalAlong: -442,
+    ridgePortalAlong: 380,
+    boreDepth: 26,
+  } as const;
+})();
 
 export interface AirfieldDef {
   readonly id: string;
@@ -878,6 +908,28 @@ function getRidgeIslandHeight(rx: number, rz: number): number {
   return lerp(baseElev, rawHeight, plateauBlend);
 }
 
+function carveBridgeTunnelApproaches(x: number, z: number, height: number): number {
+  if (x < 1460 || x > 2360 || z < -1260 || z > -240) return height;
+  const dx = x - BRIDGE_ANCHOR_SPEC.midX;
+  const dz = z - BRIDGE_ANCHOR_SPEC.midZ;
+  const lat = Math.abs(dx * BRIDGE_ANCHOR_SPEC.normX + dz * BRIDGE_ANCHOR_SPEC.normZ);
+  if (lat >= 54) return height;
+  const along = dx * BRIDGE_ANCHOR_SPEC.dirX + dz * BRIDGE_ANCHOR_SPEC.dirZ;
+  const target = BRIDGE_ANCHOR_SPEC.deckY - 2.2 + Math.max(0, lat - 15) * 0.35;
+  const latMask = 1 - smoothstep(15, 50, lat);
+  let h = height;
+
+  if (along >= -512 && along <= -385) {
+    const alongMask = smoothstep(-510, -466, along) * (1 - smoothstep(-414, -388, along));
+    h = lerp(h, Math.min(h, target), alongMask * latMask);
+  }
+  if (along >= 328 && along <= 454) {
+    const alongMask = smoothstep(330, 356, along) * (1 - smoothstep(404, 452, along));
+    h = lerp(h, Math.min(h, target), alongMask * latMask);
+  }
+  return h;
+}
+
 // Deterministic infinite heightmap shared by terrain mesh and ground physics (<= 0 is ocean)
 export function getTerrainHeight(x: number, z: number): number {
   const oceanDepth = -12;
@@ -896,6 +948,9 @@ export function getTerrainHeight(x: number, z: number): number {
   }
   if (rdgMask > 0) {
     height = lerp(height, getRidgeIslandHeight(rx, rz), rdgMask);
+  }
+  if (vlyMask > 0 || rdgMask > 0) {
+    height = carveBridgeTunnelApproaches(x, z, height);
   }
 
   // Procedural outer alpine fjord islands beyond the two home airfields
