@@ -5,7 +5,7 @@ import { resetFirefighting, type FirefightingState } from './firefighting';
 import { clamp, wrapAngleRad } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
-import { findRunwayAt, getTerrainHeight, sampleAlpineWater } from './terrain';
+import { findRunwayAt, getTerrainHeight, isOnPavedSurface, sampleAlpineWater } from './terrain';
 
 interface VesselState {
   readonly kind: 'ferry' | 'freighter' | 'sailboat';
@@ -84,6 +84,26 @@ interface EagleState {
   readonly radiusM: number;
   readonly clearanceM: number;
   readonly angularSpeed: number;
+  readonly isBald: boolean;
+  phase: number;
+  readonly position: Vector3;
+  headingRad: number;
+  bankRad: number;
+  flapAngleRad: number;
+}
+
+interface GooseState {
+  readonly flockIdx: number;
+  readonly rank: number;
+  readonly slotDepth: number;
+  readonly slotSide: number;
+  readonly cx: number;
+  readonly cz: number;
+  readonly rx: number;
+  readonly rz: number;
+  readonly clearanceM: number;
+  readonly angularSpeed: number;
+  readonly basePhase: number;
   phase: number;
   readonly position: Vector3;
   headingRad: number;
@@ -92,6 +112,7 @@ interface EagleState {
 }
 
 interface ElkState {
+  readonly herdIdx: number;
   readonly homeX: number;
   readonly homeZ: number;
   readonly radiusM: number;
@@ -112,7 +133,11 @@ interface GroundedRoamAnimal {
   readonly spanM: number;
   readonly basePhase: number;
   readonly baseStridePhase: number;
+  readonly packIdx?: number;
   phase: number;
+  alertSec: number;
+  fleeHeadingRad: number;
+  rearFrac: number;
   readonly position: Vector3;
   headingRad: number;
   stridePhase: number;
@@ -124,9 +149,11 @@ export interface WorldLifeState {
   balloons: BalloonState[];
   whales: WhalePodState[];
   eagles: EagleState[];
+  geese: GooseState[];
   elk: ElkState[];
   goats: GroundedRoamAnimal[];
   bears: GroundedRoamAnimal[];
+  wolves: GroundedRoamAnimal[];
   sar: SarHeloState;
   sleigh: SleighCameoState;
   dispatch: FreeFlightDispatch | null;
@@ -166,32 +193,68 @@ export const WHALE_POD_SPOTS: readonly { readonly x: number; readonly z: number;
   { x: 1650, z: 1550, headingRad: -2.1 },
 ];
 
-const EAGLE_SPECS: readonly [number, number, number, number, number, number][] = [
-  [-720, -480, 175, 95, 0.22, 0.2],
-  [-720, -480, 145, 118, 0.25, 2.4],
-  [-720, -480, 210, 82, 0.19, 4.3],
-  [-760, 680, 185, 110, -0.21, 0.8],
-  [-760, 680, 150, 132, -0.24, 3.1],
-  [-760, 680, 220, 92, -0.18, 5.0],
-  [2280, -2380, 165, 88, 0.23, 1.4],
-  [2280, -2380, 195, 112, 0.20, 4.1],
+// [cx, cz, radiusM, clearanceM, angularSpeed, phase, isBald]
+const EAGLE_SPECS: readonly [number, number, number, number, number, number, boolean][] = [
+  [-720, -480, 175, 95, 0.22, 0.2, true],
+  [-720, -480, 145, 118, 0.25, 2.4, false],
+  [-720, -480, 210, 82, 0.19, 4.3, true],
+  [-760, 680, 185, 110, -0.21, 0.8, true],
+  [-760, 680, 150, 132, -0.24, 3.1, false],
+  [-760, 680, 220, 92, -0.18, 5.0, false],
+  [2280, -2380, 165, 88, 0.23, 1.4, true],
+  [2280, -2380, 195, 112, 0.20, 4.1, false],
+  [960, 480, 190, 98, 0.21, 0.6, true],
+  [960, 480, 155, 122, 0.24, 3.7, false],
+  [585, -1080, 175, 92, -0.22, 1.2, true],
+  [585, -1080, 205, 114, -0.19, 4.5, false],
+  [1480, -760, 210, 108, 0.20, 0.9, true],
+  [1480, -760, 170, 134, 0.23, 3.3, false],
+  [2480, -1420, 185, 96, -0.21, 2.1, true],
+  [2480, -1420, 150, 120, -0.25, 5.2, false],
+];
+
+// Migrating V-formation geese flights: [cx, cz, rx, rz, clearanceM, speed, count, basePhase]
+const GOOSE_FLOCK_SPECS: readonly [number, number, number, number, number, number, number, number][] = [
+  [-190, 0, 520, 1050, 185, 0.052, 9, 0.4],
+  [1860, -1460, 680, 580, 210, -0.048, 7, 2.2],
+  [-780, 220, 540, 660, 195, 0.056, 7, 4.1],
 ];
 
 const ELK_HERD_SPECS: readonly [number, number, number, number][] = [
   [-480, 560, 58, 5],
   [-595, 735, 52, 5],
   [-430, -940, 55, 4],
+  [780, 320, 56, 5],
+  [1940, -1840, 52, 4],
+  [2680, -1580, 58, 5],
 ];
 
 const GOAT_BAND_SPECS: readonly [number, number, number, number][] = [
   [-880, -680, 42, 4],
   [720, -1120, 44, 4],
+  [980, 740, 44, 4],
+  [2280, -2420, 40, 4],
 ];
 
 const BEAR_SPECS: readonly [number, number, number][] = [
   [-620, 680, 22],
   [-915, 960, 18],
   [625, -1025, 20],
+  [-1085, 1020, 18],
+  [440, -1340, 20],
+  [2020, -2220, 22],
+  [2840, -2060, 20],
+];
+
+const WOLF_PACK_SPECS: readonly [number, number, number, number][] = [
+  [-960, 120, 65, 5],
+  [1020, -240, 62, 4],
+  [2560, -2380, 64, 4],
+];
+
+export const WILDLIFE_CLEARING_ZONES: readonly { readonly x: number; readonly z: number; readonly radiusM: number }[] = [
+  ...ELK_HERD_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 34 })),
+  ...WOLF_PACK_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 28 })),
 ];
 
 function syncEaglePose(e: EagleState, elapsed: number): void {
@@ -206,6 +269,25 @@ function syncEaglePose(e: EagleState, elapsed: number): void {
   // Mostly majestic thermal glide with periodic slow wingbeats
   const beatWindow = Math.sin(elapsed * 0.65 + e.phase) > 0.55 ? 1 : 0.08;
   e.flapAngleRad = Math.sin(elapsed * 7.2 + e.phase * 3) * 0.38 * beatWindow + 0.08;
+}
+
+function syncGoosePose(g: GooseState, elapsed: number): void {
+  const lx = g.cx + Math.cos(g.phase) * g.rx;
+  const lz = g.cz + Math.sin(g.phase) * g.rz;
+  const vx = -Math.sin(g.phase) * g.rx * g.angularSpeed;
+  const vz = Math.cos(g.phase) * g.rz * g.angularSpeed;
+  const speed = Math.max(1e-4, Math.hypot(vx, vz));
+  const fwdX = vx / speed;
+  const fwdZ = vz / speed;
+  const rightX = -fwdZ;
+  const rightZ = fwdX;
+  const x = lx - fwdX * (g.slotDepth * 13) + rightX * (g.slotSide * g.slotDepth * 9.5);
+  const z = lz - fwdZ * (g.slotDepth * 13) + rightZ * (g.slotSide * g.slotDepth * 9.5);
+  const groundY = Math.max(0, getTerrainHeight(x, z));
+  g.position.set(x, groundY + g.clearanceM + Math.sin(elapsed * 0.9 + g.rank * 0.5) * 2.4, z);
+  g.headingRad = wrapAngleRad(Math.atan2(vx, -vz));
+  g.bankRad = Math.sign(g.angularSpeed) * 0.14;
+  g.flapAngleRad = Math.sin(elapsed * 8.4 + g.rank * 0.48 + g.flockIdx) * 0.46;
 }
 
 function syncGroundedRoam(
@@ -276,13 +358,14 @@ export function createWorldLifeState(): WorldLifeState {
     };
   });
 
-  const eagles: EagleState[] = EAGLE_SPECS.map(([cx, cz, radiusM, clearanceM, angularSpeed, phase]) => {
+  const eagles: EagleState[] = EAGLE_SPECS.map(([cx, cz, radiusM, clearanceM, angularSpeed, phase, isBald]) => {
     const e: EagleState = {
       cx,
       cz,
       radiusM,
       clearanceM,
       angularSpeed,
+      isBald,
       phase,
       position: new Vector3(),
       headingRad: 0,
@@ -293,11 +376,40 @@ export function createWorldLifeState(): WorldLifeState {
     return e;
   });
 
+  const geese: GooseState[] = [];
+  GOOSE_FLOCK_SPECS.forEach(([cx, cz, rx, rz, clearanceM, angularSpeed, count, basePhase], flockIdx) => {
+    for (let rank = 0; rank < count; rank++) {
+      const slotDepth = Math.ceil(rank / 2);
+      const slotSide = rank === 0 ? 0 : rank % 2 === 1 ? -1 : 1;
+      const g: GooseState = {
+        flockIdx,
+        rank,
+        slotDepth,
+        slotSide,
+        cx,
+        cz,
+        rx,
+        rz,
+        clearanceM,
+        angularSpeed,
+        basePhase,
+        phase: basePhase,
+        position: new Vector3(),
+        headingRad: 0,
+        bankRad: 0,
+        flapAngleRad: 0,
+      };
+      syncGoosePose(g, 0);
+      geese.push(g);
+    }
+  });
+
   const elk: ElkState[] = [];
   ELK_HERD_SPECS.forEach(([hx, hz, radiusM, count], herdIdx) => {
     for (let i = 0; i < count; i++) {
       const phase = herdIdx * 2.1 + (i / count) * Math.PI * 2;
       const item: ElkState = {
+        herdIdx,
         homeX: hx + Math.cos(i * 1.9) * (radiusM * 0.45),
         homeZ: hz + Math.sin(i * 1.9) * (radiusM * 0.45),
         radiusM: 18 + (i % 3) * 7,
@@ -327,6 +439,9 @@ export function createWorldLifeState(): WorldLifeState {
         basePhase: phase,
         baseStridePhase: i * 1.1,
         phase,
+        alertSec: 0,
+        fleeHeadingRad: 0,
+        rearFrac: 0,
         position: new Vector3(),
         headingRad: 0,
         stridePhase: i * 1.1,
@@ -346,12 +461,39 @@ export function createWorldLifeState(): WorldLifeState {
       basePhase,
       baseStridePhase,
       phase: basePhase,
+      alertSec: 0,
+      fleeHeadingRad: 0,
+      rearFrac: 0,
       position: new Vector3(),
       headingRad: 0,
       stridePhase: baseStridePhase,
     };
     b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
     return b;
+  });
+
+  const wolves: GroundedRoamAnimal[] = [];
+  WOLF_PACK_SPECS.forEach(([hx, hz, spanM, count], packIdx) => {
+    for (let i = 0; i < count; i++) {
+      const basePhase = packIdx * 1.9 + i * 0.24;
+      const w: GroundedRoamAnimal = {
+        homeX: hx + (i % 2 === 0 ? -6 : 6),
+        homeZ: hz + (i - 1.5) * 5,
+        spanM: spanM * 0.65,
+        basePhase,
+        baseStridePhase: i * 1.05,
+        packIdx,
+        phase: basePhase,
+        alertSec: 0,
+        fleeHeadingRad: 0,
+        rearFrac: 0,
+        position: new Vector3(),
+        headingRad: 0,
+        stridePhase: i * 1.05,
+      };
+      w.headingRad = syncGroundedRoam(w.homeX, w.homeZ, w.spanM, w.phase, 0, 0, w.position);
+      wolves.push(w);
+    }
   });
 
   return {
@@ -370,9 +512,11 @@ export function createWorldLifeState(): WorldLifeState {
       breachPeakEmitted: false,
     })),
     eagles,
+    geese,
     elk,
     goats,
     bears,
+    wolves,
     sar: {
       phase: 'dormant',
       position: new Vector3(),
@@ -418,6 +562,10 @@ export function resetWorldLife(wl: WorldLifeState): void {
     wl.eagles[i].phase = EAGLE_SPECS[i][5];
     syncEaglePose(wl.eagles[i], 0);
   }
+  for (const g of wl.geese) {
+    g.phase = g.basePhase;
+    syncGoosePose(g, 0);
+  }
   for (const e of wl.elk) {
     e.phase = e.basePhase;
     e.stridePhase = e.baseStridePhase;
@@ -425,15 +573,13 @@ export function resetWorldLife(wl: WorldLifeState): void {
     e.fleeHeadingRad = 0;
     e.headingRad = syncGroundedRoam(e.homeX, e.homeZ, e.radiusM, e.phase, 0, 0, e.position);
   }
-  for (const g of wl.goats) {
-    g.phase = g.basePhase;
-    g.stridePhase = g.baseStridePhase;
-    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
-  }
-  for (const b of wl.bears) {
-    b.phase = b.basePhase;
-    b.stridePhase = b.baseStridePhase;
-    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
+  for (const animal of [...wl.goats, ...wl.bears, ...wl.wolves]) {
+    animal.phase = animal.basePhase;
+    animal.stridePhase = animal.baseStridePhase;
+    animal.alertSec = 0;
+    animal.fleeHeadingRad = 0;
+    animal.rearFrac = 0;
+    animal.headingRad = syncGroundedRoam(animal.homeX, animal.homeZ, animal.spanM, animal.phase, 0, 0, animal.position);
   }
   wl.sar.phase = 'dormant';
   wl.sar.position.set(0, 0, 0);
@@ -540,51 +686,107 @@ export function stepWorldLife(
     }
   }
 
-  // 3b. Alpine Wildlife: Soaring Golden Eagles, Valley Elk Herds, Mountain Goats & Creekside Bears
+  // 3b. Alpine Wildlife: Soaring Eagles, Migrating V-Geese, Elk Herds, Mountain Goats, Bears & Wolf Packs
   for (const e of wl.eagles) {
     e.phase = wrapAngleRad(e.phase + e.angularSpeed * dt);
     syncEaglePose(e, wl.elapsedSec);
   }
-  for (const k of wl.elk) {
-    const dxAc = k.position.x - state.position.x;
-    const dyAc = k.position.y - state.position.y;
-    const dzAc = k.position.z - state.position.z;
-    if (!state.crashed && dxAc * dxAc + dyAc * dyAc + dzAc * dzAc < 220 * 220) {
-      k.alertSec = 4.5;
-      k.fleeHeadingRad = wrapAngleRad(Math.atan2(dxAc, -dzAc));
-    } else if (k.alertSec > 0) {
-      k.alertSec = Math.max(0, k.alertSec - dt);
+  for (const g of wl.geese) {
+    g.phase = wrapAngleRad(g.phase + g.angularSpeed * dt);
+    syncGoosePose(g, wl.elapsedSec);
+  }
+
+  const updateAlertAndAdvance = (
+    animal: {
+      position: Vector3;
+      alertSec: number;
+      fleeHeadingRad: number;
+      phase: number;
+      stridePhase: number;
+      headingRad: number;
+    },
+    homeX: number,
+    homeZ: number,
+    span: number,
+    alertRadiusM: number,
+    alertDurSec: number,
+    calmSpeed: number,
+    alertSpeed: number,
+    calmStride: number,
+    alertStride: number,
+  ): void => {
+    const dxAc = animal.position.x - state.position.x;
+    const dyAc = animal.position.y - state.position.y;
+    const dzAc = animal.position.z - state.position.z;
+    if (!state.crashed && dxAc * dxAc + dyAc * dyAc + dzAc * dzAc < alertRadiusM * alertRadiusM) {
+      animal.alertSec = alertDurSec;
+      animal.fleeHeadingRad = wrapAngleRad(Math.atan2(dxAc, -dzAc));
+    } else if (animal.alertSec > 0) {
+      animal.alertSec = Math.max(0, animal.alertSec - dt);
     }
-    const speed = k.alertSec > 0 ? 0.32 : 0.085;
-    k.phase += dt * speed;
-    k.stridePhase += dt * (k.alertSec > 0 ? 9.5 : 2.6);
-    const prevX = k.position.x;
-    const prevY = k.position.y;
-    const prevZ = k.position.z;
+    const alerted = animal.alertSec > 0;
+    animal.phase += dt * (alerted ? alertSpeed : calmSpeed);
+    animal.stridePhase += dt * (alerted ? alertStride : calmStride);
+    const prevX = animal.position.x;
+    const prevY = animal.position.y;
+    const prevZ = animal.position.z;
     const hdg = syncGroundedRoam(
-      k.homeX,
-      k.homeZ,
-      k.radiusM,
-      k.phase,
-      clamp(k.alertSec / 4.5, 0, 1),
-      k.fleeHeadingRad,
-      k.position,
+      homeX,
+      homeZ,
+      span,
+      animal.phase,
+      clamp(animal.alertSec / alertDurSec, 0, 1),
+      animal.fleeHeadingRad,
+      animal.position,
     );
-    if (findRunwayAt(k.position.x, k.position.z) !== null || sampleAlpineWater(k.position.x, k.position.z) !== null) {
-      k.position.set(prevX, prevY, prevZ);
+    if (
+      findRunwayAt(animal.position.x, animal.position.z) !== null ||
+      isOnPavedSurface(animal.position.x, animal.position.z) ||
+      sampleAlpineWater(animal.position.x, animal.position.z) !== null
+    ) {
+      animal.position.set(prevX, prevY, prevZ);
     } else {
-      k.headingRad = hdg;
+      animal.headingRad = hdg;
     }
+  };
+
+  for (const k of wl.elk) {
+    updateAlertAndAdvance(k, k.homeX, k.homeZ, k.radiusM, 235, 4.5, 0.085, 0.34, 2.6, 9.8);
   }
   for (const g of wl.goats) {
-    g.phase += dt * 0.095;
-    g.stridePhase += dt * 3.0;
-    g.headingRad = syncGroundedRoam(g.homeX, g.homeZ, g.spanM, g.phase, 0, 0, g.position);
+    updateAlertAndAdvance(g, g.homeX, g.homeZ, g.spanM, 190, 3.5, 0.095, 0.32, 3.0, 9.5);
+  }
+  for (const w of wl.wolves) {
+    updateAlertAndAdvance(w, w.homeX, w.homeZ, w.spanM, 210, 4.0, 0.135, 0.38, 4.4, 11.5);
   }
   for (const b of wl.bears) {
-    b.phase += dt * 0.065;
-    b.stridePhase += dt * 2.2;
-    b.headingRad = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
+    const dxAc = b.position.x - state.position.x;
+    const dyAc = b.position.y - state.position.y;
+    const dzAc = b.position.z - state.position.z;
+    if (!state.crashed && dxAc * dxAc + dyAc * dyAc + dzAc * dzAc < 180 * 180) {
+      b.alertSec = 3.2;
+      b.headingRad = wrapAngleRad(Math.atan2(-dxAc, dzAc));
+    } else if (b.alertSec > 0) {
+      b.alertSec = Math.max(0, b.alertSec - dt);
+    }
+    b.rearFrac = clamp(b.rearFrac + (b.alertSec > 0.25 ? 1 : -1) * dt * 2.8, 0, 1);
+    if (b.rearFrac < 0.2) {
+      b.phase += dt * 0.065;
+      b.stridePhase += dt * 2.2;
+      const prevX = b.position.x;
+      const prevY = b.position.y;
+      const prevZ = b.position.z;
+      const hdg = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
+      if (
+        findRunwayAt(b.position.x, b.position.z) !== null ||
+        isOnPavedSurface(b.position.x, b.position.z) ||
+        sampleAlpineWater(b.position.x, b.position.z) !== null
+      ) {
+        b.position.set(prevX, prevY, prevZ);
+      } else {
+        b.headingRad = hdg;
+      }
+    }
   }
 
   // 4. Coast Guard SAR Rescue Helicopter
