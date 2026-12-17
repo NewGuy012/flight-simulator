@@ -36,8 +36,14 @@ import {
   AIRFIELDS,
   ALPINE_CREEKS,
   ALPINE_TARNS,
+  AREA_52_HANGAR_52,
+  AREA_52_PAVED_ZONES,
   AREA_52_POS,
+  AREA_52_RESTRICTED_RADIUS_M,
+  AREA_52_SHELTERS,
+  AREA_52_SILO_POS,
   getAirfieldAirportId,
+  getArea52DesertMask,
   getTerrainHeight,
   MONOLITH_POS,
   MT_PYRE_POS,
@@ -53,6 +59,8 @@ import { WHALE_POD_SPOTS, type WorldLifeState } from './worldLife';
 
 type MapLandmarkCategory = 'airfields' | 'coastal' | 'wonders' | 'secrets' | 'ops';
 type MapCategoryFilter = 'all' | MapLandmarkCategory;
+const CHART_HANGARS = [...VLY_HANGARS, AREA_52_HANGAR_52, ...AREA_52_SHELTERS] as const;
+const CHART_PAVED_ZONES = [VLY_PAVED_ZONES, RDG_PAVED_ZONES, AREA_52_PAVED_ZONES] as const;
 
 export interface MapWaypoint {
   readonly id: string | null;
@@ -323,16 +331,42 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
   },
   {
     id: 'area-52',
-    name: 'Area 52 Unmarked Strip',
+    name: 'Area 52 Flight-Test Base',
     shortLabel: 'AREA 52',
     category: 'secrets',
     x: AREA_52_POS.x,
     z: AREA_52_POS.z,
     elevationM: AREA_52_POS.elevation,
-    summary: 'Classified unmarked desert runway (32 m × 260 m) hidden in the southwest archipelago.',
-    tip: 'Land and stop cleanly on the strip for "You Saw Nothing" (500 pts) — unlocks the Mach 3.2 X-52 Blackbird!',
+    summary: 'Classified Groom Lake-style desert airbase (36 m × 750 m runway 36/18, R-4808N restricted ring) in the southwest archipelago.',
+    tip: 'Land cleanly for "You Saw Nothing" (500 pts · unlocks X-52 Blackbird). Squawk 0051 to light the runway and unlock ramp refuel/rearm!',
     stuntId: 'secret-base',
     color: '#c084fc',
+  },
+  {
+    id: 'hangar-52',
+    name: 'Hangar 52 (Black Project)',
+    shortLabel: 'HGR 52',
+    category: 'secrets',
+    x: AREA_52_HANGAR_52.cx,
+    z: AREA_52_HANGAR_52.cz,
+    elevationM: AREA_52_POS.elevation,
+    summary: 'Open-bay experimental test hangar on the east ramp housing an unmarked glowing hull.',
+    tip: 'Taxi inside Hangar 52 and come to a stop (< 4 kt) to unlock "Black Project" (550 pts).',
+    stuntId: 'hangar-52',
+    color: '#a855f7',
+  },
+  {
+    id: 'sub-level-4',
+    name: 'Sub-Level 4 Silo Pad',
+    shortLabel: 'SILO 4',
+    category: 'secrets',
+    x: AREA_52_SILO_POS.x,
+    z: AREA_52_SILO_POS.z,
+    elevationM: AREA_52_POS.elevation,
+    summary: 'Recessed concrete blast-door shaft on Area 52 south apron guarding subterranean flight hardware.',
+    tip: 'Hover in F-35B VTOL (< 45 kt) or park beside the doors with Clearance 0051 to unseal Sub-Level 4 (600 pts).',
+    stuntId: 'sub-level-4',
+    color: '#22d3ee',
   },
   {
     id: 'monolith',
@@ -636,6 +670,16 @@ export function renderChartTerrainBitmap(
           r = 148;
           g = 140;
           b = 104;
+        } else if (getArea52DesertMask(wx, wz) > 0.15) {
+          if (h <= 22) {
+            r = 166;
+            g = 140;
+            b = 96;
+          } else {
+            r = 146;
+            g = 108;
+            b = 72;
+          }
         } else if (h <= 55) {
           r = 46;
           g = 104;
@@ -973,6 +1017,26 @@ export function createWorldMap(
       ctx.stroke();
       ctx.setLineDash([]);
 
+      // Area 52 Restricted Airspace R-4808N
+      const r48Pt = pt(AREA_52_POS.x, AREA_52_POS.z);
+      const r48Rad = AREA_52_RESTRICTED_RADIUS_M * pxPerM;
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(r48Pt.x, r48Pt.y, r48Rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (r48Rad >= 18) {
+        ctx.font = '700 8.5px ui-monospace, monospace';
+        ctx.fillStyle = 'rgba(252, 165, 165, 0.9)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('R-4808N', r48Pt.x, r48Pt.y - r48Rad - 3);
+      }
+
       // Bermuda Magnetic Anomaly zone
       const bPt = pt(BERMUDA_CENTER.x, BERMUDA_CENTER.z);
       const bRad = BERMUDA_CENTER.radiusM * pxPerM;
@@ -1023,7 +1087,7 @@ export function createWorldMap(
       ctx.restore();
     }
 
-    for (const zoneList of [VLY_PAVED_ZONES, RDG_PAVED_ZONES] as const) {
+    for (const zoneList of CHART_PAVED_ZONES) {
       for (const z of zoneList) {
         const zPt = pt(z.cx, z.cz);
         drawRotatedRect(
@@ -1037,7 +1101,7 @@ export function createWorldMap(
         );
       }
     }
-    for (const h of VLY_HANGARS) {
+    for (const h of CHART_HANGARS) {
       if (h.width * pxPerM < 2.2) continue;
       const hPt = pt(h.cx, h.cz);
       ctx.fillStyle = h.openBay ? 'rgba(56, 189, 248, 0.7)' : 'rgba(100, 116, 139, 0.75)';

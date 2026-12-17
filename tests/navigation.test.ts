@@ -438,6 +438,8 @@ describe('camera, minimap, gauges & quality presets', () => {
     const cvn = entries.find((e) => e.id === 'cvn-71');
     expect(cvn?.x).toBeCloseTo(carrier.position.x, 3);
     expect(entries.some((e) => e.id === 'area-52')).toBe(true);
+    expect(entries.some((e) => e.id === 'hangar-52')).toBe(true);
+    expect(entries.some((e) => e.id === 'sub-level-4')).toBe(true);
     expect(entries.some((e) => e.id === 'texaco-1')).toBe(true);
     expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
     expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);

@@ -47,7 +47,7 @@ Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `Right Stick 
 ## Highlights
 
 - **6 Distinct Aircraft**: Piston `C172 Skyhawk`, amphibious ocean-landing `Beaver Float`, supersonic Mach 1.25+ armed `F-16 Viper`, twin-engine carrier/high-AoA `F/A-18E Super Hornet`, STOVL hover `F-35B Lightning`, and secret Mach 3+ `X-52 Blackbird` (unlocked via Area 52 discovery or Transponder `SQK 0051`).
-- **27-Entry Discovery Logbook & Stunt Combos (`F2`)**: Chain aerobatics up to `×5`, thread coastal bridges/sea arches/blimp hangars, trigger volcano steam or AIM-9 eruptions at Mt. Pyre Caldera, wake the Area 52 Obsidian Monolith at night, and enter special transponder squawks (`7700`, `7600`, `0051`, `1986`).
+- **30-Entry Discovery Logbook & Stunt Combos (`F2`)**: Chain aerobatics up to `×5`, thread coastal bridges/sea arches/blimp hangars, trigger volcano steam or AIM-9 eruptions at Mt. Pyre Caldera, explore the Area 52 desert military base (`R-4808N`, Hangar 52, Sub-Level 4 silo, Obsidian Monolith, and `JANET-52`), and enter special transponder squawks (`7700`, `7600`, `0051`, `1986`).
 - **Living Archipelago & Dynamic Skies**: Cruising ferry, freighter & sailboats, breaching strait whales, alpine tarns & creeks with eagles, valley elk, mountain goats & bears, Coast Guard SAR helicopter rescues, free-flight dispatches (plus a December-night sleigh cameo), `LIVE` solar cycle, G-squashing cockpit charms & celebratory fireworks, and Aurora Borealis under night/clear skies.
 
 ## Scripts

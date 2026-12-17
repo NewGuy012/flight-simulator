@@ -18,6 +18,9 @@ import {
 } from './storm';
 import {
   AIRFIELDS,
+  AREA_52_PAVED_ZONES,
+  AREA_52_POS,
+  AREA_52_RESTRICTED_RADIUS_M,
   getAirfieldAirportId,
   getTerrainHeight,
   RDG_PAVED_ZONES,
@@ -42,6 +45,7 @@ export const CACHE_ROWS_PER_STEP = 14; // 112 / 8 frames
 const CACHE_COVERAGE_SCALE = 1.45;
 const CACHE_REBUILD_DRIFT = 0.22;
 const _seenAirportLabels = new Set<string>();
+const MINIMAP_PAVED_ZONES = [VLY_PAVED_ZONES, RDG_PAVED_ZONES, AREA_52_PAVED_ZONES] as const;
 
 interface MinimapPoint {
   x: number;
@@ -373,7 +377,18 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         );
       }
 
-      for (const zoneList of [VLY_PAVED_ZONES, RDG_PAVED_ZONES] as const) {
+      // Area 52 R-4808N restricted airspace ring
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc((AREA_52_POS.x - acX) * pxPerMeter, (AREA_52_POS.z - acZ) * pxPerMeter, AREA_52_RESTRICTED_RADIUS_M * pxPerMeter, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      for (const zoneList of MINIMAP_PAVED_ZONES) {
         for (const z of zoneList) {
           drawRotatedRect(
             ctx,
@@ -386,6 +401,16 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
           );
         }
       }
+
+      drawRotatedRect(
+        ctx,
+        (AREA_52_POS.x - acX) * pxPerMeter,
+        (AREA_52_POS.z - acZ) * pxPerMeter,
+        0,
+        Math.max(3, AREA_52_POS.width * pxPerMeter),
+        Math.max(9, AREA_52_POS.length * pxPerMeter),
+        '#c084fc',
+      );
 
       for (const af of runways) {
         const isCarrier = af.id === 'CVN';
@@ -476,6 +501,13 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         } else if (isSelected && (view.missionObjective || !view.customWaypoint)) {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, '#4ade80', 5.5);
         }
+      }
+      const a52Lbl = project(AREA_52_POS.x, AREA_52_POS.z, 2);
+      if (a52Lbl.inRange) {
+        ctx.fillStyle = 'rgba(11, 18, 28, 0.72)';
+        ctx.fillRect(a52Lbl.x - 12, a52Lbl.y + 5, 24, 10);
+        ctx.fillStyle = '#c084fc';
+        ctx.fillText('A52', a52Lbl.x, a52Lbl.y + 10);
       }
 
       // Coastal landmarks (Bridge span, Lighthouse, Sea Arch, Blimp Hangar)
