@@ -89,18 +89,16 @@ import {
   AIRFIELDS,
   ALPINE_CREEKS,
   ALPINE_TARNS,
-  AREA_52_POS,
   BRIDGE_ANCHOR_SPEC,
   getAirfieldAirportId,
   getAimOffset,
+  getArea52DesertMask,
   getLocalRunwayCoords,
   getNearestAirfield,
   getRunwayNumber,
   getTerrainHeight,
   getTowerPosition,
-  isOnArea52Strip,
   isOnPavedSurface,
-  MONOLITH_POS,
   MT_PYRE_POS,
   sampleAlpineWater,
   TOWER_LOCAL_X,
@@ -218,6 +216,9 @@ interface WorldUpdateOptions {
   renderLagSec?: number;
   volcanoErupting?: boolean;
   monolithAwake?: boolean;
+  area52Cleared?: boolean;
+  area52Intruder?: boolean;
+  siloOpenFrac?: number;
   squawkEmergency?: boolean;
   towerAlert?: boolean;
   showcaseMode?: boolean;
@@ -712,6 +713,14 @@ function setElevationColor(y: number, x: number, z: number, normalY: number, col
     const snowAlt = smoothstep(255, 320, hVar) * (1 - smoothstep(0.18, 0.4, slope));
     color.lerp(_terrTargetCol.setHex(0xe5eef6), snowAlt);
 
+    const a52Mask = getArea52DesertMask(x, z);
+    if (a52Mask > 0.001) {
+      _terrTargetCol.setHex(0x8d7956);
+      color.lerp(_terrTargetCol, a52Mask * (1 - smoothstep(19.5, 29, y)));
+      _terrTargetCol.setHex(0x745435);
+      color.lerp(_terrTargetCol, a52Mask * smoothstep(19.5, 29, y));
+    }
+
     const wet = 1 - smoothstep(0, 1.7, y);
     color.multiplyScalar(lerp(1, 0.64, wet));
   }
@@ -1095,7 +1104,7 @@ export function computeForestEcology(
 }
 
 function isClearGroundSpot(x: number, z: number): boolean {
-  if (isOnPavedSurface(x, z) || isOnArea52Strip(x, z) || sampleAlpineWater(x, z) !== null) return false;
+  if (isOnPavedSurface(x, z) || sampleAlpineWater(x, z) !== null) return false;
   for (const af of AIRFIELDS) {
     const { lateral, along } = getLocalRunwayCoords(x, z, af);
     const inRunway = Math.abs(lateral) < af.width * 0.5 + 28 && Math.abs(along) < af.length * 0.5 + 115;
@@ -1113,7 +1122,7 @@ function isClearGroundSpot(x: number, z: number): boolean {
   if (x >= 165 && x <= 425 && z >= -510 && z <= -180) return false;
   if (Math.hypot(x - LIGHTHOUSE_SPEC.cx, z - LIGHTHOUSE_SPEC.cz) < 28) return false;
   if (Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z) < 540) return false;
-  if (Math.hypot(x - AREA_52_POS.x, z - AREA_52_POS.z) < 230) return false;
+  if (getArea52DesertMask(x, z) > 0.08) return false;
   if (Math.hypot(x - BLIMP_HANGAR_SPEC.cx, z - BLIMP_HANGAR_SPEC.cz) < 88) return false;
 
   // Keep bridge tunnel portal approaches and overburden hoods clear of trees
@@ -3051,24 +3060,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
 
-  // Area 52 secret monolith + cyan beacon on unmarked outer island
-  const monolithMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.92 });
-  const monolithMesh = addBox(
-    scene,
-    2.2,
-    10,
-    0.8,
-    monolithMat,
-    MONOLITH_POS.x,
-    MONOLITH_POS.y,
-    MONOLITH_POS.z,
-    true,
-    true,
-  );
-  const monolithGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-  monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
-  const monolithOrb = addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
-
   // Mt. Pyre Caldera thermal glow halo illuminating smoke column & crater at dusk/night
   const pyreGlowMat = makeHaloMat(textures.glowHalo, 0xff5a1f, 0.35, true);
   pyreGlowMat.color.setRGB(3.6, 1.15, 0.25);
@@ -3783,17 +3774,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         haloMaterials.red.opacity = todPreset.haloOpacity;
       }
 
-      if (updateOpts?.monolithAwake) {
-        const pulse = 1 + 0.55 * Math.sin(elapsedVisualTime * 7);
-        monolithGlowMat.color.setRGB(1.8 * pulse * 2.2, 3.2 * pulse * 2.2, 3.6 * pulse * 2.2);
-        monolithOrb.scale.setScalar(1.4 + 0.45 * Math.sin(elapsedVisualTime * 7));
-      } else {
-        monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
-        monolithOrb.scale.setScalar(1);
-      }
-
       updatePapiLights(state, acDef.gearHeight);
-      airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity);
+      airportVisuals.update(elapsedVisualTime, todPreset.runwayGlowBoost, todPreset.haloOpacity, {
+        cleared: updateOpts?.area52Cleared ?? false,
+        intruder: updateOpts?.area52Intruder ?? false,
+        monolithAwake: updateOpts?.monolithAwake ?? false,
+        siloOpenFrac: updateOpts?.siloOpenFrac ?? 0,
+      });
       if (updateOpts?.landmarks) {
         landmarkVisuals.update(updateOpts.landmarks, activeDuskNightFrac, (updateOpts.fogScale ?? 1) > 1.5);
       }

@@ -381,6 +381,8 @@ float tMid = tGradMid.x;
 float tFine = tGradFine.x;
 float tViewDist = length(cameraPosition - vTerrWorldPos);
 float tPyreDist = length(vTerrWorldPos.xz - vec2(4800.0, 4800.0));
+vec2 tA52Delta = max(vec2(0.0), abs(vTerrWorldPos.xz - vec2(-4745.0, 4400.0)) - vec2(235.0, 470.0)) / 220.0;
+float tArea52Mask = 1.0 - smoothstep(0.35, 1.0, length(tA52Delta));
 float tWetSand = 1.0 - smoothstep(0.0, 1.6, tH);
 float tCliffMix = 0.0;
 float tSnowMask = 0.0;
@@ -440,6 +442,16 @@ if (tPyreDist < 950.0 && tH > 16.0) {
   float snowSlopeKeep = 1.0 - smoothstep(0.18, 0.40, tSlope);
   tSnowMask = snowAlt * snowSlopeKeep;
   col = mix(col, snowCol, tSnowMask);
+
+  if (tArea52Mask > 0.001) {
+    vec3 alkaliPlaya = mix(vec3(0.41, 0.35, 0.24), vec3(0.50, 0.43, 0.31), smoothstep(0.25, 0.78, tMacro));
+    vec3 desertScrub = mix(vec3(0.37, 0.27, 0.17), vec3(0.33, 0.20, 0.12), smoothstep(20.0, 44.0, tH));
+    vec3 desertCol = mix(alkaliPlaya, desertScrub, clamp(smoothstep(19.5, 29.0, tH) + smoothstep(0.05, 0.22, tSlope), 0.0, 1.0));
+    desertCol = mix(desertCol, vec3(0.28, 0.18, 0.12) * strata, smoothstep(0.15, 0.38, tSlope) * 0.75);
+    col = mix(col, desertCol, tArea52Mask);
+    tCliffMix = mix(tCliffMix, smoothstep(0.16, 0.38, tSlope) * 0.7, tArea52Mask);
+    tSnowMask *= (1.0 - tArea52Mask);
+  }
 
   col *= mix(1.0, 0.54, tWetSand);
   diffuseColor.rgb = col;

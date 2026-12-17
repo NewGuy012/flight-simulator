@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEG2RAD } from './math';
+import { clamp, DEG2RAD } from './math';
 import {
   addBox,
   addMesh,
@@ -12,7 +12,20 @@ import {
 } from './meshUtils';
 import {
   AIRFIELDS,
+  AREA_52_FUEL_POS,
+  AREA_52_HANGAR_52,
+  AREA_52_HELIPAD_POS,
+  AREA_52_PAVED_ZONES,
+  AREA_52_POS,
+  AREA_52_RADAR_POS,
+  AREA_52_RADOME_POS,
+  AREA_52_SHELTERS,
+  AREA_52_SILO_POS,
+  AREA_52_TOWER_POS,
+  AREA_52_WATCHTOWERS,
+  getAimOffset,
   heavyRunwayLocalToWorld,
+  MONOLITH_POS,
   RDG_PAVED_ZONES,
   VLY_FUEL_FARM,
   VLY_HANGARS,
@@ -24,8 +37,15 @@ import {
 } from './terrain';
 import type { ProceduralTextures } from './textures';
 
+export interface Area52VisualState {
+  readonly cleared: boolean;
+  readonly intruder: boolean;
+  readonly monolithAwake: boolean;
+  readonly siloOpenFrac: number;
+}
+
 interface AirportVisuals {
-  update(elapsedSec: number, runwayGlowBoost: number, haloOpacity: number): void;
+  update(elapsedSec: number, runwayGlowBoost: number, haloOpacity: number, area52?: Area52VisualState): void;
   dispose(): void;
 }
 
@@ -155,6 +175,7 @@ export function createAirportVisuals(
   };
   for (const zone of VLY_PAVED_ZONES) addPavedZone(zone, VLY_ELEV);
   for (const zone of RDG_PAVED_ZONES) addPavedZone(zone, RDG.elevation);
+  for (const zone of AREA_52_PAVED_ZONES) addPavedZone(zone, AREA_52_POS.elevation);
 
   // 2. Yellow Taxiway Centerlines & Hold-Short Markings
   const addStripe = (
@@ -174,12 +195,19 @@ export function createAirportVisuals(
     root.add(m);
   };
 
-  const addSegmentLine = (ax: number, az: number, bx: number, bz: number, width = 0.38): void => {
+  const addSegmentLine = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    width = 0.38,
+    y = VLY_ELEV + 0.05,
+  ): void => {
     const dx = bx - ax;
     const dz = bz - az;
     const len = Math.hypot(dx, dz);
     if (len < 0.2) return;
-    addStripe((ax + bx) * 0.5, (az + bz) * 0.5, width, len, (Math.atan2(dx, -dz) * 180) / Math.PI);
+    addStripe((ax + bx) * 0.5, (az + bz) * 0.5, width, len, (Math.atan2(dx, -dz) * 180) / Math.PI, yellowLineMat, y);
   };
 
   // Alpha + A1..A3
@@ -276,8 +304,8 @@ export function createAirportVisuals(
   blueBulbs.instanceMatrix.needsUpdate = true;
   root.add(blueBulbs);
 
-  // 4. Hangars (Corrugated Steel Panels, Structural Pilasters & Hollow Open Bays 2, 3, 4)
-  const buildHangar = (h: HangarVisualSpec): void => {
+  // 4. Hangars (Corrugated Steel Panels, Structural Pilasters & Hollow Open Bays)
+  const buildHangar = (h: HangarVisualSpec, elev = VLY_ELEV): void => {
     const wallMat = new THREE.MeshStandardMaterial({
       color: h.wallHex,
       bumpMap: textures.corrugatedBump,
@@ -294,7 +322,7 @@ export function createAirportVisuals(
     });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.62, metalness: 0.38 });
     const g = new THREE.Group();
-    g.position.set(h.cx, VLY_ELEV, h.cz);
+    g.position.set(h.cx, elev, h.cz);
 
     const hw = h.width * 0.5;
     const hd = h.depth * 0.5;
@@ -321,6 +349,11 @@ export function createAirportVisuals(
       addBox(g, 0.35, h.height * 0.82, h.depth * 0.78, trimMat, -hw - 0.12, h.height * 0.41, 0, true, true);
       addBox(g, 0.45, 0.9, h.depth * 0.88, roofMat, -hw - 0.14, h.height * 0.9, 0, true, true);
       addBox(g, 0.38, 1.3, 4.2, signYellowMat, -hw - 0.18, h.height * 0.78, -hd * 0.32);
+      if (h.id.startsWith('a52-has')) {
+        // Concrete blast wing walls flanking HAS doorway
+        addBox(g, 5.5, h.height * 0.72, 1.1, stoneMat, -hw - 2.6, h.height * 0.36, -hd + 0.6, true, true);
+        addBox(g, 5.5, h.height * 0.72, 1.1, stoneMat, -hw - 2.6, h.height * 0.36, hd - 0.6, true, true);
+      }
     } else {
       const wt = 1.4;
       const sideWallGeo = new THREE.BoxGeometry(h.width, h.height, wt);
@@ -336,7 +369,7 @@ export function createAirportVisuals(
       for (const tx of [-hw * 0.45, 0, hw * 0.45] as const) {
         addMesh(g, trussGeo, trimMat, tx, h.height - 0.45, 0);
       }
-      // Interior warm ceiling light strips
+      // Interior ceiling light strips
       const stripGeo = new THREE.BoxGeometry(h.width * 0.72, 0.18, 0.7);
       addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.25, -4.5);
       addMesh(g, stripGeo, hangarGlowMat, 0, h.height - 0.25, 4.5);
@@ -344,6 +377,8 @@ export function createAirportVisuals(
     root.add(g);
   };
   for (const h of VLY_HANGARS) buildHangar(h);
+  buildHangar(AREA_52_HANGAR_52, AREA_52_POS.elevation);
+  for (const s of AREA_52_SHELTERS) buildHangar(s, AREA_52_POS.elevation);
 
   // 5. Alpine Glass & Timber Terminal, Articulated Jetways & Landside Shuttles (VLY-H local space)
   const termGroup = new THREE.Group();
@@ -489,13 +524,13 @@ export function createAirportVisuals(
   // 7. Apron Floodlight Masts
   const floodPoleGeo = new THREE.CylinderGeometry(0.18, 0.28, 18, 6);
   const floodHeadGeo = new THREE.BoxGeometry(2.4, 0.6, 0.9);
-  const addFloodMast = (wx: number, wz: number): void => {
+  const addFloodMast = (wx: number, wz: number, elev = VLY_ELEV): void => {
     const pole = new THREE.Mesh(floodPoleGeo, darkMetalMat);
-    pole.position.set(wx, VLY_ELEV + 9, wz);
+    pole.position.set(wx, elev + 9, wz);
     pole.castShadow = true;
-    addMesh(root, floodHeadGeo, floodLampMat, wx, VLY_ELEV + 18.1, wz);
+    addMesh(root, floodHeadGeo, floodLampMat, wx, elev + 18.1, wz);
     const sp = new THREE.Sprite(floodHaloMat);
-    sp.position.set(wx, VLY_ELEV + 18.1, wz);
+    sp.position.set(wx, elev + 18.1, wz);
     sp.scale.setScalar(8.5);
     root.add(pole, sp);
   };
@@ -574,16 +609,21 @@ export function createAirportVisuals(
   addBox(rdgGroup, 0.32, 1.5, 4.2, windowMat, shedX - 6.02, 2.6, shedZ);
   addBox(rdgGroup, 1.2, 1.8, 0.9, drumMat, shedX - 8.2, 0.9, shedZ + 6.5, true, true);
 
+  // Circular Helipad H helper shared by RDG & Area 52
+  const addHelipad = (parent: THREE.Object3D, cx: number, y: number, cz: number): void => {
+    const padGeo = new THREE.CircleGeometry(7.2, 20);
+    padGeo.rotateX(-Math.PI / 2);
+    addMesh(parent, padGeo, stoneMat, cx, y + 0.052, cz);
+    const ringGeo = new THREE.RingGeometry(6.3, 6.9, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    addMesh(parent, ringGeo, yellowLineMat, cx, y + 0.06, cz);
+    addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx - 1.5, y + 0.06, cz);
+    addBox(parent, 0.7, 0.02, 4.4, lightMetalMat, cx + 1.5, y + 0.06, cz);
+    addBox(parent, 3.0, 0.02, 0.7, lightMetalMat, cx, y + 0.06, cz);
+  };
+
   // Circular Alpine Helipad H on western RDG apron
-  const padGeo = new THREE.CircleGeometry(7.2, 20);
-  padGeo.rotateX(-Math.PI / 2);
-  addMesh(rdgGroup, padGeo, stoneMat, 28, 0.052, 12);
-  const ringGeo = new THREE.RingGeometry(6.3, 6.9, 20);
-  ringGeo.rotateX(-Math.PI / 2);
-  addMesh(rdgGroup, ringGeo, yellowLineMat, 28, 0.06, 12);
-  addBox(rdgGroup, 0.7, 0.02, 4.4, lightMetalMat, 26.5, 0.06, 12);
-  addBox(rdgGroup, 0.7, 0.02, 4.4, lightMetalMat, 29.5, 0.06, 12);
-  addBox(rdgGroup, 3.0, 0.02, 0.7, lightMetalMat, 28.0, 0.06, 12);
+  addHelipad(rdgGroup, 28, 0, 12);
 
   const drumGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.05, 8);
   for (const [dx, dz] of [
@@ -600,9 +640,430 @@ export function createAirportVisuals(
   placeStatic(rdgGroup, 'ga-prop', 0xfef3c7, 0xb45309, 24, 0, 58, 180);
   root.add(rdgGroup);
 
+  // 10. Area 52 Groom Lake Military Flight-Test Base
+  const a52Elev = AREA_52_POS.elevation;
+  const a52Group = new THREE.Group();
+  a52Group.position.set(AREA_52_POS.x, a52Elev, AREA_52_POS.z);
+  root.add(a52Group);
+
+  // 10a. Runway 36/18 (36m x 750m), markings, blast-pad chevrons & Foxtrot taxiway lines
+  const a52RwyMat = new THREE.MeshStandardMaterial({
+    map: textures.runwayAlbedo,
+    bumpMap: textures.runwayBump,
+    bumpScale: 0.06,
+    roughness: 0.9,
+    metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  addBox(a52Group, AREA_52_POS.width, 0.12, AREA_52_POS.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, -0.02, 0, false, true);
+  const a52DeckGeo = new THREE.PlaneGeometry(AREA_52_POS.width, AREA_52_POS.length);
+  a52DeckGeo.rotateX(-Math.PI / 2);
+  const a52Uv = a52DeckGeo.attributes.uv;
+  const a52RepeatY = Math.round(AREA_52_POS.length / 40);
+  for (let i = 0; i < a52Uv.count; i++) a52Uv.setY(i, i < 2 ? a52RepeatY : 0);
+  a52Uv.needsUpdate = true;
+  addMesh(a52Group, a52DeckGeo, a52RwyMat, 0, 0.065, 0, false, true);
+
+  const a52SkidMat = new THREE.MeshBasicMaterial({
+    map: textures.runwaySkid,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const a52SkidGeo = new THREE.PlaneGeometry(AREA_52_POS.width * 0.65, 90);
+  a52SkidGeo.rotateX(-Math.PI / 2);
+  const a52AimZ = getAimOffset({
+    id: 'A52',
+    cx: AREA_52_POS.x,
+    cz: AREA_52_POS.z,
+    width: AREA_52_POS.width,
+    length: AREA_52_POS.length,
+    elevation: a52Elev,
+    headingDeg: 0,
+    startAlong: 0,
+    hasTower: false,
+  });
+  addMesh(a52Group, a52SkidGeo, a52SkidMat, 0, 0.085, a52AimZ);
+  addMesh(a52Group, a52SkidGeo, a52SkidMat, 0, 0.085, -a52AimZ).rotation.y = Math.PI;
+
+  const a52StripeMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.85,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -3,
+  });
+  const a52DashGeo = new THREE.PlaneGeometry(0.9, 18);
+  a52DashGeo.rotateX(-Math.PI / 2);
+  for (let z = -AREA_52_POS.length * 0.5 + 55; z <= AREA_52_POS.length * 0.5 - 55; z += 38) {
+    addMesh(a52Group, a52DashGeo, a52StripeMat, 0, 0.105, z, false, true);
+  }
+  const a52KeyGeo = new THREE.PlaneGeometry(1.5, 20);
+  a52KeyGeo.rotateX(-Math.PI / 2);
+  for (const endZ of [-AREA_52_POS.length * 0.5 + 24, AREA_52_POS.length * 0.5 - 24]) {
+    for (let x = -13; x <= 13; x += 4) {
+      if (Math.abs(x) >= 1) addMesh(a52Group, a52KeyGeo, a52StripeMat, x, 0.105, endZ, false, true);
+    }
+  }
+  const a52AimGeo = new THREE.PlaneGeometry(3.0, 24);
+  a52AimGeo.rotateX(-Math.PI / 2);
+  for (const az of [a52AimZ, -a52AimZ]) {
+    for (const side of [-1, 1] as const) addMesh(a52Group, a52AimGeo, a52StripeMat, side * AREA_52_POS.width * 0.24, 0.105, az, false, true);
+  }
+  const a52NumGeo = new THREE.PlaneGeometry(15, 18);
+  a52NumGeo.rotateX(-Math.PI / 2);
+  for (const [label, zPos, rotY] of [
+    ['36', AREA_52_POS.length * 0.5 - 52, 0],
+    ['18', -AREA_52_POS.length * 0.5 + 52, Math.PI],
+  ] as const) {
+    const numMat = new THREE.MeshBasicMaterial({
+      map: textures.getRunwayNumberTexture(label),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    addMesh(a52Group, a52NumGeo, numMat, 0, 0.115, zPos).rotation.y = rotY;
+  }
+
+  // Blast-pad yellow chevrons & Taxiway Foxtrot lines + hold-shorts
+  for (const endSign of [-1, 1] as const) {
+    const padZ = AREA_52_POS.z + endSign * 393;
+    for (const off of [-8, 8] as const) {
+      addStripe(AREA_52_POS.x - 8, padZ + off, 0.7, 16, 45 * endSign, yellowLineMat, a52Elev + 0.052);
+      addStripe(AREA_52_POS.x + 8, padZ + off, 0.7, 16, -45 * endSign, yellowLineMat, a52Elev + 0.052);
+    }
+  }
+  const a52LineY = a52Elev + 0.05;
+  addSegmentLine(AREA_52_POS.x + 58, AREA_52_POS.z - 360, AREA_52_POS.x + 58, AREA_52_POS.z + 360, 0.38, a52LineY);
+  for (const dz of [-300, 0, 300] as const) {
+    const wz = AREA_52_POS.z + dz;
+    addSegmentLine(AREA_52_POS.x + 18, wz, AREA_52_POS.x + 58, wz, 0.38, a52LineY);
+    addStripe(AREA_52_POS.x + 26, wz, 14, 1.35, 90, holdBlackMat, a52Elev + 0.049);
+    addStripe(AREA_52_POS.x + 26, wz, 14, 0.7, 90, yellowLineMat, a52Elev + 0.052);
+  }
+  addSegmentLine(AREA_52_POS.x + 58, AREA_52_HANGAR_52.cz, AREA_52_HANGAR_52.cx + 4, AREA_52_HANGAR_52.cz, 0.36, a52LineY);
+  addSegmentLine(AREA_52_POS.x + 58, MONOLITH_POS.z, MONOLITH_POS.x - 18, MONOLITH_POS.z, 0.34, a52LineY);
+  addHelipad(root, AREA_52_HELIPAD_POS.x, a52Elev, AREA_52_HELIPAD_POS.z);
+
+  // 10b. Clearance-Gated Tactical Runway & Taxiway Lighting
+  const a52EdgeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  const a52GreenMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+  const a52RedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const a52BlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const a52EdgeHaloMat = makeHaloMat(textures.glowHalo, 0xf59e0b, 0.34);
+  const a52GreenHaloMat = makeHaloMat(textures.glowHalo, 0x10b981, 0.36);
+  const a52RedHaloMat = makeHaloMat(textures.glowHalo, 0xef4444, 0.36);
+  const a52BlueHaloMat = makeHaloMat(textures.glowHalo, 0x38bdf8, 0.28);
+  const a52HaloGroup = new THREE.Group();
+  a52HaloGroup.visible = false;
+  a52Group.add(a52HaloGroup);
+
+  const placeLightRow = (
+    pts: readonly (readonly [number, number])[],
+    mat: THREE.MeshBasicMaterial,
+    haloMat: THREE.SpriteMaterial,
+    y: number,
+    haloScale: number,
+    haloEvery = 1,
+  ): void => {
+    if (pts.length === 0) return;
+    const bulbs = new THREE.InstancedMesh(blueBulbGeo, mat, pts.length);
+    for (let i = 0; i < pts.length; i++) {
+      const [lx, lz] = pts[i];
+      lightDummy.position.set(lx, y, lz);
+      lightDummy.updateMatrix();
+      bulbs.setMatrixAt(i, lightDummy.matrix);
+      if (i % haloEvery === 0) {
+        const sp = new THREE.Sprite(haloMat);
+        sp.position.set(lx, y + 0.16, lz);
+        sp.scale.setScalar(haloScale);
+        a52HaloGroup.add(sp);
+      }
+    }
+    bulbs.instanceMatrix.needsUpdate = true;
+    a52Group.add(bulbs);
+  };
+
+  const a52RwyEdgePts: Array<[number, number]> = [];
+  for (let dz = -375; dz <= 375; dz += 75) {
+    a52RwyEdgePts.push([-19.2, dz]);
+    if (Math.abs(dz - 300) > 15 && Math.abs(dz) > 15 && Math.abs(dz + 300) > 15) {
+      a52RwyEdgePts.push([19.2, dz]);
+    }
+  }
+  const a52GreenPts: Array<[number, number]> = [];
+  const a52RedPts: Array<[number, number]> = [];
+  for (let lx = -16; lx <= 16; lx += 6.4) {
+    a52GreenPts.push([lx, 376.2]);
+    a52RedPts.push([lx, -376.2]);
+  }
+  const a52TaxiPts: Array<[number, number]> = [];
+  for (let dz = -360; dz <= 360; dz += 45) {
+    if (Math.abs(dz - 300) < 16 || Math.abs(dz) < 16 || Math.abs(dz + 300) < 16) continue;
+    a52TaxiPts.push([48.5, dz]);
+    if (dz < -220 || (dz > 195 && dz < 210) || dz > 350) a52TaxiPts.push([67.5, dz]);
+  }
+  placeLightRow(a52RwyEdgePts, a52EdgeMat, a52EdgeHaloMat, 0.24, 3.4);
+  placeLightRow(a52GreenPts, a52GreenMat, a52GreenHaloMat, 0.26, 3.5);
+  placeLightRow(a52RedPts, a52RedMat, a52RedHaloMat, 0.26, 3.5);
+  placeLightRow(a52TaxiPts, a52BlueMat, a52BlueHaloMat, 0.2, 2.5, 2);
+
+  // 10c. Hangar 52 Black Project Saucer & Doorway Beacons
+  const saucerGroup = new THREE.Group();
+  saucerGroup.position.set(AREA_52_HANGAR_52.cx + 14.5, a52Elev + 2.1, AREA_52_HANGAR_52.cz);
+  const saucerHullMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.24, metalness: 0.88 });
+  const saucerRingMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  saucerRingMat.color.setRGB(1.8, 3.0, 3.6);
+  addMesh(saucerGroup, new THREE.CylinderGeometry(4.2, 5.4, 0.85, 24), saucerHullMat, 0, 0, 0, true, true);
+  const dome = addMesh(saucerGroup, new THREE.SphereGeometry(2.2, 16, 10), darkMetalMat, 0, 0.4, 0, true, false);
+  dome.scale.set(1, 0.55, 1);
+  const emitterRing = addMesh(saucerGroup, new THREE.TorusGeometry(4.5, 0.16, 8, 24), saucerRingMat, 0, -0.45, 0);
+  emitterRing.rotation.x = Math.PI / 2;
+  for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3] as const) {
+    const leg = addBox(saucerGroup, 0.25, 2.2, 0.25, darkMetalMat, Math.cos(ang) * 3.1, -1.05, Math.sin(ang) * 3.1);
+    leg.rotation.z = -Math.cos(ang) * 0.22;
+    leg.rotation.x = Math.sin(ang) * 0.22;
+  }
+  root.add(saucerGroup);
+
+  // 10d. Military Ops Control Tower + Sweeping Searchlights
+  const a52TowerGroup = new THREE.Group();
+  a52TowerGroup.position.set(AREA_52_TOWER_POS.x, a52Elev, AREA_52_TOWER_POS.z);
+  addBox(a52TowerGroup, 8, 24, 8, stoneMat, 0, 12, 0, true, true);
+  addBox(a52TowerGroup, 13, 5.2, 13, darkMetalMat, 0, 26.6, 0, true, true);
+  addBox(a52TowerGroup, 13.3, 2.8, 13.3, windowMat, 0, 26.8, 0);
+  addBox(a52TowerGroup, 14, 0.7, 14, stoneMat, 0, 29.4, 0, true, false);
+  addBox(a52TowerGroup, 0.2, 6, 0.2, darkMetalMat, -3, 32.5, -3);
+  addBox(a52TowerGroup, 0.2, 4.5, 0.2, darkMetalMat, 3, 31.8, 3);
+  addMesh(a52TowerGroup, new THREE.SphereGeometry(0.42, 8, 8), radarBeaconMat, 0, 30.2, 0);
+
+  const searchlightMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const searchlightConeGeo = new THREE.CylinderGeometry(7.5, 0.25, 130, 12, 1, true);
+  searchlightConeGeo.rotateX(Math.PI / 2);
+  searchlightConeGeo.translate(0, 0, 65);
+  const searchlightPivots: THREE.Group[] = [];
+  for (const lz of [-4.2, 4.2] as const) {
+    const yawPivot = new THREE.Group();
+    yawPivot.position.set(0, 30.1, lz);
+    const pitchPivot = new THREE.Group();
+    pitchPivot.rotation.x = -0.34;
+    addBox(pitchPivot, 1.1, 1.0, 1.4, darkMetalMat, 0, 0, 0);
+    const cone = new THREE.Mesh(searchlightConeGeo, searchlightMat);
+    pitchPivot.add(cone);
+    yawPivot.add(pitchPivot);
+    yawPivot.visible = false;
+    a52TowerGroup.add(yawPivot);
+    searchlightPivots.push(yawPivot);
+  }
+  root.add(a52TowerGroup);
+
+  // 10e. White Geodesic Radome & Military Surveillance Radar
+  const radomeGroup = new THREE.Group();
+  radomeGroup.position.set(AREA_52_RADOME_POS.x, a52Elev, AREA_52_RADOME_POS.z);
+  const radPedGeo = new THREE.CylinderGeometry(7.2, 8.2, AREA_52_RADOME_POS.pedestalH, 8);
+  addMesh(radomeGroup, radPedGeo, stoneMat, 0, AREA_52_RADOME_POS.pedestalH * 0.5, 0, true, true);
+  const radomeMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.62,
+    metalness: 0.08,
+    flatShading: true,
+  });
+  addMesh(
+    radomeGroup,
+    new THREE.SphereGeometry(AREA_52_RADOME_POS.radius, 10, 6),
+    radomeMat,
+    0,
+    AREA_52_RADOME_POS.pedestalH + AREA_52_RADOME_POS.radius * 0.72,
+    0,
+    true,
+    true,
+  );
+  addMesh(radomeGroup, new THREE.SphereGeometry(0.32, 8, 8), radarBeaconMat, 0, AREA_52_RADOME_POS.pedestalH + AREA_52_RADOME_POS.radius * 1.72, 0);
+  root.add(radomeGroup);
+
+  const a52RadarGroup = new THREE.Group();
+  a52RadarGroup.position.set(AREA_52_RADAR_POS.x, a52Elev, AREA_52_RADAR_POS.z);
+  addBox(a52RadarGroup, 7.5, 3.2, 7.5, stoneMat, 0, 1.6, 0, true, true);
+  const a52RadarLegGeo = new THREE.CylinderGeometry(0.22, 0.32, 16, 6);
+  for (const [lx, lz] of [
+    [-2.2, -2.2],
+    [2.2, -2.2],
+    [-2.2, 2.2],
+    [2.2, 2.2],
+  ] as const) {
+    addMesh(a52RadarGroup, a52RadarLegGeo, darkMetalMat, lx * 0.8, 11, lz * 0.8, true, false);
+  }
+  addBox(a52RadarGroup, 4.2, 0.3, 4.2, darkMetalMat, 0, 19, 0, true, true);
+  const a52RadarRotor = new THREE.Group();
+  a52RadarRotor.position.set(0, 20.6, 0);
+  addBox(a52RadarRotor, 7.4, 2.4, 0.45, darkMetalMat, 0, 0, 0, true, false);
+  addBox(a52RadarRotor, 6.8, 1.9, 0.52, lightMetalMat, 0, 0, 0);
+  addMesh(a52RadarRotor, new THREE.SphereGeometry(0.3, 8, 8), radarBeaconMat, 0, 1.55, 0);
+  a52RadarGroup.add(a52RadarRotor);
+  root.add(a52RadarGroup);
+
+  // 10f. JP-8 Fuel Bunker
+  const a52FuelGroup = new THREE.Group();
+  a52FuelGroup.position.set(AREA_52_FUEL_POS.x, a52Elev, AREA_52_FUEL_POS.z);
+  addBox(a52FuelGroup, 36, 0.8, 26, apronMat, 0, 0.4, 0, true, true);
+  addBox(a52FuelGroup, 1.2, 2.8, 26, stoneMat, 17.4, 1.4, 0, true, true);
+  addBox(a52FuelGroup, 36, 2.8, 1.2, stoneMat, 0, 1.4, -12.4, true, true);
+  addBox(a52FuelGroup, 36, 2.8, 1.2, stoneMat, 0, 1.4, 12.4, true, true);
+  const oliveTankMat = new THREE.MeshStandardMaterial({ color: 0x4d5d42, roughness: 0.65, metalness: 0.22 });
+  const jpTankGeo = new THREE.CylinderGeometry(2.4, 2.4, 18, 14);
+  jpTankGeo.rotateZ(Math.PI / 2);
+  const jpBandGeo = new THREE.CylinderGeometry(2.44, 2.44, 1.8, 14);
+  jpBandGeo.rotateZ(Math.PI / 2);
+  for (const tz of [-6.8, 0, 6.8] as const) {
+    addMesh(a52FuelGroup, jpTankGeo, oliveTankMat, 0, 3.4, tz, true, true);
+    addMesh(a52FuelGroup, jpBandGeo, yellowLineMat, 0, 3.4, tz);
+  }
+  addBox(a52FuelGroup, 0.55, 0.55, 16, darkMetalMat, -10.5, 2.0, 0);
+  root.add(a52FuelGroup);
+
+  // 10g. Sub-Level 4 Blast-Door Silo & Sky-Beam
+  const siloGroup = new THREE.Group();
+  siloGroup.position.set(AREA_52_SILO_POS.x, a52Elev, AREA_52_SILO_POS.z);
+  addBox(siloGroup, 20, 0.22, 20, holdBlackMat, 0, 0.11, 0);
+  addBox(siloGroup, 21.6, 0.14, 1.1, signYellowMat, 0, 0.14, -10.2);
+  addBox(siloGroup, 21.6, 0.14, 1.1, signYellowMat, 0, 0.14, 10.2);
+  addBox(siloGroup, 1.1, 0.14, 21.6, signYellowMat, -10.2, 0.14, 0);
+  addBox(siloGroup, 1.1, 0.14, 21.6, signYellowMat, 10.2, 0.14, 0);
+  const siloCoreRingMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  siloCoreRingMat.color.setRGB(1.8, 3.2, 3.8);
+  const siloRingGeo = new THREE.RingGeometry(5.2, 6.4, 24);
+  siloRingGeo.rotateX(-Math.PI / 2);
+  addMesh(siloGroup, siloRingGeo, siloCoreRingMat, 0, 0.24, 0);
+  const siloDoorL = addBox(siloGroup, 8.2, 0.45, 16.4, darkMetalMat, -4.1, 0.34, 0, true, true);
+  const siloDoorR = addBox(siloGroup, 8.2, 0.45, 16.4, darkMetalMat, 4.1, 0.34, 0, true, true);
+  addBox(siloDoorL, 0.7, 0.06, 15.6, yellowLineMat, 3.5, 0.24, 0);
+  addBox(siloDoorR, 0.7, 0.06, 15.6, yellowLineMat, -3.5, 0.24, 0);
+  const siloBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const siloBeamMesh = addMesh(
+    siloGroup,
+    new THREE.CylinderGeometry(2.2, 4.6, 420, 14, 1, true),
+    siloBeamMat,
+    0,
+    210,
+    0,
+  );
+  siloBeamMesh.visible = false;
+  root.add(siloGroup);
+
+  // 10h. Obsidian Monolith Containment Pad
+  const monoPadGroup = new THREE.Group();
+  monoPadGroup.position.set(MONOLITH_POS.x, a52Elev, MONOLITH_POS.z);
+  addBox(monoPadGroup, 24, 0.36, 24, stoneMat, 0, 0.18, 0, false, true);
+  addBox(monoPadGroup, 22, 0.08, 0.6, yellowLineMat, 0, 0.37, -10.8);
+  addBox(monoPadGroup, 22, 0.08, 0.6, yellowLineMat, 0, 0.37, 10.8);
+  addBox(monoPadGroup, 0.6, 0.08, 22, yellowLineMat, 10.8, 0.37, 0);
+  const monolithMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.92 });
+  const monolithMesh = addBox(monoPadGroup, 2.2, 10, 0.8, monolithMat, 0, 5, 0, true, true);
+  const monolithGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
+  const monolithOrb = addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
+  for (const [px, pz] of [
+    [-9.5, -9.5],
+    [9.5, -9.5],
+    [-9.5, 9.5],
+    [9.5, 9.5],
+  ] as const) {
+    addBox(monoPadGroup, 0.45, 3.6, 0.45, darkMetalMat, px, 1.8, pz, true, false);
+    addMesh(monoPadGroup, new THREE.SphereGeometry(0.28, 6, 6), monolithGlowMat, px, 3.7, pz);
+  }
+  root.add(monoPadGroup);
+
+  // 10i. Security Perimeter Fence, 6 Watchtowers & Ramp Floodlights
+  const wtPostGeo = new THREE.BoxGeometry(0.32, 10, 0.32);
+  for (const wt of AREA_52_WATCHTOWERS) {
+    const wg = new THREE.Group();
+    wg.position.set(wt.x, a52Elev, wt.z);
+    for (const [lx, lz] of [
+      [-1.5, -1.5],
+      [1.5, -1.5],
+      [-1.5, 1.5],
+      [1.5, 1.5],
+    ] as const) {
+      addMesh(wg, wtPostGeo, darkMetalMat, lx, 5, lz, true, false);
+    }
+    addBox(wg, 4.4, 0.3, 4.4, stoneMat, 0, 10, 0, true, true);
+    addBox(wg, 3.6, 2.8, 3.6, darkMetalMat, 0, 11.5, 0, true, true);
+    addBox(wg, 3.75, 1.1, 3.75, windowMat, 0, 11.9, 0);
+    addBox(wg, 4.6, 0.4, 4.6, stoneMat, 0, 13.1, 0, true, false);
+    addMesh(wg, new THREE.SphereGeometry(0.28, 6, 6), radarBeaconMat, 0, 13.6, 0);
+    root.add(wg);
+  }
+
+  const fencePts: Array<[number, number, number]> = [];
+  for (let dz = -415; dz <= 415; dz += 22) {
+    fencePts.push([AREA_52_POS.x - 70, AREA_52_POS.z + dz, 0]);
+    fencePts.push([AREA_52_POS.x + 228, AREA_52_POS.z + dz, 0]);
+  }
+  for (let dx = -50; dx <= 212; dx += 22) {
+    if (Math.abs(dx) < 34) continue;
+    fencePts.push([AREA_52_POS.x + dx, AREA_52_POS.z - 415, Math.PI / 2]);
+    fencePts.push([AREA_52_POS.x + dx, AREA_52_POS.z + 415, Math.PI / 2]);
+  }
+  const fencePostGeo = new THREE.BoxGeometry(0.18, 3.0, 0.18);
+  const fenceRailGeo = new THREE.BoxGeometry(0.08, 0.12, 22);
+  const fencePosts = new THREE.InstancedMesh(fencePostGeo, darkMetalMat, fencePts.length);
+  const fenceRails = new THREE.InstancedMesh(fenceRailGeo, stoneMat, fencePts.length);
+  for (let i = 0; i < fencePts.length; i++) {
+    const [fx, fz, rotY] = fencePts[i];
+    lightDummy.rotation.set(0, rotY, 0);
+    lightDummy.position.set(fx, a52Elev + 1.5, fz);
+    lightDummy.updateMatrix();
+    fencePosts.setMatrixAt(i, lightDummy.matrix);
+    lightDummy.position.set(fx, a52Elev + 2.5, fz);
+    lightDummy.updateMatrix();
+    fenceRails.setMatrixAt(i, lightDummy.matrix);
+  }
+  lightDummy.rotation.set(0, 0, 0);
+  fencePosts.instanceMatrix.needsUpdate = true;
+  fenceRails.instanceMatrix.needsUpdate = true;
+  root.add(fencePosts, fenceRails);
+
+  for (const [fx, fz] of [
+    [AREA_52_POS.x + 86, AREA_52_POS.z - 195],
+    [AREA_52_POS.x + 86, AREA_52_POS.z + 20],
+    [AREA_52_POS.x + 86, AREA_52_POS.z + 185],
+    [AREA_52_POS.x + 86, AREA_52_POS.z + 335],
+  ] as const) {
+    addFloodMast(fx, fz, a52Elev);
+  }
+
+  // 10j. Static Parked JANET Airliner & Stealth Test Jets
+  placeStatic(root, 'airliner', 0xf8fafc, 0xdc2626, AREA_52_POS.x + 126, a52Elev, AREA_52_POS.z - 165, 270);
+  placeStatic(root, 'jet', 0x1e293b, 0x475569, AREA_52_POS.x + 134, a52Elev, AREA_52_POS.z - 110, 270);
+  placeStatic(root, 'jet', 0x1e293b, 0x475569, AREA_52_POS.x + 134, a52Elev, AREA_52_POS.z + 60, 270);
+
   return {
-    update(elapsedSec: number, runwayGlowBoost: number, haloOpacity: number): void {
+    update(elapsedSec: number, runwayGlowBoost: number, haloOpacity: number, area52?: Area52VisualState): void {
       radarRotor.rotation.y = elapsedSec * 1.35;
+      a52RadarRotor.rotation.y = -elapsedSec * 1.15;
       const bBoost = 1 + runwayGlowBoost;
       blueLightMat.color.setHex(0x38bdf8).multiplyScalar(bBoost);
       blueHaloMat.opacity = haloOpacity * 0.88;
@@ -610,6 +1071,61 @@ export function createAirportVisuals(
       hangarGlowMat.color.setHex(0xfef3c7).multiplyScalar(nightGlow);
       floodLampMat.color.setHex(0xfef9c3).multiplyScalar(nightGlow);
       floodHaloMat.opacity = haloOpacity * 0.9;
+
+      // Area 52 tactical lights (blackout when un-cleared, bright when cleared via 0051 or X-52)
+      const cleared = area52?.cleared ?? false;
+      a52HaloGroup.visible = cleared;
+      if (cleared) {
+        const tacBoost = 1.35 + runwayGlowBoost * 1.35;
+        a52EdgeMat.color.setHex(0xf59e0b).multiplyScalar(tacBoost);
+        a52GreenMat.color.setHex(0x10b981).multiplyScalar(tacBoost);
+        a52RedMat.color.setHex(0xef4444).multiplyScalar(tacBoost);
+        a52BlueMat.color.setHex(0x38bdf8).multiplyScalar(tacBoost);
+        const tacHalo = clamp(0.26 + haloOpacity * 0.9, 0, 1);
+        a52EdgeHaloMat.opacity = tacHalo;
+        a52GreenHaloMat.opacity = tacHalo;
+        a52RedHaloMat.opacity = tacHalo;
+        a52BlueHaloMat.opacity = tacHalo * 0.85;
+      } else {
+        a52EdgeMat.color.setHex(0x111827);
+        a52GreenMat.color.setHex(0x111827);
+        a52RedMat.color.setHex(0x111827);
+        a52BlueMat.color.setHex(0x111827);
+      }
+
+      // Sweeping tower searchlights on un-cleared R-4808N intruders
+      const showSearchlights = Boolean(area52?.intruder && !cleared);
+      searchlightMat.opacity = showSearchlights ? 0.22 + 0.08 * Math.sin(elapsedSec * 5.2) : 0;
+      for (let i = 0; i < searchlightPivots.length; i++) {
+        const pivot = searchlightPivots[i];
+        pivot.visible = showSearchlights;
+        if (showSearchlights) {
+          pivot.rotation.y = (i === 0 ? 1 : -1) * Math.sin(elapsedSec * 0.72 + i * 1.7) * 1.15 - Math.PI * 0.35;
+        }
+      }
+
+      // Hangar 52 Black Project saucer pulse
+      const saucerPulse = 1 + 0.28 * Math.sin(elapsedSec * 4.2);
+      saucerRingMat.color.setRGB(1.8 * saucerPulse, 3.0 * saucerPulse, 3.6 * saucerPulse);
+
+      // Sub-Level 4 sliding blast doors & sky-beam
+      const siloOpen = clamp(area52?.siloOpenFrac ?? 0, 0, 1);
+      siloDoorL.position.x = -4.1 - siloOpen * 9.0;
+      siloDoorR.position.x = 4.1 + siloOpen * 9.0;
+      siloBeamMesh.visible = siloOpen > 0.05;
+      if (siloBeamMesh.visible) {
+        siloBeamMat.opacity = siloOpen * (0.34 + 0.08 * Math.sin(elapsedSec * 6.5));
+      }
+
+      // Monolith awakening pulse
+      if (area52?.monolithAwake) {
+        const pulse = 1 + 0.55 * Math.sin(elapsedSec * 7);
+        monolithGlowMat.color.setRGB(1.8 * pulse * 2.2, 3.2 * pulse * 2.2, 3.6 * pulse * 2.2);
+        monolithOrb.scale.setScalar(1.4 + 0.45 * Math.sin(elapsedSec * 7));
+      } else {
+        monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
+        monolithOrb.scale.setScalar(1);
+      }
     },
 
     dispose(): void {
