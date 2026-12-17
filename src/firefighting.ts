@@ -182,23 +182,29 @@ export function stepFirefighting(
 
   // 1. Ocean water scooping check for water bombers skimming on or just above water
   const acDef = getAircraftDef(state.aircraftId);
-  const terrainY = getTerrainHeight(state.position.x, state.position.z);
-  const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
-  const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && terrainY < 0 && !state.onCarrier;
-  const canScoop =
+  let canScoop = false;
+  if (
     isWaterBomberCapable(state.aircraftId) &&
     !state.crashed &&
     !state.pilotless &&
-    (!state.onGround || onWaterSurface) &&
     !ff.dropping &&
-    terrainY <= 0 &&
-    aglMeters >= -0.25 &&
-    aglMeters <= SCOOP_MAX_AGL_M &&
+    ff.tankLoadFrac < 1 &&
+    !state.onCarrier &&
+    state.position.y <= acDef.gearHeight + SCOOP_MAX_AGL_M + 0.5 &&
     state.airspeedKnots >= SCOOP_MIN_KT &&
     state.airspeedKnots <= SCOOP_MAX_KT &&
     Math.abs(state.rollDeg) <= SCOOP_MAX_ROLL_DEG &&
-    Math.abs(state.pitchDeg) <= SCOOP_MAX_PITCH_DEG &&
-    ff.tankLoadFrac < 1;
+    Math.abs(state.pitchDeg) <= SCOOP_MAX_PITCH_DEG
+  ) {
+    const terrainY = getTerrainHeight(state.position.x, state.position.z);
+    const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
+    const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && terrainY < 0;
+    canScoop =
+      (!state.onGround || onWaterSurface) &&
+      terrainY <= 0 &&
+      aglMeters >= -0.25 &&
+      aglMeters <= SCOOP_MAX_AGL_M;
+  }
 
   if (canScoop) {
     if (!ff.scooping) {
@@ -251,7 +257,12 @@ export function stepFirefighting(
   const wx = wind?.x ?? 0;
   const wz = wind?.z ?? 0;
   const dragScale = Math.exp(-0.65 * dt);
-  for (const p of ff.drops) {
+  const hasCarrierIsland = Boolean(carrier && !carrier.sunk && ff.drops.length > 0);
+  if (hasCarrierIsland && carrier) {
+    carrierLocalToWorld(-12, CARRIER_DECK_Y + 8, 19.5, carrier, _dropOffset);
+  }
+  for (let i = 0; i < ff.drops.length; i++) {
+    const p = ff.drops[i];
     if (!p.active) continue;
     p.age += dt;
     if (p.age > 10) {
@@ -277,8 +288,7 @@ export function stepFirefighting(
       continue;
     }
 
-    if (carrier && !carrier.sunk) {
-      carrierLocalToWorld(-12, CARRIER_DECK_Y + 8, 19.5, carrier, _dropOffset);
+    if (hasCarrierIsland) {
       if (p.position.distanceToSquared(_dropOffset) <= 24 * 24) {
         p.active = false;
         if (ff.specialEventCooldownSec <= 0) {

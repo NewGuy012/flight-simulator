@@ -203,8 +203,9 @@ function stepSpinAccum(
       }
       emitStunt(tracker, kind, title, detail, points, cooldownSec, outEvents);
     }
-  } else {
+  } else if (tracker[field] !== 0) {
     tracker[field] *= Math.exp(-3 * dt);
+    if (Math.abs(tracker[field]) < 1e-4) tracker[field] = 0;
   }
 }
 
@@ -288,7 +289,7 @@ export function stepStunts(
         emitStunt(tracker, 'secret-base', 'SECRET BASE', 'AREA 52', getDiscoveryPoints('secret-base'), 60, outEvents);
       } else if (!tracker.cooldowns.has('hangar-52') && isInsideHangar52(px, state.position.y, pz)) {
         emitStunt(tracker, 'hangar-52', 'BLACK PROJECT', 'HANGAR 52', getDiscoveryPoints('hangar-52'), 60, outEvents);
-      } else if (!tracker.cooldowns.has('island-hopper') && !isOnPavedSurface(px, pz) && isOnOuterIsland(px, pz)) {
+      } else if (!tracker.cooldowns.has('island-hopper') && isOnOuterIsland(px, pz) && !isOnPavedSurface(px, pz)) {
         emitStunt(tracker, 'island-hopper', 'ISLAND HOPPER', 'OUTER ISLE', getDiscoveryPoints('island-hopper'), 45, outEvents);
       } else if (!tracker.cooldowns.has('hangar-park')) {
         for (const h of VLY_HANGARS) {
@@ -364,7 +365,7 @@ export function stepStunts(
     tracker.invertedSec = 0;
   }
 
-  if (getTerrainHeight(state.position.x, state.position.z) <= 0 && state.aglFeet < 45 && state.airspeedKnots >= 90) {
+  if (state.aglFeet < 45 && state.airspeedKnots >= 90 && getTerrainHeight(state.position.x, state.position.z) <= 0) {
     tracker.skimSec += dt;
     if (!tracker.cooldowns.has('wave-skimmer') && tracker.skimSec >= 3.0) {
       tracker.skimSec = 0;

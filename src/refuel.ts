@@ -87,22 +87,23 @@ export function getFuelColor(fuelFrac: number, isRefueling = false): string {
   return '#4ade80';
 }
 
+const _turnOut = { x: 0, z: 0, dirX: 0, dirZ: -1, bankRad: 0 };
+
 function evalRacetrackTurn(
   u: number,
   cx: number,
   turnCz: number,
   sign: -1 | 1,
-): { x: number; z: number; dirX: number; dirZ: number; bankRad: number } {
+  out: typeof _turnOut,
+): void {
   const theta = u / TANKER_TURN_RADIUS;
   const turnFrac = u / TANKER_ARC_LEN;
   const ease = smoothstep(0, 0.14, turnFrac) * smoothstep(1, 0.86, turnFrac);
-  return {
-    x: cx + sign * TANKER_TURN_RADIUS * Math.cos(theta),
-    z: turnCz + sign * TANKER_TURN_RADIUS * Math.sin(theta),
-    dirX: -sign * Math.sin(theta),
-    dirZ: sign * Math.cos(theta),
-    bankRad: TANKER_MAX_BANK_RAD * ease,
-  };
+  out.x = cx + sign * TANKER_TURN_RADIUS * Math.cos(theta);
+  out.z = turnCz + sign * TANKER_TURN_RADIUS * Math.sin(theta);
+  out.dirX = -sign * Math.sin(theta);
+  out.dirZ = sign * Math.cos(theta);
+  out.bankRad = TANKER_MAX_BANK_RAD * ease;
 }
 
 function syncTankerKinematics(tanker: TankerState): void {
@@ -129,7 +130,8 @@ function syncTankerKinematics(tanker: TankerState): void {
     dirX = 0;
     dirZ = -1;
   } else if (s < L + arc) {
-    ({ x, z, dirX, dirZ, bankRad } = evalRacetrackTurn(s - L, cx, cz - halfL, -1));
+    evalRacetrackTurn(s - L, cx, cz - halfL, -1, _turnOut);
+    ({ x, z, dirX, dirZ, bankRad } = _turnOut);
   } else if (s < 2 * L + arc) {
     // Leg 2: East straight southbound
     x = cx + R;
@@ -137,7 +139,8 @@ function syncTankerKinematics(tanker: TankerState): void {
     dirX = 0;
     dirZ = 1;
   } else {
-    ({ x, z, dirX, dirZ, bankRad } = evalRacetrackTurn(s - (2 * L + arc), cx, cz + halfL, 1));
+    evalRacetrackTurn(s - (2 * L + arc), cx, cz + halfL, 1, _turnOut);
+    ({ x, z, dirX, dirZ, bankRad } = _turnOut);
   }
 
   tanker.position.set(x, TANKER_ALT_M, z);

@@ -718,25 +718,21 @@ export function isArmedAircraft(id: AircraftId): boolean {
 export function computeThrottleSplit(
   aircraft: AircraftDef,
   throttle: number,
+  out?: { dryFrac: number; abFrac: number },
 ): { dryFrac: number; abFrac: number } {
   const t = clampFinite(throttle, 0, 1, 0);
+  let dryFrac = t;
+  let abFrac = 0;
   if (aircraft.afterburnerThrust > 0 && aircraft.afterburnerThreshold > 0 && aircraft.afterburnerThreshold < 1) {
-    return {
-      dryFrac: clampFinite(t / aircraft.afterburnerThreshold, 0, 1, 0),
-      abFrac: clampFinite((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1, 0),
-    };
+    dryFrac = clampFinite(t / aircraft.afterburnerThreshold, 0, 1, 0);
+    abFrac = clampFinite((t - aircraft.afterburnerThreshold) / (1 - aircraft.afterburnerThreshold), 0, 1, 0);
   }
-  return { dryFrac: t, abFrac: 0 };
-}
-
-/** Computes instantaneous fuel burn rate (kg/s) for an aircraft at the given throttle [0..1]. */
-export function computeFuelBurnKgPerSec(aircraft: AircraftDef, throttle: number): number {
-  const { dryFrac, abFrac } = computeThrottleSplit(aircraft, throttle);
-  return (
-    aircraft.fuelBurnIdleKgPerSec +
-    dryFrac * (aircraft.fuelBurnMaxDryKgPerSec - aircraft.fuelBurnIdleKgPerSec) +
-    abFrac * aircraft.fuelBurnAbKgPerSec
-  );
+  if (out) {
+    out.dryFrac = dryFrac;
+    out.abFrac = abFrac;
+    return out;
+  }
+  return { dryFrac, abFrac };
 }
 
 /** Resolves default departure index when switching to an aircraft (e.g., F-35B -> CVN-71, non-jet off deck -> VLY). */

@@ -40,17 +40,20 @@ export function compileTerrainPolyline(
   const heights = new Float32Array(sampleCount);
   for (let s = 0; s < sampleCount; s++) {
     const dist = Math.min(totalLength, s * sampleStepM);
-    const { x, z } = evalPolylineXZ(points, segLengths, dist);
-    heights[s] = Math.max(0.5, getTerrainHeight(x, z));
+    evalPolylineXZ(points, segLengths, dist, _polyXZOut);
+    heights[s] = Math.max(0.5, getTerrainHeight(_polyXZOut.x, _polyXZOut.z));
   }
   return { id, widthM, points, segLengths, totalLength, sampleStepM, heights };
 }
+
+const _polyXZOut = { x: 0, z: 0, segDx: 0, segDz: 1 };
 
 function evalPolylineXZ(
   points: readonly (readonly [number, number])[],
   segLengths: readonly number[],
   distAlong: number,
-): { x: number; z: number; segDx: number; segDz: number } {
+  out: typeof _polyXZOut,
+): void {
   let rem = clamp(distAlong, 0, Infinity);
   let ax = points[0][0];
   let az = points[0][1];
@@ -70,12 +73,10 @@ function evalPolylineXZ(
     rem -= sl;
   }
   const t = clamp(rem / segLen, 0, 1);
-  return {
-    x: ax + (bx - ax) * t,
-    z: az + (bz - az) * t,
-    segDx: (bx - ax) / segLen,
-    segDz: (bz - az) / segLen,
-  };
+  out.x = ax + (bx - ax) * t;
+  out.z = az + (bz - az) * t;
+  out.segDx = (bx - ax) / segLen;
+  out.segDz = (bz - az) / segLen;
 }
 
 /** Evaluates position, cached ground Y, and forward tangent along a compiled TerrainPolyline. */
@@ -87,9 +88,9 @@ export function sampleTerrainPolyline(
   out: PolylineSampleOut,
 ): void {
   const clampedDist = clamp(distAlong, 0, poly.totalLength);
-  const { x, z, segDx, segDz } = evalPolylineXZ(poly.points, poly.segLengths, clampedDist);
-  const fwdX = segDx * dirSign;
-  const fwdZ = segDz * dirSign;
+  evalPolylineXZ(poly.points, poly.segLengths, clampedDist, _polyXZOut);
+  const fwdX = _polyXZOut.segDx * dirSign;
+  const fwdZ = _polyXZOut.segDz * dirSign;
   const latX = -fwdZ * latOffsetM;
   const latZ = fwdX * latOffsetM;
 
@@ -99,9 +100,9 @@ export function sampleTerrainPolyline(
   const frac = fIdx - i0;
   const y = lerp(poly.heights[i0], poly.heights[i1], frac);
 
-  out.x = x + latX;
+  out.x = _polyXZOut.x + latX;
   out.y = y;
-  out.z = z + latZ;
+  out.z = _polyXZOut.z + latZ;
   out.dirX = fwdX;
   out.dirZ = fwdZ;
   out.headingRad = Math.atan2(fwdX, fwdZ);

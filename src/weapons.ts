@@ -457,7 +457,13 @@ export function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEnti
 
 /** Keeps CVN-71 synced inside weapons.targets so seeker, Tab cycling, HUD, and radar see it. */
 export function syncCarrierTarget(weapons: WeaponSystemState, carrier: CarrierState): TargetEntity {
-  let target = weapons.targets.find((t) => t.id === CARRIER_TARGET_ID);
+  let target: TargetEntity | undefined;
+  for (let i = 0; i < weapons.targets.length; i++) {
+    if (weapons.targets[i].id === CARRIER_TARGET_ID) {
+      target = weapons.targets[i];
+      break;
+    }
+  }
   if (!target) {
     target = {
       id: CARRIER_TARGET_ID,
@@ -709,6 +715,8 @@ export function cycleTarget(weapons: WeaponSystemState, state: FlightState): Tar
 
 /** Returns true when segment from origin to targetPos clears terrain and sea level. */
 export function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boolean {
+  // Global heightmap peak (Mt. Pyre crater rim) stays below 435 m MSL
+  if (Math.min(origin.y, targetPos.y) > 435) return true;
   for (let i = 1; i <= LOS_SAMPLE_STEPS; i++) {
     const frac = i / (LOS_SAMPLE_STEPS + 1);
     const x = origin.x + (targetPos.x - origin.x) * frac;
@@ -808,26 +816,25 @@ function updateSeeker(
   let bestId: string | null = null;
   let bestScore = SEEKER_CONE_COS;
 
-  const evalSeekerCandidate = (t: TargetEntity, isDesignated: boolean): void => {
-    if (!t.alive) return;
-    if (!isDesignated && suppressCarrierAutoLock && t.kind === 'carrier') return;
-    const cosAngle = scoreConeCos(state.position, _fwd, t.position, 25, SEEKER_MAX_RANGE_M, SEEKER_CONE_COS);
-    if (cosAngle === -Infinity) return;
+  const list = designated ? null : weapons.targets;
+  const count = designated ? 1 : list!.length;
+  for (let i = 0; i < count; i++) {
+    const t = designated ?? list![i];
+    if (!t.alive) continue;
+    const isDesignated = designated !== null;
+    if (!isDesignated && suppressCarrierAutoLock && t.kind === 'carrier') continue;
+    _toTarget.copy(t.position).sub(state.position);
+    const dist = _toTarget.length();
+    if (dist < 25 || dist > SEEKER_MAX_RANGE_M) continue;
+    const cosAngle = _toTarget.dot(_fwd) / dist;
+    if (cosAngle < SEEKER_CONE_COS) continue;
     // Prefer hostile drones/ships/sites over CVN-71 unless aiming directly at CVN, plus lock hysteresis
     const nonCarrierBias = !isDesignated && t.kind !== 'carrier' ? 0.015 : 0;
     const lockBias = !isDesignated && t.id === weapons.lockedTargetId ? 0.04 : 0;
     const score = cosAngle + nonCarrierBias + lockBias;
-    if (score > bestScore) {
+    if (score > bestScore && hasTargetLineOfSight(state.position, t.position)) {
       bestScore = score;
       bestId = t.id;
-    }
-  };
-
-  if (designated) {
-    evalSeekerCandidate(designated, true);
-  } else {
-    for (const t of weapons.targets) {
-      evalSeekerCandidate(t, false);
     }
   }
 
@@ -1481,7 +1488,7 @@ function stepCarrierDefense(
     carrier.ciwsTrackSec = 0;
     weapons.carrierHostile = carrier.alertTimer > 0 && !carrier.sunk;
     weapons.missileWarning =
-      !state.crashed && !state.pilotless && weapons.enemyMissiles.some((m) => m.active && m.targetId === 'player');
+      !state.crashed && !state.pilotless && hasActivePlayerEnemyMissile(weapons.enemyMissiles);
     return;
   }
 
@@ -1597,8 +1604,32 @@ function stepCarrierDefense(
     carrier.ciwsTrackSec = 0;
   }
 
-  weapons.missileWarning = !state.crashed && weapons.enemyMissiles.some((m) => m.active && m.targetId === 'player');
+  weapons.missileWarning = !state.crashed && hasActivePlayerEnemyMissile(weapons.enemyMissiles);
 }
+
+function hasActivePlayerEnemyMissile(missiles: readonly MissileState[]): boolean {
+  for (let i = 0; i < missiles.length; i++) {
+    const m = missiles[i];
+    if (m.active && m.targetId === 'player') return true;
+  }
+  return false;
+}
+
+const BULLET_CARRIER_HITBOX_OPTS = {
+  padXZ: 0.75,
+  padY: 0.35,
+  includeIsland: true,
+  includeDeck: true,
+  includeHull: true,
+} as const;
+
+const MISSILE_CARRIER_HITBOX_OPTS = {
+  padXZ: 1.2,
+  padY: 0.45,
+  includeIsland: true,
+  includeDeck: true,
+  includeHull: true,
+} as const;
 
 const MANUAL_TRAFFIC_CONE_COS = Math.cos(24 * DEG2RAD);
 const BORE_TRAFFIC_MISSILE_COS = Math.cos(14 * DEG2RAD);
@@ -1617,20 +1648,21 @@ function solveTurretAimSolution(
   state: FlightState,
   minPitchRad: number,
   maxForwardCos = -1,
+  maxDist = TURRET_MAX_RANGE_M,
 ): boolean {
-  const dist = targetPos.distanceTo(state.position);
-  if (dist < 12 || dist > TURRET_MAX_RANGE_M) return false;
-  if (!hasTargetLineOfSight(state.position, targetPos)) return false;
+  const dx = targetPos.x - state.position.x;
+  const dy = targetPos.y - state.position.y;
+  const dz = targetPos.z - state.position.z;
+  const distSq = dx * dx + dy * dy + dz * dz;
+  if (distSq < 144 || distSq > maxDist * maxDist) return false;
+  const dist = Math.sqrt(distSq);
 
   const rvx = targetVel.x - state.velocity.x;
   const rvy = targetVel.y - state.velocity.y;
   const rvz = targetVel.z - state.velocity.z;
-  const dx = targetPos.x - state.position.x;
-  const dy = targetPos.y - state.position.y;
-  const dz = targetPos.z - state.position.z;
   const a = rvx * rvx + rvy * rvy + rvz * rvz - TURRET_BULLET_SPEED_MPS * TURRET_BULLET_SPEED_MPS;
   const b = 2 * (dx * rvx + dy * rvy + dz * rvz);
-  const c = dx * dx + dy * dy + dz * dz;
+  const c = distSq;
   let leadT = -1;
   const disc = b * b - 4 * a * c;
   if (Math.abs(a) < 1e-4) {
@@ -1654,6 +1686,7 @@ function solveTurretAimSolution(
   if (maxForwardCos > -1 && -_localDir.z < maxForwardCos) return false;
   const pitch = Math.asin(clamp(_localDir.y, -1, 1));
   if (pitch < minPitchRad || pitch > TURRET_MAX_PITCH) return false;
+  if (!hasTargetLineOfSight(state.position, targetPos)) return false;
   _aimSol.dist = dist;
   _aimSol.yaw = Math.atan2(_localDir.x, -_localDir.z);
   _aimSol.pitch = pitch;
@@ -1694,14 +1727,15 @@ function findTurretTarget(
   }
 
   let found = false;
-  let bestDist = Infinity;
+  let bestDist = TURRET_MAX_RANGE_M;
   let bestTarget: TargetEntity | null = null;
   let bestYaw = 0;
   let bestPitch = 0;
-  for (const t of weapons.targets) {
+  for (let i = 0; i < weapons.targets.length; i++) {
+    const t = weapons.targets[i];
     if (!t.alive) continue;
     if (suppressCarrierAutoLock && t.kind === 'carrier') continue;
-    if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad)) continue;
+    if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, -1, bestDist)) continue;
     if (!found || _aimSol.dist < bestDist) {
       found = true;
       bestTarget = t;
@@ -1725,12 +1759,13 @@ function findManualTrafficAim(
 ): typeof _manualAimMatch | null {
   _qInv.copy(state.quaternion).invert();
   let found = false;
-  let bestDist = Infinity;
+  let bestDist = TURRET_MAX_RANGE_M;
   for (let pass = 0; pass < 2; pass++) {
     const list = pass === 0 ? ambient.traffic : ambient.airportTraffic;
-    for (const t of list) {
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
       if (!t.alive) continue;
-      if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS)) continue;
+      if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS, bestDist)) continue;
       if (!found || _aimSol.dist < bestDist) {
         found = true;
         bestDist = _aimSol.dist;
@@ -1865,7 +1900,7 @@ function updateTurretAndBullets(
             b.position.y,
             b.position.z,
             carrier,
-            { padXZ: 0.75, padY: 0.35, includeIsland: true, includeDeck: true, includeHull: true },
+            BULLET_CARRIER_HITBOX_OPTS,
           )
         : null;
 
@@ -2058,8 +2093,10 @@ export function stepWeapons(
               _velDir.copy(m.velocity).divideScalar(speedNow);
               let boreTraffic: TrafficAircraftBase | null = null;
               let bestCos = BORE_TRAFFIC_MISSILE_COS;
-              for (const list of [ambient.traffic, ambient.airportTraffic] as const) {
-                for (const t of list) {
+              for (let pass = 0; pass < 2; pass++) {
+                const list = pass === 0 ? ambient.traffic : ambient.airportTraffic;
+                for (let ti = 0; ti < list.length; ti++) {
+                  const t = list[ti];
                   if (!t.alive) continue;
                   const cosAngle = scoreConeCos(m.position, _velDir, t.position, 15, 1800, bestCos);
                   if (cosAngle > bestCos) {
@@ -2104,13 +2141,16 @@ export function stepWeapons(
     // 1. Check CVN-71 3D hull/deck/island collision (with deck launch clearance guard)
     const canHitCarrier = carrier !== undefined && !carrier.sunk && (m.age > 0.08 || m.position.y < CARRIER_DECK_Y - 0.2);
     const carrierHit = canHitCarrier
-      ? getCarrierHitboxCollision(_prevPos.x, _prevPos.y, _prevPos.z, m.position.x, m.position.y, m.position.z, carrier, {
-          padXZ: 1.2,
-          padY: 0.45,
-          includeIsland: true,
-          includeDeck: true,
-          includeHull: true,
-        })
+      ? getCarrierHitboxCollision(
+          _prevPos.x,
+          _prevPos.y,
+          _prevPos.z,
+          m.position.x,
+          m.position.y,
+          m.position.z,
+          carrier,
+          MISSILE_CARRIER_HITBOX_OPTS,
+        )
       : null;
 
     if (carrierHit && carrier) {

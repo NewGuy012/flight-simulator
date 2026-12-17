@@ -510,6 +510,42 @@ const LANDMARK_MAX_Y = Math.max(
   ) + 4,
 );
 
+const _lmBoxState = { bestT: Infinity, bestReason: '' };
+const VLY_TOWER_POS = getTowerPosition(AIRFIELDS[0]);
+
+function testLandmarkBoxes(
+  boxes: readonly LandmarkCollisionBox[],
+  lax: number,
+  lay: number,
+  laz: number,
+  lbx: number,
+  lby: number,
+  lbz: number,
+  opts: { padXZ: number; padY: number; gearHeight: number },
+): void {
+  for (let i = 0; i < boxes.length; i++) {
+    const box = boxes[i];
+    const t = segmentIntersectsBox(
+      lax,
+      lay,
+      laz,
+      lbx,
+      lby,
+      lbz,
+      box.minX - opts.padXZ,
+      box.maxX + opts.padXZ,
+      box.minY - opts.padY,
+      box.maxY + opts.gearHeight + opts.padY,
+      box.minZ - opts.padXZ,
+      box.maxZ + opts.padXZ,
+    );
+    if (t !== null && t < _lmBoxState.bestT) {
+      _lmBoxState.bestT = t;
+      _lmBoxState.bestReason = box.reason;
+    }
+  }
+}
+
 export function getLandmarkCollision(
   ax: number,
   ay: number,
@@ -525,39 +561,8 @@ export function getLandmarkCollision(
   const midX = (ax + bx) * 0.5;
   const midZ = (az + bz) * 0.5;
   const halfSegXZ = Math.hypot(bx - ax, bz - az) * 0.5;
-  let bestT = Infinity;
-  let bestReason = '';
-
-  const testBoxes = (
-    boxes: readonly LandmarkCollisionBox[],
-    lax: number,
-    lay: number,
-    laz: number,
-    lbx: number,
-    lby: number,
-    lbz: number,
-  ) => {
-    for (const box of boxes) {
-      const t = segmentIntersectsBox(
-        lax,
-        lay,
-        laz,
-        lbx,
-        lby,
-        lbz,
-        box.minX - opts.padXZ,
-        box.maxX + opts.padXZ,
-        box.minY - opts.padY,
-        box.maxY + opts.gearHeight + opts.padY,
-        box.minZ - opts.padXZ,
-        box.maxZ + opts.padXZ,
-      );
-      if (t !== null && t < bestT) {
-        bestT = t;
-        bestReason = box.reason;
-      }
-    }
-  };
+  _lmBoxState.bestT = Infinity;
+  _lmBoxState.bestReason = '';
 
   // Bridge broad-phase
   if (Math.hypot(midX - BRIDGE_SPEC.midX, midZ - BRIDGE_SPEC.midZ) <= BRIDGE_SPEC.length * 0.56 + halfSegXZ) {
@@ -565,7 +570,7 @@ export function getLandmarkCollision(
     const dzA = az - BRIDGE_SPEC.midZ;
     const dxB = bx - BRIDGE_SPEC.midX;
     const dzB = bz - BRIDGE_SPEC.midZ;
-    testBoxes(
+    testLandmarkBoxes(
       BRIDGE_BOXES,
       dxA * BRIDGE_SPEC.normX + dzA * BRIDGE_SPEC.normZ,
       ay,
@@ -573,6 +578,7 @@ export function getLandmarkCollision(
       dxB * BRIDGE_SPEC.normX + dzB * BRIDGE_SPEC.normZ,
       by,
       dxB * BRIDGE_SPEC.dirX + dzB * BRIDGE_SPEC.dirZ,
+      opts,
     );
   }
 
@@ -582,7 +588,7 @@ export function getLandmarkCollision(
     const dzA = az - SEA_ARCH_SPEC.cz;
     const dxB = bx - SEA_ARCH_SPEC.cx;
     const dzB = bz - SEA_ARCH_SPEC.cz;
-    testBoxes(
+    testLandmarkBoxes(
       SEA_ARCH_BOXES,
       dxA * SEA_ARCH_SPEC.cosH - dzA * SEA_ARCH_SPEC.sinH,
       ay,
@@ -590,6 +596,7 @@ export function getLandmarkCollision(
       dxB * SEA_ARCH_SPEC.cosH - dzB * SEA_ARCH_SPEC.sinH,
       by,
       dxB * SEA_ARCH_SPEC.sinH + dzB * SEA_ARCH_SPEC.cosH,
+      opts,
     );
   }
 
@@ -609,15 +616,15 @@ export function getLandmarkCollision(
       LIGHTHOUSE_SPEC.cz - LIGHTHOUSE_SPEC.radius - opts.padXZ,
       LIGHTHOUSE_SPEC.cz + LIGHTHOUSE_SPEC.radius + opts.padXZ,
     );
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestReason = 'CRASHED INTO LIGHTHOUSE';
+    if (t !== null && t < _lmBoxState.bestT) {
+      _lmBoxState.bestT = t;
+      _lmBoxState.bestReason = 'CRASHED INTO LIGHTHOUSE';
     }
   }
 
   // Outer SW Blimp Hangar
   if (Math.hypot(midX - BLIMP_HANGAR_SPEC.cx, midZ - BLIMP_HANGAR_SPEC.cz) <= 75 + halfSegXZ) {
-    testBoxes(
+    testLandmarkBoxes(
       BLIMP_BOXES,
       ax - BLIMP_HANGAR_SPEC.cx,
       ay,
@@ -625,11 +632,13 @@ export function getLandmarkCollision(
       bx - BLIMP_HANGAR_SPEC.cx,
       by,
       bz - BLIMP_HANGAR_SPEC.cz,
+      opts,
     );
   }
 
   // Tall mountaintop lookouts, summit radio towers & coastal wind turbines
-  for (const tower of CIVILIZATION_TOWERS) {
+  for (let i = 0; i < CIVILIZATION_TOWERS.length; i++) {
+    const tower = CIVILIZATION_TOWERS[i];
     if (Math.hypot(midX - tower.x, midZ - tower.z) > tower.radius + 12 + halfSegXZ) continue;
     const t = segmentIntersectsBox(
       ax,
@@ -645,12 +654,14 @@ export function getLandmarkCollision(
       tower.z - tower.radius - opts.padXZ,
       tower.z + tower.radius + opts.padXZ,
     );
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestReason = tower.reason;
+    if (t !== null && t < _lmBoxState.bestT) {
+      _lmBoxState.bestT = t;
+      _lmBoxState.bestReason = tower.reason;
     }
   }
 
+  const bestT = _lmBoxState.bestT;
+  const bestReason = _lmBoxState.bestReason;
   const civHit = getCivilizationCollision(ax, ay, az, bx, by, bz, opts);
   if (civHit && (!bestReason || civHit.t < bestT)) {
     return { reason: civHit.reason, hitY: civHit.hitY };
@@ -700,9 +711,11 @@ export function stepLandmarksAndThreads(
   }
 
   // Valley Tower Aldis light gun when squawking 7600 NORDO
-  const [twrX, , twrZ] = getTowerPosition(AIRFIELDS[0]);
-  const distToTower = Math.hypot(px - twrX, pz - twrZ);
-  if (opts.squawkCode === '7600' && distToTower <= 3200 && !state.crashed) {
+  if (
+    opts.squawkCode === '7600' &&
+    !state.crashed &&
+    Math.hypot(px - VLY_TOWER_POS[0], pz - VLY_TOWER_POS[2]) <= 3200
+  ) {
     lm.aldisTargetPos.copy(state.position);
     lm.aldisColor = Math.abs(px) < 420 && Math.abs(pz) < 1900 ? 'green' : 'red';
   } else {

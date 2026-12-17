@@ -196,89 +196,81 @@ export function getCarrierHitboxCollision(
 
   const sinH = Math.sin(carrier.headingRad);
   const cosH = Math.cos(carrier.headingRad);
-  const aLocal = projectHeadingCoords(ax, az, carrier.position.x, carrier.position.z, sinH, cosH);
-  const bLocal = projectHeadingCoords(bx, bz, carrier.position.x, carrier.position.z, sinH, cosH);
+  const aLocal = projectHeadingCoords(ax, az, carrier.position.x, carrier.position.z, sinH, cosH, _carrierLocalA);
+  const bLocal = projectHeadingCoords(bx, bz, carrier.position.x, carrier.position.z, sinH, cosH, _carrierLocalB);
 
   let bestT = Infinity;
 
-  const consider = (t: number | null) => {
-    if (t !== null && t < bestT) bestT = t;
-  };
-
   if (includeIsland) {
-    consider(
-      segmentIntersectsBox(
-        aLocal.along,
-        ay,
-        aLocal.lateral,
-        bLocal.along,
-        by,
-        bLocal.lateral,
-        -30 - padXZ,
-        6 + padXZ,
-        CARRIER_DECK_Y + (gearH > 0 ? 0.1 : 0) - padY,
-        CARRIER_DECK_Y + 16 + gearH + padY,
-        14.4 - padXZ,
-        24.6 + padXZ,
-      ),
+    let t = segmentIntersectsBox(
+      aLocal.along,
+      ay,
+      aLocal.lateral,
+      bLocal.along,
+      by,
+      bLocal.lateral,
+      -30 - padXZ,
+      6 + padXZ,
+      CARRIER_DECK_Y + (gearH > 0 ? 0.1 : 0) - padY,
+      CARRIER_DECK_Y + 16 + gearH + padY,
+      14.4 - padXZ,
+      24.6 + padXZ,
     );
+    if (t !== null && t < bestT) bestT = t;
     // Mast & rotating radar assembly above island
-    consider(
-      segmentIntersectsBox(
-        aLocal.along,
-        ay,
-        aLocal.lateral,
-        bLocal.along,
-        by,
-        bLocal.lateral,
-        -17.2 - padXZ,
-        -10.8 + padXZ,
-        CARRIER_DECK_Y + 16 - padY,
-        CARRIER_DECK_Y + 25.8 + gearH + padY,
-        16.3 - padXZ,
-        22.7 + padXZ,
-      ),
+    t = segmentIntersectsBox(
+      aLocal.along,
+      ay,
+      aLocal.lateral,
+      bLocal.along,
+      by,
+      bLocal.lateral,
+      -17.2 - padXZ,
+      -10.8 + padXZ,
+      CARRIER_DECK_Y + 16 - padY,
+      CARRIER_DECK_Y + 25.8 + gearH + padY,
+      16.3 - padXZ,
+      22.7 + padXZ,
     );
+    if (t !== null && t < bestT) bestT = t;
   }
 
   if (includeDeck) {
     const deckMaxY = opts?.deckTopMaxY ?? CARRIER_DECK_Y + padY;
-    consider(
-      segmentIntersectsBox(
-        aLocal.along,
-        ay,
-        aLocal.lateral,
-        bLocal.along,
-        by,
-        bLocal.lateral,
-        -CARRIER_LENGTH / 2 - padXZ,
-        CARRIER_LENGTH / 2 + padXZ,
-        CARRIER_DECK_Y - 1.2 - padY,
-        deckMaxY,
-        -CARRIER_WIDTH / 2 - padXZ,
-        CARRIER_WIDTH / 2 + padXZ,
-      ),
+    const t = segmentIntersectsBox(
+      aLocal.along,
+      ay,
+      aLocal.lateral,
+      bLocal.along,
+      by,
+      bLocal.lateral,
+      -CARRIER_LENGTH / 2 - padXZ,
+      CARRIER_LENGTH / 2 + padXZ,
+      CARRIER_DECK_Y - 1.2 - padY,
+      deckMaxY,
+      -CARRIER_WIDTH / 2 - padXZ,
+      CARRIER_WIDTH / 2 + padXZ,
     );
+    if (t !== null && t < bestT) bestT = t;
   }
 
   if (includeHull) {
     const halfHullLen = (CARRIER_LENGTH - 18) / 2;
-    consider(
-      segmentIntersectsBox(
-        aLocal.along,
-        ay,
-        aLocal.lateral,
-        bLocal.along,
-        by,
-        bLocal.lateral,
-        -halfHullLen - padXZ,
-        halfHullLen + padXZ,
-        -1,
-        CARRIER_DECK_Y - 0.1 + padY,
-        -17 - padXZ,
-        17 + padXZ,
-      ),
+    const t = segmentIntersectsBox(
+      aLocal.along,
+      ay,
+      aLocal.lateral,
+      bLocal.along,
+      by,
+      bLocal.lateral,
+      -halfHullLen - padXZ,
+      halfHullLen + padXZ,
+      -1,
+      CARRIER_DECK_Y - 0.1 + padY,
+      -17 - padXZ,
+      17 + padXZ,
     );
+    if (t !== null && t < bestT) bestT = t;
   }
 
   if (!Number.isFinite(bestT)) return null;
@@ -311,6 +303,10 @@ export function getCarrierLocalCoords(
   );
 }
 
+const _carrierLocalA = { along: 0, lateral: 0 };
+const _carrierLocalB = { along: 0, lateral: 0 };
+const _deckCheckLocal = { along: 0, lateral: 0 };
+const CARRIER_DECK_BROAD_SQ = (CARRIER_LENGTH * 0.55) * (CARRIER_LENGTH * 0.55);
 export const CARRIER_CIWS_FWD_LOCAL = { along: 98, y: CARRIER_DECK_Y + 2.4, lateral: -22.5 } as const;
 export const CARRIER_CIWS_AFT_LOCAL = { along: -112, y: CARRIER_DECK_Y + 2.4, lateral: 22.5 } as const;
 export const CARRIER_SAM_LOCAL = { along: -74, y: CARRIER_DECK_Y + 3.2, lateral: 22.5 } as const;
@@ -357,8 +353,19 @@ export function carrierLocalToWorld(
 
 export function isOnCarrierDeck(x: number, z: number, carrier: CarrierState): boolean {
   if (carrier.sunk) return false;
-  const { along, lateral } = getCarrierLocalCoords(x, z, carrier);
-  return Math.abs(along) <= CARRIER_LENGTH / 2 && Math.abs(lateral) <= CARRIER_WIDTH / 2;
+  const dx = x - carrier.position.x;
+  const dz = z - carrier.position.z;
+  if (dx * dx + dz * dz > CARRIER_DECK_BROAD_SQ) return false;
+  projectHeadingCoords(
+    x,
+    z,
+    carrier.position.x,
+    carrier.position.z,
+    Math.sin(carrier.headingRad),
+    Math.cos(carrier.headingRad),
+    _deckCheckLocal,
+  );
+  return Math.abs(_deckCheckLocal.along) <= CARRIER_LENGTH / 2 && Math.abs(_deckCheckLocal.lateral) <= CARRIER_WIDTH / 2;
 }
 
 export function detectCarrierWire(along: number): 1 | 2 | 3 | 4 | null {

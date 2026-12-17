@@ -589,9 +589,11 @@ function advanceHorizontalPos(pos: Vector3, headingRad: number, dist: number): v
 
 function syncTrafficKinematics(t: TrafficAircraft, elapsedSec: number): void {
   evalTrafficTrack(t, t.phase, t.position, t.velocity, _tmpAcc);
-  const floorAlt = Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 85;
-  if (t.position.y < floorAlt) {
-    t.position.y = floorAlt;
+  if (t.position.y < 520) {
+    const floorAlt = Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 85;
+    if (t.position.y < floorAlt) {
+      t.position.y = floorAlt;
+    }
   }
 
   const horizSq = t.velocity.x * t.velocity.x + t.velocity.z * t.velocity.z;
@@ -626,6 +628,8 @@ function isAirportGroundPhase(phase: AirportTrafficPhase): boolean {
   );
 }
 
+const _rwyLocal = { lateral: 0, along: 0 };
+
 function isCraftOccupantOnRunway(
   x: number,
   y: number,
@@ -634,7 +638,9 @@ function isCraftOccupantOnRunway(
   rw: AirfieldDef,
   extendedDistM: number,
 ): boolean {
-  const { lateral, along } = getLocalRunwayCoords(x, z, rw);
+  getLocalRunwayCoords(x, z, rw, _rwyLocal);
+  const lateral = _rwyLocal.lateral;
+  const along = _rwyLocal.along;
   const onSurface = Math.abs(lateral) <= rw.width * 0.5 + 4 && Math.abs(along) <= rw.length * 0.5 + 20;
   if (onSurface && y <= rw.elevation + 25) return true;
   if (
@@ -644,6 +650,39 @@ function isCraftOccupantOnRunway(
     along <= rw.length * 0.5 + 250
   ) {
     return speedMps > 2 || along >= -(rw.length * 0.5 + 150);
+  }
+  return false;
+}
+
+function isRunwayOccupantConflicting(
+  x: number,
+  y: number,
+  z: number,
+  speedMps: number,
+  assignedRwy: string | null,
+  activePhase: AirportTrafficPhase | null,
+  runwayId: 'VLY' | 'VLY-H',
+  ownRw: AirfieldDef,
+  otherRw: AirfieldDef,
+  approachLookM: number,
+): boolean {
+  if (isCraftOccupantOnRunway(x, y, z, speedMps, ownRw, approachLookM)) {
+    return true;
+  }
+  if (assignedRwy === runwayId && isActiveRunwayPhase(activePhase)) {
+    return true;
+  }
+  const onOtherRw = isCraftOccupantOnRunway(x, y, z, speedMps, otherRw, 800);
+  if (
+    onOtherRw &&
+    y <= ownRw.elevation + 110 &&
+    Math.hypot(x - VLY_INTERSECTION.x, z - VLY_INTERSECTION.z) <= 240
+  ) {
+    return true;
+  }
+  // Moving or actively landing/taking off on the intersecting runway creates a crossing conflict
+  if (onOtherRw && (speedMps > 5 || isActiveRunwayPhase(activePhase))) {
+    return true;
   }
   return false;
 }
@@ -660,45 +699,43 @@ function isRunwayOrIntersectionBusy(
   const otherRw = getRunwayById(otherId);
   const approachLookM = forLanding ? 250 : 950;
 
-  const checkOccupant = (
-    x: number,
-    y: number,
-    z: number,
-    speedMps: number,
-    assignedRwy: string | null,
-    activePhase: AirportTrafficPhase | null,
-  ): boolean => {
-    if (isCraftOccupantOnRunway(x, y, z, speedMps, ownRw, approachLookM)) {
-      return true;
-    }
-    if (assignedRwy === runwayId && isActiveRunwayPhase(activePhase)) {
-      return true;
-    }
-    const onOtherRw = isCraftOccupantOnRunway(x, y, z, speedMps, otherRw, 800);
-    if (
-      onOtherRw &&
-      y <= ownRw.elevation + 110 &&
-      Math.hypot(x - VLY_INTERSECTION.x, z - VLY_INTERSECTION.z) <= 240
-    ) {
-      return true;
-    }
-    // Moving or actively landing/taking off on the intersecting runway creates a crossing conflict
-    if (onOtherRw && (speedMps > 5 || isActiveRunwayPhase(activePhase))) {
-      return true;
-    }
-    return false;
-  };
-
   if (!player.crashed && !player.pilotless) {
     const pSpd = Math.hypot(player.velocity.x, player.velocity.z);
-    if (checkOccupant(player.position.x, player.position.y, player.position.z, pSpd, null, null)) {
+    if (
+      isRunwayOccupantConflicting(
+        player.position.x,
+        player.position.y,
+        player.position.z,
+        pSpd,
+        null,
+        null,
+        runwayId,
+        ownRw,
+        otherRw,
+        approachLookM,
+      )
+    ) {
       return true;
     }
   }
 
-  for (const t of airportTraffic) {
+  for (let i = 0; i < airportTraffic.length; i++) {
+    const t = airportTraffic[i];
     if (!t.alive || t.id === excludeId || t.airportPhase === 'parked') continue;
-    if (checkOccupant(t.position.x, t.position.y, t.position.z, t.speedMps, t.runwayId, t.airportPhase)) {
+    if (
+      isRunwayOccupantConflicting(
+        t.position.x,
+        t.position.y,
+        t.position.z,
+        t.speedMps,
+        t.runwayId,
+        t.airportPhase,
+        runwayId,
+        ownRw,
+        otherRw,
+        approachLookM,
+      )
+    ) {
       return true;
     }
   }
@@ -729,6 +766,35 @@ function isCrossing36Busy(
   return false;
 }
 
+function isForwardConflictPoint(
+  ox: number,
+  oy: number,
+  oz: number,
+  x: number,
+  z: number,
+  fwdX: number,
+  fwdZ: number,
+  rightX: number,
+  rightZ: number,
+  rangeM: number,
+  isGroundVehicle: boolean,
+  maxLat = Infinity,
+): boolean {
+  if (oy > AIRPORT_ELEV + 18) return false;
+  const dx = ox - x;
+  const dz = oz - z;
+  const distSq = dx * dx + dz * dz;
+  if (distSq > rangeM * rangeM || distSq < 1e-6) return false;
+  if (maxLat < Infinity) {
+    const along = dx * fwdX + dz * fwdZ;
+    const lat = Math.abs(dx * rightX + dz * rightZ);
+    return along > -1 && lat <= maxLat;
+  }
+  const dist = Math.sqrt(distSq);
+  const dot = (dx * fwdX + dz * fwdZ) / dist;
+  return isGroundVehicle ? dot > 0.25 || (dist < 14 && dot > -0.2) : dot > 0.52;
+}
+
 function hasForwardGroundConflict(
   x: number,
   z: number,
@@ -746,40 +812,35 @@ function hasForwardGroundConflict(
   const rightX = Math.cos(headingRad);
   const rightZ = Math.sin(headingRad);
 
-  const checkPoint = (ox: number, oy: number, oz: number, maxLat = Infinity): boolean => {
-    if (oy > AIRPORT_ELEV + 18) return false;
-    const dx = ox - x;
-    const dz = oz - z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > rangeM || dist < 1e-3) return false;
-    if (maxLat < Infinity) {
-      const along = dx * fwdX + dz * fwdZ;
-      const lat = Math.abs(dx * rightX + dz * rightZ);
-      return along > -1 && lat <= maxLat;
-    }
-    const dot = (dx * fwdX + dz * fwdZ) / dist;
-    return isGroundVehicle ? dot > 0.25 || (dist < 14 && dot > -0.2) : dot > 0.52;
-  };
-
-  if (!player.crashed && !player.pilotless && checkPoint(player.position.x, player.position.y, player.position.z)) {
+  if (
+    !player.crashed &&
+    !player.pilotless &&
+    isForwardConflictPoint(player.position.x, player.position.y, player.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, isGroundVehicle)
+  ) {
     return true;
   }
 
-  for (const other of airportTraffic) {
+  for (let i = 0; i < airportTraffic.length; i++) {
+    const other = airportTraffic[i];
     if (!other.alive || other.id === excludeId) continue;
     if (includeGroundOnly && !isAirportGroundPhase(other.airportPhase)) continue;
-    if (checkPoint(other.position.x, other.position.y, other.position.z)) return true;
+    if (isForwardConflictPoint(other.position.x, other.position.y, other.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, isGroundVehicle)) {
+      return true;
+    }
   }
-  for (const gv of groundVehicles) {
+  for (let i = 0; i < groundVehicles.length; i++) {
+    const gv = groundVehicles[i];
     if (gv.id === excludeId) continue;
     if (isGroundVehicle) {
       // Narrow lane corridor prevents opposing adjacent-lane vehicles from deadlocking
-      if (!checkPoint(gv.position.x, gv.position.y, gv.position.z, 5.2)) continue;
+      if (!isForwardConflictPoint(gv.position.x, gv.position.y, gv.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, true, 5.2)) continue;
       const otherFwdDot = fwdX * Math.sin(gv.headingRad) - fwdZ * Math.cos(gv.headingRad);
       if (otherFwdDot < -0.7 && excludeId > gv.id) continue;
       return true;
     }
-    if (checkPoint(gv.position.x, gv.position.y, gv.position.z)) return true;
+    if (isForwardConflictPoint(gv.position.x, gv.position.y, gv.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, false)) {
+      return true;
+    }
   }
   return false;
 }
@@ -1290,7 +1351,8 @@ function syncBirdKinematics(flock: BirdFlock, b: BirdEntity, dt: number, elapsed
 
   const targetX = flock.center.x + ox;
   const targetZ = flock.center.z + oz;
-  const floorY = Math.max(0, getTerrainHeight(targetX, targetZ)) + 14;
+  // Flock center already samples terrain clearance (42-95 m AGL); keep birds above center floor without 40 heightmap queries/tick
+  const floorY = Math.max(14, flock.center.y - flock.clearanceM + 14);
   const targetY = Math.max(floorY, flock.center.y + oy);
 
   if (dt > 0) {
@@ -1530,37 +1592,57 @@ export function getAmbientTrafficCollision(
   if (!ambient.enabled) return null;
 
   let bestDistSq = Infinity;
-  let bestReason: string | null = null;
+  let bestCallsign: string | null = null;
+  let bestKind: 'midair' | 'ground' | 'vehicle' | null = null;
   let bestY = ay;
 
-  const checkBody = (px: number, py: number, pz: number, rSum: number, reason: string): void => {
-    const dSq = distPointToSegmentSq(px, py, pz, ax, ay, az, bx, by, bz);
+  for (let i = 0; i < ambient.traffic.length; i++) {
+    const t = ambient.traffic[i];
+    if (!t.alive) continue;
+    const rSum = t.hitRadius * 0.6 + playerRadiusM;
+    const dSq = distPointToSegmentSq(t.position.x, t.position.y, t.position.z, ax, ay, az, bx, by, bz);
     if (dSq <= rSum * rSum && dSq < bestDistSq) {
       bestDistSq = dSq;
-      bestReason = reason;
+      bestCallsign = t.callsign;
+      bestKind = 'midair';
+      bestY = Math.max(ay, t.position.y);
+    }
+  }
+
+  for (let i = 0; i < ambient.airportTraffic.length; i++) {
+    const t = ambient.airportTraffic[i];
+    if (!t.alive) continue;
+    const rSum = t.hitRadius * 0.6 + playerRadiusM;
+    const dSq = distPointToSegmentSq(t.position.x, t.position.y, t.position.z, ax, ay, az, bx, by, bz);
+    if (dSq <= rSum * rSum && dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestCallsign = t.callsign;
+      bestKind = isAirportGroundPhase(t.airportPhase) ? 'ground' : 'midair';
+      bestY = Math.max(ay, t.position.y);
+    }
+  }
+
+  for (let i = 0; i < ambient.groundVehicles.length; i++) {
+    const v = ambient.groundVehicles[i];
+    const py = v.position.y + 1.4;
+    const rSum = v.hitRadius + playerRadiusM;
+    const dSq = distPointToSegmentSq(v.position.x, py, v.position.z, ax, ay, az, bx, by, bz);
+    if (dSq <= rSum * rSum && dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestCallsign = null;
+      bestKind = 'vehicle';
       bestY = Math.max(ay, py);
     }
-  };
-
-  for (const t of ambient.traffic) {
-    if (!t.alive) continue;
-    checkBody(t.position.x, t.position.y, t.position.z, t.hitRadius * 0.6 + playerRadiusM, `MIDAIR COLLISION WITH ${t.callsign}`);
   }
 
-  for (const t of ambient.airportTraffic) {
-    if (!t.alive) continue;
-    const onGnd = isAirportGroundPhase(t.airportPhase);
-    const reason = onGnd
-      ? `COLLIDED WITH ${t.callsign} ON GROUND`
-      : `MIDAIR COLLISION WITH ${t.callsign}`;
-    checkBody(t.position.x, t.position.y, t.position.z, t.hitRadius * 0.6 + playerRadiusM, reason);
-  }
-
-  for (const v of ambient.groundVehicles) {
-    checkBody(v.position.x, v.position.y + 1.4, v.position.z, v.hitRadius + playerRadiusM, 'COLLIDED WITH SERVICE VEHICLE');
-  }
-
-  return bestReason ? { reason: bestReason, hitY: bestY } : null;
+  if (bestKind === null) return null;
+  const reason =
+    bestKind === 'vehicle'
+      ? 'COLLIDED WITH SERVICE VEHICLE'
+      : bestKind === 'ground'
+        ? `COLLIDED WITH ${bestCallsign} ON GROUND`
+        : `MIDAIR COLLISION WITH ${bestCallsign}`;
+  return { reason, hitY: bestY };
 }
 
 function computeClockPosition(acHeadingDeg: number, bearingDeg: number): number {
@@ -1739,6 +1821,26 @@ function testCloserTraffic(t: TrafficAircraftBase, playerPos: Vector3, bestDistS
   return dSq < bestDistSq ? dSq : -1;
 }
 
+function flyTrafficTowardPoint(
+  t: TrafficAircraft,
+  dirNorm: Vector3,
+  speed: number,
+  maxPitch: number,
+  bank: number,
+  dt: number,
+): void {
+  t.velocity.copy(dirNorm).multiplyScalar(speed);
+  t.position.addScaledVector(t.velocity, dt);
+  if (t.position.y < 460) {
+    const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
+    if (t.position.y < minPosY) t.position.y = minPosY;
+  }
+  t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
+  t.pitchRad = clamp(Math.asin(clamp(dirNorm.y, -1, 1)), -maxPitch, maxPitch);
+  t.bankRad = bank;
+  t.speedMps = speed;
+}
+
 export function stepAmbient(
   ambient: AmbientState,
   state: FlightState,
@@ -1776,16 +1878,6 @@ export function stepAmbient(
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * dt;
 
     if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
-      const flyTowardPoint = (dirNorm: Vector3, speed: number, maxPitch: number, bank: number): void => {
-        t.velocity.copy(dirNorm).multiplyScalar(speed);
-        t.position.addScaledVector(t.velocity, dt);
-        const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
-        if (t.position.y < minPosY) t.position.y = minPosY;
-        t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
-        t.pitchRad = clamp(Math.asin(clamp(dirNorm.y, -1, 1)), -maxPitch, maxPitch);
-        t.bankRad = bank;
-        t.speedMps = speed;
-      };
       if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
         ambient.viperMode = 'orbit';
         ambient.viperSmokeOn = false;
@@ -1794,7 +1886,16 @@ export function stepAmbient(
         syncTrafficKinematics(t, ambient.elapsedSec);
       } else if (ambient.viperMode === 'engaging') {
         ambient.viperEngageTimerSec -= dt;
-        const tgt = targets?.find((tgtItem) => tgtItem.id === ambient.viperTargetId && tgtItem.alive);
+        let tgt: TargetEntity | undefined;
+        if (targets) {
+          for (let ti = 0; ti < targets.length; ti++) {
+            const item = targets[ti];
+            if (item.id === ambient.viperTargetId && item.alive) {
+              tgt = item;
+              break;
+            }
+          }
+        }
         if (!tgt || ambient.viperEngageTimerSec <= 0) {
           ambient.viperMode = 'wingman';
           ambient.viperTargetId = null;
@@ -1815,7 +1916,7 @@ export function stepAmbient(
             outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Fox-2 splash! Target destroyed — rejoining wing!', urgent: true });
           } else {
             _viperDelta.divideScalar(dist);
-            flyTowardPoint(_viperDelta, 320, 0.6, clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85));
+            flyTrafficTowardPoint(t, _viperDelta, 320, 0.6, clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85), dt);
           }
         }
       } else {
@@ -1833,7 +1934,7 @@ export function stepAmbient(
         const gap = t.position.distanceTo(_viperGoal);
         if (gap > 160) {
           _viperDelta.copy(_viperGoal).sub(t.position).divideScalar(gap);
-          flyTowardPoint(_viperDelta, 360, 0.5, 0);
+          flyTrafficTowardPoint(t, _viperDelta, 360, 0.5, 0, dt);
         } else {
           t.position.lerp(_viperGoal, followAlpha);
           t.velocity.lerp(state.velocity, followAlpha);

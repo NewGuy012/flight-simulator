@@ -320,6 +320,29 @@ function getHeadingBasis(headingDeg: number): { headingRad: number; sinH: number
   };
 }
 
+const AIRFIELD_BASES = AIRFIELDS.map((af) => {
+  const { sinH, cosH } = getHeadingBasis(af.headingDeg);
+  const halfW = af.width * 0.5 + 1e-6;
+  const halfL = af.length * 0.5 + 1e-6;
+  const extX = Math.abs(cosH) * halfW + Math.abs(sinH) * halfL;
+  const extZ = Math.abs(sinH) * halfW + Math.abs(cosH) * halfL;
+  return {
+    af,
+    sinH,
+    cosH,
+    halfW,
+    halfL,
+    minX: af.cx - extX,
+    maxX: af.cx + extX,
+    minZ: af.cz - extZ,
+    maxZ: af.cz + extZ,
+  };
+});
+
+const _localA = { along: 0, lateral: 0 };
+const _localB = { along: 0, lateral: 0 };
+const _zoneProj = { along: 0, lateral: 0 };
+
 export function getAimOffset(af: Pick<AirfieldDef, 'length'>): number {
   return Math.max(80, af.length / 2 - 140);
 }
@@ -576,41 +599,14 @@ export function getAirfieldStructureCollision(
   let bestT = Infinity;
   let bestHit: AirfieldBoxDef | null = null;
 
-  const testBox = (
-    box: AirfieldBoxDef,
-    axL: number,
-    ayL: number,
-    azL: number,
-    bxL: number,
-    byL: number,
-    bzL: number,
-  ): void => {
-    const t = segmentIntersectsBox(
-      axL,
-      ayL,
-      azL,
-      bxL,
-      byL,
-      bzL,
-      box.minX - padXZ,
-      box.maxX + padXZ,
-      box.minY - (box.minY > 0 ? padY : 0.1),
-      box.maxY + gearH + padY,
-      box.minZ - padXZ,
-      box.maxZ + padXZ,
-    );
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = box;
-    }
-  };
-
   const minWorldX = Math.min(ax, bx);
   const maxWorldX = Math.max(ax, bx);
   const minWorldZ = Math.min(az, bz);
   const maxWorldZ = Math.max(az, bz);
 
-  for (const af of AIRFIELDS) {
+  for (let i = 0; i < AIRFIELD_BASES.length; i++) {
+    const ab = AIRFIELD_BASES[i];
+    const af = ab.af;
     const broadRadius = getAirfieldAirportId(af) === 'VLY' ? 680 : 320;
     if (
       maxWorldX < af.cx - broadRadius ||
@@ -621,21 +617,53 @@ export function getAirfieldStructureCollision(
       continue;
     }
 
-    const aLocal = getLocalRunwayCoords(ax, az, af);
-    const bLocal = getLocalRunwayCoords(bx, bz, af);
+    projectHeadingCoords(ax, az, af.cx, af.cz, ab.sinH, ab.cosH, _localA);
+    projectHeadingCoords(bx, bz, af.cx, af.cz, ab.sinH, ab.cosH, _localB);
     const ayLocal = ay - af.elevation;
     const byLocal = by - af.elevation;
-
-    if (af.hasTower) {
-      for (const box of TOWER_FIELD_STRUCTURES) {
-        testBox(box, aLocal.lateral, ayLocal, -aLocal.along, bLocal.lateral, byLocal, -bLocal.along);
-      }
-    } else if (af.id === 'VLY-H') {
-      for (const box of HEAVY_FIELD_STRUCTURES) {
-        testBox(box, aLocal.lateral, ayLocal, -aLocal.along, bLocal.lateral, byLocal, -bLocal.along);
+    const boxes = af.hasTower ? TOWER_FIELD_STRUCTURES : af.id === 'VLY-H' ? HEAVY_FIELD_STRUCTURES : null;
+    if (boxes) {
+      for (let j = 0; j < boxes.length; j++) {
+        const box = boxes[j];
+        const t = segmentIntersectsBox(
+          _localA.lateral,
+          ayLocal,
+          -_localA.along,
+          _localB.lateral,
+          byLocal,
+          -_localB.along,
+          box.minX - padXZ,
+          box.maxX + padXZ,
+          box.minY - (box.minY > 0 ? padY : 0.1),
+          box.maxY + gearH + padY,
+          box.minZ - padXZ,
+          box.maxZ + padXZ,
+        );
+        if (t !== null && t < bestT) {
+          bestT = t;
+          bestHit = box;
+        }
       }
     } else {
-      testBox(RDG_SHED_BOX, aLocal.lateral, ayLocal, -aLocal.along, bLocal.lateral, byLocal, -bLocal.along);
+      const box = RDG_SHED_BOX;
+      const t = segmentIntersectsBox(
+        _localA.lateral,
+        ayLocal,
+        -_localA.along,
+        _localB.lateral,
+        byLocal,
+        -_localB.along,
+        box.minX - padXZ,
+        box.maxX + padXZ,
+        box.minY - (box.minY > 0 ? padY : 0.1),
+        box.maxY + gearH + padY,
+        box.minZ - padXZ,
+        box.maxZ + padXZ,
+      );
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = box;
+      }
     }
   }
 
@@ -648,15 +676,32 @@ export function getAirfieldStructureCollision(
   ) {
     const ayLocal = ay - AREA_52_POS.elevation;
     const byLocal = by - AREA_52_POS.elevation;
-    for (const box of AREA_52_STRUCTURES) {
-      testBox(box, ax, ayLocal, az, bx, byLocal, bz);
+    for (let j = 0; j < AREA_52_STRUCTURES.length; j++) {
+      const box = AREA_52_STRUCTURES[j];
+      const t = segmentIntersectsBox(
+        ax,
+        ayLocal,
+        az,
+        bx,
+        byLocal,
+        bz,
+        box.minX - padXZ,
+        box.maxX + padXZ,
+        box.minY - (box.minY > 0 ? padY : 0.1),
+        box.maxY + gearH + padY,
+        box.minZ - padXZ,
+        box.maxZ + padXZ,
+      );
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = box;
+      }
     }
   }
 
   if (bestHit === null) return null;
-  const hit: AirfieldBoxDef = bestHit;
   return {
-    reason: hit.reason,
+    reason: bestHit.reason,
     hitY: ay + (by - ay) * bestT,
   };
 }
@@ -666,9 +711,14 @@ export function getLocalRunwayCoords(
   x: number,
   z: number,
   af: AirfieldDef,
+  out?: { lateral: number; along: number },
 ): { lateral: number; along: number } {
-  const { sinH, cosH } = getHeadingBasis(af.headingDeg);
-  return projectHeadingCoords(x, z, af.cx, af.cz, sinH, cosH);
+  const headingRad = af.headingDeg * DEG2RAD;
+  const rawSin = Math.sin(headingRad);
+  const rawCos = Math.cos(headingRad);
+  const sinH = Math.abs(rawSin) < 1e-12 ? 0 : rawSin;
+  const cosH = Math.abs(rawCos) < 1e-12 ? 0 : rawCos;
+  return projectHeadingCoords(x, z, af.cx, af.cz, sinH, cosH, out);
 }
 
 export function getAirfieldSpawn(af: AirfieldDef): AirfieldSpawn {
@@ -699,12 +749,6 @@ export function getActiveRunwayEnd(
   };
 }
 
-function isPointInZone(x: number, z: number, zone: PavedZoneDef): boolean {
-  const { sinH, cosH } = getHeadingBasis(zone.headingDeg);
-  const { along, lateral } = projectHeadingCoords(x, z, zone.cx, zone.cz, sinH, cosH);
-  return Math.abs(lateral) <= zone.width * 0.5 + 1e-6 && Math.abs(along) <= zone.length * 0.5 + 1e-6;
-}
-
 export function isOnArea52Strip(x: number, z: number): boolean {
   return (
     Math.abs(x - AREA_52_POS.x) <= AREA_52_POS.width * 0.5 + 1e-6 &&
@@ -727,12 +771,59 @@ export function isOnOuterIsland(x: number, z: number): boolean {
   return vlyRadius > 3000 && rdgRadius > 1350 && getTerrainHeight(x, z) > 0;
 }
 
-const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES, ...AREA_52_PAVED_ZONES];
+export const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES, ...AREA_52_PAVED_ZONES];
+
+const PRECOMPUTED_PAVED_ZONES = ALL_PAVED_ZONES.map((zone) => {
+  const { sinH, cosH } = getHeadingBasis(zone.headingDeg);
+  const halfW = zone.width * 0.5 + 1e-6;
+  const halfL = zone.length * 0.5 + 1e-6;
+  const extX = Math.abs(cosH) * halfW + Math.abs(sinH) * halfL;
+  const extZ = Math.abs(sinH) * halfW + Math.abs(cosH) * halfL;
+  return {
+    zone,
+    sinH,
+    cosH,
+    halfW,
+    halfL,
+    minX: zone.cx - extX,
+    maxX: zone.cx + extX,
+    minZ: zone.cz - extZ,
+    maxZ: zone.cz + extZ,
+  };
+});
+
+function computeZoneGroupBounds(zones: readonly (typeof PRECOMPUTED_PAVED_ZONES)[number][]) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const z of zones) {
+    if (z.minX < minX) minX = z.minX;
+    if (z.maxX > maxX) maxX = z.maxX;
+    if (z.minZ < minZ) minZ = z.minZ;
+    if (z.maxZ > maxZ) maxZ = z.maxZ;
+  }
+  return { minX, maxX, minZ, maxZ, zones };
+}
+
+const PAVED_ZONE_GROUPS = (['VLY', 'RDG', 'A52'] as const).map((id) =>
+  computeZoneGroupBounds(PRECOMPUTED_PAVED_ZONES.filter((pz) => pz.zone.airportId === id)),
+);
+
+function isPointInPrecomputedZone(x: number, z: number, pz: (typeof PRECOMPUTED_PAVED_ZONES)[number]): boolean {
+  if (x < pz.minX || x > pz.maxX || z < pz.minZ || z > pz.maxZ) return false;
+  projectHeadingCoords(x, z, pz.zone.cx, pz.zone.cz, pz.sinH, pz.cosH, _zoneProj);
+  return Math.abs(_zoneProj.lateral) <= pz.halfW && Math.abs(_zoneProj.along) <= pz.halfL;
+}
 
 export function isOnPavedSurface(x: number, z: number): boolean {
   if (findRunwayAt(x, z) !== null || isOnArea52Strip(x, z)) return true;
-  for (const zone of ALL_PAVED_ZONES) {
-    if (isPointInZone(x, z, zone)) return true;
+  for (let g = 0; g < PAVED_ZONE_GROUPS.length; g++) {
+    const grp = PAVED_ZONE_GROUPS[g];
+    if (x < grp.minX || x > grp.maxX || z < grp.minZ || z > grp.maxZ) continue;
+    for (let i = 0; i < grp.zones.length; i++) {
+      if (isPointInPrecomputedZone(x, z, grp.zones[i])) return true;
+    }
   }
   return false;
 }
@@ -741,19 +832,22 @@ export function findServicePadAt(x: number, z: number, area52Cleared = false): s
   const rw = findRunwayAt(x, z);
   if (rw) return getAirfieldAirportId(rw);
   if (area52Cleared && isOnArea52Strip(x, z)) return 'A52';
-  for (const zone of ALL_PAVED_ZONES) {
-    if (!zone.serviceable) continue;
-    if (zone.airportId === 'A52' && !area52Cleared) continue;
-    if (isPointInZone(x, z, zone)) return zone.airportId;
+  for (let i = 0; i < PRECOMPUTED_PAVED_ZONES.length; i++) {
+    const pz = PRECOMPUTED_PAVED_ZONES[i];
+    if (!pz.zone.serviceable) continue;
+    if (pz.zone.airportId === 'A52' && !area52Cleared) continue;
+    if (isPointInPrecomputedZone(x, z, pz)) return pz.zone.airportId;
   }
   return null;
 }
 
 export function findRunwayAt(x: number, z: number): AirfieldDef | null {
-  for (const af of AIRFIELDS) {
-    const { lateral, along } = getLocalRunwayCoords(x, z, af);
-    if (Math.abs(lateral) <= af.width / 2 + 1e-6 && Math.abs(along) <= af.length / 2 + 1e-6) {
-      return af;
+  for (let i = 0; i < AIRFIELD_BASES.length; i++) {
+    const ab = AIRFIELD_BASES[i];
+    if (x < ab.minX || x > ab.maxX || z < ab.minZ || z > ab.maxZ) continue;
+    projectHeadingCoords(x, z, ab.af.cx, ab.af.cz, ab.sinH, ab.cosH, _zoneProj);
+    if (Math.abs(_zoneProj.lateral) <= ab.halfW && Math.abs(_zoneProj.along) <= ab.halfL) {
+      return ab.af;
     }
   }
   return null;
@@ -913,10 +1007,38 @@ function gaussianPeak(x: number, z: number, cx: number, cz: number, rx: number, 
   return Math.exp(-(dx * dx + dz * dz));
 }
 
+const ALPINE_CREEK_BOUNDS = ALPINE_CREEKS.map((creek) => {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [px, pz] of creek.points) {
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz;
+    if (pz > maxZ) maxZ = pz;
+  }
+  const halfW = creek.widthM * 0.5;
+  const bankOuter = halfW * 40;
+  const sampleHalfW = creek.widthM * 0.58;
+  return {
+    creek,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    halfW,
+    bankOuter,
+    sampleHalfW,
+    sampleHalfWSq: sampleHalfW * sampleHalfW,
+  };
+});
+
 function carveAlpineWaterChannels(x: number, z: number, rawHeight: number): number {
   let h = rawHeight;
 
-  for (const tarn of ALPINE_TARNS) {
+  for (let ti = 0; ti < ALPINE_TARNS.length; ti++) {
+    const tarn = ALPINE_TARNS[ti];
     const d = Math.hypot((x - tarn.cx) / tarn.rx, (z - tarn.cz) / tarn.rz);
     if (d < 3.6) {
       const basinMask = 1 - smoothstep(0.65, 1.15, d);
@@ -928,7 +1050,17 @@ function carveAlpineWaterChannels(x: number, z: number, rawHeight: number): numb
     }
   }
 
-  for (const creek of ALPINE_CREEKS) {
+  for (let ci = 0; ci < ALPINE_CREEK_BOUNDS.length; ci++) {
+    const cb = ALPINE_CREEK_BOUNDS[ci];
+    if (
+      x < cb.minX - cb.bankOuter ||
+      x > cb.maxX + cb.bankOuter ||
+      z < cb.minZ - cb.bankOuter ||
+      z > cb.maxZ + cb.bankOuter
+    ) {
+      continue;
+    }
+    const creek = cb.creek;
     let minDistSq = Infinity;
     let bestWaterY = h;
     const pts = creek.points;
@@ -948,11 +1080,10 @@ function carveAlpineWaterChannels(x: number, z: number, rawHeight: number): numb
       }
     }
     const dist = Math.sqrt(minDistSq);
-    const halfW = creek.widthM * 0.5;
-    const bankOuter = halfW * 40;
-    if (dist < bankOuter) {
+    if (dist < cb.bankOuter) {
+      const halfW = cb.halfW;
       const channelMask = 1 - smoothstep(halfW * 0.55, halfW * 2.0, dist);
-      const valleySlopeMask = 1 - smoothstep(halfW * 1.4, bankOuter, dist);
+      const valleySlopeMask = 1 - smoothstep(halfW * 1.4, cb.bankOuter, dist);
       const bedY = bestWaterY - creek.bedDepth * (1 - smoothstep(0, halfW * 1.35, dist));
       const valleyTarget = bestWaterY + 1.5 + Math.max(0, dist - halfW) * 0.36;
       h = lerp(h, Math.min(h, valleyTarget), valleySlopeMask);
@@ -965,19 +1096,27 @@ function carveAlpineWaterChannels(x: number, z: number, rawHeight: number): numb
 
 /** Samples alpine creek or tarn water surface height at (x, z), or null if dry. */
 export function sampleAlpineWater(x: number, z: number): number | null {
-  for (const tarn of ALPINE_TARNS) {
+  for (let ti = 0; ti < ALPINE_TARNS.length; ti++) {
+    const tarn = ALPINE_TARNS[ti];
     const d = Math.hypot((x - tarn.cx) / tarn.rx, (z - tarn.cz) / tarn.rz);
     if (d <= 1.05) return tarn.waterY;
   }
-  for (const creek of ALPINE_CREEKS) {
-    const halfW = creek.widthM * 0.58;
-    const halfWSq = halfW * halfW;
-    const pts = creek.points;
+  for (let ci = 0; ci < ALPINE_CREEK_BOUNDS.length; ci++) {
+    const cb = ALPINE_CREEK_BOUNDS[ci];
+    if (
+      x < cb.minX - cb.sampleHalfW ||
+      x > cb.maxX + cb.sampleHalfW ||
+      z < cb.minZ - cb.sampleHalfW ||
+      z > cb.maxZ + cb.sampleHalfW
+    ) {
+      continue;
+    }
+    const pts = cb.creek.points;
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az, ay] = pts[i];
       const [bx, bz, by] = pts[i + 1];
       const dSq = distPointToSegmentSq(x, 0, z, ax, 0, az, bx, 0, bz);
-      if (dSq <= halfWSq) {
+      if (dSq <= cb.sampleHalfWSq) {
         const vx = bx - ax;
         const vz = bz - az;
         const lenSq = vx * vx + vz * vz;
@@ -1012,6 +1151,7 @@ function getValleyIslandHeight(x: number, z: number): number {
     Math.hypot(Math.max(0, Math.abs(x - 280) - 280) / 440, Math.max(0, Math.abs(z - 50) - 430) / 440),
   );
   const plateauBlend = Math.min(blend36, blend06, blendCompound);
+  if (plateauBlend <= 0) return baseElev;
 
   // Smoothly gated departure/approach corridors activated past thresholds so ramps never double up
   const northGate = smoothstep(-520, -960, z);
@@ -1029,7 +1169,6 @@ function getValleyIslandHeight(x: number, z: number): number {
 
   const foothills = 26 * (0.5 + 0.5 * fbm2(x * 0.0017 + 0.8, z * 0.0016 - 0.5, 3));
   const ridge = ridgedFbm(x * 0.00085 + 1.4, z * 0.00085 - 0.9, 4);
-  const crags = 8 * ridgedFbm(x * 0.0025 - 2.1, z * 0.0025 + 1.7, 3);
 
   // Broad, rolling coastal ridges framing the runways (~210-250 m north flanks, ~305 m south cirque)
   const westMassif =
@@ -1048,7 +1187,9 @@ function getValleyIslandHeight(x: number, z: number): number {
 
   const peakEnvelope =
     (westMassif + eastMassif + northFlanks) * corridorMask * thermalClear * lighthouseClear * patternClear * silverValley;
-  const alpineHeight = peakEnvelope * (0.78 + 0.24 * ridge) + crags * smoothstep(85, 250, peakEnvelope);
+  const cragBlend = peakEnvelope > 85 ? smoothstep(85, 250, peakEnvelope) : 0;
+  const crags = cragBlend > 0 ? 8 * ridgedFbm(x * 0.0025 - 2.1, z * 0.0025 + 1.7, 3) : 0;
+  const alpineHeight = peakEnvelope * (0.78 + 0.24 * ridge) + crags * cragBlend;
 
   const rawHeight = carveAlpineWaterChannels(
     x,
@@ -1063,6 +1204,7 @@ function getRidgeIslandHeight(rx: number, rz: number): number {
   const dx = Math.max(0, Math.abs(rx) - 460) / 400;
   const dz = Math.max(0, Math.abs(rz) - 110) / 440;
   const plateauBlend = smoothstep(0, 1, Math.hypot(dx, dz));
+  if (plateauBlend <= 0) return baseElev;
 
   const ewGate = smoothstep(180, 560, Math.abs(rx));
   const ewCorridor = 1 - ewGate * (1 - smoothstep(130, 460, Math.abs(rz)));
@@ -1135,11 +1277,15 @@ export function getTerrainHeight(x: number, z: number): number {
       Math.sin(x * 0.00072 + 1.2) * Math.cos(z * 0.00068 - 0.6) +
       0.45 * Math.sin((x - z) * 0.00043);
     const islandShape = smoothstep(0.18, 0.78, macro);
-    const ridge = ridgedFbm(x * 0.00085 - 2.6, z * 0.00085 + 1.8, 4);
-    const detail = 24 * fbm2(x * 0.0026 + 0.9, z * 0.0024 - 1.1, 3);
-    const alpineSpine = smoothstep(0.32, 0.96, islandShape) * (75 + 175 * ridge);
-    const hFar = oceanDepth + islandShape * (85 + detail) + alpineSpine;
-    height = lerp(height, hFar, farBlend);
+    if (islandShape > 0) {
+      const ridge = ridgedFbm(x * 0.00085 - 2.6, z * 0.00085 + 1.8, 4);
+      const detail = 24 * fbm2(x * 0.0026 + 0.9, z * 0.0024 - 1.1, 3);
+      const alpineSpine = smoothstep(0.32, 0.96, islandShape) * (75 + 175 * ridge);
+      const hFar = oceanDepth + islandShape * (85 + detail) + alpineSpine;
+      height = lerp(height, hFar, farBlend);
+    } else if (height !== oceanDepth) {
+      height = lerp(height, oceanDepth, farBlend);
+    }
   }
 
   // Hidden outer landmarks: Mt. Pyre Caldera, Area 52 strip & SW Blimp Hangar pad

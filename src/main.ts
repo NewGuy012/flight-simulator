@@ -382,6 +382,39 @@ function main(): void {
   const pendingWorldLifeEvents: WorldLifeEvent[] = [];
   const pendingEffectWorldLifeEvents: WorldLifeEvent[] = [];
   const pendingFailureEvents: FailureEvent[] = [];
+  const physicsStepEnv = {
+    wind: localWind,
+    carrier,
+    ambient,
+    extraMassKg: 0,
+    extraDragN: 0,
+    failures,
+    wakeRollTorque: 0 as number | undefined,
+    wakeIntensity: 0 as number | undefined,
+  };
+  const ejectionStepEnv = { wind: localWind, carrier, targets: weapons.targets };
+  const landmarkStepOpts = {
+    squawkCode: '1200',
+    fogActive: false,
+    stunts: undefined as typeof stunts | undefined,
+    stuntEvents: pendingStuntEvents,
+    onFoghorn: () => audio.playFoghorn(),
+  };
+  const worldLifeStepOpts = {
+    eject,
+    firefighting,
+    activeMission: false,
+    isNight: false,
+    stunts: undefined as typeof stunts | undefined,
+    stuntEvents: pendingStuntEvents,
+  };
+  const stuntStepExtras = {
+    carrier,
+    storm,
+    isNight: false,
+    area52Cleared: false,
+    targets: weapons.targets,
+  };
   const targetScreen: ProjectedScreenPoint = { x: 0, y: 0, visible: false, inFront: false };
   const targetCue: TargetHudCue = {
     kind: 'drone',
@@ -1555,19 +1588,16 @@ function main(): void {
             ? sampleWakeTurbulence(ambient, refuel, state.position, wakeSample)
             : null;
         if (wake?.senderCallsign) pendingWakeCallsign = wake.senderCallsign;
-        stepPhysics(state, controller.input, FIXED_DT, {
-          wind: localWind,
-          carrier,
-          ambient,
-          extraMassKg: firefighting.extraMassKg,
-          extraDragN: firefighting.extraDragN,
-          failures,
-          wakeRollTorque: wake?.rollTorque,
-          wakeIntensity: wake?.intensity,
-        });
+        physicsStepEnv.extraMassKg = firefighting.extraMassKg;
+        physicsStepEnv.extraDragN = firefighting.extraDragN;
+        physicsStepEnv.wakeRollTorque = wake?.rollTorque;
+        physicsStepEnv.wakeIntensity = wake?.intensity;
+        stepPhysics(state, controller.input, FIXED_DT, physicsStepEnv);
         stepFailures(failures, state, FIXED_DT, ambient, pendingFailureEvents);
         stepFirefighting(firefighting, state, FIXED_DT, localWind, pendingFireEvents, carrier);
-        stepEjection(eject, state, keys, FIXED_DT, { wind: localWind, carrier, targets: weapons.targets }, pendingEjectionEvents);
+        if (eject.phase !== 'none') {
+          stepEjection(eject, state, keys, FIXED_DT, ejectionStepEnv, pendingEjectionEvents);
+        }
         stepRefuel(refuel, state, weapons, FIXED_DT, carrier, pendingRefuelEvents, area52ClearedNow);
         recordReplayFrame(replay, state, smokeEnabled, carrier.phase, FIXED_DT);
         recordTrailPoint(trail, state, FIXED_DT);
@@ -1609,35 +1639,19 @@ function main(): void {
             pendingWeaponEvents.push(wev);
           }
         }
-        stepLandmarksAndThreads(landmarks, state, FIXED_DT, {
-          squawkCode,
-          fogActive: weatherPreset.fogScale > 1.5,
-          stunts: !sortieFailed && !state.pilotless ? stunts : undefined,
-          stuntEvents: pendingStuntEvents,
-          onFoghorn: () => audio.playFoghorn(),
-        });
-        stepWorldLife(
-          worldLife,
-          state,
-          FIXED_DT,
-          {
-            eject,
-            firefighting,
-            activeMission: Boolean(activeMission),
-            isNight: isNightNow,
-            stunts: !sortieFailed && !state.pilotless ? stunts : undefined,
-            stuntEvents: pendingStuntEvents,
-          },
-          pendingWorldLifeEvents,
-        );
-        if (!sortieFailed && !state.pilotless) {
-          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, {
-            carrier,
-            storm,
-            isNight: isNightNow,
-            area52Cleared: area52ClearedNow,
-            targets: weapons.targets,
-          });
+        const activeStunts = !sortieFailed && !state.pilotless ? stunts : undefined;
+        landmarkStepOpts.squawkCode = squawkCode;
+        landmarkStepOpts.fogActive = weatherPreset.fogScale > 1.5;
+        landmarkStepOpts.stunts = activeStunts;
+        stepLandmarksAndThreads(landmarks, state, FIXED_DT, landmarkStepOpts);
+        worldLifeStepOpts.activeMission = Boolean(activeMission);
+        worldLifeStepOpts.isNight = isNightNow;
+        worldLifeStepOpts.stunts = activeStunts;
+        stepWorldLife(worldLife, state, FIXED_DT, worldLifeStepOpts, pendingWorldLifeEvents);
+        if (activeStunts) {
+          stuntStepExtras.isNight = isNightNow;
+          stuntStepExtras.area52Cleared = area52ClearedNow;
+          stepStunts(stunts, state, ambient, FIXED_DT, pendingStuntEvents, stuntStepExtras);
         }
         if (activeMission && !activeMission.completed && !activeMission.failed) {
           const mRes = stepMission(
