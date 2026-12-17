@@ -1,8 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
 import { CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
-import { clamp, GRAVITY, normalizeDeg, projectHeadingCoords, RAD2DEG, smoothstep, wrapDeltaDeg } from './math';
-import { setCraftOrientation } from './meshUtils';
+import { clamp, GRAVITY, normalizeDeg, projectHeadingCoords, RAD2DEG, setCraftOrientation, smoothstep, wrapDeltaDeg } from './math';
 import type { FlightState } from './physics';
 import { findServicePadAt } from './terrain';
 import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapons';
@@ -78,8 +77,7 @@ const _tankerQuat = new Quaternion();
 const _acFwd = new Vector3();
 const _nosePos = new Vector3();
 const _delta = new Vector3();
-const _tankerFwdH = new Vector3();
-const _tankerRightH = new Vector3();
+const _aarProjScratch = { along: 0, lateral: 0 };
 
 /** Returns the standard fuel status color across HUD gauges and cockpit MFDs. */
 export function getFuelColor(fuelFrac: number, isRefueling = false): string {
@@ -350,8 +348,6 @@ export function stepRefuel(
     refuel.drogueDistM = Infinity;
     return;
   }
-
-  const _aarProjScratch = { along: 0, lateral: 0 };
 
   _acFwd.set(0, 0, -1).applyQuaternion(state.quaternion);
   _nosePos.copy(state.position).addScaledVector(_acFwd, 3.5);

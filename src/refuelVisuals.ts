@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createExtrudedShape, createNavLightMaterials, disposeObjectTree, makeHaloMat, setCraftOrientation } from './meshUtils';
+import { setCraftOrientation } from './math';
+import { createExtrudedShape, createNavLightMaterials, disposeObjectTree, makeHaloMat } from './meshUtils';
 import { TANKER_DROGUE_LOCAL, type RefuelState } from './refuel';
 import type { ProceduralTextures } from './textures';
 

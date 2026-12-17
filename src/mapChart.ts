@@ -830,6 +830,8 @@ export function createWorldMap(
   let lastState: FlightState | null = null;
   let lastLive: MapLiveData | null = null;
   let lastSidebarSignature = '';
+  let lastSidebarDistSignature = '';
+  let sidebarDistNodes: { readonly item: MapLandmarkEntry; readonly el: HTMLSpanElement }[] = [];
   let lastDrawSignature = '';
 
   let dragging = false;
@@ -943,40 +945,50 @@ export function createWorldMap(
       ? `${live.customWaypoint.id ?? 'c'}:${live.customWaypoint.x.toFixed(0)}:${live.customWaypoint.z.toFixed(0)}`
       : 'none';
     const selSig = customSpot && selectedId === null ? `c:${customSpot.x.toFixed(0)}:${customSpot.z.toFixed(0)}` : (selectedId ?? '');
-    const sig = `${activeCategory}|${selSig}|${pinSig}|${live.targetAirfield.id}|${unlockedCount}|${Math.round(state.position.x)}:${Math.round(state.position.z)}|${filtered.length}`;
-    if (sig === lastSidebarSignature) return;
+    const sig = `${activeCategory}|${selSig}|${pinSig}|${live.targetAirfield.id}|${unlockedCount}|${filtered.length}`;
+    const distSig = `${Math.round(state.position.x / 50)}:${Math.round(state.position.z / 50)}`;
+    const structChanged = sig !== lastSidebarSignature;
+    if (!structChanged && distSig === lastSidebarDistSignature) return;
     lastSidebarSignature = sig;
+    lastSidebarDistSignature = distSig;
 
-    buildCategoryButtons();
+    if (structChanged) {
+      buildCategoryButtons();
 
-    const listFrag = document.createDocumentFragment();
-    for (const item of filtered) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const isSelected = selectedId === item.id;
-      const isPinned =
-        (live.customWaypoint?.id === item.id) ||
-        (!live.customWaypoint && item.airfieldId !== undefined && getAirfieldAirportId(live.targetAirfield) === item.airfieldId);
-      btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
-      btn.dataset.mapId = item.id;
-      btn.setAttribute('role', 'listitem');
-      if (isSelected) btn.setAttribute('aria-current', 'true');
+      const listFrag = document.createDocumentFragment();
+      sidebarDistNodes = [];
+      for (const item of filtered) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isSelected = selectedId === item.id;
+        const isPinned =
+          (live.customWaypoint?.id === item.id) ||
+          (!live.customWaypoint && item.airfieldId !== undefined && getAirfieldAirportId(live.targetAirfield) === item.airfieldId);
+        btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
+        btn.dataset.mapId = item.id;
+        btn.setAttribute('role', 'listitem');
+        if (isSelected) btn.setAttribute('aria-current', 'true');
 
-      const left = document.createElement('span');
-      left.className = 'map-dir-name';
-      const unlocked = item.stuntId ? live.logbook.unlockedIds.has(item.stuntId) : false;
-      left.textContent = unlocked ? `✓ ${item.name}` : item.name;
+        const left = document.createElement('span');
+        left.className = 'map-dir-name';
+        const unlocked = item.stuntId ? live.logbook.unlockedIds.has(item.stuntId) : false;
+        left.textContent = unlocked ? `✓ ${item.name}` : item.name;
 
-      const right = document.createElement('span');
-      right.className = 'map-dir-dist';
-      const brg = formatHeadingDeg(computeBearingDeg(state.position.x, state.position.z, item.x, item.z));
-      const distNm = Math.hypot(item.x - state.position.x, item.z - state.position.z) / NM_TO_METERS;
-      right.textContent = `${brg}° · ${distNm.toFixed(1)} NM`;
+        const right = document.createElement('span');
+        right.className = 'map-dir-dist';
+        sidebarDistNodes.push({ item, el: right });
 
-      btn.append(left, right);
-      listFrag.appendChild(btn);
+        btn.append(left, right);
+        listFrag.appendChild(btn);
+      }
+      dom.listEl.replaceChildren(listFrag);
     }
-    dom.listEl.replaceChildren(listFrag);
+
+    for (const row of sidebarDistNodes) {
+      const brg = formatHeadingDeg(computeBearingDeg(state.position.x, state.position.z, row.item.x, row.item.z));
+      const distNm = Math.hypot(row.item.x - state.position.x, row.item.z - state.position.z) / NM_TO_METERS;
+      row.el.textContent = `${brg}° · ${distNm.toFixed(1)} NM`;
+    }
 
     const sel = getSelectedTarget();
     const targetX = sel.kind === 'custom' ? sel.x : sel.entry.x;
@@ -984,12 +996,14 @@ export function createWorldMap(
     const elevM = sel.kind === 'custom' ? sel.elevationM : sel.entry.elevationM;
     const brgDeg = computeBearingDeg(state.position.x, state.position.z, targetX, targetZ);
     const distNm = Math.hypot(targetX - state.position.x, targetZ - state.position.z) / NM_TO_METERS;
+    dom.inspectorMetaEl.textContent = `BRG ${formatHeadingDeg(brgDeg)}° · ${distNm.toFixed(2)} NM · ${formatElevLabel(elevM)}`;
+
+    if (!structChanged) return;
 
     if (sel.kind === 'custom') {
       dom.inspectorTitleEl.textContent = 'Custom Map Coordinate';
       dom.inspectorBadgeEl.textContent = 'CUSTOM SPOT';
       dom.inspectorBadgeEl.className = 'mission-item-badge';
-      dom.inspectorMetaEl.textContent = `BRG ${formatHeadingDeg(brgDeg)}° · ${distNm.toFixed(2)} NM · ${formatElevLabel(elevM)}`;
       dom.inspectorDescEl.textContent = `World grid (${Math.round(targetX)} m E, ${Math.round(-targetZ)} m N). Pin this spot to steer toward it via your HSI compass and 3D HUD marker.`;
       dom.inspectorTipEl.textContent = 'Tip: Double-click anywhere on the chart to drop & pin a waypoint immediately.';
       dom.pinBtnEl.textContent = 'PIN WAYPOINT';
@@ -1004,7 +1018,6 @@ export function createWorldMap(
           ? `${CATEGORY_BADGE_LABELS[e.category]} · ${discovery.points} PTS`
           : CATEGORY_BADGE_LABELS[e.category];
       dom.inspectorBadgeEl.className = `mission-item-badge${unlocked || e.category === 'airfields' ? '' : ' emerg'}`;
-      dom.inspectorMetaEl.textContent = `BRG ${formatHeadingDeg(brgDeg)}° · ${distNm.toFixed(2)} NM · ${formatElevLabel(elevM)}`;
       dom.inspectorDescEl.textContent = e.summary;
       dom.inspectorTipEl.textContent = e.tip;
       dom.pinBtnEl.textContent = e.airfieldId ? 'SELECT RUNWAY' : 'PIN WAYPOINT';

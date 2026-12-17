@@ -1049,7 +1049,6 @@ describe('weather thermals & CVN-71 carrier ops', () => {
       stepSeconds(craft, 3.0, () => neutralInput({ throttle: 0.1, brake: true, nozzleTargetDeg: 90 }));
       expect(craft.crashed).toBe(false);
       expect(craft.onGround).toBe(true);
-      expect(craft.onPaved).toBe(true);
       expect(craft.position.y).toBeCloseTo(pad.y + vtolDef.gearHeight, 2);
       expect(craft.lastTouchdown?.airfieldId).toBe(pad.id);
       expect(craft.lastTouchdown?.onRunway).toBe(true);

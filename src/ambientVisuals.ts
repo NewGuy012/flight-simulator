@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setCraftOrientation } from './math';
 import type {
   AirportTrafficAircraft,
   AmbientState,
@@ -14,7 +15,6 @@ import {
   type createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
-  setCraftOrientation,
   updateBirdFlockRig,
 } from './meshUtils';
 import type { ProceduralTextures } from './textures';

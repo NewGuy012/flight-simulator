@@ -267,7 +267,6 @@ export function sampleReplayState(
   outState.airbrake = alpha < 0.5 ? a.airbrake : b.airbrake;
   outState.onGround = alpha < 0.5 ? a.onGround : b.onGround;
   outState.onCarrier = alpha < 0.5 ? a.onCarrier : b.onCarrier;
-  outState.onPaved = outState.onGround;
   outState.arrestingWire = null;
   outState.catapultArmed = false;
   outState.catapultTimer = 0;

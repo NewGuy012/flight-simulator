@@ -13,7 +13,7 @@ import type { ProceduralTextures } from './textures';
 import type { WeaponSystemState } from './weapons';
 
 interface LandingLightAssembly {
-  setPower(intensity: number, showBeam: boolean): void;
+  setPower(intensity: number, showBeam: boolean, enableSpotLight?: boolean): void;
 }
 
 export interface AircraftVisual {
@@ -22,6 +22,7 @@ export interface AircraftVisual {
   canopyMesh?: THREE.Object3D;
   cockpitKind: 'prop' | 'jet' | 'vtol';
   cockpitOffset: readonly [number, number, number];
+  burnerLightOffset?: readonly [number, number, number];
   landingLight: LandingLightAssembly;
   resetState?: () => void;
   updateVisuals(
@@ -32,7 +33,7 @@ export interface AircraftVisual {
     weapons?: WeaponSystemState,
     inCockpit?: boolean,
     failures?: FailureState,
-  ): void;
+  ): number | void;
 }
 
 interface FuselageStation {
@@ -41,7 +42,6 @@ interface FuselageStation {
   readonly rx: number;
   readonly ry: number;
   readonly chine?: number;
-  readonly flatTop?: number;
   readonly flatBot?: number;
 }
 
@@ -57,7 +57,6 @@ function createLoftedFuselage(stations: readonly FuselageStation[], radialSegs =
     const st = stations[r];
     const v = r / Math.max(1, rows - 1);
     const chine = st.chine ?? 0;
-    const fTop = st.flatTop ?? 0;
     const fBot = st.flatBot ?? 0;
     for (let c = 0; c < cols; c++) {
       const u = c / radialSegs;
@@ -67,7 +66,6 @@ function createLoftedFuselage(stations: readonly FuselageStation[], radialSegs =
       const eq = Math.pow(Math.abs(ca), 3);
       let x = ca * (st.rx + chine * eq);
       let y = sa * st.ry;
-      if (sa > 0 && fTop > 0) y *= 1 - fTop * sa * 0.45;
       if (sa < 0 && fBot > 0) y *= 1 - fBot * -sa * 0.55;
       // Blend toward dorsal crest when chined
       if (chine > 0 && Math.abs(ca) > 0.7) {
@@ -169,6 +167,7 @@ export function createLandingLight(
   targetZ: number,
 ): LandingLightAssembly {
   const light = new THREE.SpotLight(0xfffbeb, 0, distance, Math.PI / 7, 0.45, 1.1);
+  light.visible = false;
   light.position.set(0, y, z);
   const target = new THREE.Object3D();
   target.position.set(0, targetY, targetZ);
@@ -186,8 +185,9 @@ export function createLandingLight(
   root.add(beamMesh);
 
   return {
-    setPower(intensity: number, showBeam: boolean): void {
-      light.intensity = intensity;
+    setPower(intensity: number, showBeam: boolean, enableSpotLight = true): void {
+      light.visible = enableSpotLight;
+      light.intensity = enableSpotLight ? intensity : 0;
       const beamAlpha = showBeam && intensity > 0.35 ? clamp(intensity * 0.032, 0, 0.16) : 0;
       beamMesh.visible = beamAlpha > 0.004;
       if (beamMesh.visible) {
@@ -297,7 +297,6 @@ function createAfterburnerAssembly(
     outerR: number;
     flameLen: number;
     innerLen: number;
-    lightPos: readonly [number, number, number];
   },
 ): {
   update(
@@ -309,7 +308,7 @@ function createAfterburnerAssembly(
     baseLight: number,
     lightRange: number,
     elapsed: number,
-  ): void;
+  ): number;
 } {
   const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
   addMesh(parent, new THREE.CircleGeometry(cfg.glowRadius, 14), nozzleGlowMat, cfg.glowPos[0], cfg.glowPos[1], cfg.glowPos[2]);
@@ -340,12 +339,8 @@ function createAfterburnerAssembly(
   addMesh(group, innerGeo, abInnerMat, 0, 0, 0);
   parent.add(group);
 
-  const light = new THREE.PointLight(0xff7a1a, 0, 32, 1.6);
-  light.position.set(cfg.lightPos[0], cfg.lightPos[1], cfg.lightPos[2]);
-  parent.add(light);
-
   return {
-    update(showFlame, engineDead, throttle, powerFrac, lenFactor, baseLight, lightRange, elapsed): void {
+    update(showFlame, engineDead, throttle, powerFrac, lenFactor, baseLight, lightRange, elapsed): number {
       if (showFlame && !engineDead) {
         const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
         group.visible = true;
@@ -353,11 +348,9 @@ function createAfterburnerAssembly(
         (abOuterMat.uniforms.uTime.value as number) = elapsed;
         (abOuterMat.uniforms.uPower.value as number) = powerFrac;
         nozzleGlowMat.color.setRGB(2.6, 3.3, 4.1);
-        light.intensity = (baseLight + lightRange * powerFrac) * flicker;
-        return;
+        return (baseLight + lightRange * powerFrac) * flicker;
       }
       group.visible = false;
-      light.intensity = 0;
       if (engineDead || throttle < 0.05) {
         nozzleGlowMat.color.setHex(0x1e293b);
       } else if (throttle < 0.45) {
@@ -365,6 +358,7 @@ function createAfterburnerAssembly(
       } else {
         nozzleGlowMat.color.setRGB(1.8, 0.65, 0.08);
       }
+      return 0;
     },
   };
 }
@@ -624,7 +618,6 @@ export function createBlackbirdModel(
         outerR: 0.45,
         flameLen: 4.6,
         innerLen: 2.6,
-        lightPos: [nx, 0.1, 6.5],
       }),
     );
   }
@@ -666,8 +659,9 @@ export function createBlackbirdModel(
     canopyMesh: canopy,
     cockpitKind: 'jet',
     cockpitOffset: [0, 0.16, -0.77],
+    burnerLightOffset: [0, 0.1, 6.8],
     landingLight,
-    updateVisuals(state, input, dt, elapsed, _weapons, inCockpit = false, failures): void {
+    updateVisuals(state, input, dt, elapsed, _weapons, inCockpit = false, failures): number {
       const pitchDefl = -(input?.pitch ?? 0) * 0.34;
       const rollDefl = (input?.roll ?? 0) * 0.38;
       const flapDefl = state.flaps * 0.09;
@@ -685,9 +679,13 @@ export function createBlackbirdModel(
       landingGear.scale.set(1, Math.max(0.05, gearDeploy), 1);
       const dead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(bbDef, state.throttle).abFrac) : 0;
-      for (const ab of afterburners) ab.update(state.afterburner, dead, state.throttle, abFrac, 1.2, 4.0, 6.2, elapsed);
+      let lightIntensity = 0;
+      for (const ab of afterburners) {
+        lightIntensity = Math.max(lightIntensity, ab.update(state.afterburner, dead, state.throttle, abFrac, 1.2, 5.2, 7.6, elapsed));
+      }
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
+      return lightIntensity;
     },
     resetState(): void {
       gearDeploy = 1;
@@ -829,7 +827,6 @@ export function createJetModel(
     outerR: 0.41,
     flameLen: 4.9,
     innerLen: 3.1,
-    lightPos: [0, 0.1, 7.2],
   });
 
   const machCone = createMachCone();
@@ -870,8 +867,9 @@ export function createJetModel(
     canopyMesh: canopy,
     cockpitKind: 'jet',
     cockpitOffset: [0, 0, 0],
+    burnerLightOffset: [0, 0.1, 7.2],
     landingLight,
-    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
       rudder.rotation.y = (input?.yaw ?? 0) * 0.38;
       dorsalStrobe.visible = !state.crashed && elapsed % 1.2 < 0.08;
@@ -897,9 +895,10 @@ export function createJetModel(
 
       const jetEngineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(jetDef, state.throttle).abFrac) : 0;
-      afterburner.update(state.afterburner, jetEngineDead, state.throttle, abFrac, 1, 4.5, 6.5, elapsed);
+      const lightIntensity = afterburner.update(state.afterburner, jetEngineDead, state.throttle, abFrac, 1, 4.5, 6.5, elapsed);
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
+      return lightIntensity;
     },
     resetState(): void {
       gearDeploy = 1;
@@ -1043,7 +1042,6 @@ export function createHornetModel(
         outerR: 0.36,
         flameLen: 4.5,
         innerLen: 2.8,
-        lightPos: [nx, 0.08, 6.4],
       }),
     );
   }
@@ -1087,8 +1085,9 @@ export function createHornetModel(
     cockpitKind: 'jet',
     // Align F-16 cockpit eye [0, 0.76, -2.68] to F/A-18E eye [0, 0.84, -3.1]
     cockpitOffset: [0, 0.08, -0.42],
+    burnerLightOffset: [0, 0.08, 6.4],
     landingLight,
-    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.52, 0.42, 0.36);
       const yawDefl = input?.yaw ?? 0;
       for (const r of rudders) r.rotation.y = yawDefl * 0.38;
@@ -1114,9 +1113,13 @@ export function createHornetModel(
 
       const engineDead = state.crashed || Boolean(failures?.engineOut) || state.fuel <= 0;
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(hornetDef, state.throttle).abFrac) : 0;
-      for (const ab of afterburners) ab.update(state.afterburner, engineDead, state.throttle, abFrac, 1.0, 3.8, 5.5, elapsed);
+      let lightIntensity = 0;
+      for (const ab of afterburners) {
+        lightIntensity = Math.max(lightIntensity, ab.update(state.afterburner, engineDead, state.throttle, abFrac, 1.0, 5.0, 7.2, elapsed));
+      }
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
+      return lightIntensity;
     },
     resetState(): void {
       gearDeploy = 1;
@@ -1241,7 +1244,6 @@ export function createVtolModel(
     outerR: 0.42,
     flameLen: 4.6,
     innerLen: 3.0,
-    lightPos: [0, 0, 2.4],
   });
 
   const machCone = createMachCone();
@@ -1281,8 +1283,9 @@ export function createVtolModel(
     canopyMesh: canopy,
     cockpitKind: 'vtol',
     cockpitOffset: [0, 0, 0],
+    burnerLightOffset: [0, -0.2, 6.4],
     landingLight,
-    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): void {
+    updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
       const yawDefl = input?.yaw ?? 0;
       for (const r of rudders) r.rotation.y = yawDefl * 0.36;
@@ -1325,9 +1328,10 @@ export function createVtolModel(
         ? Math.max(0.25, computeThrottleSplit(vtolDef, state.throttle).abFrac)
         : clamp(state.throttle * 0.72, 0.2, 0.75);
       const lenFactor = nozDeg >= 45 ? 0.42 : 1.0;
-      afterburner.update(showJetFlame, engineDead, state.throttle, powerFrac, lenFactor, 3.8, 5.5, elapsed);
+      const lightIntensity = afterburner.update(showJetFlame, engineDead, state.throttle, powerFrac, lenFactor, 3.8, 5.5, elapsed);
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
+      return lightIntensity;
     },
     resetState(): void {
       gearDeploy = 1;

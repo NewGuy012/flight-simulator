@@ -5,7 +5,7 @@ declare module 'bun:test' {
 
   interface Matchers<T> {
     readonly not: Matchers<T>;
-    toBe(expected: unknown): void;
+    toBe(expected: T): void;
     toBeCloseTo(expected: number, numDigits?: number): void;
     toBeDefined(): void;
     toBeGreaterThan(expected: number): void;
@@ -13,8 +13,8 @@ declare module 'bun:test' {
     toBeLessThan(expected: number): void;
     toBeLessThanOrEqual(expected: number): void;
     toBeNull(): void;
-    toContain(expected: unknown): void;
-    toEqual(expected: unknown): void;
+    toContain(expected: T extends readonly (infer U)[] ? U : T extends string ? string : unknown): void;
+    toEqual(expected: T): void;
   }
 
   export function expect<T>(actual: T): Matchers<T>;

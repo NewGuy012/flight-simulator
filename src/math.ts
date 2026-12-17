@@ -1,3 +1,5 @@
+import { Quaternion, Vector3 } from 'three';
+
 export const DEG2RAD = Math.PI / 180;
 export const RAD2DEG = 180 / Math.PI;
 export const GRAVITY = 9.81;
@@ -195,4 +197,23 @@ export function createRng(seedInit = 42): () => number {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+}
+
+const _upAxis = new Vector3(0, 1, 0);
+const _rightAxis = new Vector3(1, 0, 0);
+const _fwdZAxis = new Vector3(0, 0, 1);
+const _qYaw = new Quaternion();
+const _qPitch = new Quaternion();
+const _qRoll = new Quaternion();
+
+export function setCraftOrientation(
+  out: Quaternion,
+  headingRad: number,
+  pitchRad: number,
+  bankRad: number,
+): void {
+  _qYaw.setFromAxisAngle(_upAxis, -headingRad);
+  _qPitch.setFromAxisAngle(_rightAxis, pitchRad);
+  _qRoll.setFromAxisAngle(_fwdZAxis, -bankRad);
+  out.copy(_qYaw).multiply(_qPitch).multiply(_qRoll);
 }

@@ -112,7 +112,6 @@ interface GooseState {
 }
 
 interface ElkState {
-  readonly herdIdx: number;
   readonly homeX: number;
   readonly homeZ: number;
   readonly radiusM: number;
@@ -133,7 +132,6 @@ interface GroundedRoamAnimal {
   readonly spanM: number;
   readonly basePhase: number;
   readonly baseStridePhase: number;
-  readonly packIdx?: number;
   phase: number;
   alertSec: number;
   fleeHeadingRad: number;
@@ -413,7 +411,6 @@ export function createWorldLifeState(): WorldLifeState {
     for (let i = 0; i < count; i++) {
       const phase = herdIdx * 2.1 + (i / count) * Math.PI * 2;
       const item: ElkState = {
-        herdIdx,
         homeX: hx + Math.cos(i * 1.9) * (radiusM * 0.45),
         homeZ: hz + Math.sin(i * 1.9) * (radiusM * 0.45),
         radiusM: 18 + (i % 3) * 7,
@@ -486,7 +483,6 @@ export function createWorldLifeState(): WorldLifeState {
         spanM: spanM * 0.65,
         basePhase,
         baseStridePhase: i * 1.05,
-        packIdx,
         phase: basePhase,
         alertSec: 0,
         fleeHeadingRad: 0,

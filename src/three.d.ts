@@ -84,10 +84,8 @@ declare module 'three' {
     repeat: Vector2;
     colorSpace: string;
     anisotropy: number;
-    unpackAlignment: number;
     minFilter: number;
     magFilter: number;
-    generateMipmaps: boolean;
     needsUpdate: boolean;
     dispose(): void;
   }
@@ -114,7 +112,7 @@ declare module 'three' {
       x: number;
       y: number;
       z: number;
-      set(x: number, y: number, z: number, order?: string): unknown;
+      set(x: number, y: number, z: number, order?: 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY'): void;
     };
     scale: Vector3;
     visible: boolean;
@@ -252,6 +250,7 @@ declare module 'three' {
     });
   }
   export interface ShaderCompileObject {
+    uniforms: Record<string, { value: unknown }>;
     vertexShader: string;
     fragmentShader: string;
   }
@@ -307,14 +306,11 @@ declare module 'three' {
       depthWrite?: boolean;
       blending?: number;
       side?: number;
-      toneMapped?: boolean;
-      fog?: boolean;
     });
   }
 
   export class PointsMaterial extends Material {
     size: number;
-    color: Color;
     constructor(params?: {
       size?: number;
       sizeAttenuation?: boolean;
@@ -495,9 +491,13 @@ declare module 'three/addons/objects/Sky.js' {
 
 declare module 'three/addons/postprocessing/EffectComposer.js' {
   import type { WebGLRenderer, WebGLRenderTarget } from 'three';
+  import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+  import type { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+  import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+  import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
   export class EffectComposer {
     constructor(renderer: WebGLRenderer, renderTarget?: WebGLRenderTarget);
-    addPass(pass: unknown): void;
+    addPass(pass: RenderPass | UnrealBloomPass | ShaderPass | OutputPass): void;
     setSize(width: number, height: number): void;
     setPixelRatio(pixelRatio: number): void;
     render(): void;
@@ -529,21 +529,13 @@ declare module 'three/addons/postprocessing/OutputPass.js' {
 }
 
 declare module 'three/addons/postprocessing/ShaderPass.js' {
-  import type { ShaderMaterial } from 'three';
   export class ShaderPass {
-    enabled: boolean;
     uniforms: Record<string, { value: unknown }>;
-    constructor(
-      shader:
-        | ShaderMaterial
-        | {
-            name?: string;
-            uniforms: Record<string, { value: unknown }>;
-            vertexShader: string;
-            fragmentShader: string;
-          },
-      textureID?: string,
-    );
+    constructor(shader: {
+      uniforms: Record<string, { value: unknown }>;
+      vertexShader: string;
+      fragmentShader: string;
+    });
     dispose(): void;
   }
 }

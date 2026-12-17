@@ -1335,7 +1335,7 @@ function applyScatterTerrainBounds(
 ): void {
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
-    Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, {
+    Object.assign(shader.uniforms, {
       uTerrainAnchor: anchorUniform,
     });
     shader.vertexShader = shader.vertexShader
@@ -2902,6 +2902,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     aircraftModels.blackbird.root,
   );
 
+  // Single shared afterburner PointLight keeps NUM_POINT_LIGHTS constant across all 6 aircraft
+  const burnerLight = new THREE.PointLight(0xff7a1a, 0, 34, 1.6);
+  burnerLight.visible = false;
+  scene.add(burnerLight);
+  const burnerLightPosTmp = new THREE.Vector3();
+
   const effects = createEffectsManager(scene, textures, sidewinderGeos);
   const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos);
   const carrierVisuals = createCarrierVisuals(scene, textures);
@@ -3508,9 +3514,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (aircraftSwitched) {
         aircraftModels[activeAircraftId].root.visible = false;
         activeAircraftId = state.aircraftId;
+        activeCockpit = attachSharedCockpit(aircraftModels[activeAircraftId]);
       }
       const activeVisual = aircraftModels[activeAircraftId];
-      activeCockpit = attachSharedCockpit(activeVisual);
       activeVisual.root.visible = !hideAircraft;
 
       if (effectiveCamMode !== activeCamMode) {
@@ -3833,11 +3839,22 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const renderLagSec = updateOpts?.renderLagSec ?? 0;
       const inCockpit = effectiveCamMode === 'cockpit';
       const inAircraftCockpit = inCockpit && !pilotOut;
+      let burnerIntensity = 0;
       if (!hideAircraft) {
         activeVisual.root.position.copy(state.position);
         activeVisual.root.quaternion.copy(state.quaternion);
-        activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed);
-        activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures);
+        activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed, !isSimple);
+        burnerIntensity =
+          activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures) ?? 0;
+      }
+      burnerLight.visible = !isSimple;
+      if (!isSimple && !hideAircraft && burnerIntensity > 0) {
+        const off = activeVisual.burnerLightOffset ?? [0, 0.1, 6.8];
+        burnerLightPosTmp.set(off[0], off[1], off[2]).applyQuaternion(state.quaternion).add(state.position);
+        burnerLight.position.copy(burnerLightPosTmp);
+        burnerLight.intensity = burnerIntensity;
+      } else {
+        burnerLight.intensity = 0;
       }
 
       if (updateOpts?.weaponEvents && updateOpts.weaponEvents.length > 0) {

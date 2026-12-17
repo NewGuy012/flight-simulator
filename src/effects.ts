@@ -136,7 +136,6 @@ interface ExplosionSlot {
   coreMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
-  light: THREE.PointLight;
 }
 
 interface MissileVisualSlot {
@@ -348,7 +347,17 @@ export function createEffectsManager(
   }
 
   const missileLight = new THREE.PointLight(0xff8c2b, 0, 85, 1.4);
+  missileLight.visible = false;
   root.add(missileLight);
+
+  const MAX_EXPLOSION_LIGHTS = 2;
+  const explosionLights: THREE.PointLight[] = [];
+  for (let i = 0; i < MAX_EXPLOSION_LIGHTS; i++) {
+    const l = new THREE.PointLight(0xff8c2b, 0, 220, 1.3);
+    l.visible = false;
+    root.add(l);
+    explosionLights.push(l);
+  }
 
   // Wildfire perimeter glow rings & beacon halos (up to 4 zones)
   const MAX_FIRE_MARKERS = 4;
@@ -599,8 +608,7 @@ export function createEffectsManager(
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.visible = false;
 
-    const light = new THREE.PointLight(0xff8c2b, 0, 220, 1.3);
-    root.add(core, ring, light);
+    root.add(core, ring);
     explosions.push({
       active: false,
       age: 0,
@@ -611,7 +619,6 @@ export function createEffectsManager(
       coreMat,
       ring,
       ringMat,
-      light,
     });
   }
 
@@ -975,9 +982,6 @@ export function createEffectsManager(
     slot.ring.scale.setScalar(1.5 * scale);
     slot.ringMat.color.setHex(isWater ? 0xe0f2fe : 0xffedd5);
     slot.ringMat.opacity = 0.85;
-
-    slot.light.position.set(pos.x, pos.y + 4, pos.z);
-    slot.light.intensity = isWater ? 0 : 28;
 
     if (isWater) {
       for (let i = 0; i < 20; i++) {
@@ -1396,6 +1400,7 @@ export function createEffectsManager(
 
       const primaryBurning = primaryPlayerBurning ?? primaryEnemyBurning ?? primaryFlarePos;
 
+      missileLight.visible = !simple;
       if (primaryBurning && !simple) {
         missileLight.position.copy(primaryBurning);
         missileLight.intensity = primaryPlayerBurning || primaryEnemyBurning ? 7.5 : 5.2;
@@ -2312,7 +2317,12 @@ export function createEffectsManager(
         puffsDirty = false;
       }
 
-      // Update active explosion flashes & shockwaves
+      // Update active explosion flashes & shockwaves; drive 2 pooled lights in Advanced mode
+      for (const l of explosionLights) {
+        l.visible = !simple;
+        l.intensity = 0;
+      }
+      let nextExpLight = 0;
       for (const e of explosions) {
         if (!e.active) continue;
         e.age += stepDt;
@@ -2321,7 +2331,6 @@ export function createEffectsManager(
           e.active = false;
           e.core.visible = false;
           e.ring.visible = false;
-          e.light.intensity = 0;
           continue;
         }
 
@@ -2330,7 +2339,14 @@ export function createEffectsManager(
           e.core.visible = coreFrac < 1;
           e.core.scale.setScalar((1.5 + coreFrac * 18) * e.scale);
           e.coreMat.opacity = (1 - coreFrac) * 0.95;
-          e.light.intensity = simple ? 0 : Math.max(0, 28 * (1 - frac * 2.2));
+          if (!simple && nextExpLight < MAX_EXPLOSION_LIGHTS) {
+            const intensity = Math.max(0, 28 * (1 - frac * 2.2));
+            if (intensity > 0.1) {
+              const l = explosionLights[nextExpLight++];
+              l.position.set(e.core.position.x, e.core.position.y + 4, e.core.position.z);
+              l.intensity = intensity;
+            }
+          }
         }
 
         const ringFrac = clamp(frac / 0.75, 0, 1);
@@ -2365,7 +2381,9 @@ export function createEffectsManager(
         e.active = false;
         e.core.visible = false;
         e.ring.visible = false;
-        e.light.intensity = 0;
+      }
+      for (const l of explosionLights) {
+        l.intensity = 0;
       }
     },
 

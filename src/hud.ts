@@ -203,7 +203,7 @@ export function computeIlsGuidance(state: FlightState, af: AirfieldDef): IlsGuid
 
 export function parseBestScore(raw: string | null | undefined): number | null {
   const trimmed = raw?.trim();
-  if (!trimmed) return null;
+  if (!trimmed || !/^\d+$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
 }

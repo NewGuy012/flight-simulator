@@ -813,6 +813,8 @@ export function createJetCockpit(): CockpitInterior {
   addMfdWithBezel(group, leftMfdMat, titaniumMat, osbButtonMat, -0.225, 0.46, -3.32, -0.1, 0.15);
   addMfdWithBezel(group, rightMfdMat, titaniumMat, osbButtonMat, 0.225, 0.46, -3.32, -0.1, -0.15);
   const jetCharm = buildCanopyCharm(group, titaniumMat, 0.155, 0.87, -3.22, 0xf59e0b);
+  let lastJetMfdMs = -Infinity;
+  let lastJetMfdAircraftId = '';
 
   return {
     group,
@@ -914,6 +916,13 @@ export function createJetCockpit(): CockpitInterior {
         }
         hudGlassCanvas.texture.needsUpdate = true;
       }
+
+      // Throttle auxiliary ICP + Left/Right MFD texture uploads to ~18 Hz while HUD stays 60 Hz
+      if (state.aircraftId === lastJetMfdAircraftId && nowMs - lastJetMfdMs < 55 && nowMs >= lastJetMfdMs) {
+        return;
+      }
+      lastJetMfdMs = nowMs;
+      lastJetMfdAircraftId = state.aircraftId;
 
       // 2. Center ICP / DED Emerald Readout
       const iCtx = icpCanvas.ctx;
@@ -1117,6 +1126,7 @@ export function createVtolCockpit(): CockpitInterior {
   addPart(group, new THREE.PlaneGeometry(0.32, 0.24), hmdGlassMat, 0, 0.78, -3.26, -0.18, 0, 0);
   addPart(group, new THREE.PlaneGeometry(0.28, 0.21), hudMat, 0, 0.78, -3.255, -0.18, 0, 0);
   const vtolCharm = buildCanopyCharm(group, titaniumMat, 0.155, 0.89, -3.18, 0x38bdf8);
+  let lastPcdMs = -Infinity;
 
   return {
     group,
@@ -1187,6 +1197,12 @@ export function createVtolCockpit(): CockpitInterior {
         }
         hudCanvas.texture.needsUpdate = true;
       }
+
+      // Throttle Panoramic Cockpit Display (PCD) uploads to ~18 Hz while HMD stays 60 Hz
+      if (nowMs - lastPcdMs < 55 && nowMs >= lastPcdMs) {
+        return;
+      }
+      lastPcdMs = nowMs;
 
       // 2. Panoramic Cockpit Display (PCD): Left STOVL/Engine, Center SMS, Right Radar
       const pCtx = pcdCanvas.ctx;

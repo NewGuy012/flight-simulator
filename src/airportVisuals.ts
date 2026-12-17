@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, DEG2RAD } from './math';
+import { clamp, DEG2RAD, setCraftOrientation } from './math';
 import {
   addBox,
   addMesh,
@@ -8,7 +8,6 @@ import {
   type createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
-  setCraftOrientation,
 } from './meshUtils';
 import {
   AIRFIELDS,

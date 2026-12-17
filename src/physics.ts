@@ -115,7 +115,6 @@ export interface FlightState {
   pilotless?: boolean;
   afterburner: boolean;
   airbrake: boolean;
-  onPaved?: boolean;
   gStrain?: number;
   lastTouchdown: TouchdownReport | null;
   airspeedKnots: number;
@@ -484,11 +483,6 @@ export function syncTelemetry(state: FlightState, wind?: Vector3, carrier?: Carr
 
   state.airspeedKnots = airspeed * MPS_TO_KNOTS;
   state.groundspeedKnots = Math.hypot(state.velocity.x, state.velocity.z) * MPS_TO_KNOTS;
-  state.onPaved =
-    state.onGround &&
-    (state.onCarrier ||
-      isOnPavedSurface(state.position.x, state.position.z) ||
-      sampleElevatedHelipadAt(state.position.x, state.position.z, state.position.y, aircraft.gearHeight) !== null);
   state.mach = airspeed / getSpeedOfSound(state.position.y);
   state.altitudeFeet = state.position.y * M_TO_FEET;
   state.aglFeet = Math.max(0, (state.position.y - aircraft.gearHeight - groundY) * M_TO_FEET);
@@ -531,7 +525,6 @@ export function createInitialState(
     pilotless: false,
     afterburner: false,
     airbrake: false,
-    onPaved: true,
     gStrain: 0,
     lastTouchdown: null,
     airspeedKnots: 0,

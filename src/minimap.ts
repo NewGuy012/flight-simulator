@@ -95,6 +95,7 @@ export function worldToMinimap(
   radiusPx: number,
   rangeMeters: number,
   clampRadiusPx = radiusPx,
+  out?: MinimapPoint,
 ): MinimapPoint {
   const dx = wx - acX;
   const dz = wz - acZ;
@@ -115,6 +116,15 @@ export function worldToMinimap(
   const distPx = Math.hypot(sx, sy);
   const clampScale = distPx > 1e-4 ? Math.min(1, clampRadiusPx / distPx) : 0;
 
+  if (out) {
+    out.x = cx + sx;
+    out.y = cy + sy;
+    out.inRange = distPx <= clampRadiusPx;
+    out.clampedX = cx + sx * clampScale;
+    out.clampedY = cy + sy * clampScale;
+    out.bearingRad = Math.atan2(sx, -sy);
+    return out;
+  }
   return {
     x: cx + sx,
     y: cy + sy,
@@ -341,8 +351,10 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const cy = cssSize * 0.5;
       const radiusPx = cssSize * 0.5 - 3;
       const pxPerMeter = radiusPx / rangeMeters;
-      const project = (wx: number, wz: number, pad = 3) =>
-        worldToMinimap(wx, wz, acX, acZ, state.headingDeg, view.orient, cx, cy, radiusPx, rangeMeters, radiusPx - pad);
+      const projA: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
+      const projB: MinimapPoint = { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
+      const project = (wx: number, wz: number, pad = 3, out = projA) =>
+        worldToMinimap(wx, wz, acX, acZ, state.headingDeg, view.orient, cx, cy, radiusPx, rangeMeters, radiusPx - pad, out);
 
       let runways: readonly AirfieldDef[] = AIRFIELDS;
       if (view.carrier) {
@@ -512,8 +524,8 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       }
 
       // Coastal landmarks (Bridge span, Lighthouse, Sea Arch, Blimp Hangar)
-      const brA = project(BRIDGE_SPEC.startX, BRIDGE_SPEC.startZ, 6);
-      const brB = project(BRIDGE_SPEC.endX, BRIDGE_SPEC.endZ, 6);
+      const brA = project(BRIDGE_SPEC.startX, BRIDGE_SPEC.startZ, 6, projA);
+      const brB = project(BRIDGE_SPEC.endX, BRIDGE_SPEC.endZ, 6, projB);
       if (brA.inRange || brB.inRange) {
         ctx.strokeStyle = 'rgba(248, 113, 113, 0.78)';
         ctx.lineWidth = 2;
@@ -907,7 +919,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         ctx.moveTo(cx, cy);
         ctx.lineTo(pt.inRange ? pt.x : pt.clampedX, pt.inRange ? pt.y : pt.clampedY);
         if (mObj && pt.inRange && mObj.nextGate) {
-          const nextPt = project(mObj.nextGate.x, mObj.nextGate.z);
+          const nextPt = project(mObj.nextGate.x, mObj.nextGate.z, 3, projB);
           ctx.lineTo(nextPt.x, nextPt.y);
         }
         ctx.stroke();

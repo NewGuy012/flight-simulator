@@ -331,7 +331,7 @@ export function enhanceTerrainMaterial(mat: THREE.MeshStandardMaterial): Terrain
 
   mat.customProgramCacheKey = () => 'terrain-pbr-v4';
   mat.onBeforeCompile = (shader) => {
-    Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms);
 
     shader.vertexShader = shader.vertexShader
       .replace(

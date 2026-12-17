@@ -54,12 +54,6 @@ export interface CivilizationTowerSpec {
   readonly reason: string;
 }
 
-export interface ScenicRoadDef {
-  readonly id: string;
-  readonly widthM: number;
-  readonly points: readonly (readonly [number, number])[];
-}
-
 export const BRIDGE_SPEC = {
   ...BRIDGE_ANCHOR_SPEC,
   deckWidth: 16,
