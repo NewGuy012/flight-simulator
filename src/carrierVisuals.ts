@@ -334,41 +334,66 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   tractorBody.position.set(17.8, CARRIER_DECK_Y + 0.5, -68);
   root.add(craneBase, craneCab, craneBoom, tractorBody);
 
-  // Sleek folded-wing F/A-18E Super Hornets parked on starboard deck
-  const hornetGreyMat = new THREE.MeshStandardMaterial({ color: 0x748091, roughness: 0.48, metalness: 0.35 });
-  const hornetDarkMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.36, metalness: 0.55 });
-  const hornetGlassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 });
+  // Sleek folded-wing F/A-18E Super Hornets parked on starboard deck (with grounded landing gear & shadows)
+  const hornetGreyMat = new THREE.MeshStandardMaterial({ color: 0x8693a4, roughness: 0.44, metalness: 0.34 });
+  const hornetDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e2634, roughness: 0.38, metalness: 0.48 });
+  const hornetBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38, metalness: 0.24 });
+  const hornetGlassMat = new THREE.MeshStandardMaterial({ color: 0x26445f, roughness: 0.12, metalness: 0.45 });
 
-  const hNoseGeo = new THREE.ConeGeometry(0.46, 2.8, 10);
+  const hNoseGeo = new THREE.ConeGeometry(0.46, 2.85, 14);
   hNoseGeo.rotateX(-Math.PI / 2);
-  const hFuseGeo = new THREE.BoxGeometry(1.18, 0.72, 6.2);
-  const hSpineGeo = new THREE.BoxGeometry(0.76, 0.42, 4.8);
-  const hCanopyGeo = new THREE.SphereGeometry(0.44, 10, 8);
-  hCanopyGeo.scale(0.88, 0.72, 2.6);
+  const hFuseGeo = new THREE.CylinderGeometry(0.46, 0.74, 6.4, 14);
+  hFuseGeo.rotateX(-Math.PI / 2);
+  hFuseGeo.scale(1.25, 0.76, 1);
+  const hIntakeGeo = new THREE.BoxGeometry(0.44, 0.46, 3.2);
+  const hSpineGeo = new THREE.BoxGeometry(0.56, 0.28, 4.4);
+  const hCanopyGeo = new THREE.SphereGeometry(0.44, 12, 8);
+  hCanopyGeo.scale(0.86, 0.72, 2.65);
   const hInnerWingGeo = createExtrudedShape(
     [
-      [0.45, -1.5],
-      [2.45, 0.45],
-      [2.45, 1.8],
-      [0.45, 1.8],
+      [0.42, -1.9],
+      [2.55, 0.35],
+      [2.55, 1.85],
+      [0.42, 1.85],
     ],
     0.11,
     'horizontal',
   );
-  const hFoldTipGeo = new THREE.BoxGeometry(1.45, 0.1, 1.25);
+  const hFoldTipGeo = createExtrudedShape(
+    [
+      [0, -0.5],
+      [1.65, 0.15],
+      [1.65, 0.95],
+      [0, 0.95],
+    ],
+    0.09,
+    'horizontal',
+  );
   const hTailGeo = createExtrudedShape(
     [
       [-0.7, 0],
       [0.35, 0],
-      [0.9, 1.6],
-      [0.25, 1.6],
+      [0.88, 1.65],
+      [0.25, 1.65],
     ],
     0.08,
     'vertical',
   );
-  const hStabGeo = new THREE.BoxGeometry(1.45, 0.08, 1.15);
-  const hNozzleGeo = new THREE.CylinderGeometry(0.24, 0.29, 0.75, 10);
+  const hStabGeo = createExtrudedShape(
+    [
+      [0.45, -0.35],
+      [2.05, 0.38],
+      [2.05, 0.85],
+      [0.45, 0.65],
+    ],
+    0.075,
+    'horizontal',
+  );
+  const hNozzleGeo = new THREE.CylinderGeometry(0.25, 0.30, 0.72, 12, 1, true);
   hNozzleGeo.rotateX(Math.PI / 2);
+  const hStrutGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.88, 6);
+  const hWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.16, 10);
+  hWheelGeo.rotateZ(Math.PI / 2);
 
   for (const [px, pz, pyaw] of [
     [19.0, -46, 0.45],
@@ -376,39 +401,62 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     [18.8, 72, 0.36],
   ] as const) {
     const parked = new THREE.Group();
-    parked.position.set(px, CARRIER_DECK_Y + 0.65, pz);
+    parked.position.set(px, CARRIER_DECK_Y + 0.98, pz);
     parked.rotation.y = pyaw;
 
     const fuse = new THREE.Mesh(hFuseGeo, hornetGreyMat);
+    fuse.castShadow = true;
     const nose = new THREE.Mesh(hNoseGeo, hornetDarkMat);
-    nose.position.set(0, -0.02, -4.45);
+    nose.position.set(0, -0.02, -4.60);
+    nose.castShadow = true;
     const spine = new THREE.Mesh(hSpineGeo, hornetDarkMat);
-    spine.position.set(0, 0.44, 0.55);
+    spine.position.set(0, 0.40, 0.65);
     const canopy = new THREE.Mesh(hCanopyGeo, hornetGlassMat);
-    canopy.position.set(0, 0.52, -2.05);
-    parked.add(fuse, nose, spine, canopy);
+    canopy.position.set(0, 0.50, -2.05);
+    const noseStrut = new THREE.Mesh(hStrutGeo, hullDarkMat);
+    noseStrut.position.set(0, -0.46, -2.6);
+    const noseWheel = new THREE.Mesh(hWheelGeo, hullDarkMat);
+    noseWheel.position.set(0, -0.76, -2.6);
+    parked.add(fuse, nose, spine, canopy, noseStrut, noseWheel);
 
     for (const side of [-1, 1] as const) {
+      const intake = new THREE.Mesh(hIntakeGeo, hornetDarkMat);
+      intake.position.set(side * 0.68, -0.08, -0.15);
+
       const innerWing = new THREE.Mesh(hInnerWingGeo, hornetGreyMat);
       if (side < 0) innerWing.scale.x = -1;
       innerWing.position.set(0, 0.02, -0.2);
+      innerWing.castShadow = true;
 
-      const tip = new THREE.Mesh(hFoldTipGeo, hornetDarkMat);
-      tip.position.set(side * 2.65, 0.62, 0.85);
-      tip.rotation.z = side * 1.18;
+      const tip = new THREE.Mesh(hFoldTipGeo, hornetGreyMat);
+      if (side < 0) tip.scale.x = -1;
+      tip.position.set(side * 2.52, 0.05, 0.62);
+      tip.rotation.z = side * 1.38;
+      tip.castShadow = true;
 
       const tail = new THREE.Mesh(hTailGeo, hornetDarkMat);
-      tail.position.set(side * 0.58, 0.35, 2.75);
+      tail.position.set(side * 0.56, 0.24, 2.55);
       tail.rotation.z = -side * 0.32;
+      tail.castShadow = true;
+
+      const tailCap = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 0.68), hornetBlueMat);
+      tailCap.position.set(side * 1.06, 1.72, 3.08);
+      tailCap.rotation.z = -side * 0.32;
 
       const stab = new THREE.Mesh(hStabGeo, hornetGreyMat);
-      stab.position.set(side * 1.15, -0.08, 3.05);
-      stab.rotation.y = -side * 0.35;
+      if (side < 0) stab.scale.x = -1;
+      stab.position.set(0, -0.04, 2.75);
 
       const nozzle = new THREE.Mesh(hNozzleGeo, hullDarkMat);
-      nozzle.position.set(side * 0.3, -0.04, 3.35);
+      nozzle.position.set(side * 0.34, -0.04, 3.32);
 
-      parked.add(innerWing, tip, tail, stab, nozzle);
+      const mainStrut = new THREE.Mesh(hStrutGeo, hullDarkMat);
+      mainStrut.position.set(side * 0.92, -0.46, 0.72);
+      mainStrut.rotation.z = side * 0.22;
+      const mainWheel = new THREE.Mesh(hWheelGeo, hullDarkMat);
+      mainWheel.position.set(side * 1.05, -0.76, 0.72);
+
+      parked.add(intake, innerWing, tip, tail, tailCap, stab, nozzle, mainStrut, mainWheel);
     }
     root.add(parked);
   }

@@ -5,7 +5,7 @@ import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
-import { clamp, lerp, setCraftOrientation } from './math';
+import { clamp, lerp, setCraftOrientation, wrapAngleRad } from './math';
 import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
@@ -162,6 +162,8 @@ interface TargetVisualSlot {
   root: THREE.Group;
   spinner?: THREE.Object3D;
   smokeAcc: number;
+  prevHeadingRad?: number;
+  bankRad?: number;
 }
 
 interface EffectsEnvParams {
@@ -644,9 +646,16 @@ export function createEffectsManager(
   const droneBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff4500 });
   droneBeaconMat.color.setRGB(2.6, 0.85, 0.15);
 
-  const banditBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.55 });
-  const banditAccentMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.25 });
-  const banditGlowMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
+  const banditBodyMat = new THREE.MeshStandardMaterial({ color: 0x3b4759, roughness: 0.38, metalness: 0.42 });
+  const banditAccentMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.24 });
+  const banditGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b1a,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   banditGlowMat.color.setRGB(4.5, 1.8, 0.3);
 
   const bargeHullMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.55 });
@@ -684,12 +693,12 @@ export function createEffectsManager(
   const droneBeaconGeo = new THREE.SphereGeometry(0.22, 8, 8);
   const dronePropGeo = new THREE.BoxGeometry(1.6, 0.12, 0.05);
 
-  const banditFuseGeo = new THREE.CylinderGeometry(0.62, 0.52, 10.6, 10);
+  const banditFuseGeo = new THREE.CylinderGeometry(0.56, 0.68, 10.6, 12);
   banditFuseGeo.rotateX(-Math.PI / 2);
-  banditFuseGeo.scale(1.45, 0.68, 1);
-  const banditNoseGeo = new THREE.ConeGeometry(0.56, 2.8, 10);
+  banditFuseGeo.scale(1.38, 0.66, 1);
+  const banditNoseGeo = new THREE.ConeGeometry(0.56, 2.9, 12);
   banditNoseGeo.rotateX(-Math.PI / 2);
-  banditNoseGeo.scale(1.25, 0.72, 1);
+  banditNoseGeo.scale(1.38, 0.66, 1);
   const banditWingGeo = createExtrudedShape(
     [
       [-0.85, -3.2],
@@ -701,25 +710,30 @@ export function createEffectsManager(
       [5.1, 1.0],
       [0.85, -3.2],
     ],
-    0.14,
+    0.13,
+    'horizontal',
+    true,
   );
-  const banditStabGeo = new THREE.BoxGeometry(2.3, 0.1, 1.45);
+  const banditStabGeo = createExtrudedShape([[0.55, -0.45], [2.65, 0.48], [2.65, 1.15], [0.55, 0.85]], 0.09, 'horizontal');
   const banditTailGeo = createExtrudedShape(
     [
       [-0.5, 0],
-      [0.45, 1.9],
-      [1.35, 1.9],
+      [0.45, 1.95],
+      [1.35, 1.95],
       [1.25, 0],
     ],
     0.11,
     'vertical',
   );
-  const banditCanopyGeo = new THREE.SphereGeometry(0.5, 10, 8);
-  banditCanopyGeo.scale(0.9, 0.65, 2.6);
-  const banditNacelleGeo = new THREE.CylinderGeometry(0.4, 0.42, 6.2, 8);
+  const banditCanopyGeo = new THREE.SphereGeometry(0.5, 12, 8);
+  banditCanopyGeo.scale(0.88, 0.66, 2.65);
+  const banditNacelleGeo = new THREE.CylinderGeometry(0.42, 0.44, 6.4, 10);
   banditNacelleGeo.rotateX(-Math.PI / 2);
-  const banditBurnerGeo = new THREE.CylinderGeometry(0.32, 0.24, 0.75, 8);
-  banditBurnerGeo.rotateX(-Math.PI / 2);
+  const banditIntakeGeo = new THREE.BoxGeometry(0.46, 0.44, 2.8);
+  const banditNozzleGeo = new THREE.CylinderGeometry(0.38, 0.31, 0.65, 10, 1, true);
+  banditNozzleGeo.rotateX(Math.PI / 2);
+  const banditBurnerGeo = new THREE.ConeGeometry(0.32, 2.2, 10, 1, true);
+  banditBurnerGeo.rotateX(Math.PI / 2);
 
   const bargeHullGeo = new THREE.BoxGeometry(11, 2.2, 26);
   const bargeDeckGeo = new THREE.PlaneGeometry(10.2, 24.5);
@@ -801,16 +815,21 @@ export function createEffectsManager(
       group.add(fuse, nose, wing, canopy);
       for (const side of [-1, 1] as const) {
         const nac = new THREE.Mesh(banditNacelleGeo, banditBodyMat);
-        nac.position.set(side * 0.68, -0.04, 1.8);
+        nac.position.set(side * 0.72, -0.04, 1.85);
+        const intake = new THREE.Mesh(banditIntakeGeo, droneDarkMat);
+        intake.position.set(side * 0.78, -0.10, -1.65);
+        // Rooted cleanly onto engine nacelles (x = ±0.88, y = 0.22)
         const tail = new THREE.Mesh(banditTailGeo, banditAccentMat);
-        tail.position.set(side * 1.15, 0.35, 3.85);
+        tail.position.set(side * 0.88, 0.22, 3.75);
         tail.rotation.z = -side * 0.34;
         const stab = new THREE.Mesh(banditStabGeo, banditBodyMat);
-        stab.position.set(side * 2.05, -0.02, 4.4);
-        stab.rotation.y = -side * 0.32;
+        if (side < 0) stab.scale.x = -1;
+        stab.position.set(0, -0.02, 4.15);
+        const nozzle = new THREE.Mesh(banditNozzleGeo, droneDarkMat);
+        nozzle.position.set(side * 0.72, -0.04, 5.28);
         const burner = new THREE.Mesh(banditBurnerGeo, banditGlowMat);
-        burner.position.set(side * 0.68, -0.04, 5.2);
-        group.add(nac, tail, stab, burner);
+        burner.position.set(side * 0.72, -0.04, 6.42);
+        group.add(nac, intake, tail, stab, nozzle, burner);
       }
 
       root.add(group);
@@ -1443,9 +1462,16 @@ export function createEffectsManager(
 
         slot.root.position.copy(t.position).addScaledVector(t.velocity, renderLagSec);
         if (t.kind === 'drone' || t.kind === 'bandit') {
-          slot.root.rotation.y = -t.headingRad;
-          slot.root.rotation.z = t.angularSpeed > 0 ? -0.35 : 0.35;
-          slot.root.rotation.x = 0;
+          const horizSpd = Math.hypot(t.velocity.x, t.velocity.z);
+          const pitchRad = horizSpd > 2 ? clamp(Math.atan2(t.velocity.y, horizSpd), -0.55, 0.55) : 0;
+          let targetBank = t.angularSpeed > 0 ? 0.35 : -0.35;
+          if (slot.prevHeadingRad !== undefined && stepDt > 1e-4) {
+            const turnRate = wrapAngleRad(t.headingRad - slot.prevHeadingRad) / stepDt;
+            targetBank = clamp(turnRate * 1.5, -0.92, 0.92);
+          }
+          slot.prevHeadingRad = t.headingRad;
+          slot.bankRad = slot.bankRad === undefined ? targetBank : lerp(slot.bankRad, targetBank, 1 - Math.exp(-6 * Math.max(stepDt, 1 / 60)));
+          setCraftOrientation(slot.root.quaternion, t.headingRad, pitchRad, slot.bankRad);
           if (slot.spinner && stepDt > 0) {
             slot.spinner.rotation.z += 36 * stepDt;
           }

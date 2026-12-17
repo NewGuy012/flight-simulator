@@ -19,22 +19,25 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.14, metalness: 0.55 });
   const { redNavMat, greenNavMat, strobeMat } = createNavLightMaterials(4.4);
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const drogueMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const drogueMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide });
   const pdlMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const drogueHaloMat = makeHaloMat(textures.glowHalo, 0xfbbf24, 0.65);
   const strobeHaloMat = makeHaloMat(textures.glowHalo, 0xf8fafc, 0.75);
 
-  // Heavy tanker fuselage (~36 m long)
-  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.65, 30.0, 14), fuselageMat);
+  // Heavy KC-135 tanker fuselage (~36 m long) with rounded nose dome & castShadow
+  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.65, 30.0, 16), fuselageMat);
   fuse.rotation.x = Math.PI / 2;
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(1.72, 4.4, 14), fuselageMat);
-  nose.rotation.x = -Math.PI / 2;
-  nose.position.set(0, -0.1, -17.2);
-  const tailCone = new THREE.Mesh(new THREE.ConeGeometry(1.65, 5.4, 14), fuselageMat);
+  fuse.castShadow = true;
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(1.75, 16, 12), fuselageMat);
+  nose.scale.set(1, 0.94, 2.45);
+  nose.position.set(0, -0.08, -15.0);
+  nose.castShadow = true;
+  const tailCone = new THREE.Mesh(new THREE.ConeGeometry(1.65, 5.4, 16), fuselageMat);
   tailCone.rotation.x = Math.PI / 2;
   tailCone.position.set(0, 0.18, 17.7);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.52, 1.5), glassMat);
-  visor.position.set(0, 0.78, -14.8);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.46, 1.45), glassMat);
+  visor.position.set(0, 0.72, -15.4);
+  visor.rotation.x = 0.14;
   const cheatline = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.22, 26.0), trimMat);
   cheatline.position.set(0, 0.1, -0.5);
   root.add(fuse, nose, tailCone, visor, cheatline);
@@ -52,25 +55,30 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
       [1.5, -3.5],
     ],
     0.38,
+    'horizontal',
+    true,
   );
   const wing = new THREE.Mesh(wingGeo, fuselageMat);
   wing.position.set(0, -0.35, -1.2);
+  wing.castShadow = true;
   root.add(wing);
 
-  // Tail surfaces
-  const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 6.2, 4.4), fuselageMat);
-  vTail.position.set(0, 3.6, 13.8);
-  vTail.rotation.x = 0.3;
-  const tailBand = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, 3.4), trimMat);
-  tailBand.position.set(0, 5.5, 14.5);
-  tailBand.rotation.x = 0.3;
-  const hTail = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.22, 2.4), fuselageMat);
-  hTail.position.set(0, 0.75, 14.8);
+  // Swept vertical & horizontal tail surfaces
+  const vTailGeo = createExtrudedShape([[0, 0], [2.4, 6.0], [4.4, 6.0], [4.6, 0]], 0.30, 'vertical');
+  const vTail = new THREE.Mesh(vTailGeo, fuselageMat);
+  vTail.position.set(0, 1.35, 11.4);
+  vTail.castShadow = true;
+  const tailBand = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.05, 2.75), trimMat);
+  tailBand.position.set(0, 5.9, 14.3);
+  const hTailGeo = createExtrudedShape([[-1.1, -0.6], [-5.9, 1.4], [-5.9, 2.5], [5.9, 2.5], [5.9, 1.4], [1.1, -0.6]], 0.22, 'horizontal');
+  const hTail = new THREE.Mesh(hTailGeo, fuselageMat);
+  hTail.position.set(0, 0.75, 13.8);
   root.add(vTail, tailBand, hTail);
 
-  // Four underwing turbofan pods
-  const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.8, 10);
+  // Four underwing turbofan pods with silver inlet lip rings
+  const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.8, 12);
   podGeo.rotateX(Math.PI / 2);
+  const intakeRingGeo = new THREE.TorusGeometry(0.66, 0.08, 8, 14);
   const pylonGeo = new THREE.BoxGeometry(0.24, 0.9, 2.2);
   for (const [px, pz] of [
     [-6.2, -0.6],
@@ -80,9 +88,12 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   ] as const) {
     const pod = new THREE.Mesh(podGeo, darkMetalMat);
     pod.position.set(px, -1.25, pz);
+    pod.castShadow = true;
+    const lip = new THREE.Mesh(intakeRingGeo, fuselageMat);
+    lip.position.set(px, -1.25, pz - 1.9);
     const pylon = new THREE.Mesh(pylonGeo, fuselageMat);
     pylon.position.set(px, -0.75, pz);
-    root.add(pod, pylon);
+    root.add(pod, lip, pylon);
   }
 
   // Nav lights, tail strobe & dorsal beacon
@@ -105,16 +116,26 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   pdlBar.position.set(0, -1.78, -5.5);
   root.add(pdlBar);
 
-  // Extended flying refueling boom from aft belly to TANKER_DROGUE_LOCAL
+  // Extended flying refueling boom terminating cleanly at drogue cone apex + boom ruddervators
   const boomAnchor = new THREE.Vector3(0, -0.9, 13.8);
   const drogueLocal = new THREE.Vector3(TANKER_DROGUE_LOCAL[0], TANKER_DROGUE_LOCAL[1], TANKER_DROGUE_LOCAL[2]);
-  const boomVec = new THREE.Vector3().copy(drogueLocal).sub(boomAnchor);
+  const boomTip = new THREE.Vector3(drogueLocal.x, drogueLocal.y, drogueLocal.z - 0.82);
+  const boomVec = new THREE.Vector3().copy(boomTip).sub(boomAnchor);
   const boomLen = boomVec.length();
   const boomGeo = new THREE.CylinderGeometry(0.11, 0.17, boomLen, 8);
   const boomMesh = new THREE.Mesh(boomGeo, darkMetalMat);
   boomMesh.position.copy(boomAnchor).addScaledVector(boomVec, 0.5);
   boomMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), boomVec.normalize());
   root.add(boomMesh);
+
+  const rudGeo = new THREE.BoxGeometry(1.15, 0.06, 0.52);
+  for (const side of [-1, 1] as const) {
+    const rv = new THREE.Mesh(rudGeo, trimMat);
+    rv.position.set(side * 0.55, drogueLocal.y + 1.05, drogueLocal.z - 3.6);
+    rv.rotation.z = side * 0.45;
+    rv.rotation.y = -side * 0.25;
+    root.add(rv);
+  }
 
   // High-visibility refueling drogue basket cone + glowing ring + halo
   const basketGeo = new THREE.ConeGeometry(1.15, 1.65, 14, 1, true);

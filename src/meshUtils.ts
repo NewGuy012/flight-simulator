@@ -371,17 +371,23 @@ export function buildSharedCraftAirframe(
       props.push(addPartLocal(propGeo, mats.dark, sx, 0.35, -2.22, 0, 0, false));
     }
   } else if (kind === 'airliner') {
-    addPartLocal(new THREE.CylinderGeometry(1.55, 1.45, 25.0, 12), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPartLocal(new THREE.ConeGeometry(1.52, 3.6, 12), mats.livery, 0, -0.08, -14.3, -Math.PI / 2);
-    addPartLocal(new THREE.ConeGeometry(1.45, 4.6, 12), mats.livery, 0, 0.1, 14.8, Math.PI / 2);
-    addPartLocal(new THREE.BoxGeometry(1.75, 0.46, 1.4), mats.glass, 0, 0.68, -12.6, 0, 0, false);
+    addPartLocal(new THREE.CylinderGeometry(1.52, 1.45, 25.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
+    const noseSphere = addPartLocal(new THREE.SphereGeometry(1.52, 14, 10), mats.livery, 0, -0.08, -12.5);
+    noseSphere.scale.set(1, 0.94, 2.2);
+    addPartLocal(new THREE.ConeGeometry(1.45, 4.8, 14), mats.livery, 0, 0.1, 14.9, Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(3.12, 0.24, 24.4), mats.accent, 0, 0.08, -0.2);
+    addPartLocal(new THREE.BoxGeometry(1.68, 0.42, 1.35), mats.glass, 0, 0.62, -13.1, 0.14, 0, false);
     addPartLocal(geos.airlinerWing, mats.livery, 0, -0.35, -0.5);
-    addPartLocal(new THREE.BoxGeometry(0.28, 5.2, 3.8), mats.accent, 0, 3.0, 11.4, 0.28);
-    addPartLocal(new THREE.BoxGeometry(9.6, 0.2, 2.1), mats.livery, 0, 0.65, 12.2);
-    const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.4, 10);
+    const vTailGeo = createExtrudedShape([[0, 0], [1.9, 5.1], [3.6, 5.1], [3.8, 0]], 0.26, 'vertical');
+    addPartLocal(vTailGeo, mats.accent, 0, 1.1, 9.6);
+    const hTailGeo = createExtrudedShape([[-0.9, -0.5], [-4.9, 1.1], [-4.9, 2.0], [4.9, 2.0], [4.9, 1.1], [0.9, -0.5]], 0.18, 'horizontal');
+    addPartLocal(hTailGeo, mats.livery, 0, 0.62, 11.6);
+    const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.4, 12);
     podGeo.rotateX(Math.PI / 2);
+    const pylonGeo = new THREE.BoxGeometry(0.22, 0.85, 2.2);
     for (const sx of [-5.2, 5.2] as const) {
       addPartLocal(podGeo, mats.accent, sx, -1.05, -0.6);
+      addPartLocal(pylonGeo, mats.livery, sx, -0.65, -0.4);
     }
   } else if (kind === 'widebody-airliner' && geos.widebodyWing) {
     addPartLocal(new THREE.CylinderGeometry(2.25, 2.05, 36.0, 14), mats.livery, 0, 0, 0, Math.PI / 2);
@@ -407,24 +413,30 @@ export function buildSharedCraftAirframe(
       addPartLocal(podGeo, mats.accent, sx, -1.45, sz);
     }
   } else {
-    addPartLocal(new THREE.CylinderGeometry(0.62, 0.72, 10.6, 12), mats.livery, 0, 0, 0, Math.PI / 2);
-    addPartLocal(new THREE.ConeGeometry(0.6, 2.8, 12), mats.dark, 0, -0.04, -6.7, -Math.PI / 2);
-    addPartLocal(new THREE.BoxGeometry(1.75, 0.28, 3.8), mats.livery, 0, -0.05, -1.6);
-    const canopy = addPartLocal(new THREE.SphereGeometry(0.55, 12, 8), mats.glass, 0, 0.56, -2.5, 0, 0, false);
-    canopy.scale.set(0.9, 0.75, 2.7);
+    // Sleek twin-tail patrol fighter (VIPER-2 & parked fighters) — aligned nose taper & properly swept stabs
+    addPartLocal(new THREE.CylinderGeometry(0.56, 0.74, 10.6, 14), mats.livery, 0, 0, 0, -Math.PI / 2);
+    addPartLocal(new THREE.ConeGeometry(0.56, 2.9, 14), mats.dark, 0, -0.02, -6.75, -Math.PI / 2);
+    addPartLocal(new THREE.BoxGeometry(1.58, 0.26, 4.2), mats.livery, 0, -0.02, -1.4);
+    addPartLocal(new THREE.BoxGeometry(0.46, 0.28, 4.6), mats.accent, 0, 0.48, 1.15);
+    const canopy = addPartLocal(new THREE.SphereGeometry(0.52, 14, 10), mats.glass, 0, 0.54, -2.55, 0, 0, false);
+    canopy.scale.set(0.86, 0.72, 2.75);
     addPartLocal(geos.patrolWing, mats.livery, 0, 0.02, 0);
     const tailGeo = createExtrudedShape([[0.25, 0], [1.1, 2.15], [1.9, 2.15], [1.85, 0]], 0.1, 'vertical');
-    const railGeo = new THREE.BoxGeometry(0.08, 0.12, 1.65);
-    const stabGeo = new THREE.BoxGeometry(2.1, 0.09, 1.2);
-    const intakeGeo = new THREE.BoxGeometry(0.45, 0.52, 3.2);
-    const exhaustGeo = mats.exhaust ? new THREE.ConeGeometry(0.28, 1.4, 8) : null;
+    const railGeo = new THREE.BoxGeometry(0.08, 0.12, 1.75);
+    const stabGeo = createExtrudedShape([[0.58, -0.4], [2.45, 0.45], [2.45, 1.05], [0.58, 0.72]], 0.085, 'horizontal');
+    const intakeGeo = new THREE.BoxGeometry(0.46, 0.50, 3.6);
+    const nozzleGeo = new THREE.CylinderGeometry(0.34, 0.28, 0.72, 10, 1, true);
+    nozzleGeo.rotateX(Math.PI / 2);
+    const exhaustGeo = mats.exhaust ? new THREE.ConeGeometry(0.28, 2.0, 10, 1, true) : null;
     for (const side of [-1, 1] as const) {
-      addPartLocal(intakeGeo, mats.dark, side * 0.78, -0.1, -0.4);
-      addPartLocal(railGeo, mats.dark, side * 5.05, 0.02, 1.15);
-      addPartLocal(tailGeo, mats.accent, side * 0.65, 0.25, 2.85, 0, -side * 0.28);
-      addPartLocal(stabGeo, mats.livery, side * 1.6, 0.0, 4.45, 0, -side * 0.22);
+      addPartLocal(intakeGeo, mats.dark, side * 0.76, -0.08, -0.35);
+      addPartLocal(railGeo, mats.dark, side * 5.08, 0.02, 1.25);
+      addPartLocal(tailGeo, mats.accent, side * 0.58, 0.18, 2.85, 0, -side * 0.30);
+      const stab = addPartLocal(stabGeo, mats.livery, 0, -0.02, 4.25);
+      if (side < 0) stab.scale.x = -1;
+      addPartLocal(nozzleGeo, mats.dark, side * 0.42, -0.02, 5.42);
       if (exhaustGeo && mats.exhaust) {
-        addPartLocal(exhaustGeo, mats.exhaust, side * 0.42, -0.02, 5.95, Math.PI / 2, 0, false);
+        addPartLocal(exhaustGeo, mats.exhaust, side * 0.42, -0.02, 6.45, Math.PI / 2, 0, false);
       }
     }
   }

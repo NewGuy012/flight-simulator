@@ -274,6 +274,9 @@ declare module 'three' {
       flatShading?: boolean;
       side?: number;
       envMapIntensity?: number;
+      transparent?: boolean;
+      opacity?: number;
+      depthWrite?: boolean;
       polygonOffset?: boolean;
       polygonOffsetFactor?: number;
       polygonOffsetUnits?: number;

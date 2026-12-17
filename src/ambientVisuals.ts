@@ -62,8 +62,15 @@ export function createAmbientVisuals(
   const vehicleYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.15 });
   const vehicleBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5, metalness: 0.2 });
   const { redNavMat, greenNavMat, strobeMat } = createNavLightMaterials(4.2);
-  const exhaustMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  exhaustMat.color.setRGB(2.8, 1.2, 0.28);
+  const exhaustMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  exhaustMat.color.setRGB(3.0, 1.35, 0.35);
   const landingLightMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
   landingLightMat.color.setRGB(4.5, 4.3, 3.6);
   const landingHaloMat = makeHaloMat(textures.glowHalo, 0xfef3c7, 0.85);

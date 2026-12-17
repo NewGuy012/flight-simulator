@@ -381,7 +381,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [-2.25, -0.24, 0.75], railDrop: true },
       { offset: [2.25, -0.24, 0.75], railDrop: true },
     ],
-    turretMount: [0, 0.72, -0.35],
+    turretMount: [0, 0.87, 0.45],
     gunCapacity: 180,
     flareCapacity: 12,
     flareDispensers: [
@@ -478,7 +478,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       { offset: [-2.75, -0.26, 0.72], railDrop: true },
       { offset: [2.75, -0.26, 0.72], railDrop: true },
     ],
-    turretMount: [0, 0.68, -0.55],
+    turretMount: [0, 0.72, 0.55],
     gunCapacity: 240,
     flareCapacity: 16,
     flareDispensers: [
@@ -568,12 +568,12 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     shadowRadius: 5.2,
     windAudioRefKt: 420,
     missileHardpoints: [
-      { offset: [-5.12, 0.0, 1.3], railDrop: false },
-      { offset: [5.12, 0.0, 1.3], railDrop: false },
-      { offset: [-3.2, -0.25, 1.1], railDrop: true },
-      { offset: [3.2, -0.25, 1.1], railDrop: true },
+      { offset: [-4.15, -0.22, 1.32], railDrop: true },
+      { offset: [4.15, -0.22, 1.32], railDrop: true },
+      { offset: [-2.85, -0.26, 1.02], railDrop: true },
+      { offset: [2.85, -0.26, 1.02], railDrop: true },
     ],
-    turretMount: [0, 0.74, -0.25],
+    turretMount: [0, 0.58, 0.72],
     gunCapacity: 150,
     flareCapacity: 12,
     flareDispensers: [

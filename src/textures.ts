@@ -8,6 +8,9 @@ export interface ProceduralTextures {
   terrainDetail: THREE.CanvasTexture;
   aircraftPanelBump: THREE.CanvasTexture;
   aircraftPanelRoughness: THREE.CanvasTexture;
+  stealthPanelBump: THREE.CanvasTexture;
+  stealthPanelRoughness: THREE.CanvasTexture;
+  jetInsignia: THREE.CanvasTexture;
   cloudPuff: THREE.CanvasTexture;
   smokePuff: THREE.CanvasTexture;
   glowHalo: THREE.CanvasTexture;
@@ -196,6 +199,143 @@ function createAircraftPanelMaps(anisotropy: number): {
     bump: configureTexture(bumpC, true, false, anisotropy),
     roughness: configureTexture(roughC, true, false, anisotropy),
   };
+}
+
+function createStealthPanelMaps(anisotropy: number): {
+  bump: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const { canvas: bumpC, ctx: bumpCtx } = makeCanvas(size, size);
+  const { canvas: roughC, ctx: roughCtx } = makeCanvas(size, size);
+  const rand = createRng(5535);
+
+  // Satin Have Glass V radar-absorbent base
+  bumpCtx.fillStyle = '#848484';
+  bumpCtx.fillRect(0, 0, size, size);
+  roughCtx.fillStyle = '#686868';
+  roughCtx.fillRect(0, 0, size, size);
+
+  // Subtle composite tonal variation (no heavy aluminum brush streaks)
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 6 + rand() * 18;
+    const h = 4 + rand() * 12;
+    const v = Math.floor(92 + rand() * 28);
+    roughCtx.fillStyle = `rgba(${v},${v},${v},0.45)`;
+    roughCtx.fillRect(x, y, w, h);
+  }
+
+  // Sawtooth / chevron RAM tape seams & diamond stealth access hatches
+  const drawSawtoothSeam = (ctx: CanvasRenderingContext2D, yBase: number, stroke: string, lineW: number): void => {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.moveTo(0, yBase);
+    for (let x = 0; x <= size; x += 32) {
+      ctx.lineTo(x + 16, yBase - 10);
+      ctx.lineTo(x + 32, yBase);
+    }
+    ctx.stroke();
+  };
+
+  for (const y of [44, 128, 212]) {
+    drawSawtoothSeam(bumpCtx, y, 'rgb(44,44,44)', 1.8);
+    drawSawtoothSeam(roughCtx, y, 'rgb(148,148,148)', 6.0);
+  }
+
+  // Subtle flush longitudinal RAM tape bands & diamond inspection panels
+  roughCtx.strokeStyle = 'rgb(144,144,144)';
+  roughCtx.lineWidth = 4.5;
+  bumpCtx.strokeStyle = 'rgb(52,52,52)';
+  bumpCtx.lineWidth = 1.4;
+  for (const x of [64, 192]) {
+    bumpCtx.beginPath();
+    bumpCtx.moveTo(x, 0);
+    bumpCtx.lineTo(x, size);
+    bumpCtx.stroke();
+    roughCtx.beginPath();
+    roughCtx.moveTo(x, 0);
+    roughCtx.lineTo(x, size);
+    roughCtx.stroke();
+  }
+  for (const [cx, cy] of [
+    [32, 86],
+    [160, 170],
+    [96, 22],
+    [224, 108],
+  ] as const) {
+    for (const [ctx, stroke, lw] of [
+      [bumpCtx, 'rgb(50,50,50)', 1.3],
+      [roughCtx, 'rgb(140,140,140)', 3.2],
+    ] as const) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 11);
+      ctx.lineTo(cx + 15, cy);
+      ctx.lineTo(cx, cy + 11);
+      ctx.lineTo(cx - 15, cy);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  return {
+    bump: configureTexture(bumpC, true, false, anisotropy),
+    roughness: configureTexture(roughC, true, false, anisotropy),
+  };
+}
+
+function createJetInsigniaTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const { canvas, ctx } = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const barW = 72;
+  const barH = 26;
+
+  // Low-vis tactical US star-and-bar national insignia
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.72)';
+  ctx.lineWidth = 4;
+
+  for (const sx of [-1, 1] as const) {
+    const bx = sx < 0 ? cx - 40 - barW : cx + 40;
+    ctx.fillRect(bx, cy - barH * 0.5, barW, barH);
+    ctx.strokeRect(bx, cy - barH * 0.5, barW, barH);
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.68)';
+    ctx.fillRect(bx + 3, cy - 3.5, barW - 6, 7);
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+  }
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.85)';
+  ctx.stroke();
+
+  // 5-point star
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 33 : 13;
+    const a = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const px = cx + Math.cos(a) * r;
+    const py = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+  ctx.fill();
+
+  return configureTexture(canvas, false, true, anisotropy);
 }
 
 function createTerrainDetailTexture(anisotropy: number): THREE.CanvasTexture {
@@ -461,6 +601,8 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
   const runway = createRunwayTextures(aniso);
   const terrainDetail = createTerrainDetailTexture(aniso);
   const panel = createAircraftPanelMaps(aniso);
+  const stealthPanel = createStealthPanelMaps(aniso);
+  const jetInsignia = createJetInsigniaTexture(aniso);
   const cloudPuff = createPuffTexture(256, 11, 707, 0.62);
   const smokePuff = createPuffTexture(128, 6, 808, 0.6);
   const glowHalo = createGlowHaloTexture();
@@ -477,6 +619,9 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     terrainDetail,
     panel.bump,
     panel.roughness,
+    stealthPanel.bump,
+    stealthPanel.roughness,
+    jetInsignia,
     cloudPuff,
     smokePuff,
     glowHalo,
@@ -493,6 +638,9 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
     terrainDetail,
     aircraftPanelBump: panel.bump,
     aircraftPanelRoughness: panel.roughness,
+    stealthPanelBump: stealthPanel.bump,
+    stealthPanelRoughness: stealthPanel.roughness,
+    jetInsignia,
     cloudPuff,
     smokePuff,
     glowHalo,

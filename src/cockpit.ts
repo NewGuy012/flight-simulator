@@ -724,6 +724,7 @@ export function createJetCockpit(): CockpitInterior {
     color: 0x22c55e,
     transparent: true,
     opacity: 0.35,
+    depthWrite: false,
   });
 
   // Narrow reclined fighter cockpit tub, sloping wrap-around side consoles & high sill rails
@@ -1088,7 +1089,8 @@ export function createVtolCockpit(): CockpitInterior {
   const hmdGlassMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.14,
+    depthWrite: false,
   });
 
   // Cockpit tub, sloped side consoles, panoramic dash & forward nose
@@ -1103,8 +1105,17 @@ export function createVtolCockpit(): CockpitInterior {
   addPart(group, new THREE.BoxGeometry(0.78, 0.04, 0.22), compositeMat, 0, 0.65, -3.30, -0.05, 0, 0);
   addPart(group, new THREE.BoxGeometry(0.88, 0.24, 1.3), consoleMat, 0, 0.36, -4.05, -0.18, 0, 0);
 
-  // Side-stick & STOVL throttle
-  addPart(group, new THREE.BoxGeometry(0.036, 0.14, 0.04), gripMat, 0.31, 0.52, -2.92, 0.16, 0, -0.05);
+  // Stealth canopy bow arch framing F-35B panoramic view
+  const vtolArchGeo = new THREE.BoxGeometry(0.04, 0.48, 0.055);
+  addPart(group, vtolArchGeo, titaniumMat, -0.41, 0.78, -2.18, -0.24, 0, 0.18);
+  addPart(group, vtolArchGeo, titaniumMat, 0.41, 0.78, -2.18, -0.24, 0, -0.18);
+  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.02, -2.20);
+
+  // Animated right-hand side-stick & STOVL throttle
+  const vtolStickPivot = new THREE.Group();
+  vtolStickPivot.position.set(0.31, 0.45, -2.92);
+  addPart(vtolStickPivot, new THREE.BoxGeometry(0.036, 0.14, 0.04), gripMat, 0, 0.07, 0, 0.16, 0, -0.05);
+  group.add(vtolStickPivot);
   const thrBlock = addPart(group, new THREE.BoxGeometry(0.075, 0.055, 0.1), gripMat, -0.31, 0.49, -2.96);
   addPart(group, new THREE.BoxGeometry(0.05, 0.04, 0.05), ejectYellowMat, 0, 0.2, -3.02);
 
@@ -1132,6 +1143,8 @@ export function createVtolCockpit(): CockpitInterior {
     group,
     update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
       if (!group.visible) return;
+      vtolStickPivot.rotation.x = (input?.pitch ?? 0) * 0.22;
+      vtolStickPivot.rotation.z = -(input?.roll ?? 0) * 0.26;
       thrBlock.position.z = -2.86 - state.throttle * 0.2;
       updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
       if (!refreshPanels) return;
@@ -1147,14 +1160,28 @@ export function createVtolCockpit(): CockpitInterior {
         hCtx.fillStyle = '#67e8f9';
         hCtx.lineWidth = 2;
 
-        // Horizon pitch ladder
+        // Dynamic pitching & rolling HMD horizon pitch ladder
         const cy = 96;
+        const rollRad = -state.rollDeg * DEG2RAD;
+        const pitchPx = clamp(state.pitchDeg * 2.2, -46, 46);
+        hCtx.save();
+        hCtx.translate(128, cy);
+        hCtx.rotate(rollRad);
         hCtx.beginPath();
-        hCtx.moveTo(40, cy);
-        hCtx.lineTo(106, cy);
-        hCtx.moveTo(150, cy);
-        hCtx.lineTo(216, cy);
+        hCtx.moveTo(-78, pitchPx);
+        hCtx.lineTo(-18, pitchPx);
+        hCtx.moveTo(18, pitchPx);
+        hCtx.lineTo(78, pitchPx);
+        for (const deg of [-10, 10]) {
+          const ly = pitchPx - deg * 2.2;
+          if (Math.abs(ly) > 58) continue;
+          hCtx.moveTo(-42, ly);
+          hCtx.lineTo(-20, ly);
+          hCtx.moveTo(20, ly);
+          hCtx.lineTo(42, ly);
+        }
         hCtx.stroke();
+        hCtx.restore();
         hCtx.beginPath();
         hCtx.arc(128, cy, 6, 0, Math.PI * 2);
         hCtx.stroke();
