@@ -200,7 +200,7 @@ const _offshoreEval = {
   squallRain: false,
 };
 
-export interface StormEnvSample {
+interface StormEnvSample {
   rainIntensity: number;
   fogBoost: number;
 }

@@ -107,7 +107,7 @@ export function sampleTerrainPolyline(
   out.headingRad = Math.atan2(fwdX, fwdZ);
 }
 
-export interface CityBuildingSpec {
+interface CityBuildingSpec {
   readonly id: string;
   readonly cluster: 'south-east' | 'south-west' | 'east-cove';
   readonly kind: 'tower' | 'midrise' | 'clock' | 'townhouse' | 'inn';
@@ -218,7 +218,7 @@ export const PORT_CRANES: readonly { readonly id: string; readonly x: number; re
   { id: 'port-crane-3', x: 485, z: 1756, height: 42 },
 ];
 
-export interface ContainerStackSpec {
+interface ContainerStackSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -247,7 +247,7 @@ export const CONTAINER_STACKS: readonly ContainerStackSpec[] = (() => {
   return stacks;
 })();
 
-export interface FarmPlotSpec {
+interface FarmPlotSpec {
   readonly cx: number;
   readonly cz: number;
   readonly width: number;
@@ -256,7 +256,7 @@ export interface FarmPlotSpec {
   readonly colorHex: number;
 }
 
-export interface FarmSpec {
+interface FarmSpec {
   readonly id: string;
   readonly region: 'north-vly' | 'south-vly' | 'ridge';
   readonly x: number;
@@ -476,7 +476,7 @@ export const SKI_RESORT_SPEC = {
 } as const;
 
 export const GONDOLA_CABIN_COUNT = 8;
-const GONDOLA_ANCHORS: readonly (readonly [number, number, number])[] = [
+export const GONDOLA_ANCHORS: readonly (readonly [number, number, number])[] = [
   [SKI_RESORT_SPEC.base.x, SKI_RESORT_SPEC.base.y + 8.5, SKI_RESORT_SPEC.base.z],
   [SKI_RESORT_SPEC.towers[0].x, SKI_RESORT_SPEC.towers[0].y + SKI_RESORT_SPEC.towers[0].height, SKI_RESORT_SPEC.towers[0].z],
   [SKI_RESORT_SPEC.towers[1].x, SKI_RESORT_SPEC.towers[1].height + SKI_RESORT_SPEC.towers[1].y, SKI_RESORT_SPEC.towers[1].z],
@@ -488,10 +488,6 @@ const GONDOLA_HEADING_RAD = Math.atan2(
   SKI_RESORT_SPEC.summit.x - SKI_RESORT_SPEC.base.x,
   SKI_RESORT_SPEC.summit.z - SKI_RESORT_SPEC.base.z,
 );
-
-export function getGondolaAnchorPoints(): readonly (readonly [number, number, number])[] {
-  return GONDOLA_ANCHORS;
-}
 
 /** Evaluates gondola cabin world pose along the twin haul cables without allocating. */
 export function getGondolaCabinPose(
@@ -555,7 +551,7 @@ export const CHANNEL_BUOYS: readonly { readonly x: number; readonly z: number; r
   { x: 1760, z: -960, side: 'starboard' },
 ];
 
-export interface OuterOutpostHouseSpec {
+interface OuterOutpostHouseSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -563,7 +559,7 @@ export interface OuterOutpostHouseSpec {
   readonly kind: 'cottage' | 'warehouse' | 'pier' | 'boat';
 }
 
-export interface OuterOutpostCluster {
+interface OuterOutpostCluster {
   readonly id: string;
   readonly name: string;
   readonly shortLabel: string;

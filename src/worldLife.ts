@@ -696,6 +696,29 @@ export function stepWorldLife(
     syncGoosePose(g, wl.elapsedSec);
   }
 
+  const advanceGroundedRoam = (
+    animal: { position: Vector3; headingRad: number; phase: number },
+    homeX: number,
+    homeZ: number,
+    spanM: number,
+    fleeFrac: number,
+    fleeHeadingRad: number,
+  ): void => {
+    const prevX = animal.position.x;
+    const prevY = animal.position.y;
+    const prevZ = animal.position.z;
+    const hdg = syncGroundedRoam(homeX, homeZ, spanM, animal.phase, fleeFrac, fleeHeadingRad, animal.position);
+    if (
+      findRunwayAt(animal.position.x, animal.position.z) !== null ||
+      isOnPavedSurface(animal.position.x, animal.position.z) ||
+      sampleAlpineWater(animal.position.x, animal.position.z) !== null
+    ) {
+      animal.position.set(prevX, prevY, prevZ);
+    } else {
+      animal.headingRad = hdg;
+    }
+  };
+
   const updateAlertAndAdvance = (
     animal: {
       position: Vector3;
@@ -727,27 +750,7 @@ export function stepWorldLife(
     const alerted = animal.alertSec > 0;
     animal.phase += dt * (alerted ? alertSpeed : calmSpeed);
     animal.stridePhase += dt * (alerted ? alertStride : calmStride);
-    const prevX = animal.position.x;
-    const prevY = animal.position.y;
-    const prevZ = animal.position.z;
-    const hdg = syncGroundedRoam(
-      homeX,
-      homeZ,
-      span,
-      animal.phase,
-      clamp(animal.alertSec / alertDurSec, 0, 1),
-      animal.fleeHeadingRad,
-      animal.position,
-    );
-    if (
-      findRunwayAt(animal.position.x, animal.position.z) !== null ||
-      isOnPavedSurface(animal.position.x, animal.position.z) ||
-      sampleAlpineWater(animal.position.x, animal.position.z) !== null
-    ) {
-      animal.position.set(prevX, prevY, prevZ);
-    } else {
-      animal.headingRad = hdg;
-    }
+    advanceGroundedRoam(animal, homeX, homeZ, span, clamp(animal.alertSec / alertDurSec, 0, 1), animal.fleeHeadingRad);
   };
 
   for (const k of wl.elk) {
@@ -773,19 +776,7 @@ export function stepWorldLife(
     if (b.rearFrac < 0.2) {
       b.phase += dt * 0.065;
       b.stridePhase += dt * 2.2;
-      const prevX = b.position.x;
-      const prevY = b.position.y;
-      const prevZ = b.position.z;
-      const hdg = syncGroundedRoam(b.homeX, b.homeZ, b.spanM, b.phase, 0, 0, b.position);
-      if (
-        findRunwayAt(b.position.x, b.position.z) !== null ||
-        isOnPavedSurface(b.position.x, b.position.z) ||
-        sampleAlpineWater(b.position.x, b.position.z) !== null
-      ) {
-        b.position.set(prevX, prevY, prevZ);
-      } else {
-        b.headingRad = hdg;
-      }
+      advanceGroundedRoam(b, b.homeX, b.homeZ, b.spanM, 0, 0);
     }
   }
 
@@ -880,6 +871,13 @@ export function stepWorldLife(
 
   if (wl.dispatch) {
     wl.dispatch.timerSec -= dt;
+    const completeDispatch = (clearFire = false): void => {
+      const { kind, label } = wl.dispatch!;
+      if (clearFire) clearActiveDispatch(wl, opts.firefighting);
+      else wl.dispatch = null;
+      wl.dispatchCooldownSec = 95;
+      outEvents?.push({ type: 'dispatch-completed', kind, label });
+    };
     if (wl.dispatch.kind === 'distress-flare') {
       const sail = wl.vessels[2];
       wl.dispatch.position.copy(sail.position);
@@ -889,10 +887,7 @@ export function stepWorldLife(
         outEvents?.push({ type: 'distress-flare', position: sail.position.clone() });
       }
       if (!state.onGround && Math.hypot(state.position.x - sail.position.x, state.position.z - sail.position.z) <= 360) {
-        const label = wl.dispatch.label;
-        wl.dispatch = null;
-        wl.dispatchCooldownSec = 95;
-        outEvents?.push({ type: 'dispatch-completed', kind: 'distress-flare', label });
+        completeDispatch();
         return;
       }
     } else if (wl.dispatch.kind === 'spot-fire') {
@@ -901,18 +896,12 @@ export function stepWorldLife(
         return;
       }
       if (opts.firefighting.extinguishedCount >= 1) {
-        const label = wl.dispatch.label;
-        clearActiveDispatch(wl, opts.firefighting);
-        wl.dispatchCooldownSec = 95;
-        outEvents?.push({ type: 'dispatch-completed', kind: 'spot-fire', label });
+        completeDispatch(true);
         return;
       }
     } else if (wl.dispatch.kind === 'balloon-festival') {
       if (!state.onGround && Math.hypot(state.position.x - wl.dispatch.position.x, state.position.z - wl.dispatch.position.z) <= 650) {
-        const label = wl.dispatch.label;
-        wl.dispatch = null;
-        wl.dispatchCooldownSec = 95;
-        outEvents?.push({ type: 'dispatch-completed', kind: 'balloon-festival', label });
+        completeDispatch();
         return;
       }
     }

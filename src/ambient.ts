@@ -1671,7 +1671,7 @@ export function commandViperWingman(
   return false;
 }
 
-export interface WakeTurbulenceSample {
+interface WakeTurbulenceSample {
   intensity: number;
   rollTorque: number;
   senderCallsign: string | null;
@@ -1776,6 +1776,16 @@ export function stepAmbient(
     t.propAngle += (t.kind === 'twin-prop' ? 42 : 34) * dt;
 
     if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
+      const flyTowardPoint = (dirNorm: Vector3, speed: number, maxPitch: number, bank: number): void => {
+        t.velocity.copy(dirNorm).multiplyScalar(speed);
+        t.position.addScaledVector(t.velocity, dt);
+        const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
+        if (t.position.y < minPosY) t.position.y = minPosY;
+        t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
+        t.pitchRad = clamp(Math.asin(clamp(dirNorm.y, -1, 1)), -maxPitch, maxPitch);
+        t.bankRad = bank;
+        t.speedMps = speed;
+      };
       if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
         ambient.viperMode = 'orbit';
         ambient.viperSmokeOn = false;
@@ -1805,14 +1815,7 @@ export function stepAmbient(
             outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Fox-2 splash! Target destroyed — rejoining wing!', urgent: true });
           } else {
             _viperDelta.divideScalar(dist);
-            t.velocity.copy(_viperDelta).multiplyScalar(320);
-            t.position.addScaledVector(t.velocity, dt);
-            const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
-            if (t.position.y < minPosY) t.position.y = minPosY;
-            t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
-            t.pitchRad = clamp(Math.asin(clamp(_viperDelta.y, -1, 1)), -0.6, 0.6);
-            t.bankRad = clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85);
-            t.speedMps = 320;
+            flyTowardPoint(_viperDelta, 320, 0.6, clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85));
           }
         }
       } else {
@@ -1830,14 +1833,7 @@ export function stepAmbient(
         const gap = t.position.distanceTo(_viperGoal);
         if (gap > 160) {
           _viperDelta.copy(_viperGoal).sub(t.position).divideScalar(gap);
-          t.velocity.copy(_viperDelta).multiplyScalar(360);
-          t.position.addScaledVector(t.velocity, dt);
-          const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
-          if (t.position.y < minPosY) t.position.y = minPosY;
-          t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
-          t.pitchRad = clamp(Math.asin(clamp(_viperDelta.y, -1, 1)), -0.5, 0.5);
-          t.bankRad = 0;
-          t.speedMps = 360;
+          flyTowardPoint(_viperDelta, 360, 0.5, 0);
         } else {
           t.position.lerp(_viperGoal, followAlpha);
           t.velocity.lerp(state.velocity, followAlpha);

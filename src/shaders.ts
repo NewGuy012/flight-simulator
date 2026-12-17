@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { createRng } from './math';
-import { makeHaloMat } from './meshUtils';
+import { clamp, createRng } from './math';
+import { disposeObjectTree, makeHaloMat } from './meshUtils';
 
 interface OceanEnvUniforms {
   deepColor: number;
@@ -1082,8 +1082,8 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
         mode === 'night'
           ? 0.92
           : mode === 'sunset'
-            ? Math.max(0.18, Math.min(0.92, dayStarOpacity))
-            : Math.min(0.88, Math.max(0, dayStarOpacity));
+            ? clamp(dayStarOpacity, 0.18, 0.92)
+            : clamp(dayStarOpacity, 0, 0.88);
       const auroraTarget = mode === 'night' ? 1.0 : Math.max(0, (dayStarOpacity - 0.32) / 0.56);
       (auroraMat.uniforms.uOpacity.value as number) = auroraTarget;
       auroraCurtain.visible = auroraTarget > 0.02;
@@ -1152,15 +1152,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       meteorLine.visible = true;
     },
     dispose(): void {
-      starGeo.dispose();
-      starMat.dispose();
-      moonGeo.dispose();
-      moonMat.dispose();
-      moonHaloMat.dispose();
-      meteorGeo.dispose();
-      meteorMat.dispose();
-      auroraGeo.dispose();
-      auroraMat.dispose();
+      disposeObjectTree(group);
     },
   };
 }

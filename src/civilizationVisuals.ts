@@ -6,7 +6,7 @@ import {
   CONTAINER_STACKS,
   ELEVATED_HELIPADS,
   FARM_SPECS,
-  getGondolaAnchorPoints,
+  GONDOLA_ANCHORS,
   getGondolaCabinPose,
   GONDOLA_CABIN_COUNT,
   getTrainCarPose,
@@ -23,10 +23,10 @@ import {
   type PolylineSampleOut,
 } from './civilization';
 import { clamp, lerp } from './math';
-import { addBox, addMesh, disposeObjectTree, makeHaloMat } from './meshUtils';
+import { addBox, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
 import { getTerrainHeight } from './terrain';
 
-export interface CivilizationVisuals {
+interface CivilizationVisuals {
   update(elapsedSec: number, duskNightFrac: number, fogActive: boolean, focusPos: THREE.Vector3): void;
   setSimpleMode(simple: boolean): void;
   setTerrainAnchor(ax: number, az: number): void;
@@ -94,50 +94,16 @@ function buildRailBallastAndTrackGeometries(): {
   ballastGeo: THREE.BufferGeometry;
   railLineGeo: THREE.BufferGeometry;
 } {
-  const pos: number[] = [];
-  const norm: number[] = [];
-  const idx: number[] = [];
+  const ballastBuf: RibbonBuffers = { pos: [], norm: [], idx: [] };
   const linePos: number[] = [];
-
-  const pushQuad = (
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    rx: number,
-    rz: number,
-    halfW: number,
-  ): void => {
-    const base = pos.length / 3;
-    pos.push(
-      ax - rx * halfW,
-      ay,
-      az - rz * halfW,
-      ax + rx * halfW,
-      ay,
-      az + rz * halfW,
-      bx - rx * halfW,
-      by,
-      bz - rz * halfW,
-      bx + rx * halfW,
-      by,
-      bz + rz * halfW,
-    );
-    for (let k = 0; k < 4; k++) norm.push(0, 1, 0);
-    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-  };
 
   const halfW = RAIL_LINE.widthM * 0.5;
   for (let i = 0; i < RAIL_LINE.points.length - 1; i++) {
     const [ax, az] = RAIL_LINE.points[i];
     const [bx, bz] = RAIL_LINE.points[i + 1];
     const segLen = Math.max(1, RAIL_LINE.segLengths[i]);
-    const dx = (bx - ax) / segLen;
-    const dz = (bz - az) / segLen;
-    const rx = -dz;
-    const rz = dx;
+    const rx = -(bz - az) / segLen;
+    const rz = (bx - ax) / segLen;
     const steps = Math.max(4, Math.ceil(segLen / 14));
     for (let s = 0; s < steps; s++) {
       const t0 = s / steps;
@@ -148,7 +114,7 @@ function buildRailBallastAndTrackGeometries(): {
       const z1 = lerp(az, bz, t1);
       const y0 = Math.max(0.5, getTerrainHeight(x0, z0)) + 0.22;
       const y1 = Math.max(0.5, getTerrainHeight(x1, z1)) + 0.22;
-      pushQuad(x0, y0, z0, x1, y1, z1, rx, rz, halfW);
+      pushRibbonQuad(ballastBuf, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
       for (const railOff of [-1.05, 1.05] as const) {
         linePos.push(
           x0 + rx * railOff,
@@ -162,14 +128,9 @@ function buildRailBallastAndTrackGeometries(): {
     }
   }
 
-  const ballastGeo = new THREE.BufferGeometry();
-  ballastGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  ballastGeo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-  ballastGeo.setIndex(idx);
-
   const railLineGeo = new THREE.BufferGeometry();
   railLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
-  return { ballastGeo, railLineGeo };
+  return { ballastGeo: createRibbonGeometry(ballastBuf), railLineGeo };
 }
 
 function addRooftopHelipadVisual(
@@ -182,19 +143,20 @@ function addRooftopHelipadVisual(
   ringMat: THREE.Material,
   hMat: THREE.Material,
   greenPoints: number[],
-): void {
+): THREE.Mesh {
   const padGeo = new THREE.CylinderGeometry(radius, radius * 0.96, 0.6, 20);
-  addMesh(parent, padGeo, deckMat, x, y - 0.3, z, false, true);
+  const padMesh = addMesh(parent, padGeo, deckMat, x, y - 0.3, z, false, true);
   const ringGeo = new THREE.RingGeometry(radius * 0.78, radius * 0.87, 24);
   ringGeo.rotateX(-Math.PI * 0.5);
   addMesh(parent, ringGeo, ringMat, x, y + 0.03, z);
   addBox(parent, 0.9, 0.04, 6.2, hMat, x - 2.1, y + 0.04, z);
   addBox(parent, 0.9, 0.04, 6.2, hMat, x + 2.1, y + 0.04, z);
-  addBox(parent, 4.2, 0.04, 0.9, hMat, x, y + 0.04, z);
+  addBox(parent, 3.3, 0.04, 0.9, hMat, x, y + 0.04, z);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     greenPoints.push(x + Math.cos(a) * (radius * 0.93), y + 0.18, z + Math.sin(a) * (radius * 0.93));
   }
+  return padMesh;
 }
 
 export function createCivilizationVisuals(
@@ -273,8 +235,6 @@ export function createCivilizationVisuals(
   const coolWindowMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
   const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
   headlightMat.color.setRGB(3.0, 2.7, 1.9);
-  const redBeaconSolidMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  redBeaconSolidMat.color.setRGB(4.0, 0.45, 0.3);
 
   const redBeaconPts: number[] = [];
   const greenPadPts: number[] = [];
@@ -294,16 +254,12 @@ export function createCivilizationVisuals(
 
   // 1. South Bay Downtown & East Cove Townhouses
   const instancedBuildings = CITY_BUILDINGS.filter((b) => !b.isHelipadTower && b.kind !== 'clock');
-  const sbBuildingIndices = instancedBuildings
-    .map((b, idx) => ({ b, idx }))
-    .filter((item) => item.b.cluster !== 'east-cove');
-  const ecBuildingIndices = instancedBuildings
-    .map((b, idx) => ({ b, idx }))
-    .filter((item) => item.b.cluster === 'east-cove');
+  const sbBuildings = instancedBuildings.filter((b) => b.cluster !== 'east-cove');
+  const ecBuildings = instancedBuildings.filter((b) => b.cluster === 'east-cove');
 
   const buildCityBatch = (
     parent: THREE.Group,
-    items: readonly { b: (typeof CITY_BUILDINGS)[number] }[],
+    items: readonly (typeof CITY_BUILDINGS)[number][],
     castAdv: boolean,
   ): void => {
     if (items.length === 0) return;
@@ -318,7 +274,7 @@ export function createCivilizationVisuals(
     const winMesh = new THREE.InstancedMesh(winGeo, warmWindowMat, items.length);
 
     for (let i = 0; i < items.length; i++) {
-      const { b } = items[i];
+      const b = items[i];
       dummy.position.set(b.x, b.y + b.height * 0.5 - 1.0, b.z);
       dummy.rotation.set(0, b.rotY, 0);
       dummy.scale.set(b.width, b.height + 2.0, b.depth);
@@ -353,8 +309,8 @@ export function createCivilizationVisuals(
     parent.add(bodyMesh, crownMesh, winMesh);
   };
 
-  buildCityBatch(southBayRoot, sbBuildingIndices, true);
-  buildCityBatch(eastCoveRoot, ecBuildingIndices, false);
+  buildCityBatch(southBayRoot, sbBuildings, true);
+  buildCityBatch(eastCoveRoot, ecBuildings, false);
 
   // Hero Bayview Tower + Landable Rooftop Helipad
   const bayview = CITY_BUILDINGS[0];
@@ -364,16 +320,21 @@ export function createCivilizationVisuals(
   registerTiered(addBox(bvGroup, 24, 15, 24, glassMat.simple, 0, 42.5, 0), glassMat, true, true);
   addBox(bvGroup, 28.4, 30, 28.4, coolWindowMat, 0, 19, 0);
   addBox(bvGroup, 24.4, 11, 24.4, coolWindowMat, 0, 42.5, 0);
-  addRooftopHelipadVisual(
-    southBayRoot,
-    ELEVATED_HELIPADS[1].x,
-    ELEVATED_HELIPADS[1].y,
-    ELEVATED_HELIPADS[1].z,
-    ELEVATED_HELIPADS[1].radiusM,
-    concreteMat.simple,
-    yellowPadMat,
-    helipadHMat,
-    greenPadPts,
+  registerTiered(
+    addRooftopHelipadVisual(
+      southBayRoot,
+      ELEVATED_HELIPADS[1].x,
+      ELEVATED_HELIPADS[1].y,
+      ELEVATED_HELIPADS[1].z,
+      ELEVATED_HELIPADS[1].radiusM,
+      concreteMat.simple,
+      yellowPadMat,
+      helipadHMat,
+      greenPadPts,
+    ),
+    concreteMat,
+    false,
+    true,
   );
   // Corner red rooftop beacons (kept slightly outside helipad circle)
   redBeaconPts.push(bayview.x - 12.5, bayview.y + 50.8, bayview.z - 12.5);
@@ -601,7 +562,7 @@ export function createCivilizationVisuals(
       true,
     );
   }
-  const spillwayFoamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 });
+  const spillwayFoamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, depthWrite: false });
   const spillwayMesh = addBox(damGroup, 42, damHeight * 0.92, 1.4, spillwayFoamMat, 0, HYDRO_DAM_SPEC.baseY + damHeight * 0.46, -HYDRO_DAM_SPEC.thickness * 0.5 - 0.8);
   spillwayMesh.rotation.x = 0.14;
   addBox(damGroup, HYDRO_DAM_SPEC.width - 8, 0.8, 1.2, headlightMat, 0, HYDRO_DAM_SPEC.crestY + 0.6, 0);
@@ -687,7 +648,7 @@ export function createCivilizationVisuals(
   registerTiered(addMesh(obsGroup, new THREE.CylinderGeometry(10.5, 11.2, 11, 14), whitePaintMat.simple, 0, 4.5, 0), whitePaintMat, true, true);
   registerTiered(addMesh(obsGroup, new THREE.SphereGeometry(10.4, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), whitePaintMat.simple, 0, 9.8, 0), whitePaintMat, true, true);
   registerTiered(addBox(obsGroup, 14, 6.5, 10, concreteMat.simple, -12, 3.2, 0), concreteMat, false, true);
-  addBox(obsGroup, 2.2, 8.2, 10.6, darkSteelMat.simple, 0, 14.5, 5.2);
+  registerTiered(addBox(obsGroup, 2.2, 8.2, 10.6, darkSteelMat.simple, 0, 14.5, 5.2), darkSteelMat, true, false);
   addBox(obsGroup, 14.4, 1.4, 6, warmWindowMat, -12, 4.2, 0);
   redBeaconPts.push(OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + OBSERVATORY_SPEC.height, OBSERVATORY_SPEC.z);
   freezeStatic(obsGroup);
@@ -713,7 +674,7 @@ export function createCivilizationVisuals(
     registerTiered(addMesh(skiRoot, new THREE.CylinderGeometry(0.55, 0.9, t.height + 2, 6), darkSteelMat.simple, t.x, t.y + t.height * 0.5 - 1, t.z), darkSteelMat);
     registerTiered(addBox(skiRoot, 2.0, 0.8, 8.6, darkSteelMat.simple, t.x, t.y + t.height, t.z), darkSteelMat);
   }
-  const anchors = getGondolaAnchorPoints();
+  const anchors = GONDOLA_ANCHORS;
   const skiDirX = SKI_RESORT_SPEC.summit.x - SKI_RESORT_SPEC.base.x;
   const skiDirZ = SKI_RESORT_SPEC.summit.z - SKI_RESORT_SPEC.base.z;
   const skiLen = Math.max(1, Math.hypot(skiDirX, skiDirZ));
@@ -779,16 +740,21 @@ export function createCivilizationVisuals(
   rigFlareHalo.scale.setScalar(22);
   rigGrp.add(rigFlareHalo);
   // Cantilevered East Helipad (y = 26 m)
-  addRooftopHelipadVisual(
-    offshoreRigRoot,
-    OFFSHORE_RIG_SPEC.helipadX,
-    OFFSHORE_RIG_SPEC.helipadY,
-    OFFSHORE_RIG_SPEC.helipadZ,
-    OFFSHORE_RIG_SPEC.helipadRadiusM,
-    darkSteelMat.simple,
-    yellowPadMat,
-    helipadHMat,
-    greenPadPts,
+  registerTiered(
+    addRooftopHelipadVisual(
+      offshoreRigRoot,
+      OFFSHORE_RIG_SPEC.helipadX,
+      OFFSHORE_RIG_SPEC.helipadY,
+      OFFSHORE_RIG_SPEC.helipadZ,
+      OFFSHORE_RIG_SPEC.helipadRadiusM,
+      darkSteelMat.simple,
+      yellowPadMat,
+      helipadHMat,
+      greenPadPts,
+    ),
+    darkSteelMat,
+    false,
+    true,
   );
   freezeStatic(rigGrp);
   offshoreRigRoot.add(rigGrp);

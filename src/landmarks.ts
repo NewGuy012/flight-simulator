@@ -27,7 +27,7 @@ interface HarborHouseSpec {
   readonly kind: 'cottage' | 'house' | 'warehouse' | 'pier';
 }
 
-export interface OutpostSpec {
+interface OutpostSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -35,7 +35,7 @@ export interface OutpostSpec {
   readonly kind: 'cabin' | 'aframe' | 'dock';
 }
 
-export interface MooredBoatSpec {
+interface MooredBoatSpec {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -43,7 +43,7 @@ export interface MooredBoatSpec {
   readonly kind: 'sail' | 'fisher';
 }
 
-export interface CivilizationTowerSpec {
+interface CivilizationTowerSpec {
   readonly id: string;
   readonly kind: 'lookout' | 'relay' | 'turbine';
   readonly x: number;

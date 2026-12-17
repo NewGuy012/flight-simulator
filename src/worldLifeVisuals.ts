@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clamp } from './math';
 import { addBox, addMesh, createBirdFlockRig, disposeObjectTree, updateBirdFlockRig } from './meshUtils';
 import type { WorldLifeState } from './worldLife';
 
@@ -18,7 +19,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const cabinGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   const basketMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
   const whaleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.1 });
-  const splashMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+  const splashMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, depthWrite: false, side: THREE.DoubleSide });
   const eagleMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.72, flatShading: true });
   const baldWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72, flatShading: true });
   const gooseMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.76, flatShading: true });
@@ -284,14 +285,30 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   root.add(sleighGrp);
 
   let lastGroundWildlifeSec = -1;
+  const groundWildlifeMeshes = [
+    elkBodyMesh,
+    elkHeadMesh,
+    elkAntlerMesh,
+    elkLegMesh,
+    goatBodyMesh,
+    goatHornMesh,
+    goatLegMesh,
+    bearBodyMesh,
+    bearHeadMesh,
+    wolfBodyMesh,
+    wolfHeadMesh,
+    wolfTailMesh,
+    wolfLegMesh,
+  ];
 
   scene.add(root);
 
   return {
     update(wl: WorldLifeState, duskNightFrac: number, focusPos?: THREE.Vector3): void {
-      const cabinScale = 0.25 + Math.max(0, Math.min(1, duskNightFrac)) * 2.2;
+      const night = clamp(duskNightFrac, 0, 1);
+      const cabinScale = 0.25 + night * 2.2;
       cabinGlowMat.color.setRGB(cabinScale * 1.15, cabinScale * 1.0, cabinScale * 0.42);
-      wakeMat.opacity = Math.max(0.14, 0.38 - Math.max(0, Math.min(1, duskNightFrac)) * 0.2);
+      wakeMat.opacity = Math.max(0.14, 0.38 - night * 0.2);
 
       for (let i = 0; i < wl.vessels.length && i < vesselGroups.length; i++) {
         const v = wl.vessels[i];
@@ -353,7 +370,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const fwdX = Math.sin(e.headingRad);
         const fwdZ = -Math.cos(e.headingRad);
         _wDummy.position.set(e.position.x + fwdX * 0.85, e.position.y + 0.08, e.position.z + fwdZ * 0.85);
-        _wDummy.rotation.set(0, -e.headingRad, e.bankRad, 'YXZ');
+        _wDummy.rotation.set(0, -e.headingRad, -e.bankRad, 'YXZ');
         _wDummy.scale.setScalar(1);
         _wDummy.updateMatrix();
         eagleBaldHeadMesh.setMatrixAt(baldCount, _wDummy.matrix);
@@ -377,7 +394,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
         const fwdX = Math.sin(g.headingRad);
         const fwdZ = -Math.cos(g.headingRad);
         _wDummy.position.set(g.position.x + fwdX * 0.55, g.position.y + 0.06, g.position.z + fwdZ * 0.55);
-        _wDummy.rotation.set(0, -g.headingRad, g.bankRad, 'YXZ');
+        _wDummy.rotation.set(0, -g.headingRad, -g.bankRad, 'YXZ');
         _wDummy.scale.setScalar(1);
         _wDummy.updateMatrix();
         gooseWhiteMesh.setMatrixAt(i, _wDummy.matrix);
@@ -387,19 +404,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       const distHome = focusPos ? Math.hypot(focusPos.x - 600, focusPos.z) : 0;
       const showGroundWildlife = !focusPos || (focusPos.y <= 950 && distHome < 3400);
       if (!showGroundWildlife) {
-        elkBodyMesh.count = 0;
-        elkHeadMesh.count = 0;
-        elkAntlerMesh.count = 0;
-        elkLegMesh.count = 0;
-        goatBodyMesh.count = 0;
-        goatHornMesh.count = 0;
-        goatLegMesh.count = 0;
-        bearBodyMesh.count = 0;
-        bearHeadMesh.count = 0;
-        wolfBodyMesh.count = 0;
-        wolfHeadMesh.count = 0;
-        wolfTailMesh.count = 0;
-        wolfLegMesh.count = 0;
+        for (const m of groundWildlifeMeshes) m.count = 0;
       } else if (distHome < 900 || wl.elapsedSec - lastGroundWildlifeSec >= 0.05 || lastGroundWildlifeSec < 0) {
         lastGroundWildlifeSec = wl.elapsedSec;
         const elkCount = Math.min(MAX_ELK, wl.elk.length);

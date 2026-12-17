@@ -734,14 +734,7 @@ export function createMsfsGauges(
     drawScrollingTape(ctx, 'ALTITUDE', altX, altW, tapeTop, tapeH, altFt, major, minor, pxPerFt, 'left', false, 10, (cy) => {
       if (ils.visible && ils.showGlideslope) {
         const gsY = cy + (ils.gsPx / 38) * (tapeH * 0.42);
-        ctx.fillStyle = '#4ade80';
-        ctx.beginPath();
-        ctx.moveTo(altX + altW - 6, gsY - 4);
-        ctx.lineTo(altX + altW - 2, gsY);
-        ctx.lineTo(altX + altW - 6, gsY + 4);
-        ctx.lineTo(altX + altW - 10, gsY);
-        ctx.closePath();
-        ctx.fill();
+        drawDiamondPin(ctx, altX + altW - 6, gsY, 2.8, '#4ade80');
       }
     });
 

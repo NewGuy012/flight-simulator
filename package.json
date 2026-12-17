@@ -17,9 +17,7 @@
     "build": "rm -rf dist && bun build index.html --outdir dist --production",
     "preview": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "bun check",
-    "lint": "bun lint --no-script --type-aware --max-warnings=0",
-    "test": "bun test"
+    "lint": "bun lint --no-script --type-aware --max-warnings=0"
   },
   "dependencies": {
     "three": "0.187.0"

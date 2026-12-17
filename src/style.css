@@ -290,24 +290,23 @@ body.gfx-advanced .panel {
   display: block;
 }
 
-.gauge-cluster-left {
-  position: absolute;
-  bottom: 14px;
-  left: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
+.gauge-cluster-left,
 .gauge-cluster-right {
   position: absolute;
   bottom: 14px;
-  right: 16px;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   gap: 6px;
+}
+
+.gauge-cluster-left {
+  left: 16px;
+  align-items: flex-start;
+}
+
+.gauge-cluster-right {
+  right: 16px;
+  align-items: flex-end;
 }
 
 .hud-alerts {
@@ -440,7 +439,9 @@ body.gfx-advanced .panel {
 }
 
 .pill.active,
-.pill.gamepad {
+.pill.gamepad,
+.pill.armed,
+.pill.formation {
   color: var(--panel-solid);
   font-weight: 700;
 }
@@ -457,8 +458,6 @@ body.gfx-advanced .panel {
 
 .pill.armed,
 .pill.formation {
-  color: var(--panel-solid);
-  font-weight: 700;
   background: var(--green);
   border-color: var(--green);
 }
@@ -715,34 +714,32 @@ body.gfx-advanced .panel {
   max-width: calc(100vw - 352px);
 }
 
-.hud-stunt {
-  padding: 5px 14px;
+.hud-stunt,
+.hud-radio {
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.84);
-  border: 1px solid var(--amber);
-  color: var(--amber);
-  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.08em;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.hud-stunt {
+  padding: 5px 14px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
 .hud-radio {
   padding: 4px 12px;
-  border-radius: 6px;
   background: rgba(8, 15, 26, 0.82);
   border: 1px solid rgba(103, 232, 249, 0.42);
   color: var(--cyan);
   font-size: 11px;
-  font-weight: 700;
   letter-spacing: 0.04em;
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hud-help {
@@ -790,13 +787,17 @@ body.gfx-advanced .panel {
   white-space: nowrap;
 }
 
-.hud-help kbd {
+.hud-help kbd,
+.hangar-keys-hint kbd {
   display: inline-block;
-  padding: 1px 5px;
   border-radius: 3px;
   background: #1e293b;
   color: var(--cyan);
   font-family: inherit;
+}
+
+.hud-help kbd {
+  padding: 1px 5px;
   font-size: 10.5px;
 }
 
@@ -1180,7 +1181,8 @@ body.gfx-advanced .panel {
   transition: border-color 0.12s, background 0.12s;
 }
 
-.map-dir-item:hover {
+.map-dir-item:hover,
+.hangar-fleet-item:hover {
   border-color: var(--cyan);
   background: rgba(103, 232, 249, 0.12);
 }
@@ -1687,11 +1689,6 @@ body.gfx-advanced .panel {
   transition: border-color 0.12s, background 0.12s;
 }
 
-.hangar-fleet-item:hover {
-  border-color: var(--cyan);
-  background: rgba(103, 232, 249, 0.12);
-}
-
 .hangar-fleet-item.active {
   border-color: var(--cyan);
   background: rgba(103, 232, 249, 0.18);
@@ -1744,12 +1741,7 @@ body.gfx-advanced .panel {
 }
 
 .hangar-keys-hint kbd {
-  display: inline-block;
   padding: 1px 4px;
-  border-radius: 3px;
-  background: #1e293b;
-  color: var(--cyan);
-  font-family: inherit;
   font-size: 9.5px;
 }
 

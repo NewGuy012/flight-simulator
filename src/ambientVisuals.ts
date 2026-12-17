@@ -47,13 +47,7 @@ export function createAmbientVisuals(
 ): AmbientVisuals {
   const root = new THREE.Group();
   scene.add(root);
-  const sharedGeoSet = new Set<THREE.BufferGeometry>([
-    sharedGeos.airlinerWing,
-    sharedGeos.widebodyWing,
-    sharedGeos.patrolWing,
-    sharedGeos.strutGeo,
-    sharedGeos.tireGeo,
-  ]);
+  const sharedGeoSet = new Set<THREE.BufferGeometry>(Object.values(sharedGeos));
 
   const flatBirds: BirdEntity[] = [];
   const MAX_BIRDS = 64;

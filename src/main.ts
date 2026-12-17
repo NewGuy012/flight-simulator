@@ -147,7 +147,6 @@ import {
   copyPoseSnapshot,
   createPoseSnapshot,
   createWorld,
-  DEFAULT_GRAPHICS_QUALITY,
   interpolateFlightPose,
   parseGraphicsQuality,
   type CameraMode,
@@ -194,36 +193,40 @@ const IS_MAC_PLATFORM =
   typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
-function loadMissionRecords(): Record<string, number> {
+function readStorageItem(key: string): string | null {
   try {
-    return parseMissionRecordsJson(localStorage.getItem(MISSION_RECORDS_KEY));
+    return localStorage.getItem(key);
   } catch {
-    return Object.create(null) as Record<string, number>;
+    return null;
   }
+}
+
+function writeStorageItem(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function loadMissionRecords(): Record<string, number> {
+  return parseMissionRecordsJson(readStorageItem(MISSION_RECORDS_KEY));
 }
 
 function saveMissionRecords(records: Record<string, number>): void {
-  try {
-    localStorage.setItem(MISSION_RECORDS_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage restriction errors
-  }
+  writeStorageItem(MISSION_RECORDS_KEY, JSON.stringify(records));
 }
 
 function loadGraphicsQuality(): GraphicsQuality {
-  try {
-    return parseGraphicsQuality(localStorage.getItem(GRAPHICS_QUALITY_KEY));
-  } catch {
-    return DEFAULT_GRAPHICS_QUALITY;
-  }
+  return parseGraphicsQuality(readStorageItem(GRAPHICS_QUALITY_KEY));
 }
 
 function saveGraphicsQuality(quality: GraphicsQuality): void {
-  try {
-    localStorage.setItem(GRAPHICS_QUALITY_KEY, quality);
-  } catch {
-    // Ignore storage restriction errors
-  }
+  writeStorageItem(GRAPHICS_QUALITY_KEY, quality);
+}
+
+function isLiveNightPhase(phase: number): boolean {
+  return phase >= 0.54 && phase <= 0.88;
 }
 
 function main(): void {
@@ -586,7 +589,7 @@ function main(): void {
     aircraftIdx = foundAc >= 0 ? foundAc : 0;
     const foundTod = TIME_MODES.indexOf(m.timeOfDay);
     timeIdx = foundTod >= 0 ? foundTod : 0;
-    windIdx = Math.max(0, Math.min(WEATHER_PRESETS.length - 1, m.windIndex));
+    windIdx = clamp(m.windIndex, 0, WEATHER_PRESETS.length - 1);
 
     resetCarrier(carrier);
     const spawned = spawnMissionFlightState(m, carrier);
@@ -893,14 +896,8 @@ function main(): void {
 
   function computeNextTimeIdx(curIdx: number, shiftHeld: boolean): number {
     const liveIdx = TIME_MODES.indexOf('live');
-    if (shiftHeld) {
-      if (curIdx === liveIdx) return 0;
-      const prev = TIME_MODES[curIdx];
-      solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
-      return liveIdx;
-    }
-    const nextIdx = (curIdx + 1) % TIME_MODES.length;
-    if (TIME_MODES[nextIdx] === 'live') {
+    const nextIdx = shiftHeld ? (curIdx === liveIdx ? 0 : liveIdx) : (curIdx + 1) % TIME_MODES.length;
+    if (TIME_MODES[nextIdx] === 'live' && curIdx !== liveIdx) {
       const prev = TIME_MODES[curIdx];
       solarOffsetPhase = prev === 'sunset' ? 0.48 : prev === 'night' ? 0.70 : 0.18;
     }
@@ -1443,7 +1440,7 @@ function main(): void {
         hangar.initialLaunch ? hangarSolarElapsedSec : simElapsedSec,
         solarOffsetPhase,
       );
-      const hangarLiveIsNight = hangarSolarPhase >= 0.54 && hangarSolarPhase <= 0.88;
+      const hangarLiveIsNight = isLiveNightPhase(hangarSolarPhase);
       const hangarTimeLabel =
         hangarTimeOfDay === 'live'
           ? hangarLiveIsNight
@@ -1594,7 +1591,7 @@ function main(): void {
           if (ev.type === 'impact') stepBlastPos = ev.position;
         }
         const livePhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
-        const isNightNow = timeOfDay === 'night' || (timeOfDay === 'live' && livePhaseNow >= 0.54 && livePhaseNow <= 0.88);
+        const isNightNow = timeOfDay === 'night' || (timeOfDay === 'live' && isLiveNightPhase(livePhaseNow));
         const ambEventStart = pendingAmbientEvents.length;
         stepAmbient(ambient, state, FIXED_DT, pendingAmbientEvents, stepBlastPos, smokeEnabled, weapons.targets);
         for (let ei = ambEventStart; ei < pendingAmbientEvents.length; ei++) {
@@ -2278,7 +2275,7 @@ function main(): void {
     }
 
     const solarPhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
-    const liveIsNight = solarPhaseNow >= 0.54 && solarPhaseNow <= 0.88;
+    const liveIsNight = isLiveNightPhase(solarPhaseNow);
     const activeDt = (replay.active ? replay.playbackPaused : paused) ? 0 : frameDt;
     const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec, undefined, renderStormEnv);
     world.update(renderState, cameraMode, activeDt, {

@@ -781,10 +781,7 @@ export const MISSIONS: readonly MissionDef[] = [
 ];
 
 export function getMissionById(id: string): MissionDef | null {
-  for (const m of MISSIONS) {
-    if (m.id === id) return m;
-  }
-  return null;
+  return MISSIONS.find((m) => m.id === id) ?? null;
 }
 
 export function createMissionRuntime(mission: MissionDef): MissionRuntime {

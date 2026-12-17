@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRng } from './math';
+import { clamp, createRng } from './math';
 
 export interface ProceduralTextures {
   runwayAlbedo: THREE.CanvasTexture;
@@ -457,7 +457,7 @@ function createRunwayNumberTexture(label: string, anisotropy: number): THREE.Can
 }
 
 export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures {
-  const aniso = Math.max(1, Math.min(8, maxAnisotropy));
+  const aniso = clamp(maxAnisotropy, 1, 8);
   const runway = createRunwayTextures(aniso);
   const terrainDetail = createTerrainDetailTexture(aniso);
   const panel = createAircraftPanelMaps(aniso);

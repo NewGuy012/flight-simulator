@@ -98,7 +98,7 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   hull.position.set(0, (CARRIER_DECK_Y - 1) / 2, 0);
   hull.receiveShadow = true;
 
-  const boot = new THREE.Mesh(new THREE.BoxGeometry(34.6, 2.6, hullLen + 4), bootMat);
+  const boot = new THREE.Mesh(new THREE.BoxGeometry(34.6, 2.6, hullLen), bootMat);
   boot.position.set(0, 0.55, 0);
 
   const bowPts = [
@@ -110,9 +110,9 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   const bowGeo = createExtrudedShape(bowPts, CARRIER_DECK_Y - 1.4, 'horizontal');
   const bowHull = new THREE.Mesh(bowGeo, hullMat);
   bowHull.position.set(0, (CARRIER_DECK_Y - 1.4) * 0.5, -hullLen / 2);
-  const bowBootGeo = createExtrudedShape(bowPts, 2.6, 'horizontal');
+  const bowBootGeo = createExtrudedShape(bowPts, 2.58, 'horizontal');
   const bowBoot = new THREE.Mesh(bowBootGeo, bootMat);
-  bowBoot.position.set(0, 0.55, -hullLen / 2 - 0.6);
+  bowBoot.position.set(0, 0.55, -hullLen / 2);
 
   const deck = new THREE.Mesh(new THREE.BoxGeometry(CARRIER_WIDTH, 1.2, CARRIER_LENGTH), deckEdgeMat);
   deck.position.set(0, CARRIER_DECK_Y - 0.6, 0);

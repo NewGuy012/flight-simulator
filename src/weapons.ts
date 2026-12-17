@@ -844,16 +844,19 @@ function updateSeeker(
   weapons.lockStrength = clamp(weapons.lockStrength + dt / SEEKER_LOCK_TIME_SEC, 0, 1);
 }
 
+function syncAircraftLoadout(weapons: WeaponSystemState, aircraftId: AircraftId): void {
+  if (weapons.aircraftId === aircraftId) return;
+  const carrierTarget = weapons.targets.find((t) => t.kind === 'carrier');
+  resetWeapons(weapons, aircraftId);
+  if (carrierTarget) weapons.targets.push(carrierTarget);
+}
+
 export function fireMissile(
   weapons: WeaponSystemState,
   state: FlightState,
   events?: WeaponEvent[],
 ): MissileState | null {
-  if (weapons.aircraftId !== state.aircraftId) {
-    const carrierTarget = weapons.targets.find((t) => t.kind === 'carrier');
-    resetWeapons(weapons, state.aircraftId);
-    if (carrierTarget) weapons.targets.push(carrierTarget);
-  }
+  syncAircraftLoadout(weapons, state.aircraftId);
   if (
     state.crashed ||
     state.pilotless ||
@@ -1946,11 +1949,7 @@ export function stepWeapons(
   events.length = 0;
   if (!Number.isFinite(dt) || dt <= 0) return events;
 
-  if (weapons.aircraftId !== state.aircraftId) {
-    const carrierTarget = weapons.targets.find((t) => t.kind === 'carrier');
-    resetWeapons(weapons, state.aircraftId);
-    if (carrierTarget) weapons.targets.push(carrierTarget);
-  }
+  syncAircraftLoadout(weapons, state.aircraftId);
 
   if (carrier) {
     syncCarrierTarget(weapons, carrier);

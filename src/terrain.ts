@@ -320,7 +320,7 @@ function getHeadingBasis(headingDeg: number): { headingRad: number; sinH: number
   };
 }
 
-export function getAimOffset(af: AirfieldDef): number {
+export function getAimOffset(af: Pick<AirfieldDef, 'length'>): number {
   return Math.max(80, af.length / 2 - 140);
 }
 
@@ -355,6 +355,22 @@ interface AirfieldBoxDef {
 
 const HANGAR_WALL_THICK = 1.5;
 
+function buildOpenBayHangarBoxes(
+  h: { readonly cx: number; readonly cz: number; readonly width: number; readonly depth: number; readonly height: number },
+  reason: string,
+  roofPad: number,
+): AirfieldBoxDef[] {
+  const hw = h.width * 0.5;
+  const hd = h.depth * 0.5;
+  // Hollow open-bay hangars face -X: north/south walls, east back wall, and roof form a clear tunnel
+  return [
+    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz - hd, maxZ: h.cz - hd + HANGAR_WALL_THICK },
+    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz + hd - HANGAR_WALL_THICK, maxZ: h.cz + hd },
+    { reason, minX: h.cx + hw - HANGAR_WALL_THICK, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz - hd, maxZ: h.cz + hd },
+    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: h.height - 1.0, maxY: h.height + roofPad, minZ: h.cz - hd, maxZ: h.cz + hd },
+  ];
+}
+
 const TOWER_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
   {
     reason: 'CRASHED INTO WATCH TOWER',
@@ -384,22 +400,9 @@ const TOWER_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
     maxZ: TOWER_LOCAL_Z + 1.0,
   },
   ...VLY_HANGARS.flatMap((h): AirfieldBoxDef[] => {
+    if (h.openBay) return buildOpenBayHangarBoxes(h, 'CRASHED INTO HANGAR', 3.2);
     const hw = h.width * 0.5;
     const hd = h.depth * 0.5;
-    if (!h.openBay) {
-      return [
-        {
-          reason: 'CRASHED INTO HANGAR',
-          minX: h.cx - hw,
-          maxX: h.cx + hw,
-          minY: 0,
-          maxY: h.height,
-          minZ: h.cz - hd,
-          maxZ: h.cz + hd,
-        },
-      ];
-    }
-    // Hollow open-bay hangars face -X: side walls, back wall, and roof form a clear tunnel
     return [
       {
         reason: 'CRASHED INTO HANGAR',
@@ -407,33 +410,6 @@ const TOWER_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
         maxX: h.cx + hw,
         minY: 0,
         maxY: h.height,
-        minZ: h.cz - hd,
-        maxZ: h.cz - hd + HANGAR_WALL_THICK,
-      },
-      {
-        reason: 'CRASHED INTO HANGAR',
-        minX: h.cx - hw,
-        maxX: h.cx + hw,
-        minY: 0,
-        maxY: h.height,
-        minZ: h.cz + hd - HANGAR_WALL_THICK,
-        maxZ: h.cz + hd,
-      },
-      {
-        reason: 'CRASHED INTO HANGAR',
-        minX: h.cx + hw - HANGAR_WALL_THICK,
-        maxX: h.cx + hw,
-        minY: 0,
-        maxY: h.height,
-        minZ: h.cz - hd,
-        maxZ: h.cz + hd,
-      },
-      {
-        reason: 'CRASHED INTO HANGAR',
-        minX: h.cx - hw,
-        maxX: h.cx + hw,
-        minY: h.height - 1.0,
-        maxY: h.height + 3.2,
         minZ: h.cz - hd,
         maxZ: h.cz + hd,
       },
@@ -503,43 +479,7 @@ const RDG_SHED_BOX: AirfieldBoxDef = {
 };
 
 const AREA_52_STRUCTURES: readonly AirfieldBoxDef[] = [
-  // Open-bay Hangar 52 facing -X (north wall, south wall, east back wall, roof)
-  {
-    reason: 'CRASHED INTO HANGAR 52',
-    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
-    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
-    minY: 0,
-    maxY: AREA_52_HANGAR_52.height,
-    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
-    maxZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5 + HANGAR_WALL_THICK,
-  },
-  {
-    reason: 'CRASHED INTO HANGAR 52',
-    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
-    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
-    minY: 0,
-    maxY: AREA_52_HANGAR_52.height,
-    minZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5 - HANGAR_WALL_THICK,
-    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
-  },
-  {
-    reason: 'CRASHED INTO HANGAR 52',
-    minX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5 - HANGAR_WALL_THICK,
-    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
-    minY: 0,
-    maxY: AREA_52_HANGAR_52.height,
-    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
-    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
-  },
-  {
-    reason: 'CRASHED INTO HANGAR 52',
-    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
-    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
-    minY: AREA_52_HANGAR_52.height - 1.0,
-    maxY: AREA_52_HANGAR_52.height + 3.8,
-    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
-    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
-  },
+  ...buildOpenBayHangarBoxes(AREA_52_HANGAR_52, 'CRASHED INTO HANGAR 52', 3.8),
   // 3 Hardened Aircraft Shelters
   ...AREA_52_SHELTERS.map(
     (s): AirfieldBoxDef => ({

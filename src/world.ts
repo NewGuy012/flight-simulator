@@ -2851,11 +2851,20 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   };
 
   const airfieldVisuals: AirfieldVisual[] = [];
+  const airfieldGroups: THREE.Group[] = [];
   for (const af of AIRFIELDS) {
     const { group, visual } = createAirfieldGroup(af, textures, towerWindowMat, edgeLightMaterials, haloMaterials);
     scene.add(group);
+    airfieldGroups.push(group);
     airfieldVisuals.push(visual);
   }
+  const syncAirfieldVisibility = (ax: number, az: number): void => {
+    for (let i = 0; i < AIRFIELDS.length; i++) {
+      const af = AIRFIELDS[i];
+      airfieldGroups[i].visible = Math.abs(af.cx - ax) < 2180 && Math.abs(af.cz - az) < 2180;
+    }
+  };
+  syncAirfieldVisibility(0, 0);
 
   const sharedCraftGeos = createSharedCraftGeometries();
   const airportVisuals = createAirportVisuals(scene, textures, towerWindowMat, sharedCraftGeos);
@@ -3087,8 +3096,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   // Mission 3D checkpoint gate rings (active + next preview)
   const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
-  const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
-  const nextGateMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.36 });
+  const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, depthWrite: false });
+  const nextGateMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.36, depthWrite: false });
   const activeGateRing = new THREE.Mesh(gateGeo, activeGateMat);
   const nextGateRing = new THREE.Mesh(gateGeo, nextGateMat);
   activeGateRing.visible = false;
@@ -3248,6 +3257,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     return span.dominant;
   }
 
+  const setRunwayEdgeLights = (boost: number, haloOpacity: number): void => {
+    edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(boost);
+    edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(boost);
+    edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(boost);
+    haloMaterials.white.opacity = haloOpacity;
+    haloMaterials.green.opacity = haloOpacity;
+    haloMaterials.red.opacity = haloOpacity;
+  };
+
   function applyTimeOfDay(tod: TimeOfDay, force = false, solarPhase = 0): void {
     const bucketChanged = tod === 'live';
     const quant = tod === 'live' ? Math.round(((solarPhase % 1) + 1) % 1 * 240) : -1;
@@ -3320,13 +3338,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     (cu.uOpacity.value as number) = p.cloudOpacity;
 
     towerWindowMat.emissiveIntensity = p.windowGlow;
-    const gBoost = 1 + p.runwayGlowBoost;
-    edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(gBoost);
-    edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(gBoost);
-    edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(gBoost);
-    haloMaterials.white.opacity = p.haloOpacity;
-    haloMaterials.green.opacity = p.haloOpacity;
-    haloMaterials.red.opacity = p.haloOpacity;
+    setRunwayEdgeLights(1 + p.runwayGlowBoost, p.haloOpacity);
 
     wasEmergencyLights = false;
   }
@@ -3552,6 +3564,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         ? resolveTowerCameraTarget(focusPos, onCarrierNow, updateOpts?.carrier, updateOpts?.targetAirfield)
         : null;
 
+      let recenterTarget = focusPos;
       if (towerTarget) {
         towerPosVec.set(towerTarget.x, towerTarget.y, towerTarget.z);
         terrainFocusVec.copy(focusPos).lerp(towerPosVec, 0.5);
@@ -3563,28 +3576,19 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           const s = maxShift / shiftLen;
           terrainFocusVec.set(focusPos.x + dx * s, focusPos.y, focusPos.z + dz * s);
         }
-        if (terrain.recenterIfNeeded(terrainFocusVec.x, terrainFocusVec.z)) {
-          const ax = terrain.getAnchorX();
-          const az = terrain.getAnchorZ();
-          oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
-          scatter.setTerrainAnchor(ax, az);
-          airportVisuals.setTerrainAnchor(ax, az);
-          landmarkVisuals.setTerrainAnchor(ax, az);
-          civilizationVisuals.setTerrainAnchor(ax, az);
-        }
-        ocean.position.set(terrainFocusVec.x, 0, terrainFocusVec.z);
-      } else {
-        if (terrain.recenterIfNeeded(focusPos.x, focusPos.z)) {
-          const ax = terrain.getAnchorX();
-          const az = terrain.getAnchorZ();
-          oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
-          scatter.setTerrainAnchor(ax, az);
-          airportVisuals.setTerrainAnchor(ax, az);
-          landmarkVisuals.setTerrainAnchor(ax, az);
-          civilizationVisuals.setTerrainAnchor(ax, az);
-        }
-        ocean.position.set(focusPos.x, 0, focusPos.z);
+        recenterTarget = terrainFocusVec;
       }
+      if (terrain.recenterIfNeeded(recenterTarget.x, recenterTarget.z)) {
+        const ax = terrain.getAnchorX();
+        const az = terrain.getAnchorZ();
+        oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
+        scatter.setTerrainAnchor(ax, az);
+        airportVisuals.setTerrainAnchor(ax, az);
+        landmarkVisuals.setTerrainAnchor(ax, az);
+        civilizationVisuals.setTerrainAnchor(ax, az);
+        syncAirfieldVisibility(ax, az);
+      }
+      ocean.position.set(recenterTarget.x, 0, recenterTarget.z);
       const todPreset = activeSolarPreset;
       const effectiveFogDensity = todPreset.fogDensity * (updateOpts?.fogScale ?? 1);
       fog.density = effectiveFogDensity;
@@ -3781,22 +3785,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.squawkEmergency) {
         wasEmergencyLights = true;
         const flash = Math.sin(elapsedVisualTime * 18) > 0 ? 1 : 0.15;
-        const eBoost = (1 + todPreset.runwayGlowBoost) * (1.2 + 2.8 * flash);
-        edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(eBoost);
-        edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(eBoost);
-        edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(eBoost);
-        haloMaterials.white.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
-        haloMaterials.green.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
-        haloMaterials.red.opacity = clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1);
+        setRunwayEdgeLights((1 + todPreset.runwayGlowBoost) * (1.2 + 2.8 * flash), clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1));
       } else if (wasEmergencyLights) {
         wasEmergencyLights = false;
-        const gBoost = 1 + todPreset.runwayGlowBoost;
-        edgeLightMaterials.white.color.setHex(0xfff3c4).multiplyScalar(gBoost);
-        edgeLightMaterials.green.color.setHex(0x22c55e).multiplyScalar(gBoost);
-        edgeLightMaterials.red.color.setHex(0xef4444).multiplyScalar(gBoost);
-        haloMaterials.white.opacity = todPreset.haloOpacity;
-        haloMaterials.green.opacity = todPreset.haloOpacity;
-        haloMaterials.red.opacity = todPreset.haloOpacity;
+        setRunwayEdgeLights(1 + todPreset.runwayGlowBoost, todPreset.haloOpacity);
       }
 
       updatePapiLights(state, acDef.gearHeight);

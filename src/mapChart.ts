@@ -887,11 +887,6 @@ export function createWorldMap(
     window.addEventListener('resize', invalidateCanvasMetrics, { signal });
   }
 
-  function getCanvasSize(): { w: number; h: number } {
-    const { w, h } = getCanvasMetrics();
-    return { w, h };
-  }
-
   function reconcileSelectedEntry(entries: readonly MapLandmarkEntry[]): MapLandmarkEntry {
     if (selectedId !== null) {
       const exact = entries.find((e) => e.id === selectedId);
@@ -1027,7 +1022,7 @@ export function createWorldMap(
   }
 
   function drawChart(state: FlightState, live: MapLiveData): void {
-    const { w, h } = getCanvasSize();
+    const { w, h } = getCanvasMetrics();
     const ctx = ensureCanvasSize(canvas, w, h);
     if (!ctx) return;
 
@@ -1548,7 +1543,7 @@ export function createWorldMap(
 
   function redraw(force = true): void {
     if (!isOpen || !lastState || !lastLive) return;
-    const { w, h } = getCanvasSize();
+    const { w, h } = getCanvasMetrics();
     const sig = buildDrawSignature(lastState, lastLive, w, h);
     if (!force && sig === lastDrawSignature) return;
     lastDrawSignature = sig;
@@ -1591,7 +1586,7 @@ export function createWorldMap(
   }
 
   const zoomByFactor = (factor: number): void => {
-    const { w, h } = getCanvasSize();
+    const { w, h } = getCanvasMetrics();
     zoomChartAtPoint(vp, factor, w * 0.5, h * 0.5, w, h);
     redraw();
   };
@@ -1785,7 +1780,7 @@ export function createWorldMap(
       if (isOpen) redraw(false);
     },
     panByScreenDelta(dxPx: number, dyPx: number): void {
-      const { w, h } = getCanvasSize();
+      const { w, h } = getCanvasMetrics();
       const pxPerM = getChartPxPerMeter(vp, w, h);
       vp.centerX += dxPx / pxPerM;
       vp.centerZ += dyPx / pxPerM;

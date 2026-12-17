@@ -15,7 +15,7 @@ import {
   type LandmarkState,
 } from './landmarks';
 import { clamp, lerp } from './math';
-import { addBox, addMesh, disposeObjectTree, makeHaloMat } from './meshUtils';
+import { addBox, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
 import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
@@ -56,45 +56,8 @@ function createTunnelPortalHeadwallGeo(
 }
 
 function buildScenicRoadsGeometry(): { roadGeo: THREE.BufferGeometry; stripeGeo: THREE.BufferGeometry } {
-  const roadPos: number[] = [];
-  const roadNorm: number[] = [];
-  const roadIdx: number[] = [];
-  const stripePos: number[] = [];
-  const stripeNorm: number[] = [];
-  const stripeIdx: number[] = [];
-
-  const pushStripQuad = (
-    pos: number[],
-    norm: number[],
-    idx: number[],
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    rx: number,
-    rz: number,
-    halfW: number,
-  ): void => {
-    const base = pos.length / 3;
-    pos.push(
-      ax - rx * halfW,
-      ay,
-      az - rz * halfW,
-      ax + rx * halfW,
-      ay,
-      az + rz * halfW,
-      bx - rx * halfW,
-      by,
-      bz - rz * halfW,
-      bx + rx * halfW,
-      by,
-      bz + rz * halfW,
-    );
-    for (let k = 0; k < 4; k++) norm.push(0, 1, 0);
-    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-  };
+  const roadBuf: RibbonBuffers = { pos: [], norm: [], idx: [] };
+  const stripeBuf: RibbonBuffers = { pos: [], norm: [], idx: [] };
 
   for (const road of SCENIC_ROADS) {
     const halfW = road.widthM * 0.5;
@@ -102,10 +65,8 @@ function buildScenicRoadsGeometry(): { roadGeo: THREE.BufferGeometry; stripeGeo:
       const [ax, az] = road.points[i];
       const [bx, bz] = road.points[i + 1];
       const segLen = Math.max(1, road.segLengths[i]);
-      const dx = (bx - ax) / segLen;
-      const dz = (bz - az) / segLen;
-      const rx = -dz;
-      const rz = dx;
+      const rx = -(bz - az) / segLen;
+      const rz = (bx - ax) / segLen;
       const steps = Math.max(4, Math.ceil(segLen / 14));
       for (let s = 0; s < steps; s++) {
         const t0 = s / steps;
@@ -116,24 +77,15 @@ function buildScenicRoadsGeometry(): { roadGeo: THREE.BufferGeometry; stripeGeo:
         const z1 = lerp(az, bz, t1);
         const y0 = Math.max(0.5, getTerrainHeight(x0, z0)) + 0.24;
         const y1 = Math.max(0.5, getTerrainHeight(x1, z1)) + 0.24;
-        pushStripQuad(roadPos, roadNorm, roadIdx, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
+        pushRibbonQuad(roadBuf, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
         if (s % 2 === 0) {
-          pushStripQuad(stripePos, stripeNorm, stripeIdx, x0, y0 + 0.06, z0, x1, y1 + 0.06, z1, rx, rz, 0.24);
+          pushRibbonQuad(stripeBuf, x0, y0 + 0.06, z0, x1, y1 + 0.06, z1, rx, rz, 0.24);
         }
       }
     }
   }
 
-  const roadGeo = new THREE.BufferGeometry();
-  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
-  roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNorm, 3));
-  roadGeo.setIndex(roadIdx);
-
-  const stripeGeo = new THREE.BufferGeometry();
-  stripeGeo.setAttribute('position', new THREE.Float32BufferAttribute(stripePos, 3));
-  stripeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(stripeNorm, 3));
-  stripeGeo.setIndex(stripeIdx);
-  return { roadGeo, stripeGeo };
+  return { roadGeo: createRibbonGeometry(roadBuf), stripeGeo: createRibbonGeometry(stripeBuf) };
 }
 
 export function createLandmarkVisuals(
@@ -305,7 +257,7 @@ export function createLandmarkVisuals(
   archGroup.position.set(SEA_ARCH_SPEC.cx, 0, SEA_ARCH_SPEC.cz);
   archGroup.rotation.y = SEA_ARCH_SPEC.headingRad;
   const basaltMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, metalness: 0.04 });
-  const surfMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45 });
+  const surfMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45, depthWrite: false });
   const archUpperPierGeo = new THREE.BoxGeometry(14, 54, 24);
   const archLowerPierGeo = new THREE.BoxGeometry(18, 22, 26);
   const archFoamGeo = new THREE.RingGeometry(11, 16, 16);

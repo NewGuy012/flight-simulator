@@ -796,15 +796,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       if (view.ambient?.enabled && view.ambient.ufo.active) {
         const upt = project(view.ambient.ufo.position.x, view.ambient.ufo.position.z, 3);
         if (upt.inRange) {
-          ctx.strokeStyle = '#67e8f9';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(upt.x, upt.y - 5);
-          ctx.lineTo(upt.x + 5, upt.y);
-          ctx.lineTo(upt.x, upt.y + 5);
-          ctx.lineTo(upt.x - 5, upt.y);
-          ctx.closePath();
-          ctx.stroke();
+          drawDiamondPin(ctx, upt.x, upt.y, 3.5, undefined, '#67e8f9', 1.6);
           ctx.fillStyle = '#67e8f9';
           ctx.font = '700 7.5px ui-monospace, monospace';
           ctx.textAlign = 'left';
@@ -938,12 +930,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             ctx.fillStyle = '#f8fafc';
             ctx.fill();
           } else {
-            ctx.save();
-            ctx.translate(pt.x, pt.y);
-            ctx.rotate(Math.PI * 0.25);
-            ctx.fillStyle = accentCol;
-            ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
-            ctx.restore();
+            drawDiamondPin(ctx, pt.x, pt.y, 3.2, accentCol);
           }
         } else {
           drawRimChevron(ctx, pt.clampedX, pt.clampedY, pt.bearingRad, accentCol, 5.8);

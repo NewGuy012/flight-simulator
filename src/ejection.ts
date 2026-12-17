@@ -398,31 +398,23 @@ export function stepEjection(
       eject.pilotRollRad = 0;
 
       let surface: ChuteLandingSurface;
+      eject.onCarrier = false;
+      eject.landedFrigateId = null;
+      eject.pilotVel.set(0, 0, 0);
       if (overCarrier && carrier) {
         surface = 'carrier';
         eject.onCarrier = true;
-        eject.landedFrigateId = null;
         getCarrierDeckVelocity(eject.pilotPos.x, eject.pilotPos.z, carrier, eject.pilotVel);
       } else if (frigate) {
         surface = 'frigate';
-        eject.onCarrier = false;
         eject.landedFrigateId = frigate.id;
         eject.pilotVel.copy(frigate.velocity);
       } else if (terrainY <= 0 && !onHelipad) {
         surface = 'water';
-        eject.onCarrier = false;
-        eject.landedFrigateId = null;
-        eject.pilotVel.set(0, 0, 0);
       } else if (findRunwayAt(eject.pilotPos.x, eject.pilotPos.z) !== null) {
         surface = 'runway';
-        eject.onCarrier = false;
-        eject.landedFrigateId = null;
-        eject.pilotVel.set(0, 0, 0);
       } else {
         surface = 'land';
-        eject.onCarrier = false;
-        eject.landedFrigateId = null;
-        eject.pilotVel.set(0, 0, 0);
       }
 
       eject.landedSurface = surface;

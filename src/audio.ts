@@ -791,11 +791,8 @@ export function createAudio(): AudioController {
         fireBellTimer += safeDt;
         if (fireBellTimer >= 1.15) {
           fireBellTimer = 0;
-          const ag = getActiveGraph();
-          if (ag) {
-            playTone(ag, { type: 'square', f0: 880, g0: 0.045, dur: 0.09 });
-            playTone(ag, { type: 'square', f0: 660, g0: 0.04, dur: 0.09, delay: 0.11 });
-          }
+          playTone(graph, { type: 'square', f0: 880, g0: 0.045, dur: 0.09 });
+          playTone(graph, { type: 'square', f0: 660, g0: 0.04, dur: 0.09, delay: 0.11 });
         }
       } else {
         fireBellTimer = 0;

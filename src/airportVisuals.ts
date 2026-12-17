@@ -36,7 +36,7 @@ import {
 } from './terrain';
 import type { ProceduralTextures } from './textures';
 
-export interface Area52VisualState {
+interface Area52VisualState {
   readonly cleared: boolean;
   readonly intruder: boolean;
   readonly monolithAwake: boolean;
@@ -116,6 +116,9 @@ export function createAirportVisuals(
     bumpScale: 0.04,
     roughness: 0.9,
     metalness: 0.03,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const apronMat = new THREE.MeshStandardMaterial({
     color: 0x454e5b,
@@ -123,6 +126,9 @@ export function createAirportVisuals(
     bumpScale: 0.03,
     roughness: 0.88,
     metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   const hangarFloorMat = new THREE.MeshStandardMaterial({
     color: 0x566170,
@@ -155,13 +161,7 @@ export function createAirportVisuals(
   const hangarGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
   const floodLampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
   const floodHaloMat = makeHaloMat(textures.glowHalo, 0xfef3c7, 0.14);
-  const sharedGeoSet = new Set<THREE.BufferGeometry>([
-    sharedCraftGeos.airlinerWing,
-    sharedCraftGeos.widebodyWing,
-    sharedCraftGeos.patrolWing,
-    sharedCraftGeos.strutGeo,
-    sharedCraftGeos.tireGeo,
-  ]);
+  const sharedGeoSet = new Set<THREE.BufferGeometry>(Object.values(sharedCraftGeos));
   const radarBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   radarBeaconMat.color.setRGB(3.2, 0.35, 0.2);
 
@@ -171,7 +171,8 @@ export function createAirportVisuals(
     geo.rotateX(-Math.PI / 2);
     const mat = zone.kind === 'taxiway' ? taxiwayMat : zone.kind === 'hangar-floor' ? hangarFloorMat : apronMat;
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(zone.cx, elev + (zone.kind === 'hangar-floor' ? 0.048 : 0.042), zone.cz);
+    const yOff = zone.kind === 'hangar-floor' ? 0.052 : zone.kind === 'taxiway' ? 0.044 : 0.036;
+    mesh.position.set(zone.cx, elev + yOff, zone.cz);
     mesh.rotation.y = -zone.headingDeg * DEG2RAD;
     mesh.receiveShadow = true;
     parent.add(mesh);
@@ -682,17 +683,7 @@ export function createAirportVisuals(
   });
   const a52SkidGeo = new THREE.PlaneGeometry(AREA_52_POS.width * 0.65, 90);
   a52SkidGeo.rotateX(-Math.PI / 2);
-  const a52AimZ = getAimOffset({
-    id: 'A52',
-    cx: AREA_52_POS.x,
-    cz: AREA_52_POS.z,
-    width: AREA_52_POS.width,
-    length: AREA_52_POS.length,
-    elevation: a52Elev,
-    headingDeg: 0,
-    startAlong: 0,
-    hasTower: false,
-  });
+  const a52AimZ = getAimOffset(AREA_52_POS);
   addMesh(a52Group, a52SkidGeo, a52SkidMat, 0, 0.085, a52AimZ);
   addMesh(a52Group, a52SkidGeo, a52SkidMat, 0, 0.085, -a52AimZ).rotation.y = Math.PI;
 
@@ -1066,8 +1057,8 @@ export function createAirportVisuals(
   placeStatic(a52WorldRoot, 'jet', 0x1e293b, 0x475569, AREA_52_POS.x + 134, a52Elev, AREA_52_POS.z + 60, 270);
 
   const syncAnchorVisibility = (ax: number, az: number): void => {
-    a52WorldRoot.visible = Math.abs(AREA_52_POS.x - ax) < 2600 && Math.abs(AREA_52_POS.z - az) < 2600;
-    rdgWorldRoot.visible = Math.abs(RDG.cx - ax) < 2700 && Math.abs(RDG.cz - az) < 2700;
+    a52WorldRoot.visible = Math.abs(AREA_52_POS.x - ax) < 2180 && Math.abs(AREA_52_POS.z - az) < 2180;
+    rdgWorldRoot.visible = Math.abs(RDG.cx - ax) < 2180 && Math.abs(RDG.cz - az) < 2180;
   };
   syncAnchorVisibility(0, 0);
 

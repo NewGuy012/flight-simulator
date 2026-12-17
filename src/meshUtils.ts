@@ -38,7 +38,7 @@ export function createExtrudedShape(
   return geo;
 }
 
-export interface BirdFlockRig {
+interface BirdFlockRig {
   readonly bodyMesh: THREE.InstancedMesh;
   readonly leftWingMesh: THREE.InstancedMesh;
   readonly rightWingMesh: THREE.InstancedMesh;
@@ -460,4 +460,49 @@ export function disposeObjectTree(
   });
   for (const g of geometries) g.dispose();
   for (const m of materials) m.dispose();
+}
+
+export interface RibbonBuffers {
+  readonly pos: number[];
+  readonly norm: number[];
+  readonly idx: number[];
+}
+
+export function pushRibbonQuad(
+  buf: RibbonBuffers,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  rx: number,
+  rz: number,
+  halfW: number,
+): void {
+  const base = buf.pos.length / 3;
+  buf.pos.push(
+    ax - rx * halfW,
+    ay,
+    az - rz * halfW,
+    ax + rx * halfW,
+    ay,
+    az + rz * halfW,
+    bx - rx * halfW,
+    by,
+    bz - rz * halfW,
+    bx + rx * halfW,
+    by,
+    bz + rz * halfW,
+  );
+  for (let k = 0; k < 4; k++) buf.norm.push(0, 1, 0);
+  buf.idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+}
+
+export function createRibbonGeometry(buf: RibbonBuffers): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.norm, 3));
+  geo.setIndex(buf.idx);
+  return geo;
 }

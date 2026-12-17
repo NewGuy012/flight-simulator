@@ -5,7 +5,7 @@ import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
-import { clamp, lerp } from './math';
+import { clamp, lerp, setCraftOrientation } from './math';
 import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
@@ -76,6 +76,21 @@ const _tracerDir = new THREE.Vector3();
 const _tracerQuat = new THREE.Quaternion();
 const _negZ = new THREE.Vector3(0, 0, -1);
 const _tracerDummy = new THREE.Object3D();
+
+const _viperQuat = new THREE.Quaternion();
+const _exhaustDefaultX: readonly number[] = [0];
+const _exhaustHornetX: readonly number[] = [-0.5, 0.5];
+const _exhaustBlackbirdX: readonly number[] = [-2.65, 2.65];
+
+function getExhaustAnchor(
+  aircraftId: FlightState['aircraftId'],
+  defaultY: number,
+  defaultZ: number,
+): { xs: readonly number[]; y: number; z: number } {
+  if (aircraftId === 'blackbird') return { xs: _exhaustBlackbirdX, y: 0.04, z: 5.05 };
+  if (aircraftId === 'hornet') return { xs: _exhaustHornetX, y: -0.01, z: 5.18 };
+  return { xs: _exhaustDefaultX, y: defaultY, z: defaultZ };
+}
 
 function syncTracerInstancedMesh(
   mesh: THREE.InstancedMesh,
@@ -1561,11 +1576,7 @@ export function createEffectsManager(
         stepDt > 0 &&
         consumeCadence(ACC_CONTRAIL, stepDt, simple ? 0.14 : 0.045)
       ) {
-        const isBlackbird = state.aircraftId === 'blackbird';
-        const isHornet = state.aircraftId === 'hornet';
-        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : isHornet ? ([-0.5, 0.5] as const) : ([0] as const);
-        const exhaustY = isBlackbird ? 0.04 : isHornet ? -0.01 : -0.02;
-        const exhaustZ = isBlackbird ? 5.05 : isHornet ? 5.18 : 6.2;
+        const { xs: nacXs, y: exhaustY, z: exhaustZ } = getExhaustAnchor(state.aircraftId, -0.02, 6.2);
         for (const nx of nacXs) {
           _tmpVec.set(nx, exhaustY, exhaustZ).applyQuaternion(state.quaternion).add(state.position);
           spawnPuff({
@@ -1835,13 +1846,13 @@ export function createEffectsManager(
           if (viper) {
             const c0: [number, number, number] = palette === 'cyan' ? [0.25, 0.92, 1.08] : palette === 'tricolor' ? [0.22, 0.56, 1.1] : [0.98, 0.99, 1.0];
             const c1: [number, number, number] = palette === 'cyan' ? [0.55, 0.92, 0.98] : palette === 'tricolor' ? [0.45, 0.72, 0.98] : [0.85, 0.89, 0.94];
-            const rightX = Math.cos(viper.headingRad);
-            const rightZ = Math.sin(viper.headingRad);
+            setCraftOrientation(_viperQuat, viper.headingRad, viper.pitchRad, viper.bankRad);
             for (const side of [-1, 1]) {
+              _tmpVec.set(side * 4.9, 0.02, 1.8).applyQuaternion(_viperQuat).add(viper.position);
               spawnPuff({
-                x: viper.position.x + rightX * side * 4.9,
-                y: viper.position.y,
-                z: viper.position.z + rightZ * side * 4.9,
+                x: _tmpVec.x,
+                y: _tmpVec.y,
+                z: _tmpVec.z,
                 vx: (Math.random() - 0.5) * 0.9,
                 vy: 0.25,
                 vz: (Math.random() - 0.5) * 0.9,
@@ -1979,11 +1990,7 @@ export function createEffectsManager(
       // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
       if (failures?.engineFire && !state.crashed && stepDt > 0 && consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)) {
         const isJet = isJetClass(state.aircraftId);
-        const isBlackbird = state.aircraftId === 'blackbird';
-        const isHornet = state.aircraftId === 'hornet';
-        const nacXs = isBlackbird ? ([-2.65, 2.65] as const) : isHornet ? ([-0.5, 0.5] as const) : ([0] as const);
-        const localZ = isBlackbird ? 5.05 : isHornet ? 5.18 : isJet ? 4.9 : -1.2;
-        const localY = isBlackbird ? 0.04 : isHornet ? -0.01 : -0.05;
+        const { xs: nacXs, y: localY, z: localZ } = getExhaustAnchor(state.aircraftId, -0.05, isJet ? 4.9 : -1.2);
         for (const nx of nacXs) {
           _tmpVec.set(nx, localY, localZ).applyQuaternion(state.quaternion).add(state.position);
           const hot = Math.random() < 0.45;
@@ -2263,7 +2270,10 @@ export function createEffectsManager(
         lavaBombMesh.setMatrixAt(activeBombs++, dummy.matrix);
       }
       lavaBombMesh.count = activeBombs;
-      if (activeBombs > 0) lavaBombMesh.instanceMatrix.needsUpdate = true;
+      if (activeBombs > 0) {
+        lavaBombMesh.instanceMatrix.needsUpdate = true;
+        dummy.rotation.set(0, 0, 0);
+      }
 
       // Step & upload instanced puff pool
       if (stepDt > 0 && puffs.length > 0) {
