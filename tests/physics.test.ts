@@ -44,15 +44,23 @@ import {
   AIRFIELDS,
   ALPINE_CREEKS,
   ALPINE_TARNS,
+  AREA_52_HANGAR_52,
   AREA_52_POS,
+  AREA_52_RADOME_POS,
+  AREA_52_SHELTERS,
+  AREA_52_TOWER_POS,
   findRunwayAt,
+  findServicePadAt,
   getAirfieldAirportId,
   getAirfieldStructureCollision,
+  getArea52DesertMask,
   getLocalRunwayCoords,
   getTerrainHeight,
+  isInsideHangar52,
   isOnArea52Strip,
   isOnOuterIsland,
   isOnPavedSurface,
+  MONOLITH_POS,
   MT_PYRE_POS,
   sampleAlpineWater,
   TOWER_LOCAL_X,
@@ -171,9 +179,17 @@ describe('terrain & runway', () => {
 
     expect(isOnArea52Strip(AREA_52_POS.x, AREA_52_POS.z)).toBe(true);
     expect(isOnPavedSurface(AREA_52_POS.x, AREA_52_POS.z)).toBe(true);
+    expect(isOnPavedSurface(AREA_52_POS.x + 58, AREA_52_POS.z)).toBe(true);
+    expect(isOnPavedSurface(AREA_52_POS.x + 116, AREA_52_POS.z - 10)).toBe(true);
+    expect(findServicePadAt(AREA_52_POS.x + 116, AREA_52_POS.z - 10, false)).toBeNull();
+    expect(findServicePadAt(AREA_52_POS.x + 116, AREA_52_POS.z - 10, true)).toBe('A52');
     expect(findRunwayAt(AREA_52_POS.x, AREA_52_POS.z)).toBeNull();
     expect(getTerrainHeight(AREA_52_POS.x, AREA_52_POS.z)).toBe(AREA_52_POS.elevation);
-    expect(getTerrainHeight(AREA_52_POS.x + 12, AREA_52_POS.z - 120)).toBe(AREA_52_POS.elevation);
+    expect(getTerrainHeight(AREA_52_POS.x + 12, AREA_52_POS.z - 350)).toBe(AREA_52_POS.elevation);
+    expect(getTerrainHeight(MONOLITH_POS.x, MONOLITH_POS.z)).toBe(AREA_52_POS.elevation);
+    expect(getArea52DesertMask(AREA_52_POS.x, AREA_52_POS.z)).toBe(1);
+    expect(getArea52DesertMask(-5500, 3400)).toBe(0);
+    expect(getTerrainHeight(-5500, 3400)).toBeCloseTo(16, 1);
 
     // Rolling coastal ridges (moderate peaks without sheer cliffs) and carved tarns/creeks below water surface
     let maxVlyPeak = -Infinity;
@@ -654,6 +670,28 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(
       getAirfieldStructureCollision(termX - 60, VLY.elevation + 8, termZ - 60, termX, VLY.elevation + 8, termZ)?.reason,
     ).toBe('CRASHED INTO TERMINAL');
+
+    // Area 52 open-bay Hangar 52 admits taxi-in while colliding with walls, HAS bunkers, tower, and radome
+    const h52 = AREA_52_HANGAR_52;
+    const a52Y = AREA_52_POS.elevation + GEAR_HEIGHT;
+    expect(getAirfieldStructureCollision(h52.cx - 30, a52Y, h52.cz, h52.cx + 6, a52Y, h52.cz)).toBeNull();
+    expect(isInsideHangar52(h52.cx + 4, a52Y, h52.cz)).toBe(true);
+    expect(
+      getAirfieldStructureCollision(h52.cx, a52Y, h52.cz, h52.cx + h52.width * 0.5 + 2, a52Y, h52.cz)?.reason,
+    ).toBe('CRASHED INTO HANGAR 52');
+    expect(
+      getAirfieldStructureCollision(h52.cx, a52Y, h52.cz, h52.cx, a52Y, h52.cz + h52.depth * 0.5 + 2)?.reason,
+    ).toBe('CRASHED INTO HANGAR 52');
+    const has1 = AREA_52_SHELTERS[0];
+    expect(
+      getAirfieldStructureCollision(has1.cx - 30, a52Y, has1.cz, has1.cx, a52Y, has1.cz)?.reason,
+    ).toBe('CRASHED INTO HARDENED SHELTER');
+    expect(
+      getAirfieldStructureCollision(AREA_52_TOWER_POS.x - 20, AREA_52_POS.elevation + 14, AREA_52_TOWER_POS.z, AREA_52_TOWER_POS.x, AREA_52_POS.elevation + 14, AREA_52_TOWER_POS.z)?.reason,
+    ).toBe('CRASHED INTO AREA 52 TOWER');
+    expect(
+      getAirfieldStructureCollision(AREA_52_RADOME_POS.x - 25, AREA_52_POS.elevation + 10, AREA_52_RADOME_POS.z, AREA_52_RADOME_POS.x, AREA_52_POS.elevation + 10, AREA_52_RADOME_POS.z)?.reason,
+    ).toBe('CRASHED INTO GEODESIC RADOME');
 
     // Collision with active airport AI aircraft and ground service vehicles when ambient is enabled
     const ambient = createAmbientState();

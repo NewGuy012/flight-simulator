@@ -13,8 +13,15 @@ export const WORLD_SIZE = 4400;
 export const TOWER_LOCAL_X = 62;
 export const TOWER_LOCAL_Z = 160;
 export const MT_PYRE_POS = { x: 4800, z: 4800, outerRadius: 950, craterRadius: 210 } as const;
-export const AREA_52_POS = { x: -4800, z: 4400, width: 32, length: 260, elevation: 18 } as const;
-export const MONOLITH_POS = { x: AREA_52_POS.x + 26, y: AREA_52_POS.elevation + 5, z: AREA_52_POS.z - 80 } as const;
+export const AREA_52_POS = { x: -4800, z: 4400, width: 36, length: 750, elevation: 18 } as const;
+export const AREA_52_RESTRICTED_RADIUS_M = 950;
+export const AREA_52_TOWER_POS = { x: AREA_52_POS.x + 100, z: AREA_52_POS.z - 285 } as const;
+export const AREA_52_RADOME_POS = { x: AREA_52_POS.x + 170, z: AREA_52_POS.z - 290, radius: 10, pedestalH: 6 } as const;
+export const AREA_52_RADAR_POS = { x: AREA_52_POS.x + 175, z: AREA_52_POS.z + 45 } as const;
+export const AREA_52_FUEL_POS = { x: AREA_52_POS.x + 180, z: AREA_52_POS.z + 110 } as const;
+export const AREA_52_HELIPAD_POS = { x: AREA_52_POS.x + 102, z: AREA_52_POS.z + 255 } as const;
+export const AREA_52_SILO_POS = { x: AREA_52_POS.x + 126, z: AREA_52_POS.z + 305 } as const;
+export const MONOLITH_POS = { x: AREA_52_POS.x + 182, y: AREA_52_POS.elevation + 5, z: AREA_52_POS.z + 180 } as const;
 export const BRIDGE_ANCHOR_SPEC = (() => {
   const startX = 1650;
   const startZ = -415;
@@ -202,6 +209,89 @@ export const VLY_PAVED_ZONES: readonly PavedZoneDef[] = [
 
 export const RDG_PAVED_ZONES: readonly PavedZoneDef[] = [
   { airportId: 'RDG', kind: 'apron', cx: 2360, cz: -1871, width: 64, length: 30, headingDeg: 0, serviceable: true },
+];
+
+export const AREA_52_HANGAR_52: HangarVisualSpec = {
+  id: 'a52-hangar-52',
+  cx: AREA_52_POS.x + 182,
+  cz: AREA_52_POS.z - 40,
+  width: 42,
+  depth: 44,
+  height: 15,
+  roofType: 'arched',
+  openBay: true,
+  roofHex: 0x334155,
+  wallHex: 0x475569,
+};
+
+export const AREA_52_SHELTERS: readonly HangarVisualSpec[] = [
+  {
+    id: 'a52-has-1',
+    cx: AREA_52_POS.x + 178,
+    cz: AREA_52_POS.z - 110,
+    width: 26,
+    depth: 30,
+    height: 10,
+    roofType: 'arched',
+    openBay: false,
+    roofHex: 0x64748b,
+    wallHex: 0x94a3b8,
+  },
+  {
+    id: 'a52-has-2',
+    cx: AREA_52_POS.x + 178,
+    cz: AREA_52_POS.z - 160,
+    width: 26,
+    depth: 30,
+    height: 10,
+    roofType: 'arched',
+    openBay: false,
+    roofHex: 0x64748b,
+    wallHex: 0x94a3b8,
+  },
+  {
+    id: 'a52-has-3',
+    cx: AREA_52_POS.x + 178,
+    cz: AREA_52_POS.z - 210,
+    width: 26,
+    depth: 30,
+    height: 10,
+    roofType: 'arched',
+    openBay: false,
+    roofHex: 0x64748b,
+    wallHex: 0x94a3b8,
+  },
+];
+
+export const AREA_52_WATCHTOWERS: readonly { readonly x: number; readonly z: number }[] = [
+  { x: AREA_52_POS.x - 70, z: AREA_52_POS.z - 415 },
+  { x: AREA_52_POS.x + 228, z: AREA_52_POS.z - 415 },
+  { x: AREA_52_POS.x - 70, z: AREA_52_POS.z },
+  { x: AREA_52_POS.x + 228, z: AREA_52_POS.z },
+  { x: AREA_52_POS.x - 70, z: AREA_52_POS.z + 415 },
+  { x: AREA_52_POS.x + 228, z: AREA_52_POS.z + 415 },
+];
+
+export const AREA_52_PAVED_ZONES: readonly PavedZoneDef[] = [
+  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x, cz: AREA_52_POS.z - 393, width: 36, length: 36, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x, cz: AREA_52_POS.z + 393, width: 36, length: 36, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 58, cz: AREA_52_POS.z, width: 18, length: 750, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z - 300, width: 33, length: 18, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z, width: 33, length: 18, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z + 300, width: 33, length: 18, headingDeg: 0, serviceable: false },
+  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x + 116, cz: AREA_52_POS.z - 10, width: 100, length: 410, headingDeg: 0, serviceable: true },
+  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x + 115, cz: AREA_52_POS.z + 280, width: 100, length: 130, headingDeg: 0, serviceable: true },
+  {
+    airportId: 'A52',
+    kind: 'hangar-floor',
+    cx: AREA_52_HANGAR_52.cx,
+    cz: AREA_52_HANGAR_52.cz,
+    width: AREA_52_HANGAR_52.width,
+    length: AREA_52_HANGAR_52.depth,
+    headingDeg: 0,
+    serviceable: true,
+  },
+  { airportId: 'A52', kind: 'apron', cx: MONOLITH_POS.x, cz: MONOLITH_POS.z, width: 34, length: 34, headingDeg: 0, serviceable: false },
 ];
 
 interface AirfieldSpawn {
@@ -412,6 +502,119 @@ const RDG_SHED_BOX: AirfieldBoxDef = {
   maxZ: 46.5,
 };
 
+const AREA_52_STRUCTURES: readonly AirfieldBoxDef[] = [
+  // Open-bay Hangar 52 facing -X (north wall, south wall, east back wall, roof)
+  {
+    reason: 'CRASHED INTO HANGAR 52',
+    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
+    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
+    minY: 0,
+    maxY: AREA_52_HANGAR_52.height,
+    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
+    maxZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5 + HANGAR_WALL_THICK,
+  },
+  {
+    reason: 'CRASHED INTO HANGAR 52',
+    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
+    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
+    minY: 0,
+    maxY: AREA_52_HANGAR_52.height,
+    minZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5 - HANGAR_WALL_THICK,
+    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
+  },
+  {
+    reason: 'CRASHED INTO HANGAR 52',
+    minX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5 - HANGAR_WALL_THICK,
+    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
+    minY: 0,
+    maxY: AREA_52_HANGAR_52.height,
+    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
+    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
+  },
+  {
+    reason: 'CRASHED INTO HANGAR 52',
+    minX: AREA_52_HANGAR_52.cx - AREA_52_HANGAR_52.width * 0.5,
+    maxX: AREA_52_HANGAR_52.cx + AREA_52_HANGAR_52.width * 0.5,
+    minY: AREA_52_HANGAR_52.height - 1.0,
+    maxY: AREA_52_HANGAR_52.height + 3.8,
+    minZ: AREA_52_HANGAR_52.cz - AREA_52_HANGAR_52.depth * 0.5,
+    maxZ: AREA_52_HANGAR_52.cz + AREA_52_HANGAR_52.depth * 0.5,
+  },
+  // 3 Hardened Aircraft Shelters
+  ...AREA_52_SHELTERS.map(
+    (s): AirfieldBoxDef => ({
+      reason: 'CRASHED INTO HARDENED SHELTER',
+      minX: s.cx - s.width * 0.5,
+      maxX: s.cx + s.width * 0.5,
+      minY: 0,
+      maxY: s.height + 3.2,
+      minZ: s.cz - s.depth * 0.5,
+      maxZ: s.cz + s.depth * 0.5,
+    }),
+  ),
+  // Military Ops Tower (shaft + cab)
+  {
+    reason: 'CRASHED INTO AREA 52 TOWER',
+    minX: AREA_52_TOWER_POS.x - 4,
+    maxX: AREA_52_TOWER_POS.x + 4,
+    minY: 0,
+    maxY: 24,
+    minZ: AREA_52_TOWER_POS.z - 4,
+    maxZ: AREA_52_TOWER_POS.z + 4,
+  },
+  {
+    reason: 'CRASHED INTO AREA 52 TOWER',
+    minX: AREA_52_TOWER_POS.x - 6.5,
+    maxX: AREA_52_TOWER_POS.x + 6.5,
+    minY: 23.8,
+    maxY: 29.5,
+    minZ: AREA_52_TOWER_POS.z - 6.5,
+    maxZ: AREA_52_TOWER_POS.z + 6.5,
+  },
+  // White Geodesic Radome
+  {
+    reason: 'CRASHED INTO GEODESIC RADOME',
+    minX: AREA_52_RADOME_POS.x - AREA_52_RADOME_POS.radius,
+    maxX: AREA_52_RADOME_POS.x + AREA_52_RADOME_POS.radius,
+    minY: 0,
+    maxY: AREA_52_RADOME_POS.pedestalH + AREA_52_RADOME_POS.radius * 1.5,
+    minZ: AREA_52_RADOME_POS.z - AREA_52_RADOME_POS.radius,
+    maxZ: AREA_52_RADOME_POS.z + AREA_52_RADOME_POS.radius,
+  },
+  // Military Surveillance Radar Tower
+  {
+    reason: 'CRASHED INTO AREA 52 RADAR',
+    minX: AREA_52_RADAR_POS.x - 4.5,
+    maxX: AREA_52_RADAR_POS.x + 4.5,
+    minY: 0,
+    maxY: 22,
+    minZ: AREA_52_RADAR_POS.z - 4.5,
+    maxZ: AREA_52_RADAR_POS.z + 4.5,
+  },
+  // JP-8 Fuel Bunker
+  {
+    reason: 'CRASHED INTO FUEL BUNKER',
+    minX: AREA_52_FUEL_POS.x - 18,
+    maxX: AREA_52_FUEL_POS.x + 18,
+    minY: 0,
+    maxY: 6.5,
+    minZ: AREA_52_FUEL_POS.z - 13,
+    maxZ: AREA_52_FUEL_POS.z + 13,
+  },
+  // 6 Perimeter Security Watchtowers
+  ...AREA_52_WATCHTOWERS.map(
+    (wt): AirfieldBoxDef => ({
+      reason: 'CRASHED INTO SECURITY TOWER',
+      minX: wt.x - 2.5,
+      maxX: wt.x + 2.5,
+      minY: 0,
+      maxY: 15,
+      minZ: wt.z - 2.5,
+      maxZ: wt.z + 2.5,
+    }),
+  ),
+];
+
 /** Tests world segment (a -> b) against airfield watch tower, hangar, and ops buildings. */
 export function getAirfieldStructureCollision(
   ax: number,
@@ -496,6 +699,20 @@ export function getAirfieldStructureCollision(
     }
   }
 
+  const a52Cx = AREA_52_POS.x + 55;
+  if (
+    maxWorldX >= a52Cx - 520 &&
+    minWorldX <= a52Cx + 520 &&
+    maxWorldZ >= AREA_52_POS.z - 520 &&
+    minWorldZ <= AREA_52_POS.z + 520
+  ) {
+    const ayLocal = ay - AREA_52_POS.elevation;
+    const byLocal = by - AREA_52_POS.elevation;
+    for (const box of AREA_52_STRUCTURES) {
+      testBox(box, ax, ayLocal, az, bx, byLocal, bz);
+    }
+  }
+
   if (bestHit === null) return null;
   const hit: AirfieldBoxDef = bestHit;
   return {
@@ -555,13 +772,22 @@ export function isOnArea52Strip(x: number, z: number): boolean {
   );
 }
 
+export function isInsideHangar52(x: number, y: number, z: number): boolean {
+  return (
+    Math.abs(x - AREA_52_HANGAR_52.cx) <= 18.5 &&
+    Math.abs(z - AREA_52_HANGAR_52.cz) <= 19.5 &&
+    y >= AREA_52_POS.elevation - 1 &&
+    y < AREA_52_POS.elevation + AREA_52_HANGAR_52.height
+  );
+}
+
 export function isOnOuterIsland(x: number, z: number): boolean {
   const vlyRadius = Math.hypot(x, z);
   const rdgRadius = Math.hypot(x - AIRFIELDS[1].cx, z - AIRFIELDS[1].cz);
   return vlyRadius > 3000 && rdgRadius > 1350 && getTerrainHeight(x, z) > 0;
 }
 
-const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES];
+const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES, ...AREA_52_PAVED_ZONES];
 
 export function isOnPavedSurface(x: number, z: number): boolean {
   if (findRunwayAt(x, z) !== null || isOnArea52Strip(x, z)) return true;
@@ -571,11 +797,14 @@ export function isOnPavedSurface(x: number, z: number): boolean {
   return false;
 }
 
-export function findServicePadAt(x: number, z: number): string | null {
+export function findServicePadAt(x: number, z: number, area52Cleared = false): string | null {
   const rw = findRunwayAt(x, z);
   if (rw) return getAirfieldAirportId(rw);
+  if (area52Cleared && isOnArea52Strip(x, z)) return 'A52';
   for (const zone of ALL_PAVED_ZONES) {
-    if (zone.serviceable && isPointInZone(x, z, zone)) return zone.airportId;
+    if (!zone.serviceable) continue;
+    if (zone.airportId === 'A52' && !area52Cleared) continue;
+    if (isPointInZone(x, z, zone)) return zone.airportId;
   }
   return null;
 }
@@ -930,6 +1159,12 @@ function carveBridgeTunnelApproaches(x: number, z: number, height: number): numb
   return h;
 }
 
+export function getArea52DesertMask(x: number, z: number): number {
+  const dx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 235) / 220;
+  const dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 470) / 220;
+  return 1 - smoothstep(0.35, 1.0, Math.hypot(dx, dz));
+}
+
 // Deterministic infinite heightmap shared by terrain mesh and ground physics (<= 0 is ocean)
 export function getTerrainHeight(x: number, z: number): number {
   const oceanDepth = -12;
@@ -978,15 +1213,17 @@ export function getTerrainHeight(x: number, z: number): number {
     height = lerp(height, hPyre, islandMask);
   }
 
-  const a52Dx = Math.max(0, Math.abs(x - AREA_52_POS.x) - 110) / 360;
-  const a52Dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 240) / 380;
-  const a52IslandMask = 1 - smoothstep(0.35, 1.0, Math.hypot(a52Dx, a52Dz));
+  const a52Dx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 235) / 220;
+  const a52Dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 470) / 220;
+  const a52IslandDist = Math.hypot(a52Dx, a52Dz);
+  const a52IslandMask = 1 - smoothstep(0.35, 1.0, a52IslandDist);
   if (a52IslandMask > 0) {
-    const stripDx = Math.max(0, Math.abs(x - AREA_52_POS.x) - AREA_52_POS.width * 0.65) / 60;
-    const stripDz = Math.max(0, Math.abs(z - AREA_52_POS.z) - AREA_52_POS.length * 0.56) / 70;
-    const plateauBlend = smoothstep(0, 1, Math.hypot(stripDx, stripDz));
-    const hills = 24 * Math.sin(x * 0.008) * Math.cos(z * 0.007) + 12;
-    const hA52 = AREA_52_POS.elevation + hills * plateauBlend;
+    const platDx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 195) / 75;
+    const platDz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 435) / 85;
+    const plateauBlend = smoothstep(0, 1, Math.hypot(platDx, platDz));
+    const hills = 20 * Math.sin(x * 0.008) * Math.cos(z * 0.007) + 14;
+    const edgeDrop = 16 * smoothstep(0.55, 0.95, a52IslandDist);
+    const hA52 = AREA_52_POS.elevation + hills * plateauBlend - edgeDrop;
     height = lerp(height, hA52, a52IslandMask);
   }
 
