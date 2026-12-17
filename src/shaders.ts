@@ -310,6 +310,8 @@ interface TerrainShaderController {
     cloudCoverage: number;
     cloudShadowStrength: number;
     sunInScatter: number;
+    timeSec?: number;
+    volcanoPulse?: number;
   }): void;
 }
 
@@ -323,9 +325,11 @@ export function enhanceTerrainMaterial(mat: THREE.MeshStandardMaterial): Terrain
     uCloudCoverage: { value: 0.32 },
     uCloudShadowStrength: { value: 0.36 },
     uSunInScatter: { value: 0.5 },
+    uTime: { value: 0 },
+    uVolcanoPulse: { value: 0 },
   };
 
-  mat.customProgramCacheKey = () => 'terrain-pbr-v3';
+  mat.customProgramCacheKey = () => 'terrain-pbr-v4';
   mat.onBeforeCompile = (shader) => {
     Object.assign((shader as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms, uniforms);
 
@@ -355,6 +359,8 @@ uniform vec2 uCloudDrift;
 uniform float uCloudCoverage;
 uniform float uCloudShadowStrength;
 uniform float uSunInScatter;
+uniform float uTime;
+uniform float uVolcanoPulse;
 varying vec3 vTerrWorldPos;
 varying vec3 vTerrWorldNormal;
 ${SHADER_NOISE_GLSL}
@@ -380,33 +386,47 @@ float tCliffMix = 0.0;
 float tSnowMask = 0.0;
 
 if (tPyreDist < 950.0 && tH > 16.0) {
-  vec3 basaltCol = vec3(0.042, 0.055, 0.078) * (0.85 + 0.3 * tMid);
+  vec3 basaltCol = vec3(0.042, 0.052, 0.072) * (0.85 + 0.3 * tMid);
   vec3 ashCol = vec3(0.11, 0.085, 0.075);
-  vec3 pyreGreen = vec3(0.042, 0.115, 0.040);
-  vec3 pyreBase = mix(pyreGreen, basaltCol, smoothstep(55.0, 115.0, tH));
+  vec3 pyreGreen = vec3(0.028, 0.092, 0.030);
+  vec3 pyreBase = mix(pyreGreen, basaltCol, smoothstep(42.0, 108.0, tH));
   pyreBase = mix(pyreBase, ashCol, smoothstep(0.16, 0.36, tSlope) * 0.6);
-  if (tPyreDist < 210.0 && tH < 275.0) {
-    float lavaMask = 1.0 - smoothstep(145.0, 215.0, tH);
-    vec3 lavaCol = mix(vec3(0.32, 0.05, 0.008), vec3(0.95, 0.21, 0.015), lavaMask);
-    pyreBase = mix(pyreBase, lavaCol, 1.0 - smoothstep(185.0, 275.0, tH));
-    totalEmissiveRadiance += vec3(2.2, 0.48, 0.06) * lavaMask * (0.65 + 0.35 * tMid);
+  float pulseBoost = 1.0 + 1.35 * clamp(uVolcanoPulse, 0.0, 1.0);
+  if (tPyreDist < 210.0 && tH < 285.0) {
+    float lavaMask = 1.0 - smoothstep(148.0, 222.0, tH);
+    float crustWeb = smoothstep(0.32, 0.72, shNoise(vTerrWorldPos.xz * 0.055 + vec2(uTime * 0.08, -uTime * 0.06)));
+    vec3 lavaCol = mix(vec3(0.28, 0.04, 0.006), vec3(1.05, 0.28, 0.02), lavaMask * (0.45 + 0.55 * crustWeb));
+    pyreBase = mix(pyreBase, lavaCol, 1.0 - smoothstep(185.0, 285.0, tH));
+    totalEmissiveRadiance += vec3(2.4, 0.52, 0.07) * lavaMask * (0.4 + 0.6 * crustWeb) * pulseBoost;
+  }
+  if (tPyreDist >= 175.0 && tPyreDist < 620.0 && tH > 68.0) {
+    float pyreAng = atan(vTerrWorldPos.z - 4800.0, vTerrWorldPos.x - 4800.0);
+    float flowWarp = (tMacro - 0.5) * 0.65 + (tMid - 0.5) * 0.30;
+    float chan = pow(max(0.0, sin((pyreAng + flowWarp) * 4.0 + 0.5)), 14.0);
+    float flowWave = 0.58 + 0.42 * sin(tPyreDist * 0.065 - uTime * 1.6);
+    float lavaRiver = chan * (1.0 - smoothstep(290.0, 385.0, tH)) * smoothstep(68.0, 145.0, tH) * flowWave;
+    pyreBase = mix(pyreBase, vec3(0.95, 0.22, 0.02), clamp(lavaRiver * 0.85, 0.0, 1.0));
+    totalEmissiveRadiance += vec3(1.75, 0.38, 0.03) * lavaRiver * (0.7 + 0.9 * uVolcanoPulse);
   }
   diffuseColor.rgb = pyreBase;
   tCliffMix = smoothstep(0.16, 0.42, tSlope) * 0.65;
 } else {
   float hVar = tH + (tMacro - 0.5) * 26.0 + (tMid - 0.5) * 9.0;
   float couloir = shNoise(vTerrWorldPos.xz * 0.044 + vec2(tMacro * 2.2, -tMid * 1.4));
+  float canopyNoise = smoothstep(0.24, 0.78, shNoise(vTerrWorldPos.xz * 0.16 + vec2(tMacro * 1.8, tMid * 1.4)));
+  float standDapple = smoothstep(0.32, 0.74, shNoise(vTerrWorldPos.xz * 0.038));
   vec3 sandCol = vec3(0.42, 0.35, 0.22);
-  vec3 meadowWarm = vec3(0.062, 0.158, 0.042);
-  vec3 meadowRich = vec3(0.036, 0.112, 0.030);
+  vec3 meadowWarm = vec3(0.064, 0.162, 0.042);
+  vec3 meadowRich = vec3(0.038, 0.118, 0.030);
   vec3 meadowCol = mix(meadowRich, meadowWarm, smoothstep(0.28, 0.74, tMacro));
-  vec3 forestCol = vec3(0.022, 0.072, 0.024);
-  vec3 alpineCol = mix(vec3(0.11, 0.12, 0.085), vec3(0.175, 0.172, 0.16), smoothstep(215.0, 295.0, hVar));
+  vec3 forestBase = mix(vec3(0.015, 0.052, 0.019), vec3(0.028, 0.088, 0.026), canopyNoise);
+  vec3 forestCol = mix(forestBase, forestBase * 1.32 + vec3(0.008, 0.018, 0.004), standDapple * 0.5);
+  vec3 alpineCol = mix(vec3(0.095, 0.105, 0.072), vec3(0.17, 0.168, 0.155), smoothstep(210.0, 290.0, hVar));
   vec3 snowCol = mix(vec3(0.76, 0.84, 0.93), vec3(0.88, 0.91, 0.96), smoothstep(0.35, 0.85, tWorldNorm.y));
 
   vec3 col = mix(sandCol, meadowCol, smoothstep(1.2, 5.2, tH + (tMid - 0.5) * 1.8));
-  col = mix(col, forestCol, smoothstep(42.0, 96.0, hVar));
-  col = mix(col, alpineCol, smoothstep(185.0, 260.0, hVar));
+  col = mix(col, forestCol, smoothstep(28.0, 84.0, hVar));
+  col = mix(col, alpineCol, smoothstep(195.0, 255.0, hVar));
 
   float strata = 0.72 + 0.34 * sin(tH * 0.22 + tMacro * 5.2 + tMid * 1.6);
   float ribShade = 0.78 + 0.32 * couloir;
@@ -480,6 +500,8 @@ reflectedLight.directSpecular *= tCloudShadow;
       uniforms.uCloudCoverage.value = env.cloudCoverage;
       uniforms.uCloudShadowStrength.value = env.cloudShadowStrength;
       uniforms.uSunInScatter.value = env.sunInScatter;
+      if (env.timeSec !== undefined) uniforms.uTime.value = env.timeSec;
+      if (env.volcanoPulse !== undefined) uniforms.uVolcanoPulse.value = env.volcanoPulse;
     },
   };
 }

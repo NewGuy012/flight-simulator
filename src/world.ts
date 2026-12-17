@@ -19,6 +19,7 @@ import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
+import { WILDFIRE_SPECS } from './firefighting';
 import {
   copyOrderedTrailPoints,
   GHOST_MAX_SAMPLES,
@@ -53,6 +54,7 @@ import {
   clamp,
   createRng,
   DEG2RAD,
+  distPointToSegmentSq,
   lerp,
   normalizeDeg,
   RAD2DEG,
@@ -88,6 +90,7 @@ import {
   ALPINE_CREEKS,
   ALPINE_TARNS,
   AREA_52_POS,
+  BRIDGE_ANCHOR_SPEC,
   getAirfieldAirportId,
   getAimOffset,
   getLocalRunwayCoords,
@@ -105,12 +108,20 @@ import {
   WORLD_SIZE,
   type AirfieldDef,
 } from './terrain';
-import { BLIMP_HANGAR_SPEC, HARBOR_STRUCTURES, LIGHTHOUSE_SPEC, type LandmarkState } from './landmarks';
+import {
+  BLIMP_HANGAR_SPEC,
+  CIVILIZATION_TOWERS,
+  HARBOR_STRUCTURES,
+  LIGHTHOUSE_SPEC,
+  OUTPOST_STRUCTURES,
+  SCENIC_ROADS,
+  type LandmarkState,
+} from './landmarks';
 import { createProceduralTextures } from './textures';
 import type { MissionObjectiveView } from './missions';
 import type { StormCellState } from './storm';
 import type { WeaponEvent, WeaponSystemState } from './weapons';
-import type { WorldLifeEvent, WorldLifeState } from './worldLife';
+import { WILDLIFE_CLEARING_ZONES, type WorldLifeEvent, type WorldLifeState } from './worldLife';
 import { createWorldLifeVisuals } from './worldLifeVisuals';
 
 export type CameraMode = 'chase' | 'cockpit' | 'tower';
@@ -674,11 +685,16 @@ function setElevationColor(y: number, x: number, z: number, normalY: number, col
   const pyreDist = Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z);
 
   if (pyreDist < MT_PYRE_POS.outerRadius && y > 18) {
-    color.setHex(0x365b36);
-    color.lerp(_terrTargetCol.setHex(0x334155), smoothstep(55, 115, y));
-    if (pyreDist < MT_PYRE_POS.craterRadius && y < 275) {
-      color.lerp(_terrTargetCol.setHex(0x9a3412), 1 - smoothstep(230, 275, y));
+    color.setHex(0x284e2b);
+    color.lerp(_terrTargetCol.setHex(0x334155), smoothstep(42, 108, y));
+    if (pyreDist < MT_PYRE_POS.craterRadius && y < 285) {
+      color.lerp(_terrTargetCol.setHex(0x9a3412), 1 - smoothstep(230, 285, y));
       color.lerp(_terrTargetCol.setHex(0xf97316), 1 - smoothstep(145, 210, y));
+    } else if (pyreDist >= 175 && pyreDist < 620 && y > 70) {
+      const ang = Math.atan2(z - MT_PYRE_POS.z, x - MT_PYRE_POS.x) + (nMacro - 0.5) * 0.65;
+      const chan = Math.pow(Math.max(0, Math.sin(ang * 4 + 0.5)), 12);
+      const river = chan * (1 - smoothstep(290, 385, y)) * smoothstep(70, 145, y);
+      color.lerp(_terrTargetCol.setHex(0xea580c), clamp(river * 0.85, 0, 1));
     }
   } else {
     const hVar = y + (nMacro - 0.5) * 24 + (nMid - 0.5) * 8;
@@ -686,8 +702,8 @@ function setElevationColor(y: number, x: number, z: number, normalY: number, col
     const meadowBlend = smoothstep(1.2, 6.8, y + (nMid - 0.5) * 2.5);
     color.lerp(_terrTargetCol.setHex(0x416e3a), meadowBlend);
     color.lerp(_terrTargetCol.setHex(0x325c2f), meadowBlend * nMacro * 0.65);
-    color.lerp(_terrTargetCol.setHex(0x234825), smoothstep(42, 98, hVar));
-    color.lerp(_terrTargetCol.setHex(0x666d5c), smoothstep(185, 265, hVar));
+    color.lerp(_terrTargetCol.setHex(0x1f4322), smoothstep(28, 84, hVar));
+    color.lerp(_terrTargetCol.setHex(0x616958), smoothstep(195, 258, hVar));
 
     const cliffMix = smoothstep(0.14, 0.36, slope) * smoothstep(24.0, 82.0, y);
     color.lerp(_terrTargetCol.setHex(0x767a80), cliffMix);
@@ -1020,6 +1036,63 @@ function estimateTerrainSlope(x: number, z: number): number {
   return 1 - 1 / Math.hypot(hx, 1, hz);
 }
 
+/** Deterministic Pacific Northwest forest zoning, wildlife clearings, timberline, and wildfire scorch. */
+export function computeForestEcology(
+  x: number,
+  z: number,
+  y: number,
+  slope: number,
+): {
+  grove: number;
+  clearingFactor: number;
+  snowlineLimit: number;
+  aboveSnowline: boolean;
+  steepTallCliff: boolean;
+  steepKrummCliff: boolean;
+  snowDustFrac: number;
+  fireBoost: number;
+  scorchFrac: number;
+} {
+  const n1 =
+    Math.sin(x * 0.0031 + Math.cos(z * 0.0024) * 1.3 + 0.5) *
+    Math.cos(z * 0.0029 - Math.sin(x * 0.0021) * 1.1 - 0.7);
+  const n2 = Math.sin((x + z) * 0.0074 + 1.2) * Math.cos((x - z) * 0.0068 - 0.4);
+  const grove = clamp(0.62 + 0.28 * n1 + 0.16 * n2, 0.18, 1.0);
+
+  let clearingFactor = 1.0;
+  for (const zone of WILDLIFE_CLEARING_ZONES) {
+    const d = Math.hypot(x - zone.x, z - zone.z);
+    if (d < zone.radiusM) {
+      clearingFactor = Math.min(clearingFactor, smoothstep(zone.radiusM * 0.45, zone.radiusM, d));
+    }
+  }
+
+  let fireBoost = 1.0;
+  let scorchFrac = 0.0;
+  for (const wf of WILDFIRE_SPECS) {
+    const d = Math.hypot(x - wf.x, z - wf.z);
+    if (d < 190) {
+      fireBoost = Math.max(fireBoost, 1 + (1 - smoothstep(45, 190, d)) * 0.85);
+    }
+    if (d < wf.maxRadiusM * 0.92) {
+      scorchFrac = Math.max(scorchFrac, 1 - smoothstep(22, 72, d));
+    }
+  }
+
+  const snowlineLimit = 248 + n1 * 14 + n2 * 6;
+  return {
+    grove,
+    clearingFactor,
+    snowlineLimit,
+    aboveSnowline: y > snowlineLimit,
+    steepTallCliff: slope > 0.28,
+    steepKrummCliff: slope > 0.34,
+    snowDustFrac: smoothstep(192, 248, y),
+    fireBoost,
+    scorchFrac,
+  };
+}
+
 function isClearGroundSpot(x: number, z: number): boolean {
   if (isOnPavedSurface(x, z) || isOnArea52Strip(x, z) || sampleAlpineWater(x, z) !== null) return false;
   for (const af of AIRFIELDS) {
@@ -1038,11 +1111,36 @@ function isClearGroundSpot(x: number, z: number): boolean {
   if (x >= 26 && x <= 395 && z >= 75 && z <= 475) return false;
   if (x >= 165 && x <= 425 && z >= -510 && z <= -180) return false;
   if (Math.hypot(x - LIGHTHOUSE_SPEC.cx, z - LIGHTHOUSE_SPEC.cz) < 28) return false;
-  if (Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z) < 340) return false;
+  if (Math.hypot(x - MT_PYRE_POS.x, z - MT_PYRE_POS.z) < 540) return false;
   if (Math.hypot(x - AREA_52_POS.x, z - AREA_52_POS.z) < 230) return false;
   if (Math.hypot(x - BLIMP_HANGAR_SPEC.cx, z - BLIMP_HANGAR_SPEC.cz) < 88) return false;
+
+  // Keep bridge tunnel portal approaches and overburden hoods clear of trees
+  if (x > 1450 && x < 2360 && z > -1260 && z < -240) {
+    const dx = x - BRIDGE_ANCHOR_SPEC.midX;
+    const dz = z - BRIDGE_ANCHOR_SPEC.midZ;
+    const lat = Math.abs(dx * BRIDGE_ANCHOR_SPEC.normX + dz * BRIDGE_ANCHOR_SPEC.normZ);
+    if (lat < 30) {
+      const along = dx * BRIDGE_ANCHOR_SPEC.dirX + dz * BRIDGE_ANCHOR_SPEC.dirZ;
+      if ((along > -480 && along < -395) || (along > 342 && along < 424)) return false;
+    }
+  }
+
   for (const hs of HARBOR_STRUCTURES) {
     if (Math.hypot(x - hs.x, z - hs.z) < 16) return false;
+  }
+  for (const os of OUTPOST_STRUCTURES) {
+    if (Math.hypot(x - os.x, z - os.z) < 14) return false;
+  }
+  for (const tw of CIVILIZATION_TOWERS) {
+    if (Math.hypot(x - tw.x, z - tw.z) < 22) return false;
+  }
+  for (const road of SCENIC_ROADS) {
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const [ax, az] = road.points[i];
+      const [bx, bz] = road.points[i + 1];
+      if (distPointToSegmentSq(x, 0, z, ax, 0, az, bx, 0, bz) < 121) return false;
+    }
   }
   return true;
 }
@@ -1129,11 +1227,36 @@ function finalizeCustomGeo(acc: MeshAccumulator): THREE.BufferGeometry {
   return geo;
 }
 
-function createPineCrownGeo(): THREE.BufferGeometry {
+function createDouglasFirCrownGeo(): THREE.BufferGeometry {
   const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
-  appendConeLayer(acc, 0.0, 2.75, 3.6, 7, 0.0, 0.0, 0.56, 0.84);
-  appendConeLayer(acc, 2.1, 2.25, 3.5, 7, 0.08, -0.06, 0.68, 0.94);
-  appendConeLayer(acc, 4.1, 1.55, 3.4, 7, -0.05, 0.05, 0.78, 1.05);
+  appendConeLayer(acc, 0.0, 3.25, 3.9, 7, 0.0, 0.0, 0.54, 0.82);
+  appendConeLayer(acc, 2.3, 2.65, 3.8, 7, 0.08, -0.06, 0.64, 0.92);
+  appendConeLayer(acc, 4.6, 1.95, 3.7, 7, -0.06, 0.06, 0.74, 1.0);
+  appendConeLayer(acc, 6.8, 1.22, 3.6, 6, 0.03, 0.02, 0.84, 1.08);
+  return finalizeCustomGeo(acc);
+}
+
+function createAlpineSpruceCrownGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
+  appendConeLayer(acc, 0.0, 2.35, 4.1, 7, 0.0, 0.0, 0.52, 0.8);
+  appendConeLayer(acc, 2.6, 1.9, 4.0, 7, 0.05, -0.04, 0.62, 0.9);
+  appendConeLayer(acc, 5.1, 1.38, 3.8, 6, -0.04, 0.04, 0.74, 0.98);
+  appendConeLayer(acc, 7.5, 0.85, 3.7, 6, 0.02, -0.02, 0.86, 1.1);
+  return finalizeCustomGeo(acc);
+}
+
+function createKrummholzGeo(): THREE.BufferGeometry {
+  const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
+  appendBlobCluster(
+    acc,
+    [
+      [0.0, 1.0, 0.0, 1.65, 1.15, 1.45, 0.86],
+      [-1.05, 0.65, 0.45, 1.15, 0.82, 1.05, 0.8],
+      [1.1, 1.35, -0.35, 1.25, 0.95, 1.1, 0.96],
+      [0.35, 2.05, 0.25, 0.92, 0.85, 0.88, 1.06],
+    ],
+    0.26,
+  );
   return finalizeCustomGeo(acc);
 }
 
@@ -1142,12 +1265,14 @@ function createBroadCrownGeo(): THREE.BufferGeometry {
   appendBlobCluster(
     acc,
     [
-      [0.0, 0.0, 0.0, 2.15, 1.85, 2.1, 0.92],
-      [-1.05, -0.35, 0.65, 1.45, 1.25, 1.45, 0.84],
-      [1.0, -0.15, -0.65, 1.5, 1.35, 1.4, 0.96],
-      [0.15, 1.05, 0.2, 1.35, 1.15, 1.35, 1.05],
+      [0.0, 0.2, 0.0, 2.45, 2.05, 2.35, 0.92],
+      [-1.25, -0.25, 0.75, 1.65, 1.35, 1.6, 0.84],
+      [1.2, -0.1, -0.75, 1.7, 1.45, 1.55, 0.96],
+      [0.15, 1.3, 0.2, 1.55, 1.28, 1.5, 1.06],
+      [-0.5, 0.45, -1.05, 1.35, 1.2, 1.35, 0.88],
+      [0.75, 0.55, 0.95, 1.4, 1.22, 1.35, 0.98],
     ],
-    0.18,
+    0.19,
   );
   return finalizeCustomGeo(acc);
 }
@@ -1157,11 +1282,12 @@ function createBushGeo(): THREE.BufferGeometry {
   appendBlobCluster(
     acc,
     [
-      [0.0, 0.45, 0.0, 1.15, 0.72, 1.1, 0.92],
-      [-0.65, 0.35, 0.4, 0.82, 0.56, 0.8, 0.82],
-      [0.65, 0.38, -0.32, 0.86, 0.58, 0.84, 0.96],
+      [0.0, 0.52, 0.0, 1.35, 0.82, 1.3, 0.92],
+      [-0.78, 0.38, 0.48, 0.95, 0.65, 0.92, 0.82],
+      [0.78, 0.42, -0.38, 0.98, 0.68, 0.95, 0.96],
+      [-0.28, 0.45, -0.72, 0.88, 0.6, 0.88, 0.88],
     ],
-    0.24,
+    0.26,
   );
   return finalizeCustomGeo(acc);
 }
@@ -1171,12 +1297,22 @@ function createCragRockGeo(): THREE.BufferGeometry {
   appendBlobCluster(
     acc,
     [
-      [0.0, 0.25, 0.0, 1.45, 1.05, 1.3, 0.95],
-      [0.55, 0.0, 0.35, 0.85, 0.65, 0.8, 0.86],
+      [0.0, 0.25, 0.0, 1.55, 1.12, 1.38, 0.95],
+      [0.62, 0.0, 0.4, 0.92, 0.72, 0.88, 0.86],
+      [-0.52, 0.05, -0.35, 0.78, 0.62, 0.75, 0.9],
     ],
-    0.45,
+    0.48,
   );
   return finalizeCustomGeo(acc);
+}
+
+function shuffleInPlace<T>(items: T[], rand: () => number): void {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
 }
 
 function createGroundScatter(): {
@@ -1186,41 +1322,54 @@ function createGroundScatter(): {
 } {
   const group = new THREE.Group();
   const rand = createRng(1337);
-  const conifers: Array<{ x: number; y: number; z: number; scale: number }> = [];
-  const broadleaf: Array<{ x: number; y: number; z: number; scale: number; squash: number }> = [];
-  const bushes: Array<{ x: number; y: number; z: number; scale: number }> = [];
-  const boulders: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; pitch: number }> = [];
+  type ConiferItem = { x: number; y: number; z: number; scale: number; snowDust: number; scorch: number };
+  type BroadItem = { x: number; y: number; z: number; scale: number; squash: number; scorch: number };
+  type BushItem = { x: number; y: number; z: number; scale: number; alpine: boolean; scorch: number };
+  type BoulderItem = { x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; pitch: number };
+
+  const firs: ConiferItem[] = [];
+  const spruces: ConiferItem[] = [];
+  const krummholz: ConiferItem[] = [];
+  const broadleaf: BroadItem[] = [];
+  const bushes: BushItem[] = [];
+  const boulders: BoulderItem[] = [];
 
   const boxes = [
-    { cx: 0, cz: 0, rx: 1750, rz: 1750, conifer: 2600, broad: 950, bush: 1500, rock: 450, isOuter: false },
-    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 1000, rz: 950, conifer: 800, broad: 260, bush: 450, rock: 160, isOuter: false },
-    { cx: 0, cz: 0, rx: 4600, rz: 4600, conifer: 1000, broad: 220, bush: 350, rock: 180, isOuter: true },
+    { cx: 0, cz: 0, rx: 1750, rz: 1750, fir: 4600, spruce: 5200, krumm: 1200, broad: 1600, bush: 2500, rock: 800, isOuter: false },
+    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 1000, rz: 950, fir: 1800, spruce: 2100, krumm: 450, broad: 600, bush: 950, rock: 320, isOuter: false },
+    { cx: 0, cz: 0, rx: 4600, rz: 4600, fir: 1900, spruce: 2000, krumm: 400, broad: 500, bush: 800, rock: 380, isOuter: true },
   ];
 
   for (const box of boxes) {
-    let cPlaced = 0;
+    let fPlaced = 0;
+    let sPlaced = 0;
+    let kPlaced = 0;
     let bPlaced = 0;
     let uPlaced = 0;
     let rPlaced = 0;
     let attempts = 0;
-    const maxAttempts = (box.conifer + box.broad + box.bush + box.rock) * 14;
+    const maxAttempts = (box.fir + box.spruce + box.krumm + box.broad + box.bush + box.rock) * 10;
     while (
-      (cPlaced < box.conifer || bPlaced < box.broad || uPlaced < box.bush || rPlaced < box.rock) &&
+      (fPlaced < box.fir ||
+        sPlaced < box.spruce ||
+        kPlaced < box.krumm ||
+        bPlaced < box.broad ||
+        uPlaced < box.bush ||
+        rPlaced < box.rock) &&
       attempts < maxAttempts
     ) {
       attempts++;
       const x = box.cx + (rand() - 0.5) * 2 * box.rx;
       const z = box.cz + (rand() - 0.5) * 2 * box.rz;
       if (box.isOuter && Math.hypot(x, z) < 2900) continue;
-      if (!isClearGroundSpot(x, z)) continue;
-
       const y = getTerrainHeight(x, z);
       if (y < 0.6) continue;
+      if (!isClearGroundSpot(x, z)) continue;
 
       const slope = estimateTerrainSlope(x, z);
-      const grove = 0.5 + 0.5 * Math.sin(x * 0.0052 + 0.4) * Math.cos(z * 0.0049 - 0.8);
+      const eco = computeForestEcology(x, z, y, slope);
 
-      if (rPlaced < box.rock && ((y < 4.5 && slope < 0.3) || (y > 140 && y < 480 && slope > 0.14))) {
+      if (rPlaced < box.rock && ((y < 5.0 && slope < 0.32) || (y > 135 && y < 480 && slope > 0.14))) {
         const rockBig = y > 180 ? 1.55 : 1.0;
         boulders.push({
           x,
@@ -1236,125 +1385,261 @@ function createGroundScatter(): {
         continue;
       }
 
-      if (rand() > 0.3 + 0.7 * grove) continue;
+      if (eco.aboveSnowline) {
+        if (kPlaced < box.krumm && !eco.steepKrummCliff && y <= eco.snowlineLimit + 10 && rand() < 0.25) {
+          krummholz.push({ x, y, z, scale: 0.9 + rand() * 0.65, snowDust: 0.85, scorch: eco.scorchFrac });
+          kPlaced++;
+        }
+        continue;
+      }
 
-      if (uPlaced < box.bush && y >= 3.0 && y <= 215 && slope < 0.28 && rand() < 0.34) {
-        bushes.push({ x, y, z, scale: 0.65 + rand() * 0.85 });
+      // Krummholz & alpine heather belt right along subalpine timberline
+      if (kPlaced < box.krumm && y >= 186 && !eco.steepKrummCliff && rand() < 0.26 * eco.clearingFactor) {
+        krummholz.push({ x, y, z, scale: 0.95 + rand() * 0.72, snowDust: eco.snowDustFrac, scorch: eco.scorchFrac });
+        kPlaced++;
+        continue;
+      }
+
+      if (rand() > eco.grove * eco.clearingFactor * eco.fireBoost) continue;
+
+      if (uPlaced < box.bush && y >= 2.8 && y <= eco.snowlineLimit - 2 && slope < 0.32 && rand() < 0.28) {
+        bushes.push({ x, y, z, scale: 0.8 + rand() * 0.75, alpine: y > 185, scorch: eco.scorchFrac });
         uPlaced++;
-      } else if (bPlaced < box.broad && y >= 3.5 && y <= 115 && slope < 0.22 && rand() < 0.36) {
-        broadleaf.push({ x, y, z, scale: 0.72 + rand() * 0.82, squash: 0.76 + rand() * 0.28 });
+      } else if (bPlaced < box.broad && y >= 3.0 && y <= 112 && slope < 0.24 && rand() < 0.28) {
+        broadleaf.push({ x, y, z, scale: 1.05 + rand() * 0.72, squash: 0.78 + rand() * 0.26, scorch: eco.scorchFrac });
         bPlaced++;
-      } else if (cPlaced < box.conifer && y >= 5.5 && y <= 290 && slope < 0.32) {
-        const altScale = lerp(1.1, 0.74, smoothstep(140, 290, y));
-        conifers.push({ x, y, z, scale: (0.72 + rand() * 0.92) * altScale });
-        cPlaced++;
+      } else if (!eco.steepTallCliff && y >= 4.5) {
+        const spruceBias = smoothstep(55, 195, y);
+        const altScale = lerp(1.06, 0.74, smoothstep(145, eco.snowlineLimit, y));
+        if (sPlaced < box.spruce && (fPlaced >= box.fir || rand() < 0.35 + 0.55 * spruceBias)) {
+          spruces.push({
+            x,
+            y,
+            z,
+            scale: (1.15 + rand() * 0.8) * altScale,
+            snowDust: eco.snowDustFrac,
+            scorch: eco.scorchFrac,
+          });
+          sPlaced++;
+        } else if (fPlaced < box.fir) {
+          firs.push({
+            x,
+            y,
+            z,
+            scale: (1.22 + rand() * 0.84) * altScale,
+            snowDust: eco.snowDustFrac * 0.5,
+            scorch: eco.scorchFrac,
+          });
+          fPlaced++;
+        }
       }
     }
   }
 
-  // Extra boulders and lush shrubs framing alpine creek & tarn banks
+  // Lush riparian alder, Douglas fir, fern & mossy boulder corridors hugging alpine tarns & creeks
+  const tryPlaceRiparian = (rx: number, rz: number, preferBush: boolean): void => {
+    if (!isClearGroundSpot(rx, rz)) return;
+    const ry = getTerrainHeight(rx, rz);
+    if (ry < 1.2 || ry > 225) return;
+    const slope = estimateTerrainSlope(rx, rz);
+    if (slope > 0.33) return;
+    if (preferBush) {
+      bushes.push({ x: rx, y: ry, z: rz, scale: 0.88 + rand() * 0.72, alpine: ry > 185, scorch: 0 });
+    } else if (ry < 138 && rand() < 0.52) {
+      broadleaf.push({ x: rx, y: ry, z: rz, scale: 1.05 + rand() * 0.65, squash: 0.8 + rand() * 0.22, scorch: 0 });
+    } else if (slope < 0.28) {
+      firs.push({ x: rx, y: ry, z: rz, scale: 1.15 + rand() * 0.7, snowDust: smoothstep(192, 248, ry) * 0.4, scorch: 0 });
+    }
+  };
+
+  for (const tarn of ALPINE_TARNS) {
+    for (let i = 0; i < 480; i++) {
+      const a = rand() * Math.PI * 2;
+      const d = 1.08 + rand() * 0.72;
+      const rx = tarn.cx + Math.cos(a) * tarn.rx * d;
+      const rz = tarn.cz + Math.sin(a) * tarn.rz * d;
+      if (i % 6 === 0 && isClearGroundSpot(rx, rz)) {
+        const ry = getTerrainHeight(rx, rz);
+        if (ry > 1.2) {
+          boulders.push({ x: rx, y: ry, z: rz, sx: 0.9 + rand() * 1.3, sy: 0.55 + rand() * 0.75, sz: 0.85 + rand() * 1.2, yaw: rand() * Math.PI * 2, pitch: (rand() - 0.5) * 0.35 });
+        }
+      } else {
+        tryPlaceRiparian(rx, rz, i % 2 === 0);
+      }
+    }
+  }
+
   for (const creek of ALPINE_CREEKS) {
     for (let s = 0; s < creek.points.length - 1; s++) {
       const [ax, az] = creek.points[s];
       const [bx, bz] = creek.points[s + 1];
-      for (let k = 0; k < 5; k++) {
+      for (let k = 0; k < 22; k++) {
         const t = rand();
         const side = rand() < 0.5 ? -1 : 1;
-        const dist = creek.widthM * (0.68 + rand() * 0.75);
-        const rx = lerp(ax, bx, t) + side * dist * 0.75 + (rand() - 0.5) * 5;
-        const rz = lerp(az, bz, t) - side * dist * 0.65 + (rand() - 0.5) * 5;
-        if (sampleAlpineWater(rx, rz) !== null) continue;
-        const ry = getTerrainHeight(rx, rz);
-        if (ry < 1.2) continue;
-        boulders.push({
-          x: rx,
-          y: ry,
-          z: rz,
-          sx: 1.0 + rand() * 1.4,
-          sy: 0.65 + rand() * 0.85,
-          sz: 0.95 + rand() * 1.3,
-          yaw: rand() * Math.PI * 2,
-          pitch: (rand() - 0.5) * 0.4,
-        });
+        const dist = creek.widthM * (0.72 + rand() * 2.2);
+        const rx = lerp(ax, bx, t) + side * dist * 0.75 + (rand() - 0.5) * 6;
+        const rz = lerp(az, bz, t) - side * dist * 0.65 + (rand() - 0.5) * 6;
+        if (k < 6 && sampleAlpineWater(rx, rz) === null) {
+          const ry = getTerrainHeight(rx, rz);
+          if (ry >= 1.2) {
+            boulders.push({ x: rx, y: ry, z: rz, sx: 1.0 + rand() * 1.4, sy: 0.65 + rand() * 0.85, sz: 0.95 + rand() * 1.3, yaw: rand() * Math.PI * 2, pitch: (rand() - 0.5) * 0.4 });
+          }
+        } else {
+          tryPlaceRiparian(rx, rz, k % 2 === 0);
+        }
       }
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 3.0, 6);
-  const pineCrownGeo = createPineCrownGeo();
+  // Dense timber perimeter & scorched trees immediately framing all 3 wildfire zones
+  for (const wf of WILDFIRE_SPECS) {
+    for (let k = 0; k < 180; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = 24 + rand() * 160;
+      const wx = wf.x + Math.cos(a) * r;
+      const wz = wf.z + Math.sin(a) * r;
+      if (!isClearGroundSpot(wx, wz)) continue;
+      const wy = getTerrainHeight(wx, wz);
+      if (wy < 2.0 || wy > 235) continue;
+      const slope = estimateTerrainSlope(wx, wz);
+      const eco = computeForestEcology(wx, wz, wy, slope);
+      if (eco.steepTallCliff) continue;
+      if (k % 3 === 0) {
+        bushes.push({ x: wx, y: wy, z: wz, scale: 0.85 + rand() * 0.7, alpine: false, scorch: eco.scorchFrac });
+      } else {
+        spruces.push({ x: wx, y: wy, z: wz, scale: 1.25 + rand() * 0.75, snowDust: 0, scorch: eco.scorchFrac });
+      }
+    }
+  }
+
+  // Deterministically shuffle each species so Simple quality keeps balanced forest across ALL islands
+  shuffleInPlace(firs, rand);
+  shuffleInPlace(spruces, rand);
+  shuffleInPlace(krummholz, rand);
+  shuffleInPlace(broadleaf, rand);
+  shuffleInPlace(bushes, rand);
+  shuffleInPlace(boulders, rand);
+
+  const firTrunkGeo = new THREE.CylinderGeometry(0.28, 0.54, 5.4, 6);
+  const spruceTrunkGeo = new THREE.CylinderGeometry(0.22, 0.44, 5.0, 6);
+  const broadTrunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.6, 6);
+  const firCrownGeo = createDouglasFirCrownGeo();
+  const spruceCrownGeo = createAlpineSpruceCrownGeo();
+  const krummGeo = createKrummholzGeo();
   const broadCrownGeo = createBroadCrownGeo();
   const bushGeo = createBushGeo();
   const rockGeo = createCragRockGeo();
 
-  const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x52341e });
-  const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x52341e, roughness: 0.94, metalness: 0 });
+  const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x4b2f1b });
+  const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x4b2f1b, roughness: 0.94, metalness: 0 });
   const foliageSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
   const foliageAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, metalness: 0 });
   const rockSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true });
   const rockAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.04 });
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, conifers.length);
-  const pineCrowns = new THREE.InstancedMesh(pineCrownGeo, foliageSimpleMat, conifers.length);
-  const broadTrunks = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, broadleaf.length);
-  const broadCrowns = new THREE.InstancedMesh(broadCrownGeo, foliageSimpleMat, broadleaf.length);
-  const shrubMeshes = new THREE.InstancedMesh(bushGeo, foliageSimpleMat, bushes.length);
-  const rocks = new THREE.InstancedMesh(rockGeo, rockSimpleMat, boulders.length);
+  const firTrunks = new THREE.InstancedMesh(firTrunkGeo, trunkSimpleMat, Math.max(1, firs.length));
+  const firCrowns = new THREE.InstancedMesh(firCrownGeo, foliageSimpleMat, Math.max(1, firs.length));
+  const spruceTrunks = new THREE.InstancedMesh(spruceTrunkGeo, trunkSimpleMat, Math.max(1, spruces.length));
+  const spruceCrowns = new THREE.InstancedMesh(spruceCrownGeo, foliageSimpleMat, Math.max(1, spruces.length));
+  const krummCrowns = new THREE.InstancedMesh(krummGeo, foliageSimpleMat, Math.max(1, krummholz.length));
+  const broadTrunks = new THREE.InstancedMesh(broadTrunkGeo, trunkSimpleMat, Math.max(1, broadleaf.length));
+  const broadCrowns = new THREE.InstancedMesh(broadCrownGeo, foliageSimpleMat, Math.max(1, broadleaf.length));
+  const shrubMeshes = new THREE.InstancedMesh(bushGeo, foliageSimpleMat, Math.max(1, bushes.length));
+  const rocks = new THREE.InstancedMesh(rockGeo, rockSimpleMat, Math.max(1, boulders.length));
 
-  const shadowMeshes = [trunks, pineCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks];
-  const receiveMeshes = [pineCrowns, broadCrowns, shrubMeshes, rocks];
-  for (const m of shadowMeshes) {
+  const allMeshes = [firTrunks, firCrowns, spruceTrunks, spruceCrowns, krummCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks];
+  const shadowCasters = [firTrunks, firCrowns, spruceTrunks, spruceCrowns, broadTrunks, broadCrowns];
+  const receiveMeshes = [firCrowns, spruceCrowns, krummCrowns, broadCrowns, shrubMeshes, rocks];
+  for (const m of allMeshes) {
     m.castShadow = false;
     m.receiveShadow = false;
   }
 
-  const coniferPalette = [0x1a3f24, 0x224c2a, 0x2b5930, 0x16351f, 0x316236];
-  const broadPalette = [0x36672e, 0x477736, 0x2c5628, 0x628034, 0x7b7c2d];
-  const bushPalette = [0x325e2c, 0x457435, 0x527a38, 0x2a5026];
+  const firPalette = [0x14331d, 0x1b4224, 0x224c28, 0x102b17, 0x29562e];
+  const sprucePalette = [0x163928, 0x1c4530, 0x244f35, 0x122f21, 0x29573b];
+  const krummPalette = [0x24482a, 0x2f5330, 0x3b5c34];
+  const broadPalette = [0x36692d, 0x457834, 0x2e5b27, 0x568032, 0x6c7c2c];
+  const bushPalette = [0x2c5a27, 0x3e6d32, 0x4c7636, 0x254b22];
+  const heatherPalette = [0x596234, 0x6d693c, 0x465a2e];
   const rockPalette = [0x596270, 0x6c6761, 0x4f4c48, 0x7e8794];
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
+  const frostColor = new THREE.Color(0xdbe6ef);
+  const scorchColor = new THREE.Color(0x211914);
 
-  conifers.forEach((t, i) => {
-    const yaw = (i * 1.7) % (Math.PI * 2);
-    dummy.position.set(t.x, t.y + 1.45 * t.scale, t.z);
-    dummy.scale.setScalar(t.scale);
-    dummy.rotation.set(0, yaw, 0);
+  const populateConifer = (
+    items: readonly ConiferItem[],
+    trunkMesh: THREE.InstancedMesh,
+    crownMesh: THREE.InstancedMesh,
+    palette: readonly number[],
+    trunkHalfH: number,
+    crownOffset: number,
+    frostWeight: number,
+    yawStep: number,
+  ): void => {
+    items.forEach((t, i) => {
+      const yaw = (i * yawStep) % (Math.PI * 2);
+      dummy.position.set(t.x, t.y + trunkHalfH * t.scale, t.z);
+      dummy.scale.setScalar(t.scale);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      trunkMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + crownOffset * t.scale, t.z);
+      dummy.updateMatrix();
+      crownMesh.setMatrixAt(i, dummy.matrix);
+
+      c.setHex(palette[i % palette.length]).multiplyScalar(0.86 + 0.28 * (((i * 37) % 10) / 10));
+      if (t.snowDust > 0.01) c.lerp(frostColor, t.snowDust * frostWeight);
+      if (t.scorch > 0.01) c.lerp(scorchColor, t.scorch * 0.88);
+      crownMesh.setColorAt(i, c);
+    });
+  };
+
+  populateConifer(firs, firTrunks, firCrowns, firPalette, 2.5, 3.8, 0.34, 1.7);
+  populateConifer(spruces, spruceTrunks, spruceCrowns, sprucePalette, 2.35, 3.6, 0.48, 2.1);
+
+  krummholz.forEach((k, i) => {
+    dummy.position.set(k.x, k.y - 0.1 * k.scale, k.z);
+    dummy.scale.set(k.scale * 1.12, k.scale * 0.92, k.scale * 1.05);
+    dummy.rotation.set((i % 3 - 1) * 0.08, (i * 2.5) % (Math.PI * 2), 0);
     dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
+    krummCrowns.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 2.4 * t.scale, t.z);
-    dummy.updateMatrix();
-    pineCrowns.setMatrixAt(i, dummy.matrix);
-
-    c.setHex(coniferPalette[i % coniferPalette.length]).multiplyScalar(0.86 + 0.28 * (((i * 37) % 10) / 10));
-    pineCrowns.setColorAt(i, c);
+    c.setHex(krummPalette[i % krummPalette.length]).multiplyScalar(0.88 + 0.22 * (((i * 31) % 10) / 10));
+    if (k.snowDust > 0.01) c.lerp(frostColor, k.snowDust * 0.65);
+    if (k.scorch > 0.01) c.lerp(scorchColor, k.scorch * 0.88);
+    krummCrowns.setColorAt(i, c);
   });
 
   broadleaf.forEach((t, i) => {
     const yaw = (i * 2.3) % (Math.PI * 2);
-    dummy.position.set(t.x, t.y + 1.45 * t.scale, t.z);
+    dummy.position.set(t.x, t.y + 1.7 * t.scale, t.z);
     dummy.scale.set(t.scale * 0.9, t.scale, t.scale * 0.9);
     dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
     broadTrunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 4.15 * t.scale, t.z);
+    dummy.position.set(t.x, t.y + 4.45 * t.scale, t.z);
     dummy.scale.set(t.scale * 1.08, t.scale * t.squash, t.scale * 1.04);
     dummy.updateMatrix();
     broadCrowns.setMatrixAt(i, dummy.matrix);
 
     c.setHex(broadPalette[i % broadPalette.length]).multiplyScalar(0.88 + 0.24 * (((i * 29) % 10) / 10));
+    if (t.scorch > 0.01) c.lerp(scorchColor, t.scorch * 0.85);
     broadCrowns.setColorAt(i, c);
   });
 
   bushes.forEach((u, i) => {
     dummy.position.set(u.x, u.y - 0.1 * u.scale, u.z);
-    dummy.scale.set(u.scale * 1.15, u.scale * 0.85, u.scale * 1.15);
+    dummy.scale.set(u.scale * 1.18, u.scale * 0.86, u.scale * 1.18);
     dummy.rotation.set(0, (i * 2.9) % (Math.PI * 2), 0);
     dummy.updateMatrix();
     shrubMeshes.setMatrixAt(i, dummy.matrix);
 
-    c.setHex(bushPalette[i % bushPalette.length]).multiplyScalar(0.86 + 0.24 * (((i * 23) % 10) / 10));
+    const pal = u.alpine ? heatherPalette : bushPalette;
+    c.setHex(pal[i % pal.length]).multiplyScalar(0.86 + 0.24 * (((i * 23) % 10) / 10));
+    if (u.scorch > 0.01) c.lerp(scorchColor, u.scorch * 0.82);
     shrubMeshes.setColorAt(i, c);
   });
 
@@ -1369,18 +1654,19 @@ function createGroundScatter(): {
     rocks.setColorAt(i, c);
   });
 
-  const simpleConiferCount = Math.min(1600, conifers.length);
-  const simpleBroadCount = Math.min(520, broadleaf.length);
-  const simpleBushCount = Math.min(800, bushes.length);
-  const simpleRockCount = Math.min(280, boulders.length);
-
+  const simpleFrac = 0.45;
   const applySimpleCounts = (simple: boolean): void => {
-    const cCount = simple ? simpleConiferCount : conifers.length;
-    const bCount = simple ? simpleBroadCount : broadleaf.length;
-    const uCount = simple ? simpleBushCount : bushes.length;
-    const rCount = simple ? simpleRockCount : boulders.length;
-    trunks.count = cCount;
-    pineCrowns.count = cCount;
+    const fCount = simple ? Math.floor(firs.length * simpleFrac) : firs.length;
+    const sCount = simple ? Math.floor(spruces.length * simpleFrac) : spruces.length;
+    const kCount = simple ? Math.floor(krummholz.length * simpleFrac) : krummholz.length;
+    const bCount = simple ? Math.floor(broadleaf.length * simpleFrac) : broadleaf.length;
+    const uCount = simple ? Math.floor(bushes.length * simpleFrac) : bushes.length;
+    const rCount = simple ? Math.floor(boulders.length * simpleFrac) : boulders.length;
+    firTrunks.count = fCount;
+    firCrowns.count = fCount;
+    spruceTrunks.count = sCount;
+    spruceCrowns.count = sCount;
+    krummCrowns.count = kCount;
     broadTrunks.count = bCount;
     broadCrowns.count = bCount;
     shrubMeshes.count = uCount;
@@ -1388,26 +1674,33 @@ function createGroundScatter(): {
   };
   applySimpleCounts(true);
 
-  group.add(trunks, pineCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks);
+  group.add(...allMeshes);
   return {
     group,
     setSimpleMode(simple: boolean): void {
       applySimpleCounts(simple);
       const tMat = simple ? trunkSimpleMat : trunkAdvMat;
       const fMat = simple ? foliageSimpleMat : foliageAdvMat;
-      trunks.material = tMat;
+      firTrunks.material = tMat;
+      spruceTrunks.material = tMat;
       broadTrunks.material = tMat;
-      pineCrowns.material = fMat;
+      firCrowns.material = fMat;
+      spruceCrowns.material = fMat;
+      krummCrowns.material = fMat;
       broadCrowns.material = fMat;
       shrubMeshes.material = fMat;
       rocks.material = simple ? rockSimpleMat : rockAdvMat;
-      for (const m of shadowMeshes) m.castShadow = !simple;
+      for (const m of shadowCasters) m.castShadow = !simple;
       for (const m of receiveMeshes) m.receiveShadow = !simple;
     },
     dispose(): void {
-      for (const m of shadowMeshes) m.dispose();
-      trunkGeo.dispose();
-      pineCrownGeo.dispose();
+      for (const m of allMeshes) m.dispose();
+      firTrunkGeo.dispose();
+      spruceTrunkGeo.dispose();
+      broadTrunkGeo.dispose();
+      firCrownGeo.dispose();
+      spruceCrownGeo.dispose();
+      krummGeo.dispose();
       broadCrownGeo.dispose();
       bushGeo.dispose();
       rockGeo.dispose();

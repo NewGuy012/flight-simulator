@@ -30,7 +30,7 @@ interface WildfireSpec {
   readonly maxRadiusM: number;
 }
 
-const WILDFIRE_SPECS: readonly WildfireSpec[] = [
+export const WILDFIRE_SPECS: readonly WildfireSpec[] = [
   { id: 'fire-vly-west', label: 'VALLEY WEST FIRE', x: -740, z: -260, baseRadiusM: 46, maxRadiusM: 76 },
   { id: 'fire-vly-south', label: 'VALLEY SOUTH FIRE', x: 560, z: 720, baseRadiusM: 48, maxRadiusM: 80 },
   { id: 'fire-rdg-north', label: 'RIDGE NORTH FIRE', x: 2150, z: -2220, baseRadiusM: 46, maxRadiusM: 78 },
