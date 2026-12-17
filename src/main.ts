@@ -606,6 +606,7 @@ function main(): void {
     resetFailures(failures, {
       initialFailures: m.initialFailures,
       currentFlaps: spawned.initialFlaps,
+      randomEnabled: false,
     });
     if (hasActiveFailure(failures)) {
       pendingFailureEvents.push({
@@ -825,6 +826,7 @@ function main(): void {
       triggerWaterDrop(firefighting, state, pendingFireEvents);
     } else if (!activeMission) {
       resetFirefighting(firefighting, { active: false });
+      if (worldLife.dispatch?.kind === 'spot-fire') worldLife.dispatch = null;
     }
   }
 
@@ -1066,7 +1068,11 @@ function main(): void {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.metaKey || e.altKey) return;
+      if (e.metaKey || e.code === 'MetaLeft' || e.code === 'MetaRight') {
+        keys.clear();
+        return;
+      }
+      if (e.altKey) return;
       audio.unlock();
 
       const openModal = getOpenModal();
@@ -1369,7 +1375,14 @@ function main(): void {
     { signal: ac.signal },
   );
 
-  window.addEventListener('keyup', (e) => keys.delete(e.code), { signal: ac.signal });
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      if (e.code === 'MetaLeft' || e.code === 'MetaRight') keys.clear();
+      else keys.delete(e.code);
+    },
+    { signal: ac.signal },
+  );
   window.addEventListener('blur', () => keys.clear(), { signal: ac.signal });
   document.addEventListener(
     'visibilitychange',
@@ -1521,7 +1534,7 @@ function main(): void {
         stepCarrier(carrier, FIXED_DT);
         storm.active = Boolean(weatherPreset.hasStormCell);
         storm.offshoreActive = true;
-        stepStormCell(storm, state.position, FIXED_DT, pendingStormEvents);
+        stepStormCell(storm, state.position, FIXED_DT, pendingStormEvents, !state.crashed && !state.pilotless && !state.onGround);
         compassGlitchTimerSec = Math.max(0, compassGlitchTimerSec - FIXED_DT);
         volcanoEruptTimerSec = Math.max(0, volcanoEruptTimerSec - FIXED_DT);
         monolithAwakeTimerSec = Math.max(0, monolithAwakeTimerSec - FIXED_DT);
@@ -1781,7 +1794,7 @@ function main(): void {
           audio.playThunder(ev.distanceM, ev.intensity);
         } else if (ev.type === 'lightning' && ev.distanceM < 1800) {
           sayRadio('storm', 'VLY APP', 'Severe thunderstorm cell active — wind shear & lightning!', 18000);
-        } else if (ev.type === 'near-miss') {
+        } else if (ev.type === 'near-miss' && !state.crashed && !state.pilotless && !state.onGround) {
           audio.playThunder(30, 1.0);
           compassGlitchTimerSec = 4.0;
           if (!failures.hydraulicsDegraded) {
@@ -2266,7 +2279,7 @@ function main(): void {
 
     const solarPhaseNow = computeLiveSolarPhase(simElapsedSec, solarOffsetPhase);
     const liveIsNight = solarPhaseNow >= 0.54 && solarPhaseNow <= 0.88;
-    const activeDt = paused ? 0 : frameDt;
+    const activeDt = (replay.active ? replay.playbackPaused : paused) ? 0 : frameDt;
     const stormEnv = sampleStormWindAndFog(storm, renderState.position, simElapsedSec, undefined, renderStormEnv);
     world.update(renderState, cameraMode, activeDt, {
       input: replay.active ? undefined : controller.input,
@@ -2464,7 +2477,15 @@ function main(): void {
   }
 
   bootRafId = requestAnimationFrame(() => {
-    if (!disposed) initSim();
+    if (disposed) return;
+    try {
+      initSim();
+    } catch (err) {
+      console.error('Flight Simulator failed to initialize:', err);
+      if (loadingStatusEl) {
+        loadingStatusEl.textContent = 'WEBGL INITIALIZATION FAILED — ENABLE HARDWARE ACCELERATION & RELOAD';
+      }
+    }
   });
 }
 

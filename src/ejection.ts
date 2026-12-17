@@ -241,12 +241,14 @@ function getPilotSurfaceInfo(
   carrier?: CarrierState,
   targets?: readonly TargetEntity[],
 ): { overCarrier: boolean; frigate: TargetEntity | null; onHelipad: boolean; terrainY: number; groundY: number } {
-  const overCarrier = carrier !== undefined && isOnCarrierDeck(x, z, carrier);
-  const frigate = overCarrier ? null : findAliveFrigateAt(x, z, targets);
+  const overCarrier = carrier !== undefined && y >= CARRIER_DECK_Y - 1.0 && isOnCarrierDeck(x, z, carrier);
+  const rawFrigate = overCarrier ? null : findAliveFrigateAt(x, z, targets);
+  const frigate = rawFrigate && y >= FRIGATE_DECK_Y - 1.0 ? rawFrigate : null;
   const pad = overCarrier || frigate ? null : sampleElevatedHelipadAt(x, z, y);
   const terrainY = getTerrainHeight(x, z);
-  const onTowerRoof = Math.abs(x - TOWER_POS[0]) <= 6.2 && Math.abs(z - TOWER_POS[2]) <= 6.2;
-  const roofY = onTowerRoof ? TOWER_POS[1] - 0.2 : 0;
+  const towerRoofY = TOWER_POS[1] - 0.2;
+  const onTowerRoof = y >= towerRoofY - 1.0 && Math.abs(x - TOWER_POS[0]) <= 6.2 && Math.abs(z - TOWER_POS[2]) <= 6.2;
+  const roofY = onTowerRoof ? towerRoofY : 0;
   const groundY = overCarrier
     ? Math.max(CARRIER_DECK_Y, terrainY)
     : frigate

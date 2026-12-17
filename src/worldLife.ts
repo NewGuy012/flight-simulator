@@ -900,7 +900,11 @@ export function stepWorldLife(
         return;
       }
     } else if (wl.dispatch.kind === 'spot-fire') {
-      if ((opts.firefighting?.extinguishedCount ?? 0) >= 1) {
+      if (!opts.firefighting?.active) {
+        wl.dispatch = null;
+        return;
+      }
+      if (opts.firefighting.extinguishedCount >= 1) {
         const label = wl.dispatch.label;
         clearActiveDispatch(wl, opts.firefighting);
         wl.dispatchCooldownSec = 95;

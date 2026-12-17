@@ -658,12 +658,8 @@ export function getLandmarkCollision(
   }
 
   const civHit = getCivilizationCollision(ax, ay, az, bx, by, bz, opts);
-  if (civHit) {
-    const segDy = by - ay;
-    const civT = Math.abs(segDy) > 1e-6 ? clamp((civHit.hitY - ay) / segDy, 0, 1) : 0;
-    if (!bestReason || civT < bestT) {
-      return civHit;
-    }
+  if (civHit && (!bestReason || civHit.t < bestT)) {
+    return { reason: civHit.reason, hitY: civHit.hitY };
   }
 
   if (!bestReason) return null;

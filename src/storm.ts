@@ -270,6 +270,7 @@ export function stepStormCell(
   playerPos: Vector3,
   dt: number,
   outEvents?: StormEvent[],
+  allowNearMiss = true,
 ): void {
   if (!Number.isFinite(dt) || dt <= 0) {
     return;
@@ -348,7 +349,7 @@ export function stepStormCell(
     }
   }
 
-  if (storm.inCore) {
+  if (storm.inCore && allowNearMiss) {
     storm.coreExposureSec += dt;
     if (storm.coreExposureSec >= storm.nextNearMissSec) {
       storm.coreExposureSec = 0;

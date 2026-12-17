@@ -857,6 +857,7 @@ export function fireMissile(
   if (
     state.crashed ||
     state.pilotless ||
+    state.onGround ||
     weapons.friendlyFirePenalty !== null ||
     weapons.cooldown > 0 ||
     weapons.missiles.length >= MAX_ACTIVE_MISSILES ||
@@ -884,7 +885,7 @@ export function fireMissile(
 
   const position = state.position.clone().add(_offset);
   const velocity = state.velocity.clone().addScaledVector(_fwd, 18);
-  if (hp.railDrop && !state.onGround) {
+  if (hp.railDrop) {
     velocity.addScaledVector(_up, -2.6);
   }
 
@@ -1627,7 +1628,7 @@ function solveTurretAimSolution(
   const a = rvx * rvx + rvy * rvy + rvz * rvz - TURRET_BULLET_SPEED_MPS * TURRET_BULLET_SPEED_MPS;
   const b = 2 * (dx * rvx + dy * rvy + dz * rvz);
   const c = dx * dx + dy * dy + dz * dz;
-  let leadT = dist / TURRET_BULLET_SPEED_MPS;
+  let leadT = -1;
   const disc = b * b - 4 * a * c;
   if (Math.abs(a) < 1e-4) {
     if (b < -1e-4) leadT = -c / b;
@@ -1638,6 +1639,7 @@ function solveTurretAimSolution(
     const valid = t1 > 0 && t2 > 0 ? Math.min(t1, t2) : Math.max(t1, t2);
     if (valid > 0) leadT = valid;
   }
+  if (!Number.isFinite(leadT) || leadT <= 0 || leadT > TURRET_BULLET_LIFE_SEC) return false;
   _leadPos
     .copy(targetPos)
     .addScaledVector(targetVel, leadT)

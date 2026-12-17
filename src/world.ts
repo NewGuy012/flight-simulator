@@ -310,7 +310,7 @@ export function interpolateFlightPose(
   outQuat.slerpQuaternions(prev.quaternion, curr.quaternion, t);
   out.headingDeg = normalizeDeg(prev.headingDeg + wrapDeltaDeg(prev.headingDeg, curr.headingDeg) * t);
   out.pitchDeg = lerp(prev.pitchDeg, curr.pitchDeg, t);
-  out.rollDeg = lerp(prev.rollDeg, curr.rollDeg, t);
+  out.rollDeg = wrapDeltaDeg(0, prev.rollDeg + wrapDeltaDeg(prev.rollDeg, curr.rollDeg) * t);
   out.altitudeFeet = lerp(prev.altitudeFeet, curr.altitudeFeet, t);
   out.aglFeet = lerp(prev.aglFeet, curr.aglFeet, t);
   outVel.copy(curr.velocity);

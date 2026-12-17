@@ -831,18 +831,6 @@ const CIV_REGIONS: readonly CivRegion[] = (() => {
     maxZ: b.z + b.depth * 0.5,
   }));
 
-  const damBoxes: CivBox[] = [
-    {
-      reason: 'CRASHED INTO HYDRO DAM',
-      minX: HYDRO_DAM_SPEC.cx - HYDRO_DAM_SPEC.width * 0.5,
-      maxX: HYDRO_DAM_SPEC.cx + HYDRO_DAM_SPEC.width * 0.5,
-      minY: HYDRO_DAM_SPEC.baseY - 4,
-      maxY: HYDRO_DAM_SPEC.crestY + 1.5,
-      minZ: HYDRO_DAM_SPEC.cz - HYDRO_DAM_SPEC.thickness * 0.5,
-      maxZ: HYDRO_DAM_SPEC.cz + HYDRO_DAM_SPEC.thickness * 0.5,
-    },
-  ];
-
   const obsBoxes: CivBox[] = [
     {
       reason: 'CRASHED INTO OBSERVATORY',
@@ -938,7 +926,6 @@ const CIV_REGIONS: readonly CivRegion[] = (() => {
   return [
     { cx: 60, cz: 1510, radiusM: 520, boxes: southBayBoxes },
     { cx: 1765, cz: -1385, radiusM: 80, boxes: eastCoveBoxes },
-    { cx: HYDRO_DAM_SPEC.cx, cz: HYDRO_DAM_SPEC.cz, radiusM: 75, boxes: damBoxes },
     { cx: OBSERVATORY_SPEC.x, cz: OBSERVATORY_SPEC.z, radiusM: 40, boxes: obsBoxes },
     { cx: 830, cz: 255, radiusM: 220, boxes: skiBoxes },
     { cx: OFFSHORE_RIG_SPEC.cx, cz: OFFSHORE_RIG_SPEC.cz, radiusM: 80, boxes: rigBoxes },
@@ -969,13 +956,43 @@ export function getCivilizationCollision(
   by: number,
   bz: number,
   opts: { padXZ: number; padY: number; gearHeight: number },
-): { reason: string; hitY: number } | null {
+): { reason: string; hitY: number; t: number } | null {
   if (Math.min(ay, by) - opts.gearHeight - opts.padY > CIVILIZATION_MAX_Y) return null;
   const midX = (ax + bx) * 0.5;
   const midZ = (az + bz) * 0.5;
   const halfSegXZ = Math.hypot(bx - ax, bz - az) * 0.5;
   let bestT = Infinity;
   let bestReason = '';
+
+  // Hydro Dam rotated box check in dam-local coordinates matching civilizationVisuals
+  if (Math.hypot(midX - HYDRO_DAM_SPEC.cx, midZ - HYDRO_DAM_SPEC.cz) <= 68 + halfSegXZ) {
+    const adx = ax - HYDRO_DAM_SPEC.cx;
+    const adz = az - HYDRO_DAM_SPEC.cz;
+    const bdx = bx - HYDRO_DAM_SPEC.cx;
+    const bdz = bz - HYDRO_DAM_SPEC.cz;
+    const alx = adx * HYDRO_DAM_SPEC.cosH - adz * HYDRO_DAM_SPEC.sinH;
+    const alz = adx * HYDRO_DAM_SPEC.sinH + adz * HYDRO_DAM_SPEC.cosH;
+    const blx = bdx * HYDRO_DAM_SPEC.cosH - bdz * HYDRO_DAM_SPEC.sinH;
+    const blz = bdx * HYDRO_DAM_SPEC.sinH + bdz * HYDRO_DAM_SPEC.cosH;
+    const damT = segmentIntersectsBox(
+      alx,
+      ay,
+      alz,
+      blx,
+      by,
+      blz,
+      -HYDRO_DAM_SPEC.width * 0.5 - opts.padXZ,
+      HYDRO_DAM_SPEC.width * 0.5 + opts.padXZ,
+      HYDRO_DAM_SPEC.baseY - 4 - opts.padY,
+      HYDRO_DAM_SPEC.crestY + 1.5 + opts.gearHeight + opts.padY,
+      -HYDRO_DAM_SPEC.thickness * 0.5 - opts.padXZ,
+      HYDRO_DAM_SPEC.thickness * 0.5 + opts.padXZ,
+    );
+    if (damT !== null && damT < bestT) {
+      bestT = damT;
+      bestReason = 'CRASHED INTO HYDRO DAM';
+    }
+  }
 
   for (const reg of CIV_REGIONS) {
     if (Math.hypot(midX - reg.cx, midZ - reg.cz) > reg.radiusM + halfSegXZ) continue;
@@ -1002,7 +1019,7 @@ export function getCivilizationCollision(
   }
 
   if (!bestReason) return null;
-  return { reason: bestReason, hitY: ay + (by - ay) * bestT };
+  return { reason: bestReason, hitY: ay + (by - ay) * bestT, t: bestT };
 }
 
 /** Startup-only check keeping procedural forests clear of cities, port, farms, rail, dam, ski slopes, and outposts. */
