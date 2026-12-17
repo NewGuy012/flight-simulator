@@ -9,7 +9,7 @@ interface DiscoveryEntry {
 }
 
 export const DISCOVERY_CATALOG: readonly DiscoveryEntry[] = [
-  // Aerobatics (9)
+  // Aerobatics (10)
   { id: 'barrel-roll', title: 'Barrel Roll', points: 100, category: 'aerobatics', hint: 'Roll 360° in flight — chain three fast for a bonus.' },
   { id: 'full-loop', title: 'Full Loop', points: 150, category: 'aerobatics', hint: 'Pull smoothly vertical through a 360° loop.' },
   { id: 'inverted-pass', title: 'Inverted Pass', points: 150, category: 'aerobatics', hint: 'Hold wings upside-down below 1,000 ft AGL for 2.5 s.' },

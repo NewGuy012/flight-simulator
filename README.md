@@ -14,7 +14,7 @@
   </p>
 
   <p>
-    <img src="./screenshot.png" alt="Flight Simulator Screenshot" width="840" />
+    <img src="./screenshot.png" alt="Flight Simulator — F-35B Lightning II over Archipelago" width="840" />
   </p>
 </div>
 
@@ -40,15 +40,15 @@ bun run dev
 | `Drag` / `Scroll` · `Dbl`/`Right`/`Mid-Click` | Free-look / Zoom · Recenter | `J` / `U` (`Shift+U`) / `L` / `Y` (`Shift+Y`) | Aircraft (`C172`/`Beaver`/`F-16`/`F/A-18E`/`F-35B`/`X-52`) / Traffic & `VIPER-2` / Assist / Smoke & Palette |
 | `C` / `1-3` / `6` | Cam (`Chase`/`Cockpit`/`Tower`) / Missile Cam | `T` (`Shift+T`) / `V` / `N` | Time (`Day`/`Sunset`/`Night`/`Live`) / Weather & Storm / Airfield & `CVN-71` |
 | `F` / `R` / `P` (`Esc`) / `H` | Flaps / Reset / Pause / Help | `K` / `M` / `7` / `` ` `` | Graphics (`Simple` default) / Sound / Ghost & Trail / Emergency Drills |
-| `O` / `Tab` / `G` (`Shift+G`, `+`/`-`, Arrows, `C`) / `F1` / `F2` | Missions / Target (`Shift+Tab` clear) / World Map (zoom, pan, center) / Clean View / Logbook (`SQK` in HUD dock) | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
+| `O` / `Tab` / `G` (`Shift+G`, `+`/`-`, Arrows, `C`) / `F1` / `F2` | Missions / Target (`Shift+Tab` clear) / World Map (`Shift+G` HUD minimap, zoom, pan, center) / Clean View / Logbook (`SQK` in HUD dock) | `I` (`Space`, `,`/`.`, `←`/`→`, `Esc`) | 15s Flyby Replay (pause, speed, scrub, exit) |
 
 Supports standard USB/Bluetooth gamepads (`Left Stick` pitch/roll, `Right Stick X` rudder yaw, `RT`/`LT` throttle, `A` brake/airbrake, `B` flaps, `LB` flares, `RB` fire missile, `X` switch aircraft, `Y` camera).
 
 ## Highlights
 
 - **6 Distinct Aircraft**: Piston `C172 Skyhawk`, amphibious ocean-landing `Beaver Float`, supersonic Mach 1.25+ armed `F-16 Viper`, twin-engine carrier/high-AoA `F/A-18E Super Hornet`, STOVL hover `F-35B Lightning`, and secret Mach 3+ `X-52 Blackbird` (unlocked via Area 52 discovery or Transponder `SQK 0051`).
-- **30-Entry Discovery Logbook & Stunt Combos (`F2`)**: Chain aerobatics up to `×5`, thread coastal bridges/sea arches/blimp hangars, trigger volcano steam or AIM-9 eruptions at Mt. Pyre Caldera, explore the Area 52 desert military base (`R-4808N`, Hangar 52, Sub-Level 4 silo, Obsidian Monolith, and `JANET-52`), and enter special transponder squawks (`7700`, `7600`, `0051`, `1986`).
-- **Living Archipelago & Dynamic Skies**: Cruising ferry, freighter & sailboats, breaching strait whales, alpine tarns & creeks with eagles, valley elk, mountain goats & bears, Coast Guard SAR helicopter rescues, free-flight dispatches (plus a December-night sleigh cameo), `LIVE` solar cycle, G-squashing cockpit charms & celebratory fireworks, and Aurora Borealis under night/clear skies.
+- **33-Entry Discovery Logbook & Stunt Combos (`F2`)**: Chain aerobatics up to `×5`, thread coastal bridges/sea arches/blimp hangars, skim Sentinel Falls Hydro Dam (`Dam Skim`), land on elevated helipads (`Rig Touchdown`, `Skyline Pad`), trigger volcano steam or AIM-9 eruptions at Mt. Pyre Caldera, explore the Area 52 desert military base (`R-4808N`, Hangar 52, Sub-Level 4 silo, Obsidian Monolith, and `JANET-52`), and enter special transponder squawks (`7700`, `7600`, `0051`, `1986`).
+- **Living Archipelago, Civilization & Dynamic Skies**: South Bay skyline & container port, Sentinel Falls Dam, coastal passenger rail, ski gondola & outer fjord outposts; cruising cruise ship, ferry, freighter, trawlers, harbor tug & sailboats; drifting hot-air balloons, breaching strait whales, alpine tarns & creeks with bald/golden eagles, V-formation geese, valley elk, mountain goats, wolf packs & bears; Coast Guard SAR helicopter rescues, free-flight dispatches (plus a December-night sleigh cameo), `LIVE` solar cycle, G-squashing cockpit charms, celebratory fireworks, and Aurora Borealis under night/clear skies.
 
 ## Scripts
 
