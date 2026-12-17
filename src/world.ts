@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -817,7 +816,7 @@ function computeTerrainGridNormal(
 /** Shifts existing terrain grid cells in-place and updates exposed strips + border normals & biome colors. */
 export function updateTerrainGrid(
   heights: Float32Array,
-  colors: Float32Array,
+  colors: Float32Array | null,
   normals: Float32Array,
   localXZ: Float32Array,
   grid: number,
@@ -838,6 +837,7 @@ export function updateTerrainGrid(
   };
 
   const evalColor = (idx: number): void => {
+    if (!colors) return;
     const cOff = idx * 3;
     const wx = anchorX + localXZ[idx * 2];
     const wz = anchorZ + localXZ[idx * 2 + 1];
@@ -850,7 +850,7 @@ export function updateTerrainGrid(
   const recomputeVertex = (ix: number, iy: number): void => {
     const idx = iy * grid + ix;
     computeTerrainGridNormal(heights, grid, cellSize, ix, iy, normals, idx * 3);
-    evalColor(idx);
+    if (colors) evalColor(idx);
   };
 
   if (Math.abs(dxCells) >= grid || Math.abs(dzCells) >= grid) {
@@ -884,9 +884,11 @@ export function updateTerrainGrid(
       if (heightBytes) heightBytes[dstIdx] = heightBytes[srcIdx];
       const dst3 = dstIdx * 3;
       const src3 = srcIdx * 3;
-      colors[dst3] = colors[src3];
-      colors[dst3 + 1] = colors[src3 + 1];
-      colors[dst3 + 2] = colors[src3 + 2];
+      if (colors) {
+        colors[dst3] = colors[src3];
+        colors[dst3 + 1] = colors[src3 + 1];
+        colors[dst3 + 2] = colors[src3 + 2];
+      }
       normals[dst3] = normals[src3];
       normals[dst3 + 1] = normals[src3 + 1];
       normals[dst3 + 2] = normals[src3 + 2];
@@ -971,9 +973,34 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
   mesh.receiveShadow = false;
 
   const tmpColor = new THREE.Color();
+  const posArr = pos.array as Float32Array;
   let anchorX = 0;
   let anchorZ = 0;
+  let simpleMode = true;
+  let colorsDirty = false;
+  let heightTexDirty = true;
   const detailRepeat = terrainDetail.repeat.x || 56;
+  const TERRAIN_RECENTER_DIST = TERRAIN_CELL * 3;
+
+  function syncColorsFull(): void {
+    for (let i = 0; i < heights.length; i++) {
+      const cOff = i * 3;
+      setElevationColor(heights[i], anchorX + localXZ[i * 2], anchorZ + localXZ[i * 2 + 1], normals[cOff + 1], tmpColor);
+      colors[cOff] = tmpColor.r;
+      colors[cOff + 1] = tmpColor.g;
+      colors[cOff + 2] = tmpColor.b;
+    }
+    colAttr.needsUpdate = true;
+    colorsDirty = false;
+  }
+
+  function syncHeightTextureFull(): void {
+    for (let i = 0; i < heights.length; i++) {
+      heightBytes[i] = encodeTerrainHeightByte(heights[i]);
+    }
+    heightTexture.needsUpdate = true;
+    heightTexDirty = false;
+  }
 
   function applyAnchor(ax: number, az: number, dxCells: number, dzCells: number): void {
     anchorX = ax;
@@ -985,7 +1012,7 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
     );
     updateTerrainGrid(
       heights,
-      colors,
+      simpleMode ? colors : null,
       normals,
       localXZ,
       TERRAIN_GRID,
@@ -995,15 +1022,22 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
       ax,
       az,
       tmpColor,
-      heightBytes,
+      simpleMode ? undefined : heightBytes,
     );
     for (let i = 0; i < heights.length; i++) {
-      pos.setY(i, heights[i]);
+      posArr[i * 3 + 1] = heights[i];
     }
     pos.needsUpdate = true;
-    colAttr.needsUpdate = true;
     normAttr.needsUpdate = true;
-    heightTexture.needsUpdate = true;
+    if (simpleMode) {
+      colAttr.needsUpdate = true;
+      colorsDirty = false;
+      heightTexDirty = true;
+    } else {
+      colorsDirty = true;
+      heightTexture.needsUpdate = true;
+      heightTexDirty = false;
+    }
   }
 
   applyAnchor(0, 0, TERRAIN_GRID, TERRAIN_GRID);
@@ -1014,7 +1048,7 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
     getAnchorX: () => anchorX,
     getAnchorZ: () => anchorZ,
     recenterIfNeeded(x: number, z: number): boolean {
-      if (Math.abs(x - anchorX) >= TERRAIN_CELL || Math.abs(z - anchorZ) >= TERRAIN_CELL) {
+      if (Math.abs(x - anchorX) >= TERRAIN_RECENTER_DIST || Math.abs(z - anchorZ) >= TERRAIN_RECENTER_DIST) {
         const nextAx = Math.round(x / TERRAIN_CELL) * TERRAIN_CELL;
         const nextAz = Math.round(z / TERRAIN_CELL) * TERRAIN_CELL;
         const dxCells = Math.round((nextAx - anchorX) / TERRAIN_CELL);
@@ -1027,8 +1061,11 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
       return false;
     },
     setSimpleMode(simple: boolean): void {
+      simpleMode = simple;
       mesh.material = simple ? simpleMat : advancedMat;
       mesh.receiveShadow = !simple;
+      if (simple && colorsDirty) syncColorsFull();
+      if (!simple && heightTexDirty) syncHeightTextureFull();
     },
     updateShader(env): void {
       shaderCtrl.update(env);
@@ -1356,6 +1393,7 @@ function createGroundScatter(): {
   group: THREE.Group;
   setSimpleMode(simple: boolean): void;
   setTerrainAnchor(ax: number, az: number): void;
+  setShadowFocus(cx: number, cz: number, extent: number): void;
   dispose(): void;
 } {
   const group = new THREE.Group();
@@ -1583,23 +1621,53 @@ function createGroundScatter(): {
   applyScatterTerrainBounds(rockSimpleMat, terrainAnchorUniform, 'scatter-rock-simple-v1');
   applyScatterTerrainBounds(rockAdvMat, terrainAnchorUniform, 'scatter-rock-adv-v1');
 
-  const firTrunks = new THREE.InstancedMesh(firTrunkGeo, trunkSimpleMat, Math.max(1, firs.length));
-  const firCrowns = new THREE.InstancedMesh(firCrownGeo, foliageSimpleMat, Math.max(1, firs.length));
-  const spruceTrunks = new THREE.InstancedMesh(spruceTrunkGeo, trunkSimpleMat, Math.max(1, spruces.length));
-  const spruceCrowns = new THREE.InstancedMesh(spruceCrownGeo, foliageSimpleMat, Math.max(1, spruces.length));
-  const krummCrowns = new THREE.InstancedMesh(krummGeo, foliageSimpleMat, Math.max(1, krummholz.length));
-  const broadTrunks = new THREE.InstancedMesh(broadTrunkGeo, trunkSimpleMat, Math.max(1, broadleaf.length));
-  const broadCrowns = new THREE.InstancedMesh(broadCrownGeo, foliageSimpleMat, Math.max(1, broadleaf.length));
-  const shrubMeshes = new THREE.InstancedMesh(bushGeo, foliageSimpleMat, Math.max(1, bushes.length));
-  const rocks = new THREE.InstancedMesh(rockGeo, rockSimpleMat, Math.max(1, boulders.length));
+  // Partition scatter into a 6x6 spatial tile grid so frustum culling skips off-screen tiles
+  // and Advanced shadow passes only rasterize the 1-2 tiles overlapping the shadow frustum.
+  const TILE_N = 6;
+  const TILE_MIN = -4650;
+  const TILE_SPAN = 9300;
+  const TILE_SIZE = TILE_SPAN / TILE_N;
+  const tileKey = (x: number, z: number): number => {
+    const tx = clamp(Math.floor((x - TILE_MIN) / TILE_SIZE), 0, TILE_N - 1);
+    const tz = clamp(Math.floor((z - TILE_MIN) / TILE_SIZE), 0, TILE_N - 1);
+    return tz * TILE_N + tx;
+  };
 
-  const allMeshes = [firTrunks, firCrowns, spruceTrunks, spruceCrowns, krummCrowns, broadTrunks, broadCrowns, shrubMeshes, rocks];
-  const shadowCasters = [firCrowns, spruceCrowns, broadCrowns];
-  const receiveMeshes = [firCrowns, spruceCrowns, krummCrowns, broadCrowns, shrubMeshes, rocks];
-  for (const m of allMeshes) {
-    m.castShadow = false;
-    m.receiveShadow = false;
+  interface ScatterTileBucket {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    firs: ConiferItem[];
+    spruces: ConiferItem[];
+    krummholz: ConiferItem[];
+    broadleaf: BroadItem[];
+    bushes: BushItem[];
+    boulders: BoulderItem[];
   }
+
+  const buckets: ScatterTileBucket[] = Array.from({ length: TILE_N * TILE_N }, (_, idx) => {
+    const tx = idx % TILE_N;
+    const tz = Math.floor(idx / TILE_N);
+    return {
+      minX: TILE_MIN + tx * TILE_SIZE,
+      maxX: TILE_MIN + (tx + 1) * TILE_SIZE,
+      minZ: TILE_MIN + tz * TILE_SIZE,
+      maxZ: TILE_MIN + (tz + 1) * TILE_SIZE,
+      firs: [],
+      spruces: [],
+      krummholz: [],
+      broadleaf: [],
+      bushes: [],
+      boulders: [],
+    };
+  });
+  for (const item of firs) buckets[tileKey(item.x, item.z)].firs.push(item);
+  for (const item of spruces) buckets[tileKey(item.x, item.z)].spruces.push(item);
+  for (const item of krummholz) buckets[tileKey(item.x, item.z)].krummholz.push(item);
+  for (const item of broadleaf) buckets[tileKey(item.x, item.z)].broadleaf.push(item);
+  for (const item of bushes) buckets[tileKey(item.x, item.z)].bushes.push(item);
+  for (const item of boulders) buckets[tileKey(item.x, item.z)].boulders.push(item);
 
   const firPalette = [0x14331d, 0x1b4224, 0x224c28, 0x102b17, 0x29562e];
   const sprucePalette = [0x163928, 0x1c4530, 0x244f35, 0x122f21, 0x29573b];
@@ -1612,18 +1680,49 @@ function createGroundScatter(): {
   const c = new THREE.Color();
   const frostColor = new THREE.Color(0xdbe6ef);
   const scorchColor = new THREE.Color(0x211914);
+  const simpleFrac = 0.45;
 
-  const populateConifer = (
+  interface ScatterTileRuntime {
+    readonly tileGroup: THREE.Group;
+    readonly minX: number;
+    readonly maxX: number;
+    readonly minZ: number;
+    readonly maxZ: number;
+    readonly trunks: { mesh: THREE.InstancedMesh; fullCount: number }[];
+    readonly foliages: { mesh: THREE.InstancedMesh; fullCount: number; castsShadow: boolean }[];
+    readonly rocks: { mesh: THREE.InstancedMesh; fullCount: number }[];
+    readonly shadowCasters: THREE.InstancedMesh[];
+  }
+
+  const allMeshes: THREE.InstancedMesh[] = [];
+  const tiles: ScatterTileRuntime[] = [];
+
+  const finalizeInstanced = (im: THREE.InstancedMesh, parent: THREE.Group): void => {
+    im.castShadow = false;
+    im.receiveShadow = false;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.computeBoundingSphere();
+    parent.add(im);
+    allMeshes.push(im);
+  };
+
+  const buildConiferPair = (
     items: readonly ConiferItem[],
-    trunkMesh: THREE.InstancedMesh,
-    crownMesh: THREE.InstancedMesh,
+    trunkGeo: THREE.BufferGeometry,
+    crownGeo: THREE.BufferGeometry,
     palette: readonly number[],
     trunkHalfH: number,
     crownOffset: number,
     frostWeight: number,
     yawStep: number,
+    tile: ScatterTileRuntime,
   ): void => {
-    items.forEach((t, i) => {
+    if (items.length === 0) return;
+    const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkSimpleMat, items.length);
+    const crownMesh = new THREE.InstancedMesh(crownGeo, foliageSimpleMat, items.length);
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i];
       const yaw = (i * yawStep) % (Math.PI * 2);
       dummy.position.set(t.x, t.y + trunkHalfH * t.scale, t.z);
       dummy.scale.setScalar(t.scale);
@@ -1639,108 +1738,189 @@ function createGroundScatter(): {
       if (t.snowDust > 0.01) c.lerp(frostColor, t.snowDust * frostWeight);
       if (t.scorch > 0.01) c.lerp(scorchColor, t.scorch * 0.88);
       crownMesh.setColorAt(i, c);
-    });
+    }
+    finalizeInstanced(trunkMesh, tile.tileGroup);
+    finalizeInstanced(crownMesh, tile.tileGroup);
+    tile.trunks.push({ mesh: trunkMesh, fullCount: items.length });
+    tile.foliages.push({ mesh: crownMesh, fullCount: items.length, castsShadow: true });
+    tile.shadowCasters.push(crownMesh);
   };
 
-  populateConifer(firs, firTrunks, firCrowns, firPalette, 2.5, 3.8, 0.34, 1.7);
-  populateConifer(spruces, spruceTrunks, spruceCrowns, sprucePalette, 2.35, 3.6, 0.48, 2.1);
+  for (const bkt of buckets) {
+    const total =
+      bkt.firs.length +
+      bkt.spruces.length +
+      bkt.krummholz.length +
+      bkt.broadleaf.length +
+      bkt.bushes.length +
+      bkt.boulders.length;
+    if (total === 0) continue;
 
-  krummholz.forEach((k, i) => {
-    dummy.position.set(k.x, k.y - 0.1 * k.scale, k.z);
-    dummy.scale.set(k.scale * 1.12, k.scale * 0.92, k.scale * 1.05);
-    dummy.rotation.set((i % 3 - 1) * 0.08, (i * 2.5) % (Math.PI * 2), 0);
-    dummy.updateMatrix();
-    krummCrowns.setMatrixAt(i, dummy.matrix);
+    const tileGroup = new THREE.Group();
+    const tile: ScatterTileRuntime = {
+      tileGroup,
+      minX: bkt.minX,
+      maxX: bkt.maxX,
+      minZ: bkt.minZ,
+      maxZ: bkt.maxZ,
+      trunks: [],
+      foliages: [],
+      rocks: [],
+      shadowCasters: [],
+    };
 
-    c.setHex(krummPalette[i % krummPalette.length]).multiplyScalar(0.88 + 0.22 * (((i * 31) % 10) / 10));
-    if (k.snowDust > 0.01) c.lerp(frostColor, k.snowDust * 0.65);
-    if (k.scorch > 0.01) c.lerp(scorchColor, k.scorch * 0.88);
-    krummCrowns.setColorAt(i, c);
-  });
+    buildConiferPair(bkt.firs, firTrunkGeo, firCrownGeo, firPalette, 2.5, 3.8, 0.34, 1.7, tile);
+    buildConiferPair(bkt.spruces, spruceTrunkGeo, spruceCrownGeo, sprucePalette, 2.35, 3.6, 0.48, 2.1, tile);
 
-  broadleaf.forEach((t, i) => {
-    const yaw = (i * 2.3) % (Math.PI * 2);
-    dummy.position.set(t.x, t.y + 1.7 * t.scale, t.z);
-    dummy.scale.set(t.scale * 0.9, t.scale, t.scale * 0.9);
-    dummy.rotation.set(0, yaw, 0);
-    dummy.updateMatrix();
-    broadTrunks.setMatrixAt(i, dummy.matrix);
+    if (bkt.krummholz.length > 0) {
+      const m = new THREE.InstancedMesh(krummGeo, foliageSimpleMat, bkt.krummholz.length);
+      for (let i = 0; i < bkt.krummholz.length; i++) {
+        const k = bkt.krummholz[i];
+        dummy.position.set(k.x, k.y - 0.1 * k.scale, k.z);
+        dummy.scale.set(k.scale * 1.12, k.scale * 0.92, k.scale * 1.05);
+        dummy.rotation.set(((i % 3) - 1) * 0.08, (i * 2.5) % (Math.PI * 2), 0);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + 4.45 * t.scale, t.z);
-    dummy.scale.set(t.scale * 1.08, t.scale * t.squash, t.scale * 1.04);
-    dummy.updateMatrix();
-    broadCrowns.setMatrixAt(i, dummy.matrix);
+        c.setHex(krummPalette[i % krummPalette.length]).multiplyScalar(0.88 + 0.22 * (((i * 31) % 10) / 10));
+        if (k.snowDust > 0.01) c.lerp(frostColor, k.snowDust * 0.65);
+        if (k.scorch > 0.01) c.lerp(scorchColor, k.scorch * 0.88);
+        m.setColorAt(i, c);
+      }
+      finalizeInstanced(m, tileGroup);
+      tile.foliages.push({ mesh: m, fullCount: bkt.krummholz.length, castsShadow: false });
+    }
 
-    c.setHex(broadPalette[i % broadPalette.length]).multiplyScalar(0.88 + 0.24 * (((i * 29) % 10) / 10));
-    if (t.scorch > 0.01) c.lerp(scorchColor, t.scorch * 0.85);
-    broadCrowns.setColorAt(i, c);
-  });
+    if (bkt.broadleaf.length > 0) {
+      const tMesh = new THREE.InstancedMesh(broadTrunkGeo, trunkSimpleMat, bkt.broadleaf.length);
+      const cMesh = new THREE.InstancedMesh(broadCrownGeo, foliageSimpleMat, bkt.broadleaf.length);
+      for (let i = 0; i < bkt.broadleaf.length; i++) {
+        const t = bkt.broadleaf[i];
+        const yaw = (i * 2.3) % (Math.PI * 2);
+        dummy.position.set(t.x, t.y + 1.7 * t.scale, t.z);
+        dummy.scale.set(t.scale * 0.9, t.scale, t.scale * 0.9);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.updateMatrix();
+        tMesh.setMatrixAt(i, dummy.matrix);
 
-  bushes.forEach((u, i) => {
-    dummy.position.set(u.x, u.y - 0.1 * u.scale, u.z);
-    dummy.scale.set(u.scale * 1.18, u.scale * 0.86, u.scale * 1.18);
-    dummy.rotation.set(0, (i * 2.9) % (Math.PI * 2), 0);
-    dummy.updateMatrix();
-    shrubMeshes.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(t.x, t.y + 4.45 * t.scale, t.z);
+        dummy.scale.set(t.scale * 1.08, t.scale * t.squash, t.scale * 1.04);
+        dummy.updateMatrix();
+        cMesh.setMatrixAt(i, dummy.matrix);
 
-    const pal = u.alpine ? heatherPalette : bushPalette;
-    c.setHex(pal[i % pal.length]).multiplyScalar(0.86 + 0.24 * (((i * 23) % 10) / 10));
-    if (u.scorch > 0.01) c.lerp(scorchColor, u.scorch * 0.82);
-    shrubMeshes.setColorAt(i, c);
-  });
+        c.setHex(broadPalette[i % broadPalette.length]).multiplyScalar(0.88 + 0.24 * (((i * 29) % 10) / 10));
+        if (t.scorch > 0.01) c.lerp(scorchColor, t.scorch * 0.85);
+        cMesh.setColorAt(i, c);
+      }
+      finalizeInstanced(tMesh, tileGroup);
+      finalizeInstanced(cMesh, tileGroup);
+      tile.trunks.push({ mesh: tMesh, fullCount: bkt.broadleaf.length });
+      tile.foliages.push({ mesh: cMesh, fullCount: bkt.broadleaf.length, castsShadow: true });
+      tile.shadowCasters.push(cMesh);
+    }
 
-  boulders.forEach((b, i) => {
-    dummy.position.set(b.x, b.y + b.sy * 0.25, b.z);
-    dummy.scale.set(b.sx, b.sy, b.sz);
-    dummy.rotation.set(b.pitch, b.yaw, 0);
-    dummy.updateMatrix();
-    rocks.setMatrixAt(i, dummy.matrix);
+    if (bkt.bushes.length > 0) {
+      const m = new THREE.InstancedMesh(bushGeo, foliageSimpleMat, bkt.bushes.length);
+      for (let i = 0; i < bkt.bushes.length; i++) {
+        const u = bkt.bushes[i];
+        dummy.position.set(u.x, u.y - 0.1 * u.scale, u.z);
+        dummy.scale.set(u.scale * 1.18, u.scale * 0.86, u.scale * 1.18);
+        dummy.rotation.set(0, (i * 2.9) % (Math.PI * 2), 0);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
 
-    c.setHex(rockPalette[i % rockPalette.length]).multiplyScalar(0.84 + 0.28 * (((i * 19) % 10) / 10));
-    rocks.setColorAt(i, c);
-  });
+        const pal = u.alpine ? heatherPalette : bushPalette;
+        c.setHex(pal[i % pal.length]).multiplyScalar(0.86 + 0.24 * (((i * 23) % 10) / 10));
+        if (u.scorch > 0.01) c.lerp(scorchColor, u.scorch * 0.82);
+        m.setColorAt(i, c);
+      }
+      finalizeInstanced(m, tileGroup);
+      tile.foliages.push({ mesh: m, fullCount: bkt.bushes.length, castsShadow: false });
+    }
 
-  const simpleFrac = 0.45;
+    if (bkt.boulders.length > 0) {
+      const m = new THREE.InstancedMesh(rockGeo, rockSimpleMat, bkt.boulders.length);
+      for (let i = 0; i < bkt.boulders.length; i++) {
+        const b = bkt.boulders[i];
+        dummy.position.set(b.x, b.y + b.sy * 0.25, b.z);
+        dummy.scale.set(b.sx, b.sy, b.sz);
+        dummy.rotation.set(b.pitch, b.yaw, 0);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
+
+        c.setHex(rockPalette[i % rockPalette.length]).multiplyScalar(0.84 + 0.28 * (((i * 19) % 10) / 10));
+        m.setColorAt(i, c);
+      }
+      finalizeInstanced(m, tileGroup);
+      tile.rocks.push({ mesh: m, fullCount: bkt.boulders.length });
+    }
+
+    group.add(tileGroup);
+    tiles.push(tile);
+  }
+
+  let isSimpleScatter = true;
   const applySimpleCounts = (simple: boolean): void => {
-    const fCount = simple ? Math.floor(firs.length * simpleFrac) : firs.length;
-    const sCount = simple ? Math.floor(spruces.length * simpleFrac) : spruces.length;
-    const kCount = simple ? Math.floor(krummholz.length * simpleFrac) : krummholz.length;
-    const bCount = simple ? Math.floor(broadleaf.length * simpleFrac) : broadleaf.length;
-    const uCount = simple ? Math.floor(bushes.length * simpleFrac) : bushes.length;
-    const rCount = simple ? Math.floor(boulders.length * simpleFrac) : boulders.length;
-    firTrunks.count = fCount;
-    firCrowns.count = fCount;
-    spruceTrunks.count = sCount;
-    spruceCrowns.count = sCount;
-    krummCrowns.count = kCount;
-    broadTrunks.count = bCount;
-    broadCrowns.count = bCount;
-    shrubMeshes.count = uCount;
-    rocks.count = rCount;
+    for (let ti = 0; ti < tiles.length; ti++) {
+      const tile = tiles[ti];
+      for (const e of tile.trunks) e.mesh.count = simple ? Math.floor(e.fullCount * simpleFrac) : e.fullCount;
+      for (const e of tile.foliages) e.mesh.count = simple ? Math.floor(e.fullCount * simpleFrac) : e.fullCount;
+      for (const e of tile.rocks) e.mesh.count = simple ? Math.floor(e.fullCount * simpleFrac) : e.fullCount;
+    }
   };
   applySimpleCounts(true);
 
-  group.add(...allMeshes);
   return {
     group,
     setSimpleMode(simple: boolean): void {
+      isSimpleScatter = simple;
       applySimpleCounts(simple);
       const tMat = simple ? trunkSimpleMat : trunkAdvMat;
       const fMat = simple ? foliageSimpleMat : foliageAdvMat;
-      firTrunks.material = tMat;
-      spruceTrunks.material = tMat;
-      broadTrunks.material = tMat;
-      firCrowns.material = fMat;
-      spruceCrowns.material = fMat;
-      krummCrowns.material = fMat;
-      broadCrowns.material = fMat;
-      shrubMeshes.material = fMat;
-      rocks.material = simple ? rockSimpleMat : rockAdvMat;
-      for (const m of shadowCasters) m.castShadow = !simple;
-      for (const m of receiveMeshes) m.receiveShadow = !simple;
+      const rMat = simple ? rockSimpleMat : rockAdvMat;
+      for (let ti = 0; ti < tiles.length; ti++) {
+        const tile = tiles[ti];
+        for (const e of tile.trunks) e.mesh.material = tMat;
+        for (const e of tile.foliages) {
+          e.mesh.material = fMat;
+          e.mesh.receiveShadow = !simple;
+        }
+        for (const e of tile.rocks) {
+          e.mesh.material = rMat;
+          e.mesh.receiveShadow = !simple;
+        }
+        if (simple) {
+          for (const sc of tile.shadowCasters) sc.castShadow = false;
+        }
+      }
     },
     setTerrainAnchor(ax: number, az: number): void {
       terrainAnchorUniform.value.set(ax, az);
+      const halfSpan = 2180;
+      for (let ti = 0; ti < tiles.length; ti++) {
+        const tile = tiles[ti];
+        tile.tileGroup.visible =
+          tile.maxX >= ax - halfSpan &&
+          tile.minX <= ax + halfSpan &&
+          tile.maxZ >= az - halfSpan &&
+          tile.minZ <= az + halfSpan;
+      }
+    },
+    setShadowFocus(cx: number, cz: number, extent: number): void {
+      if (isSimpleScatter) return;
+      const pad = extent + 45;
+      for (let ti = 0; ti < tiles.length; ti++) {
+        const tile = tiles[ti];
+        const inShadow =
+          tile.tileGroup.visible &&
+          tile.maxX >= cx - pad &&
+          tile.minX <= cx + pad &&
+          tile.maxZ >= cz - pad &&
+          tile.minZ <= cz + pad;
+        for (let si = 0; si < tile.shadowCasters.length; si++) {
+          tile.shadowCasters[si].castShadow = inShadow;
+        }
+      }
     },
     dispose(): void {
       for (const m of allMeshes) m.dispose();
@@ -1766,11 +1946,15 @@ function createGroundScatter(): {
 function createAlpineWaterFeatures(): {
   group: THREE.Group;
   material: THREE.ShaderMaterial;
+  setSimpleMode(simple: boolean): void;
+  setTerrainAnchor(ax: number, az: number): void;
   dispose(): void;
 } {
   const group = new THREE.Group();
   const material = createMountainWaterMaterial();
+  const simpleMat = new THREE.MeshLambertMaterial({ color: 0x1a7f8a, side: THREE.DoubleSide });
   const geos: THREE.BufferGeometry[] = [];
+  const meshes: THREE.Mesh[] = [];
 
   for (const tarn of ALPINE_TARNS) {
     const segs = 32;
@@ -1795,10 +1979,11 @@ function createAlpineWaterFeatures(): {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('aFlowSlope', new THREE.Float32BufferAttribute(slope, 1));
     geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, material);
+    const mesh = new THREE.Mesh(geo, simpleMat);
     mesh.position.set(tarn.cx, tarn.waterY, tarn.cz);
     group.add(mesh);
     geos.push(geo);
+    meshes.push(mesh);
   }
 
   for (const creek of ALPINE_CREEKS) {
@@ -1846,7 +2031,7 @@ function createAlpineWaterFeatures(): {
         if (ringIdx > 0) {
           const prev = (ringIdx - 1) * 2;
           const cur = ringIdx * 2;
-          idx.push(prev, cur, prev + 1, prev + 1, cur, cur + 1);
+          idx.push(prev, prev + 1, cur, prev + 1, cur + 1, cur);
         }
         ringIdx++;
       }
@@ -1859,17 +2044,26 @@ function createAlpineWaterFeatures(): {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('aFlowSlope', new THREE.Float32BufferAttribute(slopeAttr, 1));
     geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, material);
+    const mesh = new THREE.Mesh(geo, simpleMat);
     group.add(mesh);
     geos.push(geo);
+    meshes.push(mesh);
   }
 
   return {
     group,
     material,
+    setSimpleMode(simple: boolean): void {
+      const m = simple ? simpleMat : material;
+      for (let i = 0; i < meshes.length; i++) meshes[i].material = m;
+    },
+    setTerrainAnchor(ax: number, az: number): void {
+      group.visible = Math.abs(ax) < 2500 && Math.abs(az) < 2500;
+    },
     dispose(): void {
       for (const g of geos) g.dispose();
       material.dispose();
+      simpleMat.dispose();
     },
   };
 }
@@ -1879,7 +2073,7 @@ function createAirfieldGroup(
   textures: ReturnType<typeof createProceduralTextures>,
   windowMat: THREE.MeshStandardMaterial,
   edgeLightMaterials: { white: THREE.MeshBasicMaterial; green: THREE.MeshBasicMaterial; red: THREE.MeshBasicMaterial },
-  haloMaterials: { white: THREE.SpriteMaterial; green: THREE.SpriteMaterial; red: THREE.SpriteMaterial },
+  haloMaterials: { white: THREE.PointsMaterial; green: THREE.PointsMaterial; red: THREE.PointsMaterial },
 ): { group: THREE.Group; visual: AirfieldVisual } {
   const group = new THREE.Group();
   group.position.set(af.cx, af.elevation, af.cz);
@@ -1947,28 +2141,59 @@ function createAirfieldGroup(
     polygonOffsetUnits: -3,
   });
   const stripeY = 0.105 + layerBase;
+  const markDummy = new THREE.Object3D();
+  const buildInstancedMarks = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    coords: readonly (readonly [number, number, number])[],
+    receiveShadow: boolean,
+  ): void => {
+    if (coords.length === 0) return;
+    const im = new THREE.InstancedMesh(geo, mat, coords.length);
+    im.castShadow = false;
+    im.receiveShadow = receiveShadow;
+    for (let i = 0; i < coords.length; i++) {
+      markDummy.position.set(coords[i][0], coords[i][1], coords[i][2]);
+      markDummy.updateMatrix();
+      im.setMatrixAt(i, markDummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    group.add(im);
+  };
+
   const dashGeo = new THREE.PlaneGeometry(0.9, 18);
   dashGeo.rotateX(-Math.PI / 2);
+  const dashPts: [number, number, number][] = [];
   for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
-    addMesh(group, dashGeo, stripeMat, 0, stripeY, z, false, true);
+    dashPts.push([0, stripeY, z]);
   }
+  buildInstancedMarks(dashGeo, stripeMat, dashPts, true);
 
   const keyGeo = new THREE.PlaneGeometry(1.5, 20);
   keyGeo.rotateX(-Math.PI / 2);
+  const keyPts: [number, number, number][] = [];
   for (const endZ of [-af.length / 2 + 24, af.length / 2 - 24]) {
     for (let x = -(af.width / 2 - 5); x <= af.width / 2 - 5; x += 4) {
-      if (Math.abs(x) >= 1) addMesh(group, keyGeo, stripeMat, x, stripeY, endZ, false, true);
+      if (Math.abs(x) >= 1) keyPts.push([x, stripeY, endZ]);
     }
   }
+  buildInstancedMarks(keyGeo, stripeMat, keyPts, true);
 
   // ICAO aiming point blocks + painted runway threshold numerals
   const aimBlockGeo = new THREE.PlaneGeometry(Math.max(1.8, af.width * 0.085), 24);
   aimBlockGeo.rotateX(-Math.PI / 2);
-  for (const az of [aimZ, -aimZ]) {
-    for (const side of [-1, 1] as const) {
-      addMesh(group, aimBlockGeo, stripeMat, side * af.width * 0.24, stripeY, az, false, true);
-    }
-  }
+  buildInstancedMarks(
+    aimBlockGeo,
+    stripeMat,
+    [
+      [-af.width * 0.24, stripeY, aimZ],
+      [af.width * 0.24, stripeY, aimZ],
+      [-af.width * 0.24, stripeY, -aimZ],
+      [af.width * 0.24, stripeY, -aimZ],
+    ],
+    true,
+  );
   const numGeo = new THREE.PlaneGeometry(Math.min(18, af.width * 0.42), 18);
   numGeo.rotateX(-Math.PI / 2);
   const addThresholdNumber = (label: string, zPos: number, rotY: number): void => {
@@ -2003,30 +2228,39 @@ function createAirfieldGroup(
     return false;
   };
 
+  const whiteEdgeBoxes: [number, number, number][] = [];
+  const greenEdgeBoxes: [number, number, number][] = [];
+  const redEdgeBoxes: [number, number, number][] = [];
+  const whiteHaloPts: number[] = [];
+  const greenHaloPts: number[] = [];
+  const redHaloPts: number[] = [];
+
   for (let z = -af.length / 2; z <= af.length / 2; z += 80) {
     for (const side of [-1, 1]) {
       const lx = side * (af.width / 2 + 1);
       if (insideOtherRunway(lx, z)) continue;
-      addMesh(group, edgeGeo, edgeLightMaterials.white, lx, 0.25, z);
-      const halo = new THREE.Sprite(haloMaterials.white);
-      halo.position.set(lx, 0.45, z);
-      halo.scale.setScalar(3.4);
-      group.add(halo);
+      whiteEdgeBoxes.push([lx, 0.25, z]);
+      whiteHaloPts.push(lx, 0.45, z);
     }
   }
   for (let x = -af.width / 2; x <= af.width / 2; x += 6) {
-    addMesh(group, edgeGeo, edgeLightMaterials.green, x, 0.3, af.length / 2 + 1);
-    const gh = new THREE.Sprite(haloMaterials.green);
-    gh.position.set(x, 0.48, af.length / 2 + 1);
-    gh.scale.setScalar(3.6);
-    group.add(gh);
-
-    addMesh(group, edgeGeo, edgeLightMaterials.red, x, 0.3, -af.length / 2 - 1);
-    const rh = new THREE.Sprite(haloMaterials.red);
-    rh.position.set(x, 0.48, -af.length / 2 - 1);
-    rh.scale.setScalar(3.6);
-    group.add(rh);
+    greenEdgeBoxes.push([x, 0.3, af.length / 2 + 1]);
+    greenHaloPts.push(x, 0.48, af.length / 2 + 1);
+    redEdgeBoxes.push([x, 0.3, -af.length / 2 - 1]);
+    redHaloPts.push(x, 0.48, -af.length / 2 - 1);
   }
+  buildInstancedMarks(edgeGeo, edgeLightMaterials.white, whiteEdgeBoxes, false);
+  buildInstancedMarks(edgeGeo, edgeLightMaterials.green, greenEdgeBoxes, false);
+  buildInstancedMarks(edgeGeo, edgeLightMaterials.red, redEdgeBoxes, false);
+  const addHaloCloud = (pts: number[], mat: THREE.PointsMaterial): void => {
+    if (pts.length === 0) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    group.add(new THREE.Points(g, mat));
+  };
+  addHaloCloud(whiteHaloPts, haloMaterials.white);
+  addHaloCloud(greenHaloPts, haloMaterials.green);
+  addHaloCloud(redHaloPts, haloMaterials.red);
 
   // Dual-end ICAO PAPI bars on pilot's left of each aiming point + glow halos
   const papiGeo = new THREE.BoxGeometry(1.6, 1.0, 1.4);
@@ -2700,12 +2934,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const baseFov = 65;
   const camera = new THREE.PerspectiveCamera(baseFov, viewportW / viewportH, 0.85, 6200);
 
-  // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active)
+  // Lazy HDR 4x MSAA post-processing composer & IBL (created only when Advanced mode is active).
+  // atmosphericPass folds ACES tone-mapping + sRGB output so it renders directly to screen,
+  // avoiding a second 4x MSAA HalfFloat render target allocation and extra resolve pass.
   interface AdvancedPipeline {
     composer: EffectComposer;
     bloomPass: UnrealBloomPass;
     atmosphericPass: ShaderPass;
-    outputPass: OutputPass;
     sky: Sky;
     pmremGenerator: THREE.PMREMGenerator;
     pmremScene: THREE.Scene;
@@ -2726,12 +2961,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.16, 0.32, 1.65);
     const atmosphericPass = new ShaderPass(createAtmosphericPostShader());
-    const outputPass = new OutputPass();
     composer.addPass(renderPass);
     composer.addPass(bloomPass);
     composer.addPass(atmosphericPass);
-    composer.addPass(outputPass);
     composer.setPixelRatio(pr);
+    // Keep soft bloom pyramid at CSS 1x resolution (4x less fill-rate on 2x DPR Retina screens)
+    bloomPass.setSize(viewportW, viewportH);
 
     const sky = new Sky();
     applyBoundedSkyRadiance(sky);
@@ -2758,7 +2993,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       composer,
       bloomPass,
       atmosphericPass,
-      outputPass,
       sky,
       pmremGenerator,
       pmremScene,
@@ -2783,7 +3017,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     adv.composer.dispose();
     adv.bloomPass.dispose();
     adv.atmosphericPass.dispose();
-    adv.outputPass.dispose();
     adv = null;
   }
 
@@ -2844,10 +3077,21 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
+  const makeEdgeHaloMat = (color: number, size: number): THREE.PointsMaterial =>
+    new THREE.PointsMaterial({
+      color,
+      size,
+      sizeAttenuation: true,
+      map: textures.glowHalo,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
   const haloMaterials = {
-    white: makeHaloMat(textures.glowHalo, 0xffe4b5, 0.16),
-    green: makeHaloMat(textures.glowHalo, 0x22c55e, 0.16),
-    red: makeHaloMat(textures.glowHalo, 0xef4444, 0.16),
+    white: makeEdgeHaloMat(0xffe4b5, 4.4),
+    green: makeEdgeHaloMat(0x22c55e, 4.6),
+    red: makeEdgeHaloMat(0xef4444, 4.6),
   };
 
   const airfieldVisuals: AirfieldVisual[] = [];
@@ -2911,11 +3155,19 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     aircraftModels.blackbird.root,
   );
 
-  // Single shared afterburner PointLight keeps NUM_POINT_LIGHTS constant across all 6 aircraft
+  // Single shared afterburner PointLight & landing SpotLight keep shader light counts constant
+  // across all 6 aircraft and locked hangar showcase (zero WebGL shader recompiles).
   const burnerLight = new THREE.PointLight(0xff7a1a, 0, 34, 1.6);
   burnerLight.visible = false;
   scene.add(burnerLight);
   const burnerLightPosTmp = new THREE.Vector3();
+
+  const landingSpotLight = new THREE.SpotLight(0xfffbeb, 0, 260, Math.PI / 7, 0.45, 1.1);
+  landingSpotLight.visible = false;
+  const landingSpotTarget = new THREE.Object3D();
+  landingSpotLight.target = landingSpotTarget;
+  scene.add(landingSpotLight, landingSpotTarget);
+  const landingLightTmp = new THREE.Vector3();
 
   const effects = createEffectsManager(scene, textures, sidewinderGeos);
   const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos);
@@ -2927,6 +3179,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const worldLifeVisuals = createWorldLifeVisuals(scene);
   const initAnchorX = terrain.getAnchorX();
   const initAnchorZ = terrain.getAnchorZ();
+  alpineWater.setTerrainAnchor(initAnchorX, initAnchorZ);
   airportVisuals.setTerrainAnchor(initAnchorX, initAnchorZ);
   landmarkVisuals.setTerrainAnchor(initAnchorX, initAnchorZ);
   landmarkVisuals.setSimpleMode(true);
@@ -3358,6 +3611,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
     terrain.setSimpleMode(isSimple);
     scatter.setSimpleMode(isSimple);
+    alpineWater.setSimpleMode(isSimple);
     landmarkVisuals.setSimpleMode(isSimple);
     civilizationVisuals.setSimpleMode(isSimple);
     clouds.setSimpleMode(!cfg.denseClouds);
@@ -3498,7 +3752,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         halos[i].color.setHex(PAPI_COLORS[s]);
       }
     };
-    for (const av of airfieldVisuals) {
+    for (let i = 0; i < airfieldVisuals.length; i++) {
+      if (!airfieldGroups[i].visible) continue;
+      const av = airfieldVisuals[i];
       const af = av.def;
       const { along } = getLocalRunwayCoords(state.position.x, state.position.z, af);
       const heightAbove = Math.max(0, state.position.y - gearHeight - af.elevation);
@@ -3583,6 +3839,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const az = terrain.getAnchorZ();
         oceanCtrl.setHeightField(terrain.heightTexture, ax, az, WORLD_SIZE, TERRAIN_GRID);
         scatter.setTerrainAnchor(ax, az);
+        alpineWater.setTerrainAnchor(ax, az);
         airportVisuals.setTerrainAnchor(ax, az);
         landmarkVisuals.setTerrainAnchor(ax, az);
         civilizationVisuals.setTerrainAnchor(ax, az);
@@ -3676,15 +3933,17 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       (cu.uSunInScatter.value as number) = sunInScatter;
       clouds.update(focusPos.x, focusPos.z);
 
-      const awu = alpineWater.material.uniforms;
-      (awu.uTime.value as number) = elapsedVisualTime;
-      (awu.uSunDir.value as THREE.Vector3).copy(lightDirVec);
-      (awu.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
-      (awu.uSkyColor.value as THREE.Color).setHex(todPreset.oceanSky);
-      (awu.uHorizonColor.value as THREE.Color).setHex(todPreset.oceanHorizon);
-      (awu.uFogColor.value as THREE.Color).copy(fog.color);
-      (awu.uFogDensity.value as number) = effectiveFogDensity;
-      (awu.uSunInScatter.value as number) = sunInScatter;
+      if (!isSimple && alpineWater.group.visible) {
+        const awu = alpineWater.material.uniforms;
+        (awu.uTime.value as number) = elapsedVisualTime;
+        (awu.uSunDir.value as THREE.Vector3).copy(lightDirVec);
+        (awu.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
+        (awu.uSkyColor.value as THREE.Color).setHex(todPreset.oceanSky);
+        (awu.uHorizonColor.value as THREE.Color).setHex(todPreset.oceanHorizon);
+        (awu.uFogColor.value as THREE.Color).copy(fog.color);
+        (awu.uFogDensity.value as number) = effectiveFogDensity;
+        (awu.uSunInScatter.value as number) = sunInScatter;
+      }
 
       const volcanoAct = sampleVolcanoActivity(elapsedVisualTime, Boolean(updateOpts?.volcanoErupting));
       pyreGlowMat.opacity = clamp((0.18 + activeDuskNightFrac * 0.56) * (0.52 + 0.88 * volcanoAct.intensity), 0.1, 0.92);
@@ -3756,10 +4015,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           .addScaledVector(lightUpVec, vSnap)
           .addScaledVector(lightDirVec, wDepth);
         sun.position.copy(sun.target.position).addScaledVector(lightDirVec, 550);
+        scatter.setShadowFocus(shadowFocusVec.x, shadowFocusVec.z, activeShadowExtent);
       }
 
-      // Animate windsocks & tower rotating beacon
-      for (const av of airfieldVisuals) {
+      // Animate windsocks & tower rotating beacon (skip hidden distant airfields)
+      for (let i = 0; i < airfieldVisuals.length; i++) {
+        if (!airfieldGroups[i].visible) continue;
+        const av = airfieldVisuals[i];
         if (av.towerGroup) {
           // Hide the watch tower mesh when the camera is stationed inside/on that tower
           av.towerGroup.visible = towerTarget?.airfieldId !== getAirfieldAirportId(av.def);
@@ -3837,9 +4099,27 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (!hideAircraft) {
         activeVisual.root.position.copy(state.position);
         activeVisual.root.quaternion.copy(state.quaternion);
-        activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed, !isSimple);
+        activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed);
         burnerIntensity =
           activeVisual.updateVisuals(state, input, dt, elapsedVisualTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures) ?? 0;
+      }
+      landingSpotLight.visible = !isSimple;
+      if (!isSimple && !hideAircraft && !state.crashed && todPreset.landingLight > 0.01) {
+        const ll = activeVisual.landingLight;
+        landingSpotLight.distance = ll.distance;
+        landingSpotLight.intensity = todPreset.landingLight;
+        landingLightTmp
+          .set(ll.lightOffset[0], ll.lightOffset[1], ll.lightOffset[2])
+          .applyQuaternion(state.quaternion)
+          .add(state.position);
+        landingSpotLight.position.copy(landingLightTmp);
+        landingLightTmp
+          .set(ll.targetOffset[0], ll.targetOffset[1], ll.targetOffset[2])
+          .applyQuaternion(state.quaternion)
+          .add(state.position);
+        landingSpotTarget.position.copy(landingLightTmp);
+      } else {
+        landingSpotLight.intensity = 0;
       }
       burnerLight.visible = !isSimple;
       if (!isSimple && !hideAircraft && burnerIntensity > 0) {
@@ -4292,6 +4572,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       renderer.setSize(viewportW, viewportH);
       if (adv) {
         adv.composer.setSize(viewportW, viewportH);
+        adv.bloomPass.setSize(viewportW, viewportH);
       }
     },
 

@@ -155,30 +155,33 @@ export function createOceanShader(): OceanController {
       ${CLOUD_SHADOW_GLSL}
       ${AERIAL_HAZE_GLSL}
 
-      // 6-component directional slope sum + fBM micro-ripples scaled by sea state
-      vec2 waveGrad(vec2 p, float t, float chop) {
+      // 6-component directional slope sum + fBM micro-ripples scaled by sea state & view distance
+      vec2 waveGrad(vec2 p, float t, float chop, float detailFade) {
         vec2 g = vec2(0.0);
 
-        vec2 d1 = normalize(vec2(0.82, 0.57));
+        const vec2 d1 = vec2(0.8211, 0.5708);
         g += d1 * cos(dot(p, d1) * 0.072 + t * 1.1) * 0.042;
 
-        vec2 d2 = normalize(vec2(-0.64, 0.77));
+        const vec2 d2 = vec2(-0.6392, 0.7690);
         g += d2 * cos(dot(p, d2) * 0.145 - t * 1.42) * 0.032;
 
-        vec2 d3 = normalize(vec2(0.31, -0.95));
+        const vec2 d3 = vec2(0.3102, -0.9507);
         g += d3 * cos(dot(p, d3) * 0.34 + t * 2.05) * 0.022;
 
-        vec2 d4 = normalize(vec2(-0.92, -0.39));
+        const vec2 d4 = vec2(-0.9207, -0.3903);
         g += d4 * cos(dot(p, d4) * 0.78 - t * 2.75) * 0.015;
 
-        vec2 d5 = normalize(vec2(0.48, 0.88));
-        g += d5 * cos(dot(p, d5) * 1.65 + t * 3.4) * 0.010;
+        if (detailFade > 0.18) {
+          float hiFade = smoothstep(0.18, 0.55, detailFade);
+          const vec2 d5 = vec2(0.4789, 0.8779);
+          g += d5 * cos(dot(p, d5) * 1.65 + t * 3.4) * (0.010 * hiFade);
 
-        vec2 d6 = normalize(vec2(-0.36, -0.93));
-        g += d6 * cos(dot(p, d6) * 3.1 - t * 4.1) * 0.006;
+          const vec2 d6 = vec2(-0.3609, -0.9326);
+          g += d6 * cos(dot(p, d6) * 3.1 - t * 4.1) * (0.006 * hiFade);
 
-        vec3 mic = shNoiseGrad(p * 0.55 + vec2(t * 0.45, -t * 0.32));
-        g += mic.yz * 0.012;
+          vec3 mic = shNoiseGrad(p * 0.55 + vec2(t * 0.45, -t * 0.32));
+          g += mic.yz * (0.012 * hiFade);
+        }
 
         return g * chop;
       }
@@ -205,7 +208,7 @@ export function createOceanShader(): OceanController {
         float shoreDamp = mix(1.0, 0.55, shallowMask);
 
         float detailFade = 1.0 / (1.0 + dist * 0.00085);
-        vec2 grad = waveGrad(vWorldPos.xz, uTime, uWaveScale * shoreDamp) * detailFade;
+        vec2 grad = waveGrad(vWorldPos.xz, uTime, uWaveScale * shoreDamp, detailFade) * detailFade;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
         float NdotV = clamp(dot(N, V), 0.0, 1.0);
@@ -231,16 +234,23 @@ export function createOceanShader(): OceanController {
         vec3 baseTone = mix(uDeepColor, lagoonCol, shallowMask * 0.85);
         vec3 waterBase = mix(baseTone, uShallowColor, 0.14 + 0.38 * sunWrap * cloudShadow) + uShallowColor * sss * cloudShadow;
 
-        // Animated shoreline surf waves & frothy swash foam
-        float surfNoise = shNoise(vWorldPos.xz * 0.14 + vec2(uTime * 0.18, -uTime * 0.12));
-        float surfBand = sin(depth * 3.8 - uTime * 2.5 + surfNoise * 3.4);
-        float surfLine = smoothstep(0.45, 0.96, surfBand) * (1.0 - smoothstep(0.3, 3.2, depth));
-        float swashEdge = (1.0 - smoothstep(0.0, 0.65, depth)) * (0.45 + 0.55 * surfNoise);
+        // Animated shoreline surf waves & frothy swash foam (skip on deep open ocean)
+        float surfLine = 0.0;
+        float swashEdge = 0.0;
+        if (depth < 3.4) {
+          float surfNoise = shNoise(vWorldPos.xz * 0.14 + vec2(uTime * 0.18, -uTime * 0.12));
+          float surfBand = sin(depth * 3.8 - uTime * 2.5 + surfNoise * 3.4);
+          surfLine = smoothstep(0.45, 0.96, surfBand) * (1.0 - smoothstep(0.3, 3.2, depth));
+          swashEdge = (1.0 - smoothstep(0.0, 0.65, depth)) * (0.45 + 0.55 * surfNoise);
+        }
 
-        // Open-water whitecaps on energetic crests
+        // Open-water whitecaps on energetic crests (skip on calm/distant water)
         float slopeSteep = length(grad) / max(0.001, detailFade);
-        float capNoise = shNoise(vWorldPos.xz * 0.26 - vec2(uTime * 0.35, uTime * 0.22));
-        float whitecap = smoothstep(0.095, 0.165, slopeSteep + capNoise * 0.05) * uFoamScale * detailFade;
+        float whitecap = 0.0;
+        if (uFoamScale > 0.01 && detailFade > 0.05 && slopeSteep > 0.045) {
+          float capNoise = shNoise(vWorldPos.xz * 0.26 - vec2(uTime * 0.35, uTime * 0.22));
+          whitecap = smoothstep(0.095, 0.165, slopeSteep + capNoise * 0.05) * uFoamScale * detailFade;
+        }
         float foam = clamp(max(surfLine * 0.72 + swashEdge * 0.65, whitecap), 0.0, 0.92);
         vec3 foamColor = mix(uHorizonColor * 0.85, vec3(0.92, 0.96, 1.0), 0.78) * (0.55 + 0.45 * cloudShadow);
 
@@ -374,13 +384,13 @@ ${AERIAL_HAZE_GLSL}`,
 vec3 tWorldNorm = normalize(vTerrWorldNormal);
 float tSlope = 1.0 - clamp(tWorldNorm.y, 0.0, 1.0);
 float tH = vTerrWorldPos.y;
-vec3 tGradMacro = shNoiseGrad(vTerrWorldPos.xz * 0.018);
-vec3 tGradMid = shNoiseGrad(vTerrWorldPos.xz * 0.085);
-vec3 tGradFine = shNoiseGrad(vTerrWorldPos.xz * 0.48);
-float tMacro = tGradMacro.x;
-float tMid = tGradMid.x;
-float tFine = tGradFine.x;
 float tViewDist = length(cameraPosition - vTerrWorldPos);
+float tMacro = shNoise(vTerrWorldPos.xz * 0.018);
+vec3 tGradMid = shNoiseGrad(vTerrWorldPos.xz * 0.085);
+float tFineFade = 1.0 - smoothstep(550.0, 1050.0, tViewDist);
+vec3 tGradFine = tFineFade > 0.01 ? shNoiseGrad(vTerrWorldPos.xz * 0.48) : vec3(0.5, 0.0, 0.0);
+float tMid = tGradMid.x;
+float tFine = mix(0.5, tGradFine.x, tFineFade);
 float tPyreDist = length(vTerrWorldPos.xz - vec2(4800.0, 4800.0));
 vec2 tA52Delta = max(vec2(0.0), abs(vTerrWorldPos.xz - vec2(-4745.0, 4400.0)) - vec2(235.0, 470.0)) / 220.0;
 float tArea52Mask = 1.0 - smoothstep(0.35, 1.0, length(tA52Delta));
@@ -415,9 +425,14 @@ if (tPyreDist < 950.0 && tH > 16.0) {
   tCliffMix = smoothstep(0.16, 0.42, tSlope) * 0.65;
 } else {
   float hVar = tH + (tMacro - 0.5) * 26.0 + (tMid - 0.5) * 9.0;
-  float couloir = shNoise(vTerrWorldPos.xz * 0.044 + vec2(tMacro * 2.2, -tMid * 1.4));
-  float canopyNoise = smoothstep(0.24, 0.78, shNoise(vTerrWorldPos.xz * 0.16 + vec2(tMacro * 1.8, tMid * 1.4)));
-  float standDapple = smoothstep(0.32, 0.74, shNoise(vTerrWorldPos.xz * 0.038));
+  float couloir = (tH > 22.0 || hVar > 220.0) ? shNoise(vTerrWorldPos.xz * 0.044 + vec2(tMacro * 2.2, -tMid * 1.4)) : 0.5;
+  float forestBand = smoothstep(28.0, 84.0, hVar) * (1.0 - smoothstep(195.0, 255.0, hVar));
+  float canopyNoise = 0.5;
+  float standDapple = 0.5;
+  if (forestBand > 0.01 && tArea52Mask < 0.99) {
+    canopyNoise = smoothstep(0.24, 0.78, shNoise(vTerrWorldPos.xz * 0.16 + vec2(tMacro * 1.8, tMid * 1.4)));
+    standDapple = smoothstep(0.32, 0.74, shNoise(vTerrWorldPos.xz * 0.038));
+  }
   vec3 sandCol = vec3(0.42, 0.35, 0.22);
   vec3 meadowWarm = vec3(0.064, 0.162, 0.042);
   vec3 meadowRich = vec3(0.038, 0.118, 0.030);
@@ -470,7 +485,7 @@ roughnessFactor = mix(roughnessFactor, 0.18, tWetSand);`,
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 float tNormFade = 1.0 / (1.0 + tViewDist * 0.0018);
-vec2 tWorldGrad = (tGradMid.yz * 0.085 * 1.7 + tGradFine.yz * 0.48 * 0.52) * mix(0.32, 1.05, tCliffMix);
+vec2 tWorldGrad = (tGradMid.yz * 0.085 * 1.7 + tGradFine.yz * (0.48 * 0.52 * tFineFade)) * mix(0.32, 1.05, tCliffMix);
 vec3 tPerturbWorld = normalize(vec3(tWorldNorm.x - tWorldGrad.x, tWorldNorm.y, tWorldNorm.z - tWorldGrad.y));
 vec3 tPerturbView = normalize((viewMatrix * vec4(tPerturbWorld, 0.0)).xyz);
 normal = normalize(mix(normal, tPerturbView, 0.72 * tNormFade));`,
@@ -783,7 +798,7 @@ export function createMountainWaterMaterial(): THREE.ShaderMaterial {
       uSunInScatter: { value: 0.14 },
     },
     transparent: true,
-    depthWrite: true,
+    depthWrite: false,
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       attribute float aFlowSlope;
@@ -922,6 +937,8 @@ export function createAtmosphericPostShader(): {
         float vig = 1.0 - dot(vc, vc) * uVignette;
         base.rgb *= clamp(vig, 0.74, 1.0);
         gl_FragColor = base;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   };

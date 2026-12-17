@@ -10,7 +10,10 @@ import type { ProceduralTextures } from './textures';
 import type { WeaponSystemState } from './weapons';
 
 interface LandingLightAssembly {
-  setPower(intensity: number, showBeam: boolean, enableSpotLight?: boolean): void;
+  readonly lightOffset: readonly [number, number, number];
+  readonly targetOffset: readonly [number, number, number];
+  readonly distance: number;
+  setPower(intensity: number, showBeam: boolean): void;
 }
 
 export interface AircraftVisual {
@@ -621,14 +624,6 @@ export function createLandingLight(
   targetY: number,
   targetZ: number,
 ): LandingLightAssembly {
-  const light = new THREE.SpotLight(0xfffbeb, 0, distance, Math.PI / 7, 0.45, 1.1);
-  light.visible = false;
-  light.position.set(0, y, z);
-  const target = new THREE.Object3D();
-  target.position.set(0, targetY, targetZ);
-  root.add(target, light);
-  light.target = target;
-
   const beamGeo = new THREE.CylinderGeometry(0.18, 4.2, 42, 16, 1, true);
   beamGeo.rotateX(Math.PI / 2);
   beamGeo.translate(0, 0, -21);
@@ -640,9 +635,10 @@ export function createLandingLight(
   root.add(beamMesh);
 
   return {
-    setPower(intensity: number, showBeam: boolean, enableSpotLight = true): void {
-      light.visible = enableSpotLight;
-      light.intensity = enableSpotLight ? intensity : 0;
+    lightOffset: [0, y, z],
+    targetOffset: [0, targetY, targetZ],
+    distance,
+    setPower(intensity: number, showBeam: boolean): void {
       const beamAlpha = showBeam && intensity > 0.35 ? clamp(intensity * 0.032, 0, 0.16) : 0;
       beamMesh.visible = beamAlpha > 0.004;
       if (beamMesh.visible) {

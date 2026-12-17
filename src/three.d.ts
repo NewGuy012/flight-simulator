@@ -11,6 +11,7 @@ declare module 'three' {
   export const ACESFilmicToneMapping: number;
   export const PCFShadowMap: number;
   export const HalfFloatType: number;
+  export const DynamicDrawUsage: number;
 
   export class Vector2 {
     x: number;
@@ -133,9 +134,13 @@ declare module 'three' {
   export class Group extends Object3D {}
 
   export class BufferAttribute {
+    array: ArrayLike<number> & { [index: number]: number };
     count: number;
     needsUpdate: boolean;
     constructor(array: Float32Array, itemSize: number);
+    setUsage(usage: number): this;
+    clearUpdateRanges(): this;
+    addUpdateRange(start: number, count: number): void;
     getX(index: number): number;
     getY(index: number): number;
     getZ(index: number): number;
@@ -244,6 +249,7 @@ declare module 'three' {
       map?: Texture;
       vertexColors?: boolean;
       flatShading?: boolean;
+      side?: number;
       polygonOffset?: boolean;
       polygonOffsetFactor?: number;
       polygonOffsetUnits?: number;
@@ -383,6 +389,7 @@ declare module 'three' {
     constructor(geometry: BufferGeometry, material: Material, count: number);
     setMatrixAt(index: number, matrix: Matrix4): void;
     setColorAt(index: number, color: Color): void;
+    computeBoundingSphere(): void;
     dispose(): void;
   }
 
@@ -443,6 +450,7 @@ declare module 'three' {
   }
   export class SpotLight extends Object3D {
     intensity: number;
+    distance: number;
     target: Object3D;
     constructor(
       color?: number,
@@ -494,13 +502,12 @@ declare module 'three/addons/objects/Sky.js' {
 
 declare module 'three/addons/postprocessing/EffectComposer.js' {
   import type { WebGLRenderer, WebGLRenderTarget } from 'three';
-  import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
   import type { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
   import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
   import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
   export class EffectComposer {
     constructor(renderer: WebGLRenderer, renderTarget?: WebGLRenderTarget);
-    addPass(pass: RenderPass | UnrealBloomPass | ShaderPass | OutputPass): void;
+    addPass(pass: RenderPass | UnrealBloomPass | ShaderPass): void;
     setSize(width: number, height: number): void;
     setPixelRatio(pixelRatio: number): void;
     render(): void;
@@ -520,13 +527,7 @@ declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
   export class UnrealBloomPass {
     enabled: boolean;
     constructor(resolution?: Vector2, strength?: number, radius?: number, threshold?: number);
-    dispose(): void;
-  }
-}
-
-declare module 'three/addons/postprocessing/OutputPass.js' {
-  export class OutputPass {
-    constructor();
+    setSize(width: number, height: number): void;
     dispose(): void;
   }
 }
