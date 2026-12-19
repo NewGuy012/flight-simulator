@@ -690,15 +690,17 @@ const HEAVY_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
 ];
 
 const RDG_SHED_CENTER_X = AIRFIELDS[1].width / 2 + 16;
-const RDG_SHED_BOX: AirfieldBoxDef = {
-  reason: 'CRASHED INTO AIRFIELD BUILDING',
-  minX: RDG_SHED_CENTER_X - 6.5,
-  maxX: RDG_SHED_CENTER_X + 6.5,
-  minY: 0,
-  maxY: 5.5,
-  minZ: 33.5,
-  maxZ: 46.5,
-};
+const RDG_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
+  {
+    reason: 'CRASHED INTO AIRFIELD BUILDING',
+    minX: RDG_SHED_CENTER_X - 6.5,
+    maxX: RDG_SHED_CENTER_X + 6.5,
+    minY: 0,
+    maxY: 5.5,
+    minZ: 33.5,
+    maxZ: 46.5,
+  },
+];
 
 const AREA_52_STRUCTURES: readonly AirfieldBoxDef[] = [
   ...buildOpenBayHangarBoxes(AREA_52_HANGAR_52, 'CRASHED INTO HANGAR 52', 3.8),
@@ -816,31 +818,13 @@ export function getAirfieldStructureCollision(
     projectHeadingCoords(bx, bz, af.cx, af.cz, ab.sinH, ab.cosH, _localB);
     const ayLocal = ay - af.elevation;
     const byLocal = by - af.elevation;
-    const boxes = af.hasTower ? TOWER_FIELD_STRUCTURES : af.id === 'VLY-H' ? HEAVY_FIELD_STRUCTURES : null;
-    if (boxes) {
-      for (let j = 0; j < boxes.length; j++) {
-        const box = boxes[j];
-        const t = segmentIntersectsBox(
-          _localA.lateral,
-          ayLocal,
-          -_localA.along,
-          _localB.lateral,
-          byLocal,
-          -_localB.along,
-          box.minX - padXZ,
-          box.maxX + padXZ,
-          box.minY - (box.minY > 0 ? padY : 0.1),
-          box.maxY + gearH + padY,
-          box.minZ - padXZ,
-          box.maxZ + padXZ,
-        );
-        if (t !== null && t < bestT) {
-          bestT = t;
-          bestHit = box;
-        }
-      }
-    } else {
-      const box = RDG_SHED_BOX;
+    const boxes = af.hasTower
+      ? TOWER_FIELD_STRUCTURES
+      : af.id === 'VLY-H'
+        ? HEAVY_FIELD_STRUCTURES
+        : RDG_FIELD_STRUCTURES;
+    for (let j = 0; j < boxes.length; j++) {
+      const box = boxes[j];
       const t = segmentIntersectsBox(
         _localA.lateral,
         ayLocal,
@@ -1309,12 +1293,13 @@ export function sampleAlpineWater(x: number, z: number): number | null {
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az, ay] = pts[i];
       const [bx, bz, by] = pts[i + 1];
-      const dSq = distPointToSegmentSq(x, 0, z, ax, 0, az, bx, 0, bz);
-      if (dSq <= cb.sampleHalfWSq) {
-        const vx = bx - ax;
-        const vz = bz - az;
-        const lenSq = vx * vx + vz * vz;
-        const t = lenSq > 1e-6 ? clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1) : 0;
+      const vx = bx - ax;
+      const vz = bz - az;
+      const lenSq = vx * vx + vz * vz;
+      const t = lenSq > 1e-6 ? clamp(((x - ax) * vx + (z - az) * vz) / lenSq, 0, 1) : 0;
+      const dx = x - (ax + vx * t);
+      const dz = z - (az + vz * t);
+      if (dx * dx + dz * dz <= cb.sampleHalfWSq) {
         return lerp(ay, by, t);
       }
     }
@@ -1440,10 +1425,14 @@ function carveBridgeTunnelApproaches(x: number, z: number, height: number): numb
   return h;
 }
 
-export function getArea52DesertMask(x: number, z: number): number {
+function getArea52IslandDist(x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 235) / 220;
   const dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 470) / 220;
-  return 1 - smoothstep(0.35, 1.0, Math.hypot(dx, dz));
+  return Math.hypot(dx, dz);
+}
+
+export function getArea52DesertMask(x: number, z: number): number {
+  return 1 - smoothstep(0.35, 1.0, getArea52IslandDist(x, z));
 }
 
 // Deterministic infinite heightmap shared by terrain mesh and ground physics (<= 0 is ocean)
@@ -1497,9 +1486,7 @@ export function getTerrainHeight(x: number, z: number): number {
     height = lerp(height, hPyre, islandMask);
   }
 
-  const a52Dx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 235) / 220;
-  const a52Dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - 470) / 220;
-  const a52IslandDist = Math.hypot(a52Dx, a52Dz);
+  const a52IslandDist = getArea52IslandDist(x, z);
   const a52IslandMask = 1 - smoothstep(0.35, 1.0, a52IslandDist);
   if (a52IslandMask > 0) {
     const platDx = Math.max(0, Math.abs(x - (AREA_52_POS.x + 55)) - 195) / 75;

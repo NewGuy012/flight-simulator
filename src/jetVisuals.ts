@@ -567,6 +567,10 @@ function addCaretIntake(
   }
 }
 
+function createNozzleInnerLinerMat(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.72, metalness: 0.45, side: THREE.DoubleSide });
+}
+
 /** Adds open-ended titanium converging-diverging nozzle petals (optional sawtooth stealth petals). */
 function createFeatheredNozzle(
   parent: THREE.Object3D,
@@ -580,15 +584,14 @@ function createFeatheredNozzle(
   liningMat: THREE.Material,
   petals = 12,
   serrated = false,
+  sharedInnerLinerMat?: THREE.Material,
 ): void {
   const g = new THREE.Group();
   g.position.set(x, y, z);
 
   // Open-ended inner liner so glowing turbine core is NEVER occluded by a solid cylinder cap
   const innerLinerMat =
-    liningMat instanceof THREE.MeshStandardMaterial
-      ? new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.72, metalness: 0.45, side: THREE.DoubleSide })
-      : liningMat;
+    sharedInnerLinerMat ?? (liningMat instanceof THREE.MeshStandardMaterial ? createNozzleInnerLinerMat() : liningMat);
   const coreGeo = new THREE.CylinderGeometry(outerR * 0.9, innerR * 0.92, length, 16, 1, true);
   coreGeo.rotateX(Math.PI / 2);
   addMesh(g, coreGeo, innerLinerMat, 0, 0, length * 0.48, true, false);
@@ -1320,6 +1323,7 @@ export function createBlackbirdModel(
     { y: 1.88, zLe: 0.72, zTe: 1.64, thick: 0.085 },
     { y: 2.25, zLe: 0.96, zTe: 1.68, thick: 0.068 },
   ]);
+  const srNozzleLiner = createNozzleInnerLinerMat();
   const throatGeo = new THREE.CircleGeometry(0.41, 16);
   const spikeGeo = new THREE.ConeGeometry(0.24, 1.55, 14);
 
@@ -1333,7 +1337,7 @@ export function createBlackbirdModel(
     const spike = addMesh(root, spikeGeo, titanium, nx, 0.04, -3.12, true, false);
     spike.rotation.x = -Math.PI / 2;
 
-    createFeatheredNozzle(root, 0.52, 0.42, 0.74, nx, 0.04, 4.84, darkMetal, titanium, 12);
+    createFeatheredNozzle(root, 0.52, 0.42, 0.74, nx, 0.04, 4.84, darkMetal, titanium, 12, false, srNozzleLiner);
 
     // Rooted cleanly into nacelle top (y = 0.42 < nacelle top 0.56)
     const finPivot = new THREE.Group();
@@ -1954,9 +1958,10 @@ export function createHornetModel(
 
   // Dual open-ended feathered F414 nozzles with visible deep glowing cores
   const afterburners: ReturnType<typeof createAfterburnerAssembly>[] = [];
+  const hNozzleLiner = createNozzleInnerLinerMat();
   for (const side of [-1, 1] as const) {
     const nx = side * 0.54;
-    createFeatheredNozzle(root, 0.48, 0.38, 0.86, nx, -0.01, 4.44, darkMetal, bodySlate, 12);
+    createFeatheredNozzle(root, 0.48, 0.38, 0.86, nx, -0.01, 4.44, darkMetal, bodySlate, 12, false, hNozzleLiner);
     afterburners.push(
       createAfterburnerAssembly(root, {
         glowRadius: 0.35,

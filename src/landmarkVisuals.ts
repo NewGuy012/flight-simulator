@@ -14,12 +14,13 @@ import {
   SEA_ARCH_SPEC,
   type LandmarkState,
 } from './landmarks';
-import { clamp, lerp } from './math';
+import { clamp } from './math';
 import {
   addBox,
   addMesh,
   createRibbonGeometry,
   disposeObjectTree,
+  forEachDrapedPolylineStep,
   makeHaloMat,
   pushRibbonQuad,
   type RibbonBuffers,
@@ -69,28 +70,18 @@ function buildScenicRoadsGeometry(): { roadGeo: THREE.BufferGeometry; stripeGeo:
 
   for (const road of SCENIC_ROADS) {
     const halfW = road.widthM * 0.5;
-    for (let i = 0; i < road.points.length - 1; i++) {
-      const [ax, az] = road.points[i];
-      const [bx, bz] = road.points[i + 1];
-      const segLen = Math.max(1, road.segLengths[i]);
-      const rx = -(bz - az) / segLen;
-      const rz = (bx - ax) / segLen;
-      const steps = Math.max(4, Math.ceil(segLen / 14));
-      for (let s = 0; s < steps; s++) {
-        const t0 = s / steps;
-        const t1 = (s + 1) / steps;
-        const x0 = lerp(ax, bx, t0);
-        const z0 = lerp(az, bz, t0);
-        const x1 = lerp(ax, bx, t1);
-        const z1 = lerp(az, bz, t1);
-        const y0 = Math.max(0.5, getTerrainHeight(x0, z0)) + 0.24;
-        const y1 = Math.max(0.5, getTerrainHeight(x1, z1)) + 0.24;
+    forEachDrapedPolylineStep(
+      road.points,
+      road.segLengths,
+      0.24,
+      getTerrainHeight,
+      (x0, y0, z0, x1, y1, z1, rx, rz, s) => {
         pushRibbonQuad(roadBuf, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
         if (s % 2 === 0) {
           pushRibbonQuad(stripeBuf, x0, y0 + 0.06, z0, x1, y1 + 0.06, z1, rx, rz, 0.24);
         }
-      }
-    }
+      },
+    );
   }
 
   return { roadGeo: createRibbonGeometry(roadBuf), stripeGeo: createRibbonGeometry(stripeBuf) };

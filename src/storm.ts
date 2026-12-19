@@ -20,12 +20,10 @@ interface ThunderCue {
   remainingSec: number;
   distanceM: number;
   intensity: number;
-  position: Vector3;
 }
 
 export interface StormEvent {
   readonly type: 'lightning' | 'thunder' | 'near-miss';
-  readonly position: Vector3;
   readonly distanceM: number;
   readonly intensity: number;
 }
@@ -151,18 +149,15 @@ export function triggerLightningStrike(
 
   const distM = playerPos.distanceTo(storm.boltPos);
   const intensity = clamp(1 - distM / 4500, 0.2, 1.0);
-  const strikePos = storm.boltPos.clone();
   if (distM <= 18_000 && storm.pendingThunders.length < 16) {
     storm.pendingThunders.push({
       remainingSec: distM / SPEED_OF_SOUND_MPS,
       distanceM: distM,
       intensity,
-      position: strikePos,
     });
   }
   outEvents?.push({
     type: 'lightning',
-    position: strikePos.clone(),
     distanceM: distM,
     intensity,
   });
@@ -362,10 +357,8 @@ export function stepStormCell(
       const bx = playerPos.x + 14;
       const bz = playerPos.z - 14;
       storm.boltPos.set(bx, Math.max(0, getTerrainHeight(bx, bz)), bz);
-      const hitPos = playerPos.clone();
       outEvents?.push({
         type: 'near-miss',
-        position: hitPos,
         distanceM: 35,
         intensity: 1.0,
       });
@@ -409,7 +402,6 @@ export function stepStormCell(
     if (cue.remainingSec <= 0) {
       outEvents?.push({
         type: 'thunder',
-        position: cue.position,
         distanceM: cue.distanceM,
         intensity: cue.intensity,
       });

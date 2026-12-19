@@ -52,7 +52,6 @@ export interface EjectionState {
   canopyPos: Vector3;
   canopyVel: Vector3;
   canopyQuat: Quaternion;
-  canopySpin: Vector3;
   seatActive: boolean;
   seatPos: Vector3;
   seatVel: Vector3;
@@ -84,7 +83,6 @@ export function createEjectionState(): EjectionState {
     canopyPos: new Vector3(),
     canopyVel: new Vector3(),
     canopyQuat: new Quaternion(),
-    canopySpin: new Vector3(),
     seatActive: false,
     seatPos: new Vector3(),
     seatVel: new Vector3(),
@@ -162,7 +160,6 @@ export function armOrTriggerEject(
   _localVec.set(0, 10.5, 8.0).applyQuaternion(state.quaternion);
   eject.canopyVel.copy(state.velocity).add(_localVec);
   eject.canopyQuat.copy(state.quaternion);
-  eject.canopySpin.set(-5.2, 1.4, 2.6);
 
   eject.seatActive = false;
   state.pilotless = true;
@@ -278,11 +275,12 @@ export function stepEjection(
   }
 
   if (eject.canopyActive) {
+    _localVec.set(-5.2, 1.4, 2.6);
     eject.canopyActive = stepDebrisBody(
       eject.canopyPos,
       eject.canopyVel,
       eject.canopyQuat,
-      eject.canopySpin,
+      _localVec,
       0.55,
       dt,
       carrier,

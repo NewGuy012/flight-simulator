@@ -1185,7 +1185,7 @@ export function formatMissionStepText(rt: MissionRuntime): string {
     return `${prefix}${noun}: ${rt.stepKills}/${step.count}`;
   }
   if (step.kind === 'formation') {
-    return `${prefix}${step.label} (${rt.stepFormationSec.toFixed(0)}/${step.durationSec}s)`;
+    return `${prefix}${step.label} (${Math.floor(rt.stepFormationSec)}/${step.durationSec}s)`;
   }
   if (step.kind === 'extinguish') {
     return `${prefix}Fires Out: ${rt.stepKills}/${step.count}`;

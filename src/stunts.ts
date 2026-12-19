@@ -68,7 +68,6 @@ export interface StuntEvent {
 }
 
 export interface StuntTracker {
-  score: number;
   comboCount: number;
   comboTimerSec: number;
   towerBuzzCount: number;
@@ -94,7 +93,6 @@ const COMBO_WINDOW_SEC = 15;
 
 export function createStuntTracker(): StuntTracker {
   return {
-    score: 0,
     comboCount: 0,
     comboTimerSec: 0,
     towerBuzzCount: 0,
@@ -115,7 +113,6 @@ export function createStuntTracker(): StuntTracker {
 }
 
 export function resetStuntTracker(tracker: StuntTracker): void {
-  tracker.score = 0;
   tracker.comboCount = 0;
   tracker.comboTimerSec = 0;
   tracker.towerBuzzCount = 0;
@@ -146,7 +143,6 @@ function emitStunt(
   tracker.comboCount = tracker.comboTimerSec > 0 ? Math.min(5, tracker.comboCount + 1) : 1;
   tracker.comboTimerSec = COMBO_WINDOW_SEC;
   const points = basePoints * tracker.comboCount;
-  tracker.score += points;
   tracker.cooldowns.set(kind, cooldownSec);
   if (kind === 'tower-buzz') {
     tracker.towerBuzzCount++;
@@ -251,6 +247,7 @@ export function stepStunts(
     tracker.formationStreakSec = 0;
     tracker.janetFormationSec = 0;
     tracker.siloHoverSec = 0;
+    if (state.crashed) tracker.bermudaPeakFrac = 0;
     tracker.wasSubsonic = true;
 
     if (

@@ -85,6 +85,7 @@ export function queueRadioSequence(
     });
   }
   radio.queue.sort((a, b) => a.atMs - b.atMs);
+  if (radio.queue.length > 32) radio.queue.length = 32;
   return true;
 }
 

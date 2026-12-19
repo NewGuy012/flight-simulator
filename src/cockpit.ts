@@ -109,17 +109,18 @@ function updateCockpitCharmMotion(
   nowMs: number,
   isHanging: boolean,
 ): void {
-  const gBob = clamp((state.gForce - 1) * 0.0035, -0.008, 0.012);
+  const safeG = Number.isFinite(state.gForce) ? state.gForce : 1;
+  const gBob = clamp((safeG - 1) * 0.0035, -0.008, 0.012);
   const vib = (state.throttle > 0.1 || state.stalling ? 0.012 : 0.002) * Math.sin(nowMs * 0.028);
   const rollAngle = clamp(-state.rollDeg * DEG2RAD * 0.45 + (input?.yaw ?? 0) * 0.25, -0.55, 0.55);
-  const pitchAngle = clamp(state.pitchDeg * DEG2RAD * 0.35 + (state.gForce - 1) * 0.06, -0.4, 0.45);
+  const pitchAngle = clamp(state.pitchDeg * DEG2RAD * 0.35 + (safeG - 1) * 0.06, -0.4, 0.45);
   if (isHanging) {
     charm.rotation.z = rollAngle + vib * 1.8;
     charm.rotation.x = -pitchAngle + gBob * 8;
   } else {
     charm.rotation.z = -rollAngle * 0.5 + vib;
     charm.rotation.x = pitchAngle * 0.65;
-    const squash = clamp(1 - (state.gForce - 1) * 0.04, 0.72, 1.15);
+    const squash = clamp(1 - (safeG - 1) * 0.04, 0.72, 1.15);
     charm.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
   }
 }

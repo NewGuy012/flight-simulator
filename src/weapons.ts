@@ -2005,7 +2005,7 @@ export function stepWeapons(
                 position: t.position.clone(),
                 velocity: t.velocity.clone().add(new Vector3(side * 22, -12, (side === 0 ? 1 : -1) * 16)),
                 age: 0,
-                life: 3.2,
+                life: FLARE_LIFE_SEC,
                 active: true,
                 decoyTargetId: t.id,
               });

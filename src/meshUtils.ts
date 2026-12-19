@@ -603,3 +603,223 @@ export function addHelipadVisual(
   }
   return padMesh;
 }
+
+export function makeHaloPointsMat(
+  glowTexture: THREE.Texture,
+  color: number,
+  opacity: number,
+  size: number,
+): THREE.PointsMaterial {
+  return new THREE.PointsMaterial({
+    map: glowTexture,
+    color,
+    size,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+}
+
+export function addHaloPointsCloud(parent: THREE.Object3D, pts: readonly number[], mat: THREE.PointsMaterial): void {
+  if (pts.length === 0) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  parent.add(new THREE.Points(geo, mat));
+}
+
+const _instDummy = new THREE.Object3D();
+
+export function addInstancedAtPoints(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  coords: readonly (readonly [number, number, number])[],
+  receiveShadow: boolean,
+): void {
+  if (coords.length === 0) return;
+  const im = new THREE.InstancedMesh(geo, mat, coords.length);
+  im.castShadow = false;
+  im.receiveShadow = receiveShadow;
+  for (let i = 0; i < coords.length; i++) {
+    _instDummy.position.set(coords[i][0], coords[i][1], coords[i][2]);
+    _instDummy.rotation.set(0, 0, 0);
+    _instDummy.scale.setScalar(1);
+    _instDummy.updateMatrix();
+    im.setMatrixAt(i, _instDummy.matrix);
+  }
+  im.instanceMatrix.needsUpdate = true;
+  im.computeBoundingSphere();
+  parent.add(im);
+}
+
+export function forEachDrapedPolylineStep(
+  points: readonly (readonly [number, number])[],
+  segLengths: readonly number[],
+  yOffset: number,
+  sampleHeight: (x: number, z: number) => number,
+  fn: (
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    rx: number,
+    rz: number,
+    stepIdx: number,
+  ) => void,
+): void {
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i];
+    const [bx, bz] = points[i + 1];
+    const segLen = Math.max(1, segLengths[i]);
+    const rx = -(bz - az) / segLen;
+    const rz = (bx - ax) / segLen;
+    const steps = Math.max(4, Math.ceil(segLen / 14));
+    let x0 = ax;
+    let z0 = az;
+    let y0 = Math.max(0.5, sampleHeight(x0, z0)) + yOffset;
+    for (let s = 0; s < steps; s++) {
+      const t1 = (s + 1) / steps;
+      const x1 = ax + (bx - ax) * t1;
+      const z1 = az + (bz - az) * t1;
+      const y1 = Math.max(0.5, sampleHeight(x1, z1)) + yOffset;
+      fn(x0, y0, z0, x1, y1, z1, rx, rz, s);
+      x0 = x1;
+      y0 = y1;
+      z0 = z1;
+    }
+  }
+}
+
+/** Builds a textured runway deck, skid marks, instanced markings, and threshold numerals. */
+export function buildRunwayDeckAndMarkings(
+  parent: THREE.Object3D,
+  width: number,
+  length: number,
+  aimOffset: number,
+  primaryLabel: string,
+  reciprocalLabel: string,
+  textures: {
+    readonly runwayAlbedo: THREE.Texture;
+    readonly runwayBump: THREE.Texture;
+    readonly runwaySkid: THREE.Texture;
+    getRunwayNumberTexture(label: string): THREE.Texture;
+  },
+  opts?: {
+    layerBase?: number;
+    deckRoughness?: number;
+    skidOpacity?: number;
+    stripeColor?: number;
+    numOpacity?: number;
+    polyOffsetBase?: number;
+  },
+): void {
+  const layerBase = opts?.layerBase ?? 0;
+  const polyBase = opts?.polyOffsetBase ?? -1;
+  const rwyMat = new THREE.MeshStandardMaterial({
+    map: textures.runwayAlbedo,
+    bumpMap: textures.runwayBump,
+    bumpScale: 0.06,
+    roughness: opts?.deckRoughness ?? 0.88,
+    metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: polyBase,
+    polygonOffsetUnits: -1,
+  });
+  addBox(
+    parent,
+    width,
+    0.12,
+    length,
+    new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }),
+    0,
+    layerBase - 0.02,
+    0,
+    false,
+    true,
+  );
+
+  const deckGeo = new THREE.PlaneGeometry(width, length);
+  deckGeo.rotateX(-Math.PI / 2);
+  const uv = deckGeo.attributes.uv;
+  const repeatY = Math.max(4, Math.round(length / 40));
+  for (let i = 0; i < uv.count; i++) uv.setY(i, i < 2 ? repeatY : 0);
+  uv.needsUpdate = true;
+  addMesh(parent, deckGeo, rwyMat, 0, 0.065 + layerBase, 0, false, true);
+
+  const skidMat = new THREE.MeshBasicMaterial({
+    map: textures.runwaySkid,
+    transparent: true,
+    opacity: opts?.skidOpacity ?? 0.85,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: polyBase - 1,
+    polygonOffsetUnits: -2,
+  });
+  const skidGeo = new THREE.PlaneGeometry(width * 0.65, 90);
+  skidGeo.rotateX(-Math.PI / 2);
+  const skidY = 0.085 + layerBase;
+  addMesh(parent, skidGeo, skidMat, 0, skidY, aimOffset);
+  addMesh(parent, skidGeo, skidMat, 0, skidY, -aimOffset).rotation.y = Math.PI;
+
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: opts?.stripeColor ?? 0xdbe3ec,
+    roughness: 0.85,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: polyBase - 2,
+    polygonOffsetUnits: -3,
+  });
+  const stripeY = 0.105 + layerBase;
+  const dashGeo = new THREE.PlaneGeometry(0.9, 18);
+  dashGeo.rotateX(-Math.PI / 2);
+  const dashPts: [number, number, number][] = [];
+  for (let z = -length * 0.5 + 55; z <= length * 0.5 - 55; z += 38) dashPts.push([0, stripeY, z]);
+  addInstancedAtPoints(parent, dashGeo, stripeMat, dashPts, true);
+
+  const keyGeo = new THREE.PlaneGeometry(1.5, 20);
+  keyGeo.rotateX(-Math.PI / 2);
+  const keyPts: [number, number, number][] = [];
+  for (const endZ of [-length * 0.5 + 24, length * 0.5 - 24]) {
+    for (let x = -(width * 0.5 - 5); x <= width * 0.5 - 5; x += 4) {
+      if (Math.abs(x) >= 1) keyPts.push([x, stripeY, endZ]);
+    }
+  }
+  addInstancedAtPoints(parent, keyGeo, stripeMat, keyPts, true);
+
+  const aimBlockGeo = new THREE.PlaneGeometry(Math.max(1.8, width * 0.085), 24);
+  aimBlockGeo.rotateX(-Math.PI / 2);
+  addInstancedAtPoints(
+    parent,
+    aimBlockGeo,
+    stripeMat,
+    [
+      [-width * 0.24, stripeY, aimOffset],
+      [width * 0.24, stripeY, aimOffset],
+      [-width * 0.24, stripeY, -aimOffset],
+      [width * 0.24, stripeY, -aimOffset],
+    ],
+    true,
+  );
+
+  const numGeo = new THREE.PlaneGeometry(Math.min(18, width * 0.42), 18);
+  numGeo.rotateX(-Math.PI / 2);
+  for (const [label, zPos, rotY] of [
+    [primaryLabel, length * 0.5 - 52, 0],
+    [reciprocalLabel, -length * 0.5 + 52, Math.PI],
+  ] as const) {
+    const numMat = new THREE.MeshBasicMaterial({
+      map: textures.getRunwayNumberTexture(label),
+      transparent: true,
+      opacity: opts?.numOpacity ?? 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: polyBase - 3,
+      polygonOffsetUnits: -3,
+    });
+    addMesh(parent, numGeo, numMat, 0, stripeY + 0.01, zPos).rotation.y = rotY;
+  }
+}

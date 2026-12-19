@@ -55,12 +55,16 @@ import {
 } from './math';
 import {
   addBox,
+  addHaloPointsCloud,
+  addInstancedAtPoints,
   addMesh,
+  buildRunwayDeckAndMarkings,
   createExtrudedShape,
   createNavLightMaterials,
   createSharedCraftGeometries,
   disposeObjectTree,
   makeHaloMat,
+  makeHaloPointsMat,
 } from './meshUtils';
 import { getSurfaceHeight, type ControlInput, type FlightState } from './physics';
 import type { RefuelState } from './refuel';
@@ -2143,137 +2147,20 @@ function createAirfieldGroup(
   group.rotation.y = -af.headingDeg * DEG2RAD;
 
   const isPrimaryVly = af.id === 'VLY';
-  const layerBase = isPrimaryVly ? 0.07 : 0;
-  const rwyMat = new THREE.MeshStandardMaterial({
-    map: textures.runwayAlbedo,
-    bumpMap: textures.runwayBump,
-    bumpScale: 0.06,
-    roughness: 0.88,
-    metalness: 0.04,
-    polygonOffset: true,
-    polygonOffsetFactor: isPrimaryVly ? -3 : -1,
-    polygonOffsetUnits: -1,
-  });
-  addBox(
+  const aimZ = getAimOffset(af);
+  buildRunwayDeckAndMarkings(
     group,
     af.width,
-    0.12,
     af.length,
-    new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }),
-    0,
-    layerBase - 0.02,
-    0,
-    false,
-    true,
+    aimZ,
+    getRunwayNumber(af.headingDeg),
+    getRunwayNumber((af.headingDeg + 180) % 360),
+    textures,
+    {
+      layerBase: isPrimaryVly ? 0.07 : 0,
+      polyOffsetBase: isPrimaryVly ? -3 : -1,
+    },
   );
-
-  const deckGeo = new THREE.PlaneGeometry(af.width, af.length);
-  deckGeo.rotateX(-Math.PI / 2);
-  const uv = deckGeo.attributes.uv;
-  const repeatY = Math.max(4, Math.round(af.length / 40));
-  for (let i = 0; i < uv.count; i++) {
-    uv.setY(i, i < 2 ? repeatY : 0);
-  }
-  uv.needsUpdate = true;
-  addMesh(group, deckGeo, rwyMat, 0, 0.065 + layerBase, 0, false, true);
-
-  // Rubber touchdown skid marks at both runway aiming points
-  const skidMat = new THREE.MeshBasicMaterial({
-    map: textures.runwaySkid,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: isPrimaryVly ? -4 : -2,
-    polygonOffsetUnits: -2,
-  });
-  const skidGeo = new THREE.PlaneGeometry(af.width * 0.65, 90);
-  skidGeo.rotateX(-Math.PI / 2);
-  const aimZ = getAimOffset(af);
-  const skidY = 0.085 + layerBase;
-  addMesh(group, skidGeo, skidMat, 0, skidY, aimZ);
-  const recSkid = addMesh(group, skidGeo, skidMat, 0, skidY, -aimZ);
-  recSkid.rotation.y = Math.PI;
-
-  const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe3ec,
-    roughness: 0.85,
-    metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: isPrimaryVly ? -5 : -2,
-    polygonOffsetUnits: -3,
-  });
-  const stripeY = 0.105 + layerBase;
-  const markDummy = new THREE.Object3D();
-  const buildInstancedMarks = (
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    coords: readonly (readonly [number, number, number])[],
-    receiveShadow: boolean,
-  ): void => {
-    if (coords.length === 0) return;
-    const im = new THREE.InstancedMesh(geo, mat, coords.length);
-    im.castShadow = false;
-    im.receiveShadow = receiveShadow;
-    for (let i = 0; i < coords.length; i++) {
-      markDummy.position.set(coords[i][0], coords[i][1], coords[i][2]);
-      markDummy.updateMatrix();
-      im.setMatrixAt(i, markDummy.matrix);
-    }
-    im.instanceMatrix.needsUpdate = true;
-    im.computeBoundingSphere();
-    group.add(im);
-  };
-
-  const dashGeo = new THREE.PlaneGeometry(0.9, 18);
-  dashGeo.rotateX(-Math.PI / 2);
-  const dashPts: [number, number, number][] = [];
-  for (let z = -af.length / 2 + 55; z <= af.length / 2 - 55; z += 38) {
-    dashPts.push([0, stripeY, z]);
-  }
-  buildInstancedMarks(dashGeo, stripeMat, dashPts, true);
-
-  const keyGeo = new THREE.PlaneGeometry(1.5, 20);
-  keyGeo.rotateX(-Math.PI / 2);
-  const keyPts: [number, number, number][] = [];
-  for (const endZ of [-af.length / 2 + 24, af.length / 2 - 24]) {
-    for (let x = -(af.width / 2 - 5); x <= af.width / 2 - 5; x += 4) {
-      if (Math.abs(x) >= 1) keyPts.push([x, stripeY, endZ]);
-    }
-  }
-  buildInstancedMarks(keyGeo, stripeMat, keyPts, true);
-
-  // ICAO aiming point blocks + painted runway threshold numerals
-  const aimBlockGeo = new THREE.PlaneGeometry(Math.max(1.8, af.width * 0.085), 24);
-  aimBlockGeo.rotateX(-Math.PI / 2);
-  buildInstancedMarks(
-    aimBlockGeo,
-    stripeMat,
-    [
-      [-af.width * 0.24, stripeY, aimZ],
-      [af.width * 0.24, stripeY, aimZ],
-      [-af.width * 0.24, stripeY, -aimZ],
-      [af.width * 0.24, stripeY, -aimZ],
-    ],
-    true,
-  );
-  const numGeo = new THREE.PlaneGeometry(Math.min(18, af.width * 0.42), 18);
-  numGeo.rotateX(-Math.PI / 2);
-  const addThresholdNumber = (label: string, zPos: number, rotY: number): void => {
-    const numMat = new THREE.MeshBasicMaterial({
-      map: textures.getRunwayNumberTexture(label),
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: isPrimaryVly ? -6 : -3,
-      polygonOffsetUnits: -3,
-    });
-    const m = addMesh(group, numGeo, numMat, 0, stripeY + 0.01, zPos);
-    m.rotation.y = rotY;
-  };
-  addThresholdNumber(getRunwayNumber(af.headingDeg), af.length / 2 - 52, 0);
-  addThresholdNumber(getRunwayNumber((af.headingDeg + 180) % 360), -af.length / 2 + 52, Math.PI);
 
   const edgeGeo = new THREE.BoxGeometry(0.6, 0.42, 0.6);
   const sinAf = Math.sin(af.headingDeg * DEG2RAD);
@@ -2312,18 +2199,12 @@ function createAirfieldGroup(
     redEdgeBoxes.push([x, 0.3, -af.length / 2 - 1]);
     redHaloPts.push(x, 0.48, -af.length / 2 - 1);
   }
-  buildInstancedMarks(edgeGeo, edgeLightMaterials.white, whiteEdgeBoxes, false);
-  buildInstancedMarks(edgeGeo, edgeLightMaterials.green, greenEdgeBoxes, false);
-  buildInstancedMarks(edgeGeo, edgeLightMaterials.red, redEdgeBoxes, false);
-  const addHaloCloud = (pts: number[], mat: THREE.PointsMaterial): void => {
-    if (pts.length === 0) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    group.add(new THREE.Points(g, mat));
-  };
-  addHaloCloud(whiteHaloPts, haloMaterials.white);
-  addHaloCloud(greenHaloPts, haloMaterials.green);
-  addHaloCloud(redHaloPts, haloMaterials.red);
+  addInstancedAtPoints(group, edgeGeo, edgeLightMaterials.white, whiteEdgeBoxes, false);
+  addInstancedAtPoints(group, edgeGeo, edgeLightMaterials.green, greenEdgeBoxes, false);
+  addInstancedAtPoints(group, edgeGeo, edgeLightMaterials.red, redEdgeBoxes, false);
+  addHaloPointsCloud(group, whiteHaloPts, haloMaterials.white);
+  addHaloPointsCloud(group, greenHaloPts, haloMaterials.green);
+  addHaloPointsCloud(group, redHaloPts, haloMaterials.red);
 
   // Dual-end ICAO PAPI bars on pilot's left of each aiming point + glow halos
   const papiGeo = new THREE.BoxGeometry(1.6, 1.0, 1.4);
@@ -3213,7 +3094,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   }
 
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 4;
-  const textures = createProceduralTextures(maxAniso);
+  let textures: ReturnType<typeof createProceduralTextures>;
+  try {
+    textures = createProceduralTextures(maxAniso);
+  } catch (err) {
+    renderer.dispose();
+    throw err;
+  }
 
   const simpleSky = createSimpleSkyDome();
   scene.add(simpleSky.mesh);
@@ -3269,21 +3156,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     green: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     red: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
-  const makeEdgeHaloMat = (color: number, size: number): THREE.PointsMaterial =>
-    new THREE.PointsMaterial({
-      color,
-      size,
-      sizeAttenuation: true,
-      map: textures.glowHalo,
-      transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
   const haloMaterials = {
-    white: makeEdgeHaloMat(0xffe4b5, 4.4),
-    green: makeEdgeHaloMat(0x22c55e, 4.6),
-    red: makeEdgeHaloMat(0xef4444, 4.6),
+    white: makeHaloPointsMat(textures.glowHalo, 0xffe4b5, 0.16, 4.4),
+    green: makeHaloPointsMat(textures.glowHalo, 0x22c55e, 0.16, 4.6),
+    red: makeHaloPointsMat(textures.glowHalo, 0xef4444, 0.16, 4.6),
   };
 
   const airfieldVisuals: AirfieldVisual[] = [];
@@ -3793,15 +3669,17 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       configureSkyUniforms(pipeline.sky, p, p.showSunDisc);
 
       let envRT = pipeline.envCache[bucket];
-      if (!envRT) {
+      if (!envRT && !contextLost) {
         const bp = TIME_PRESETS[bucket];
         configureSkyUniforms(pipeline.pmremSky, bp, 0);
         pipeline.pmremGroundMat.color.setHex(PMREM_GROUND_COLORS[bucket]);
         envRT = pipeline.pmremGenerator.fromScene(pipeline.pmremScene, 0.04, 0.1, 100);
         pipeline.envCache[bucket] = envRT;
       }
-      scene.environment = envRT.texture;
-      scene.environmentIntensity = p.envIntensity;
+      if (envRT) {
+        scene.environment = envRT.texture;
+        scene.environmentIntensity = p.envIntensity;
+      }
 
       oceanCtrl.update(elapsedVisualTime, lightDirVec, {
         deepColor: p.oceanDeep,
@@ -4852,8 +4730,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       viewportH = Math.max(1, height);
       camera.aspect = viewportW / viewportH;
       camera.updateProjectionMatrix();
+      const pr = getQualityRenderConfig(activeQuality, window.devicePixelRatio || 1).pixelRatio;
+      renderer.setPixelRatio(pr);
       renderer.setSize(viewportW, viewportH);
       if (adv) {
+        adv.composer.setPixelRatio(pr);
         adv.composer.setSize(viewportW, viewportH);
         adv.bloomPass.setSize(viewportW, viewportH);
       }

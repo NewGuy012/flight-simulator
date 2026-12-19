@@ -29,7 +29,9 @@ import {
   addMesh,
   createRibbonGeometry,
   disposeObjectTree,
+  forEachDrapedPolylineStep,
   makeHaloMat,
+  makeHaloPointsMat,
   pushRibbonQuad,
   type RibbonBuffers,
 } from './meshUtils';
@@ -107,28 +109,18 @@ function buildRailBallastAndTrackGeometries(): {
   const linePos: number[] = [];
 
   const halfW = RAIL_LINE.widthM * 0.5;
-  for (let i = 0; i < RAIL_LINE.points.length - 1; i++) {
-    const [ax, az] = RAIL_LINE.points[i];
-    const [bx, bz] = RAIL_LINE.points[i + 1];
-    const segLen = Math.max(1, RAIL_LINE.segLengths[i]);
-    const rx = -(bz - az) / segLen;
-    const rz = (bx - ax) / segLen;
-    const steps = Math.max(4, Math.ceil(segLen / 14));
-    for (let s = 0; s < steps; s++) {
-      const t0 = s / steps;
-      const t1 = (s + 1) / steps;
-      const x0 = lerp(ax, bx, t0);
-      const z0 = lerp(az, bz, t0);
-      const x1 = lerp(ax, bx, t1);
-      const z1 = lerp(az, bz, t1);
-      const y0 = Math.max(0.5, getTerrainHeight(x0, z0)) + 0.22;
-      const y1 = Math.max(0.5, getTerrainHeight(x1, z1)) + 0.22;
+  forEachDrapedPolylineStep(
+    RAIL_LINE.points,
+    RAIL_LINE.segLengths,
+    0.22,
+    getTerrainHeight,
+    (x0, y0, z0, x1, y1, z1, rx, rz) => {
       pushRibbonQuad(ballastBuf, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
       for (const railOff of [-1.05, 1.05] as const) {
         linePos.push(x0 + rx * railOff, y0 + 0.14, z0 + rz * railOff, x1 + rx * railOff, y1 + 0.14, z1 + rz * railOff);
       }
-    }
-  }
+    },
+  );
 
   const railLineGeo = new THREE.BufferGeometry();
   railLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
@@ -942,16 +934,7 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
   buoysRoot.add(buoyBodyMesh, buoyLampMesh);
 
   // 10. Single-draw THREE.Points Beacon & Helipad Light Buffers
-  const redPointsMat = new THREE.PointsMaterial({
-    map: glowTexture,
-    color: 0xf87171,
-    size: 16,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.78,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const redPointsMat = makeHaloPointsMat(glowTexture, 0xf87171, 0.78, 16);
 
   // 9. Outer Fjord Island Outposts (terrain-window clipped; beacons stay inside outpost group)
   const outerEntries: {

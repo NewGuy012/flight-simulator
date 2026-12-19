@@ -635,7 +635,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const kinds = new Set(events.map((e) => e.kind));
     expect(kinds.size).toBe(7);
     resetStuntTracker(tracker);
-    expect(tracker.score).toBe(0);
+    expect(tracker.comboCount).toBe(0);
   });
 
   test('tracks expedition/in-world Easter egg stunts and UFO Tic-Tac intercept', () => {
@@ -963,7 +963,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const stuntEvents: StuntEvent[] = [];
     recordChuteLandingStunt(tracker, 'carrier', stuntEvents);
     expect(stuntEvents[0]?.kind).toBe('chute-bullseye');
-    expect(tracker.score).toBe(300);
+    expect(stuntEvents[0]?.points).toBe(300);
 
     // Active mission fails cleanly upon ejection
     const msn = createMissionRuntime(getMissionById('jet-bay-intercept')!);
@@ -1256,6 +1256,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(storm.lightningFlash).toBe(1);
     expect(storm.pendingThunders.length).toBe(1);
     const expectedDelay = storm.pendingThunders[0].distanceM / 343;
+    expect(storm.pendingThunders[0].remainingSec).toBeCloseTo(expectedDelay, 5);
     expect(expectedDelay).toBeGreaterThan(1.5);
 
     const fartherPlayer = new Vector3(storm.centerX + 3200, 200, storm.centerZ);
@@ -1272,7 +1273,7 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     }
     const firstThunder = stormEvents.find((e) => e.type === 'thunder');
     expect(firstThunder).toBeDefined();
-    expect(firstThunder?.position.distanceTo(firstBoltPos)).toBeLessThan(1e-4);
+    expect(firstThunder?.distanceM).toBeCloseTo(firstBoltPos.distanceTo(farPlayer), 2);
 
     // Core exposure emits a near-miss lightning strike with 4s strobe flash, and offshore cyclone eye stays calm
     stormEvents.length = 0;

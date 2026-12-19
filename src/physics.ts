@@ -561,6 +561,13 @@ export function createInitialState(
   return state;
 }
 
+function applyCarrierDeckYaw(state: FlightState, yawRate: number, dt: number): void {
+  if (yawRate === 0) return;
+  _dq.setFromAxisAngle(WORLD_UP, -yawRate * dt);
+  _dq.multiply(state.quaternion);
+  state.quaternion.copy(_dq).normalize();
+}
+
 export function stepPhysics(state: FlightState, input: ControlInput, dt: number, env?: PhysicsEnv): void {
   const wind = env?.wind;
   const carrier = env?.carrier;
@@ -629,12 +636,7 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number,
       if (!carrier.sunk && isOnCarrierDeck(state.position.x, state.position.z, carrier)) {
         getCarrierDeckVelocity(state.position.x, state.position.z, carrier, _deckVel);
         state.position.addScaledVector(_deckVel, dt);
-        const yawRate = getCarrierYawRateRad(carrier);
-        if (yawRate !== 0) {
-          _dq.setFromAxisAngle(WORLD_UP, -yawRate * dt);
-          _dq.multiply(state.quaternion);
-          state.quaternion.copy(_dq).normalize();
-        }
+        applyCarrierDeckYaw(state, getCarrierYawRateRad(carrier), dt);
       } else {
         state.onCarrier = false;
         state.onGround = false;
@@ -912,12 +914,7 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number,
     _dq.setFromAxisAngle(axis, angSpeed * dt);
     state.quaternion.multiply(_dq).normalize();
   }
-  if (onDeck && carrierYawRate !== 0) {
-    // Turn parked/rolling deck aircraft around world +Y in lockstep with the carrier
-    _dq.setFromAxisAngle(WORLD_UP, -carrierYawRate * dt);
-    _dq.multiply(state.quaternion);
-    state.quaternion.copy(_dq).normalize();
-  }
+  if (onDeck) applyCarrierDeckYaw(state, carrierYawRate, dt);
 
   _accel.copy(_force).divideScalar(totalMass);
 
