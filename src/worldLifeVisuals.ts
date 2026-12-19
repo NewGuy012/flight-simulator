@@ -21,7 +21,13 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   const cabinGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   const basketMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
   const whaleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.1 });
-  const splashMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, depthWrite: false, side: THREE.DoubleSide });
+  const splashMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   const eagleMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.72, flatShading: true });
   const baldWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72, flatShading: true });
   const gooseMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.76, flatShading: true });
@@ -117,10 +123,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
       'position',
       new THREE.Float32BufferAttribute([0, 0.14, 0, -w * 0.5, 0.14, l, w * 0.5, 0.14, l], 3),
     );
-    geo.setAttribute(
-      'normal',
-      new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3),
-    );
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
     const wake = new THREE.Mesh(geo, wakeMat);
     wake.position.set(0, 0, zOff);
     grp.add(wake);
@@ -150,14 +153,8 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   vesselGroups.push(freighterGrp);
 
   const sailGeo = new THREE.BufferGeometry();
-  sailGeo.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute([0, 0, 2.4, 0, 9.6, 2.4, 0, 0.5, -2.8], 3),
-  );
-  sailGeo.setAttribute(
-    'normal',
-    new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3),
-  );
+  sailGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 2.4, 0, 9.6, 2.4, 0, 0.5, -2.8], 3));
+  sailGeo.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
   const sailHullGeo = new THREE.BoxGeometry(2.6, 1.3, 9.2);
   const sailMastGeo = new THREE.BoxGeometry(0.22, 11, 0.22);
   const sailLightGeo = new THREE.SphereGeometry(0.32, 6, 6);
@@ -205,7 +202,12 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   for (const vg of vesselGroups) root.add(vg);
 
   // 2. Hot-Air Balloons (7 slots matching BALLOON_SPECS, synced dynamically from b.colorHex)
-  const balloonSlots: { group: THREE.Group; envMat: THREE.MeshStandardMaterial; burnerMat: THREE.MeshBasicMaterial; lastHex: number }[] = [];
+  const balloonSlots: {
+    group: THREE.Group;
+    envMat: THREE.MeshStandardMaterial;
+    burnerMat: THREE.MeshBasicMaterial;
+    lastHex: number;
+  }[] = [];
   const envelopeGeo = new THREE.SphereGeometry(6.8, 12, 9);
   const basketGeo = new THREE.BoxGeometry(1.9, 1.5, 1.9);
   const burnerGeo = new THREE.SphereGeometry(0.95, 8, 8);
@@ -280,7 +282,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
   addMesh(sleighGrp, new THREE.SphereGeometry(1.1, 8, 8), noseMat, 0, 0.4, -7.8);
   const reindeerGeo = new THREE.SphereGeometry(0.42, 6, 6);
   for (let i = 1; i <= 3; i++) {
-    addMesh(sleighGrp, reindeerGeo, cabinGlowMat, (i % 2 === 0 ? -0.9 : 0.9), 0.3, -2.8 - i * 1.4);
+    addMesh(sleighGrp, reindeerGeo, cabinGlowMat, i % 2 === 0 ? -0.9 : 0.9, 0.3, -2.8 - i * 1.4);
   }
   sleighGrp.rotation.y = -Math.PI * 0.5;
   sleighGrp.visible = false;
@@ -621,11 +623,7 @@ export function createWorldLifeVisuals(scene: THREE.Scene): WorldLifeVisuals {
 
       sleighGrp.visible = wl.sleigh.active;
       if (wl.sleigh.active) {
-        sleighGrp.position.set(
-          wl.sleigh.position.x + 175 * renderLagSec,
-          wl.sleigh.position.y,
-          wl.sleigh.position.z,
-        );
+        sleighGrp.position.set(wl.sleigh.position.x + 175 * renderLagSec, wl.sleigh.position.y, wl.sleigh.position.z);
       }
     },
 

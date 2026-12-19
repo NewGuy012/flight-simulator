@@ -1,11 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import {
-  computeThrottleSplit,
-  DEFAULT_AIRCRAFT,
-  getAircraftDef,
-  type AircraftDef,
-  type AircraftId,
-} from './aircraft';
+import { computeThrottleSplit, DEFAULT_AIRCRAFT, getAircraftDef, type AircraftDef, type AircraftId } from './aircraft';
 import { getAmbientTrafficCollision, type AmbientState } from './ambient';
 import {
   CARRIER_DECK_Y,
@@ -48,18 +42,18 @@ import {
 } from './terrain';
 
 export interface ControlInput {
-  pitch: number;    // -1 (nose down) .. +1 (nose up)
-  roll: number;     // -1 (bank left) .. +1 (bank right)
-  yaw: number;      // -1 (yaw left)  .. +1 (yaw right)
+  pitch: number; // -1 (nose down) .. +1 (nose up)
+  roll: number; // -1 (bank left) .. +1 (bank right)
+  yaw: number; // -1 (yaw left)  .. +1 (yaw right)
   throttle: number; // 0 .. 1
-  flaps: number;    // 0 (up) .. 1 (landing flaps)
+  flaps: number; // 0 (up) .. 1 (landing flaps)
   brake: boolean;
-  trim?: number;    // -1 (nose down) .. +1 (nose up)
+  trim?: number; // -1 (nose down) .. +1 (nose up)
   nozzleTargetDeg?: number; // 0 (aft) .. 90 (downward hover)
 }
 
 export interface PhysicsEnv {
-  wind?: Vector3;   // world wind vector in m/s
+  wind?: Vector3; // world wind vector in m/s
   carrier?: CarrierState;
   ambient?: AmbientState;
   extraMassKg?: number;
@@ -408,14 +402,8 @@ function resolveSurfaceTouchdown(
   const gearJammed = Boolean(failures?.gearJam) && !onWater;
   const unsafeAttitude = isUnsafeAttitude(state.quaternion);
   const bellySafe =
-    gearJammed &&
-    onPavedSurface &&
-    !unsafeAttitude &&
-    Math.abs(getRollRad()) <= 12 * DEG2RAD &&
-    descentMps <= 3.8;
-  const crashed = gearJammed
-    ? !bellySafe
-    : hardCrash || descentMps > maxDescent || unsafeAttitude;
+    gearJammed && onPavedSurface && !unsafeAttitude && Math.abs(getRollRad()) <= 12 * DEG2RAD && descentMps <= 3.8;
+  const crashed = gearJammed ? !bellySafe : hardCrash || descentMps > maxDescent || unsafeAttitude;
 
   if (crashed) {
     crashAircraft(state, minY, crashMsg);
@@ -478,17 +466,19 @@ export function getSurfaceHeight(
   knownTerrainY?: number,
 ): number {
   const onDeck =
-    carrier !== undefined &&
-    !carrier.sunk &&
-    isOnCarrierDeck(x, z, carrier) &&
-    (onCarrier || y >= CARRIER_DECK_Y - 2);
+    carrier !== undefined && !carrier.sunk && isOnCarrierDeck(x, z, carrier) && (onCarrier || y >= CARRIER_DECK_Y - 2);
   if (onDeck) return CARRIER_DECK_Y;
   const pad = sampleElevatedHelipadAt(x, z, y, gearHeight);
   const terrainY = Math.max(0, knownTerrainY !== undefined ? knownTerrainY : getTerrainHeight(x, z));
   return pad ? Math.max(terrainY, pad.y) : terrainY;
 }
 
-export function syncTelemetry(state: FlightState, wind?: Vector3, carrier?: CarrierState, knownTerrainY?: number): void {
+export function syncTelemetry(
+  state: FlightState,
+  wind?: Vector3,
+  carrier?: CarrierState,
+  knownTerrainY?: number,
+): void {
   const aircraft = getAircraftDef(state.aircraftId);
   setBodyAxes(state.quaternion);
   _qInv.copy(state.quaternion).invert();
@@ -571,12 +561,7 @@ export function createInitialState(
   return state;
 }
 
-export function stepPhysics(
-  state: FlightState,
-  input: ControlInput,
-  dt: number,
-  env?: PhysicsEnv,
-): void {
+export function stepPhysics(state: FlightState, input: ControlInput, dt: number, env?: PhysicsEnv): void {
   const wind = env?.wind;
   const carrier = env?.carrier;
   if (!Number.isFinite(dt) || dt <= 0) {
@@ -605,7 +590,14 @@ export function stepPhysics(
           state.position.y,
           state.position.z,
           carrier,
-          { padXZ: 0.4, gearHeight: aircraft.gearHeight, includeIsland: false, includeDeck: true, includeHull: false, deckTopMaxY: deckTopY },
+          {
+            padXZ: 0.4,
+            gearHeight: aircraft.gearHeight,
+            includeIsland: false,
+            includeDeck: true,
+            includeHull: false,
+            deckTopMaxY: deckTopY,
+          },
         );
         if (hit && isOnCarrierDeck(state.position.x, state.position.z, carrier)) {
           crashAircraft(state, deckTopY, state.crashReason ?? 'CRASHED INTO CVN-71', false, true);
@@ -676,7 +668,9 @@ export function stepPhysics(
 
   if (aircraft.vtolMaxNozzleDeg > 0) {
     const curNoz = clampFinite(state.nozzleDeg ?? 0, 0, aircraft.vtolMaxNozzleDeg, 0);
-    const targetNoz = pilotOut ? curNoz : clampFinite(input.nozzleTargetDeg ?? curNoz, 0, aircraft.vtolMaxNozzleDeg, curNoz);
+    const targetNoz = pilotOut
+      ? curNoz
+      : clampFinite(input.nozzleTargetDeg ?? curNoz, 0, aircraft.vtolMaxNozzleDeg, curNoz);
     state.nozzleDeg = moveToward(curNoz, targetNoz, 38 * dt);
   } else {
     state.nozzleDeg = 0;
@@ -771,8 +765,7 @@ export function stepPhysics(
     aircraft.thrustFactorMax,
   );
   const speedFactor = lerp(rawSpeedFactor, 1, vtolBlend);
-  const altFactor =
-    aircraft.thrustAltitudeExp > 0 ? Math.pow(rho / SEA_LEVEL_RHO, aircraft.thrustAltitudeExp) : 1;
+  const altFactor = aircraft.thrustAltitudeExp > 0 ? Math.pow(rho / SEA_LEVEL_RHO, aircraft.thrustAltitudeExp) : 1;
   const thrustMag = baseThrust * speedFactor * altFactor;
   _force.addScaledVector(_fwd, thrustMag * cosN);
   if (vtolBlend > 0) {
@@ -858,9 +851,7 @@ export function stepPhysics(
     const aeroElevAuthority = clamp((vFwd - aircraft.groundElevSpeedStart) / aircraft.groundElevSpeedSpan, 0, 1);
     const elevAuthority = Math.max(aeroElevAuthority, vtolBlend * 0.72);
     let pitchTorque =
-      effPitch * aircraft.groundPitchTorque * elevAuthority -
-      6.0 * (pitchRad - 0.01) -
-      6.5 * state.angularVel.x;
+      effPitch * aircraft.groundPitchTorque * elevAuthority - 6.0 * (pitchRad - 0.01) - 6.5 * state.angularVel.x;
     if (pitchRad > aircraft.groundMaxPitchRad && pitchTorque > 0) {
       pitchTorque = -4.0 * (pitchRad - aircraft.groundMaxPitchRad);
     }
@@ -877,11 +868,7 @@ export function stepPhysics(
     const damp = 0.25 + 0.75 * airFactor;
     const gPitchScale =
       aircraft.maxG !== null
-        ? clamp(
-            (aircraft.maxG * weight) / Math.max(1, qDyn * aircraft.wingArea * aircraft.clAlpha * 0.52),
-            0.14,
-            1,
-          )
+        ? clamp((aircraft.maxG * weight) / Math.max(1, qDyn * aircraft.wingArea * aircraft.clAlpha * 0.52), 0.14, 1)
         : 1;
 
     const pitchTorque =
@@ -897,7 +884,8 @@ export function stepPhysics(
       -effRoll * aircraft.rollAuth * ctrlAuth +
       aircraft.dihedral * Math.sin(rollRad) * airFactor -
       aircraft.rollDamp * state.angularVel.z * damp +
-      hoverBlend * (-effRoll * aircraft.vtolRcsRollAuth * rcsHydScale + 0.55 * Math.sin(rollRad) - 3.8 * state.angularVel.z) +
+      hoverBlend *
+        (-effRoll * aircraft.vtolRcsRollAuth * rcsHydScale + 0.55 * Math.sin(rollRad) - 3.8 * state.angularVel.z) +
       (failures?.hydraulicsDegraded ? 0.085 * airFactor : 0) +
       wakeRoll * airFactor +
       (pilotOut ? 0.28 * airFactor : 0);
@@ -941,7 +929,11 @@ export function stepPhysics(
     const padBefore = !onDeck
       ? sampleElevatedHelipadAt(state.position.x, state.position.z, state.position.y, aircraft.gearHeight)
       : null;
-    const onWaterNow = !onDeck && !padBefore && Boolean(aircraft.canWaterLand) && getTerrainHeight(state.position.x, state.position.z) < 0;
+    const onWaterNow =
+      !onDeck &&
+      !padBefore &&
+      Boolean(aircraft.canWaterLand) &&
+      getTerrainHeight(state.position.x, state.position.z) < 0;
     const onRunway = onDeck || padBefore !== null || isOnPavedSurface(state.position.x, state.position.z);
     const bellySlide = Boolean(failures?.gearJam && !onWaterNow);
     const mu = bellySlide ? 0.42 : (onRunway ? 0.022 : onWaterNow ? 0.045 : 0.09) + (effBrake ? aircraft.brakeMu : 0);
@@ -1014,24 +1006,24 @@ export function stepPhysics(
       : padAfter
         ? padAfter.y
         : (sampledTerrainY = getTerrainHeight(state.position.x, state.position.z));
-    const nextMinY = (onDeck ? CARRIER_DECK_Y : padAfter ? padAfter.y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
+    const nextMinY =
+      (onDeck ? CARRIER_DECK_Y : padAfter ? padAfter.y : Math.max(0, nextTerrainY)) + aircraft.gearHeight;
     _islandHitOpts.gearHeight = aircraft.gearHeight;
     const deckObstacleHit = onDeck
-      ? getCarrierHitboxCollision(prevX, prevY, prevZ, state.position.x, state.position.y, state.position.z, carrier, _islandHitOpts)
-      : null;
-    const worldHit = deckObstacleHit
-      ? null
-      : findWorldObstacleOrTrafficHit(
+      ? getCarrierHitboxCollision(
           prevX,
           prevY,
           prevZ,
-          state,
-          1.2,
-          0.3,
-          aircraft.gearHeight,
-          env?.ambient,
-          !onDeck,
-        );
+          state.position.x,
+          state.position.y,
+          state.position.z,
+          carrier,
+          _islandHitOpts,
+        )
+      : null;
+    const worldHit = deckObstacleHit
+      ? null
+      : findWorldObstacleOrTrafficHit(prevX, prevY, prevZ, state, 1.2, 0.3, aircraft.gearHeight, env?.ambient, !onDeck);
 
     if (deckObstacleHit) {
       crashAircraft(state, state.position.y, 'CRASHED INTO CVN-71', false, true);

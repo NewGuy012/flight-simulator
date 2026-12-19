@@ -268,7 +268,8 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'prop-wildfire-rescue',
     title: 'Valley Wildfire',
     aircraftId: 'prop',
-    summary: 'Water bomber sortie from VLY: douse 2 Valley Island wildfires, skim the ocean to refill, and land at VLY.',
+    summary:
+      'Water bomber sortie from VLY: douse 2 Valley Island wildfires, skim the ocean to refill, and land at VLY.',
     timeOfDay: 'day',
     windIndex: 1,
     spawn: { airfieldId: 'VLY' },
@@ -328,7 +329,8 @@ export const MISSIONS: readonly MissionDef[] = [
     title: 'Dead-Stick Miracle',
     aircraftId: 'prop',
     badge: 'EMERGENCY',
-    summary: 'Engine failure south of Valley! Trim for best glide, slip to lose altitude, and land safely on Runway 36.',
+    summary:
+      'Engine failure south of Valley! Trim for best glide, slip to lose altitude, and land safely on Runway 36.',
     timeOfDay: 'day',
     windIndex: 1,
     spawn: {
@@ -557,7 +559,8 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'jet-carrier-strike',
     title: 'Carrier Strike',
     aircraftId: 'jet',
-    summary: 'Sink 2 patrol frigates, then overwhelm CVN-71 Phalanx CIWS & Sea Sparrow SAM defenses to sink the carrier.',
+    summary:
+      'Sink 2 patrol frigates, then overwhelm CVN-71 Phalanx CIWS & Sea Sparrow SAM defenses to sink the carrier.',
     timeOfDay: 'sunset',
     windIndex: 0,
     spawn: {
@@ -590,7 +593,8 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'jet-storm-intercept',
     title: 'Storm Chaser',
     aircraftId: 'jet',
-    summary: 'Fly into a drifting thunderstorm cell at sunset, shoot down 2 target drones, and recover at VLY or CVN-71.',
+    summary:
+      'Fly into a drifting thunderstorm cell at sunset, shoot down 2 target drones, and recover at VLY or CVN-71.',
     timeOfDay: 'sunset',
     windIndex: 5, // STORM CELL
     spawn: {
@@ -625,7 +629,8 @@ export const MISSIONS: readonly MissionDef[] = [
     title: 'Mayday: Fire & Gear Jam',
     aircraftId: 'jet',
     badge: 'EMERGENCY',
-    summary: 'Airborne F-16 turbine fire with jammed landing gear! Cut throttle (<15%), fire the Halon bottle, and belly-land on VLY.',
+    summary:
+      'Airborne F-16 turbine fire with jammed landing gear! Cut throttle (<15%), fire the Halon bottle, and belly-land on VLY.',
     timeOfDay: 'sunset',
     windIndex: 1,
     spawn: {
@@ -662,7 +667,8 @@ export const MISSIONS: readonly MissionDef[] = [
     title: 'Maverick Canyon Strike',
     aircraftId: 'hornet',
     badge: 'TOP GUN',
-    summary: 'Launch off CVN-71, thread the alpine cirque tarn & pass at low level, knock out 2 radars + a 5th-gen bandit, and trap back aboard.',
+    summary:
+      'Launch off CVN-71, thread the alpine cirque tarn & pass at low level, knock out 2 radars + a 5th-gen bandit, and trap back aboard.',
     timeOfDay: 'day',
     windIndex: 1,
     spawn: { airfieldId: CARRIER_ID },
@@ -704,7 +710,8 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'vtol-carrier-stovl',
     title: 'Carrier STOVL Patrol',
     aircraftId: 'vtol',
-    summary: 'Launch from CVN-71 deck with vectoring nozzles, down 2 strait target drones, and hover-land back onto CVN-71.',
+    summary:
+      'Launch from CVN-71 deck with vectoring nozzles, down 2 strait target drones, and hover-land back onto CVN-71.',
     timeOfDay: 'day',
     windIndex: 1,
     spawn: { airfieldId: CARRIER_ID, initialNozzleDeg: 45 },
@@ -727,7 +734,8 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'vtol-ridge-insert',
     title: 'Ridge VTOL Strike',
     aircraftId: 'vtol',
-    summary: 'Scramble off CVN-71 at sunset, destroy 2 coastal ridge radar sites, and land vertically on Ridge Strip (RDG).',
+    summary:
+      'Scramble off CVN-71 at sunset, destroy 2 coastal ridge radar sites, and land vertically on Ridge Strip (RDG).',
     timeOfDay: 'sunset',
     windIndex: 0,
     spawn: { airfieldId: CARRIER_ID, initialNozzleDeg: 45 },
@@ -751,7 +759,8 @@ export const MISSIONS: readonly MissionDef[] = [
     title: 'Degraded STOVL Recovery',
     aircraftId: 'vtol',
     badge: 'EMERGENCY',
-    summary: 'F-35B hydraulic failure in a 15 kt strait crosswind! Anticipate sluggish controls & roll drift to hover-land on CVN-71.',
+    summary:
+      'F-35B hydraulic failure in a 15 kt strait crosswind! Anticipate sluggish controls & roll drift to hover-land on CVN-71.',
     timeOfDay: 'day',
     windIndex: 2,
     spawn: {
@@ -817,13 +826,9 @@ export function spawnMissionFlightState(
   const carrierRef = carrier ?? createCarrierState();
   const carrierAf = carrierToAirfieldDef(carrierRef);
   const spawnAf =
-    mission.spawn.airfieldId === CARRIER_ID
-      ? carrierAf
-      : (getAirfieldById(mission.spawn.airfieldId) ?? AIRFIELDS[0]);
+    mission.spawn.airfieldId === CARRIER_ID ? carrierAf : (getAirfieldById(mission.spawn.airfieldId) ?? AIRFIELDS[0]);
   const targetAirfield =
-    mission.targetAirfieldId === CARRIER_ID
-      ? carrierAf
-      : (getAirfieldById(mission.targetAirfieldId) ?? AIRFIELDS[0]);
+    mission.targetAirfieldId === CARRIER_ID ? carrierAf : (getAirfieldById(mission.targetAirfieldId) ?? AIRFIELDS[0]);
   const ac = getAircraftDef(mission.aircraftId);
   const state = createInitialState(spawnAf, ac);
   const initialNozzleDeg =
@@ -984,15 +989,11 @@ export function stepMission(
       const speedKt = getRelativeDeckSpeedKt(state, carrier);
       if (state.onGround && speedKt <= step.maxSpeedKt) {
         const rw = findRunwayAt(state.position.x, state.position.z);
-        const landedId = state.onCarrier ? CARRIER_ID : (rw ? getAirfieldAirportId(rw) : null);
+        const landedId = state.onCarrier ? CARRIER_ID : rw ? getAirfieldAirportId(rw) : null;
         const minScore = step.minScore ?? 0;
         const td = state.lastTouchdown;
         const touchdownOk =
-          td !== null &&
-          td.onRunway &&
-          td.grade !== 'BOLTER' &&
-          td.airfieldId === landedId &&
-          td.score >= minScore;
+          td !== null && td.onRunway && td.grade !== 'BOLTER' && td.airfieldId === landedId && td.score >= minScore;
         if (landedId && step.airfieldIds.includes(landedId) && touchdownOk) {
           rt.stepIndex++;
           rt.completionScore = td.score;
@@ -1175,7 +1176,8 @@ export function formatMissionStepText(rt: MissionRuntime): string {
   const step = steps[rt.stepIndex];
   const prefix = steps.length > 1 ? `Step ${rt.stepIndex + 1}/${steps.length}: ` : '';
   if (step.kind === 'gate') {
-    const machHint = rt.mission.requireMach && rt.maxMach < rt.mission.requireMach ? ` · Peak M${rt.maxMach.toFixed(2)}` : '';
+    const machHint =
+      rt.mission.requireMach && rt.maxMach < rt.mission.requireMach ? ` · Peak M${rt.maxMach.toFixed(2)}` : '';
     return `${prefix}Fly through ${step.gate.label}${machHint}`;
   }
   if (step.kind === 'kills') {

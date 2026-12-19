@@ -366,11 +366,7 @@ const AIRPORT_TRAFFIC_SPECS: readonly AirportTrafficSpec[] = [
     parkedHeadingDeg: 150,
     parkedDurationSec: 150,
     initialPhase: 'approach',
-    initialPos: [
-      pacificStart[0],
-      AIRPORT_ELEV + 3.6 + 2150 * Math.tan(3 * DEG2RAD),
-      pacificStart[1],
-    ],
+    initialPos: [pacificStart[0], AIRPORT_ELEV + 3.6 + 2150 * Math.tan(3 * DEG2RAD), pacificStart[1]],
     initialHeadingDeg: 60,
     initialSpeed: 74,
     initialRouteIndex: 0,
@@ -535,33 +531,15 @@ const FLOCK_SPECS: readonly FlockSpec[] = [
   },
 ];
 
-function evalTrafficTrack(
-  t: TrafficAircraft,
-  phase: number,
-  outPos: Vector3,
-  outVel: Vector3,
-  outAcc: Vector3,
-): void {
+function evalTrafficTrack(t: TrafficAircraft, phase: number, outPos: Vector3, outVel: Vector3, outAcc: Vector3): void {
   const w = t.angularSpeed;
   const c = Math.cos(phase);
   const s = Math.sin(phase);
   const s2 = Math.sin(phase * 2);
   const c2 = Math.cos(phase * 2);
-  outPos.set(
-    t.centerX + t.radiusX * c,
-    t.baseAlt + t.altAmp * s2,
-    t.centerZ + t.radiusZ * s,
-  );
-  outVel.set(
-    -t.radiusX * w * s,
-    t.altAmp * 2 * w * c2,
-    t.radiusZ * w * c,
-  );
-  outAcc.set(
-    -t.radiusX * w * w * c,
-    -t.altAmp * 4 * w * w * s2,
-    -t.radiusZ * w * w * s,
-  );
+  outPos.set(t.centerX + t.radiusX * c, t.baseAlt + t.altAmp * s2, t.centerZ + t.radiusZ * s);
+  outVel.set(-t.radiusX * w * s, t.altAmp * 2 * w * c2, t.radiusZ * w * c);
+  outAcc.set(-t.radiusX * w * w * c, -t.altAmp * 4 * w * w * s2, -t.radiusZ * w * w * s);
 }
 
 const _tmpAcc = new Vector3();
@@ -673,11 +651,7 @@ function isRunwayOccupantConflicting(
     return true;
   }
   const onOtherRw = isCraftOccupantOnRunway(x, y, z, speedMps, otherRw, 800);
-  if (
-    onOtherRw &&
-    y <= ownRw.elevation + 110 &&
-    Math.hypot(x - VLY_INTERSECTION.x, z - VLY_INTERSECTION.z) <= 240
-  ) {
+  if (onOtherRw && y <= ownRw.elevation + 110 && Math.hypot(x - VLY_INTERSECTION.x, z - VLY_INTERSECTION.z) <= 240) {
     return true;
   }
   // Moving or actively landing/taking off on the intersecting runway creates a crossing conflict
@@ -750,7 +724,16 @@ function isCrossing36Busy(
 ): boolean {
   const vly = AIRFIELDS[0];
   if (!player.crashed && !player.pilotless) {
-    if (isCraftOccupantOnRunway(player.position.x, player.position.y, player.position.z, Math.hypot(player.velocity.x, player.velocity.z), vly, 750)) {
+    if (
+      isCraftOccupantOnRunway(
+        player.position.x,
+        player.position.y,
+        player.position.z,
+        Math.hypot(player.velocity.x, player.velocity.z),
+        vly,
+        750,
+      )
+    ) {
       return true;
     }
   }
@@ -815,7 +798,19 @@ function hasForwardGroundConflict(
   if (
     !player.crashed &&
     !player.pilotless &&
-    isForwardConflictPoint(player.position.x, player.position.y, player.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, isGroundVehicle)
+    isForwardConflictPoint(
+      player.position.x,
+      player.position.y,
+      player.position.z,
+      x,
+      z,
+      fwdX,
+      fwdZ,
+      rightX,
+      rightZ,
+      rangeM,
+      isGroundVehicle,
+    )
   ) {
     return true;
   }
@@ -824,7 +819,21 @@ function hasForwardGroundConflict(
     const other = airportTraffic[i];
     if (!other.alive || other.id === excludeId) continue;
     if (includeGroundOnly && !isAirportGroundPhase(other.airportPhase)) continue;
-    if (isForwardConflictPoint(other.position.x, other.position.y, other.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, isGroundVehicle)) {
+    if (
+      isForwardConflictPoint(
+        other.position.x,
+        other.position.y,
+        other.position.z,
+        x,
+        z,
+        fwdX,
+        fwdZ,
+        rightX,
+        rightZ,
+        rangeM,
+        isGroundVehicle,
+      )
+    ) {
       return true;
     }
   }
@@ -833,12 +842,42 @@ function hasForwardGroundConflict(
     if (gv.id === excludeId) continue;
     if (isGroundVehicle) {
       // Narrow lane corridor prevents opposing adjacent-lane vehicles from deadlocking
-      if (!isForwardConflictPoint(gv.position.x, gv.position.y, gv.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, true, 5.2)) continue;
+      if (
+        !isForwardConflictPoint(
+          gv.position.x,
+          gv.position.y,
+          gv.position.z,
+          x,
+          z,
+          fwdX,
+          fwdZ,
+          rightX,
+          rightZ,
+          rangeM,
+          true,
+          5.2,
+        )
+      )
+        continue;
       const otherFwdDot = fwdX * Math.sin(gv.headingRad) - fwdZ * Math.cos(gv.headingRad);
       if (otherFwdDot < -0.7 && excludeId > gv.id) continue;
       return true;
     }
-    if (isForwardConflictPoint(gv.position.x, gv.position.y, gv.position.z, x, z, fwdX, fwdZ, rightX, rightZ, rangeM, false)) {
+    if (
+      isForwardConflictPoint(
+        gv.position.x,
+        gv.position.y,
+        gv.position.z,
+        x,
+        z,
+        fwdX,
+        fwdZ,
+        rightX,
+        rightZ,
+        rangeM,
+        false,
+      )
+    ) {
       return true;
     }
   }
@@ -861,8 +900,12 @@ function initAirportAircraft(t: AirportTrafficAircraft, spec: AirportTrafficSpec
   t.bankRad = 0;
   t.speedMps = spec.initialSpeed;
   t.airportPhase = spec.initialPhase;
-  t.gearDeploy = spec.initialPhase === 'pattern' || spec.initialPhase === 'approach' || isAirportGroundPhase(spec.initialPhase) ? 1 : 0;
-  t.landingLightsOn = spec.initialPhase === 'approach' || spec.initialPhase === 'pattern' || spec.initialPhase === 'flare';
+  t.gearDeploy =
+    spec.initialPhase === 'pattern' || spec.initialPhase === 'approach' || isAirportGroundPhase(spec.initialPhase)
+      ? 1
+      : 0;
+  t.landingLightsOn =
+    spec.initialPhase === 'approach' || spec.initialPhase === 'pattern' || spec.initialPhase === 'flare';
   t.phaseTimerSec = 0;
   t.routeIndex = spec.initialRouteIndex;
   t.patternIdx = spec.initialPatternIdx;
@@ -944,17 +987,20 @@ function stepAirportAircraft(
     // On Taxiway Bravo, hold short of crossing Runway 36/18 if 36/18 is busy
     if (spec.runwayId === 'VLY-H' && !mustHold) {
       const local36 = getLocalRunwayCoords(t.position.x, t.position.z, AIRFIELDS[0]);
-      const movingToward36 = Math.sin(t.headingRad) * (-local36.lateral) > 0.2;
-      if (Math.abs(local36.lateral) >= 30 && Math.abs(local36.lateral) <= 52 && Math.abs(local36.along) <= 220 && movingToward36) {
+      const movingToward36 = Math.sin(t.headingRad) * -local36.lateral > 0.2;
+      if (
+        Math.abs(local36.lateral) >= 30 &&
+        Math.abs(local36.lateral) <= 52 &&
+        Math.abs(local36.along) <= 220 &&
+        movingToward36
+      ) {
         if (isCrossing36Busy(t.id, player, ambient.airportTraffic)) {
           mustHold = true;
         }
       }
     }
 
-    t.speedMps = mustHold
-      ? moveToward(t.speedMps, 0, 10.0 * dt)
-      : moveToward(t.speedMps, spec.taxiSpeed, 6.0 * dt);
+    t.speedMps = mustHold ? moveToward(t.speedMps, 0, 10.0 * dt) : moveToward(t.speedMps, spec.taxiSpeed, 6.0 * dt);
 
     advanceHorizontalPos(t.position, t.headingRad, Math.min(dist, t.speedMps * dt));
     t.position.y = groundY;
@@ -1094,10 +1140,7 @@ function stepAirportAircraft(
     t.speedMps = moveToward(t.speedMps, targetSpeed, 6.5 * dt);
 
     const groundFloor = Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 95;
-    const targetAlt = Math.max(
-      groundFloor,
-      isFinalLeg ? AIRPORT_ELEV + spec.gearHeight + 95 : spec.patternAlt,
-    );
+    const targetAlt = Math.max(groundFloor, isFinalLeg ? AIRPORT_ELEV + spec.gearHeight + 95 : spec.patternAlt);
     const altErr = targetAlt - t.position.y;
     const climbRate = clamp(altErr * 0.45, -8.5, spec.climbRateMps);
     advanceHorizontalPos(t.position, t.headingRad, t.speedMps * dt);
@@ -1269,19 +1312,10 @@ function initGroundVehicle(v: GroundVehicle, spec: GroundVehicleSpec): void {
   v.routeIndex = spec.initialIndex % spec.route.length;
   v.yielding = false;
   v.beaconPulse = 0;
-  v.velocity.set(
-    Math.sin(v.headingRad) * v.speedMps,
-    0,
-    -Math.cos(v.headingRad) * v.speedMps,
-  );
+  v.velocity.set(Math.sin(v.headingRad) * v.speedMps, 0, -Math.cos(v.headingRad) * v.speedMps);
 }
 
-function stepGroundVehicle(
-  v: GroundVehicle,
-  ambient: AmbientState,
-  player: FlightState,
-  dt: number,
-): void {
+function stepGroundVehicle(v: GroundVehicle, ambient: AmbientState, player: FlightState, dt: number): void {
   v.beaconPulse = 0.5 + 0.5 * Math.sin(ambient.elapsedSec * 5.2 + v.hitRadius);
 
   const wp = v.route[v.routeIndex];
@@ -1308,11 +1342,7 @@ function stepGroundVehicle(
 
   advanceHorizontalPos(v.position, v.headingRad, Math.min(dist, v.speedMps * dt));
   v.position.y = AIRPORT_ELEV;
-  v.velocity.set(
-    Math.sin(v.headingRad) * v.speedMps,
-    0,
-    -Math.cos(v.headingRad) * v.speedMps,
-  );
+  v.velocity.set(Math.sin(v.headingRad) * v.speedMps, 0, -Math.cos(v.headingRad) * v.speedMps);
 
   if (dist <= 2.2) {
     v.routeIndex = (v.routeIndex + 1) % v.route.length;
@@ -1726,7 +1756,12 @@ export function commandViperWingman(
       ambient.viperTargetId = bestBandit.id;
       ambient.viperEngageTimerSec = 10;
       ambient.viperSmokeOn = false;
-      outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: `Engaging ${bestBandit.kind.toUpperCase()} — Fox-2!`, urgent: true });
+      outEvents?.push({
+        type: 'atc-chatter',
+        sender: 'VIPER-2',
+        text: `Engaging ${bestBandit.kind.toUpperCase()} — Fox-2!`,
+        urgent: true,
+      });
       return true;
     }
     ambient.viperMode = 'orbit';
@@ -1746,7 +1781,12 @@ export function commandViperWingman(
   if (!state.onGround && !state.crashed && !state.pilotless) {
     ambient.viperMode = 'wingman';
     ambient.viperRejoinSec = 0;
-    outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Copy lead — sliding in on your right wing!', urgent: true });
+    outEvents?.push({
+      type: 'atc-chatter',
+      sender: 'VIPER-2',
+      text: 'Copy lead — sliding in on your right wing!',
+      urgent: true,
+    });
     return true;
   }
   return false;
@@ -1877,11 +1917,20 @@ export function stepAmbient(
     t.propAngle += 34 * dt;
 
     if (t.callsign === 'VIPER-2' && ambient.viperMode !== 'orbit') {
-      if (state.onGround || state.crashed || state.pilotless || (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)) {
+      if (
+        state.onGround ||
+        state.crashed ||
+        state.pilotless ||
+        (ambient.viperMode === 'wingman' && Math.abs(state.rollDeg) > 85)
+      ) {
         ambient.viperMode = 'orbit';
         ambient.viperSmokeOn = false;
         ambient.viperTargetId = null;
-        outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Lead maneuvering hard — breaking back to patrol orbit!' });
+        outEvents?.push({
+          type: 'atc-chatter',
+          sender: 'VIPER-2',
+          text: 'Lead maneuvering hard — breaking back to patrol orbit!',
+        });
         syncTrafficKinematics(t, ambient.elapsedSec);
       } else if (ambient.viperMode === 'engaging') {
         ambient.viperEngageTimerSec -= dt;
@@ -1912,10 +1961,22 @@ export function stepAmbient(
             if (tgt.kind === 'drone' || tgt.kind === 'bandit') {
               outEvents?.push({ type: 'wingman-kill', position: tgt.position.clone(), targetKind: tgt.kind });
             }
-            outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Fox-2 splash! Target destroyed — rejoining wing!', urgent: true });
+            outEvents?.push({
+              type: 'atc-chatter',
+              sender: 'VIPER-2',
+              text: 'Fox-2 splash! Target destroyed — rejoining wing!',
+              urgent: true,
+            });
           } else {
             _viperDelta.divideScalar(dist);
-            flyTrafficTowardPoint(t, _viperDelta, 320, 0.6, clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85), dt);
+            flyTrafficTowardPoint(
+              t,
+              _viperDelta,
+              320,
+              0.6,
+              clamp(Math.sin(ambient.elapsedSec * 4.2) * 0.7, -0.85, 0.85),
+              dt,
+            );
           }
         }
       } else {
@@ -1954,7 +2015,12 @@ export function stepAmbient(
           if (ambient.viperRejoinSec >= 3.0) {
             ambient.viperRejoinSec = 0;
             ambient.viperMode = 'wingman';
-            outEvents?.push({ type: 'atc-chatter', sender: 'VIPER-2', text: 'Rejoined on your right wing — lead, you have the flight!', urgent: true });
+            outEvents?.push({
+              type: 'atc-chatter',
+              sender: 'VIPER-2',
+              text: 'Rejoined on your right wing — lead, you have the flight!',
+              urgent: true,
+            });
           }
         } else {
           ambient.viperRejoinSec = Math.max(0, ambient.viperRejoinSec - dt * 0.5);
@@ -1978,7 +2044,11 @@ export function stepAmbient(
 
   for (const apt of ambient.airportTraffic) {
     if (!apt.alive || apt.airportPhase === 'parked') continue;
-    if (isAirportGroundPhase(apt.airportPhase) && apt.airportPhase !== 'takeoff-roll' && apt.airportPhase !== 'rollout') {
+    if (
+      isAirportGroundPhase(apt.airportPhase) &&
+      apt.airportPhase !== 'takeoff-roll' &&
+      apt.airportPhase !== 'rollout'
+    ) {
       continue;
     }
     const dSq = testCloserTraffic(apt, state.position, bestDistSq);

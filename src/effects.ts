@@ -734,7 +734,16 @@ export function createEffectsManager(
     'horizontal',
     true,
   );
-  const banditStabGeo = createExtrudedShape([[0.55, -0.45], [2.65, 0.48], [2.65, 1.15], [0.55, 0.85]], 0.09, 'horizontal');
+  const banditStabGeo = createExtrudedShape(
+    [
+      [0.55, -0.45],
+      [2.65, 0.48],
+      [2.65, 1.15],
+      [0.55, 0.85],
+    ],
+    0.09,
+    'horizontal',
+  );
   const banditTailGeo = createExtrudedShape(
     [
       [-0.5, 0],
@@ -837,7 +846,7 @@ export function createEffectsManager(
         const nac = new THREE.Mesh(banditNacelleGeo, banditBodyMat);
         nac.position.set(side * 0.72, -0.04, 1.85);
         const intake = new THREE.Mesh(banditIntakeGeo, droneDarkMat);
-        intake.position.set(side * 0.78, -0.10, -1.65);
+        intake.position.set(side * 0.78, -0.1, -1.65);
         // Rooted cleanly onto engine nacelles (x = ±0.88, y = 0.22)
         const tail = new THREE.Mesh(banditTailGeo, banditAccentMat);
         tail.position.set(side * 0.88, 0.22, 3.75);
@@ -1540,7 +1549,8 @@ export function createEffectsManager(
               targetBank = clamp(turnRate * 1.5, -0.92, 0.92);
             }
             slot.prevHeadingRad = t.headingRad;
-            slot.bankRad = slot.bankRad === undefined ? targetBank : lerp(slot.bankRad, targetBank, 1 - Math.exp(-6 * stepDt));
+            slot.bankRad =
+              slot.bankRad === undefined ? targetBank : lerp(slot.bankRad, targetBank, 1 - Math.exp(-6 * stepDt));
           } else if (slot.bankRad === undefined) {
             slot.bankRad = targetBank;
           }
@@ -1787,7 +1797,10 @@ export function createEffectsManager(
 
           if (firefighting.scooping && consumeCadence(ACC_SCOOP, stepDt, simple ? 0.06 : 0.025)) {
             for (const side of [-1, 1] as const) {
-              _tmpVec.set(side * 1.1, -1.2, 0.4).applyQuaternion(state.quaternion).add(state.position);
+              _tmpVec
+                .set(side * 1.1, -1.2, 0.4)
+                .applyQuaternion(state.quaternion)
+                .add(state.position);
               spawnPuff({
                 x: _tmpVec.x,
                 y: Math.max(0.3, _tmpVec.y),
@@ -1869,7 +1882,12 @@ export function createEffectsManager(
         });
       }
 
-      if (env?.smokeEnabled && !state.crashed && stepDt > 0 && consumeCadence(ACC_AIRSHOW, stepDt, simple ? 0.08 : 0.032)) {
+      if (
+        env?.smokeEnabled &&
+        !state.crashed &&
+        stepDt > 0 &&
+        consumeCadence(ACC_AIRSHOW, stepDt, simple ? 0.08 : 0.032)
+      ) {
         const isJet = isJetClass(state.aircraftId);
         const isHornet = state.aircraftId === 'hornet';
         const palette = env.smokePalette ?? 'default';
@@ -1932,11 +1950,20 @@ export function createEffectsManager(
             }
           }
           if (viper) {
-            const c0: [number, number, number] = palette === 'cyan' ? [0.25, 0.92, 1.08] : palette === 'tricolor' ? [0.22, 0.56, 1.1] : [0.98, 0.99, 1.0];
-            const c1: [number, number, number] = palette === 'cyan' ? [0.55, 0.92, 0.98] : palette === 'tricolor' ? [0.45, 0.72, 0.98] : [0.85, 0.89, 0.94];
+            const c0: [number, number, number] =
+              palette === 'cyan' ? [0.25, 0.92, 1.08] : palette === 'tricolor' ? [0.22, 0.56, 1.1] : [0.98, 0.99, 1.0];
+            const c1: [number, number, number] =
+              palette === 'cyan'
+                ? [0.55, 0.92, 0.98]
+                : palette === 'tricolor'
+                  ? [0.45, 0.72, 0.98]
+                  : [0.85, 0.89, 0.94];
             setCraftOrientation(_viperQuat, viper.headingRad, viper.pitchRad, viper.bankRad);
             for (const side of [-1, 1]) {
-              _tmpVec.set(side * 4.9, 0.02, 1.8).applyQuaternion(_viperQuat).add(viper.position);
+              _tmpVec
+                .set(side * 4.9, 0.02, 1.8)
+                .applyQuaternion(_viperQuat)
+                .add(viper.position);
               spawnPuff({
                 x: _tmpVec.x,
                 y: _tmpVec.y,
@@ -1969,7 +1996,10 @@ export function createEffectsManager(
         consumeCadence(ACC_FLOAT_SPRAY, stepDt, simple ? 0.065 : 0.028)
       ) {
         for (const side of [-1, 1]) {
-          _tmpVec.set(side * 1.15, -1.55, -2.0).applyQuaternion(state.quaternion).add(state.position);
+          _tmpVec
+            .set(side * 1.15, -1.55, -2.0)
+            .applyQuaternion(state.quaternion)
+            .add(state.position);
           spawnPuff({
             x: _tmpVec.x,
             y: 0.45,
@@ -2077,7 +2107,12 @@ export function createEffectsManager(
       }
 
       // Engine fire plume (trailing flames + thick black engine smoke) & gear-up belly scrape sparks
-      if (failures?.engineFire && !state.crashed && stepDt > 0 && consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)) {
+      if (
+        failures?.engineFire &&
+        !state.crashed &&
+        stepDt > 0 &&
+        consumeCadence(ACC_ENGINE_FIRE, stepDt, simple ? 0.065 : 0.024)
+      ) {
         const isJet = isJetClass(state.aircraftId);
         const { xs: nacXs, y: localY, z: localZ } = getExhaustAnchor(state.aircraftId, -0.05, isJet ? 4.9 : -1.2);
         for (const nx of nacXs) {
@@ -2255,7 +2290,8 @@ export function createEffectsManager(
           });
         }
         if (
-          Math.hypot(state.position.x - CONTAINER_PORT_SPEC.stackX, state.position.z - CONTAINER_PORT_SPEC.stackZ) < 2500 &&
+          Math.hypot(state.position.x - CONTAINER_PORT_SPEC.stackX, state.position.z - CONTAINER_PORT_SPEC.stackZ) <
+            2500 &&
           consumeCadence(ACC_PORT_STACK, stepDt, 0.42)
         ) {
           spawnPuff({
@@ -2481,16 +2517,59 @@ export function createEffectsManager(
       disposeObjectTree(root, undefined, new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos)));
       // Dispose shared target template resources in case slots were never lazily instantiated
       for (const r of [
-        droneFuseGeo, droneNoseGeo, droneWingGeo, droneTipGeo, droneVTailGeo, droneHTailGeo, droneBeaconGeo, dronePropGeo,
-        banditFuseGeo, banditNoseGeo, banditWingGeo, banditStabGeo, banditTailGeo, banditCanopyGeo, banditNacelleGeo, banditIntakeGeo, banditNozzleGeo, banditBurnerGeo,
-        bargeHullGeo, bargeDeckGeo, bargeTowerGeo, bargeBeaconGeo,
-        frigateHullGeo, frigateBowGeo, frigateDeckGeo, frigateBridgeGeo, frigateMastGeo, frigateRadarBarGeo, frigateTurretGeo, frigateBarrelGeo, frigateWakeGeo,
-        radarPadGeo, radarShelterGeo, radarTowerGeo, radarDishGeo, radarBeaconGeo,
-        droneBodyMat, droneStripeMat, droneDarkMat, droneBeaconMat,
-        banditBodyMat, banditAccentMat, banditGlowMat,
-        bargeHullMat, bargeDeckMat, bargeBeaconMat,
-        frigateHullMat, frigateSuperMat, frigateDeckMat, frigateWakeMat,
-        radarPadMat, radarDishMat, radarBeaconMat,
+        droneFuseGeo,
+        droneNoseGeo,
+        droneWingGeo,
+        droneTipGeo,
+        droneVTailGeo,
+        droneHTailGeo,
+        droneBeaconGeo,
+        dronePropGeo,
+        banditFuseGeo,
+        banditNoseGeo,
+        banditWingGeo,
+        banditStabGeo,
+        banditTailGeo,
+        banditCanopyGeo,
+        banditNacelleGeo,
+        banditIntakeGeo,
+        banditNozzleGeo,
+        banditBurnerGeo,
+        bargeHullGeo,
+        bargeDeckGeo,
+        bargeTowerGeo,
+        bargeBeaconGeo,
+        frigateHullGeo,
+        frigateBowGeo,
+        frigateDeckGeo,
+        frigateBridgeGeo,
+        frigateMastGeo,
+        frigateRadarBarGeo,
+        frigateTurretGeo,
+        frigateBarrelGeo,
+        frigateWakeGeo,
+        radarPadGeo,
+        radarShelterGeo,
+        radarTowerGeo,
+        radarDishGeo,
+        radarBeaconGeo,
+        droneBodyMat,
+        droneStripeMat,
+        droneDarkMat,
+        droneBeaconMat,
+        banditBodyMat,
+        banditAccentMat,
+        banditGlowMat,
+        bargeHullMat,
+        bargeDeckMat,
+        bargeBeaconMat,
+        frigateHullMat,
+        frigateSuperMat,
+        frigateDeckMat,
+        frigateWakeMat,
+        radarPadMat,
+        radarDishMat,
+        radarBeaconMat,
       ]) {
         r.dispose();
       }

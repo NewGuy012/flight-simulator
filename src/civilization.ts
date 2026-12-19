@@ -181,23 +181,40 @@ export const CITY_BUILDINGS: readonly CityBuildingSpec[] = (() => {
     ['ec-9', 'east-cove', 'townhouse', 1752, -1520, 13, 11, 11, -0.1, 0xe2e8f0, 0x334155, false, false],
   ];
 
-  return raw.map(([id, cluster, kind, x, z, width, depth, height, rotY, colorHex, crownHex, collidable, hasBeacon, isHelipadTower]) => ({
-    id,
-    cluster,
-    kind,
-    x,
-    y: Math.max(2.0, getTerrainHeight(x, z)),
-    z,
-    width,
-    depth,
-    height,
-    rotY,
-    colorHex,
-    crownHex,
-    collidable,
-    hasBeacon,
-    isHelipadTower,
-  }));
+  return raw.map(
+    ([
+      id,
+      cluster,
+      kind,
+      x,
+      z,
+      width,
+      depth,
+      height,
+      rotY,
+      colorHex,
+      crownHex,
+      collidable,
+      hasBeacon,
+      isHelipadTower,
+    ]) => ({
+      id,
+      cluster,
+      kind,
+      x,
+      y: Math.max(2.0, getTerrainHeight(x, z)),
+      z,
+      width,
+      depth,
+      height,
+      rotY,
+      colorHex,
+      crownHex,
+      collidable,
+      hasBeacon,
+      isHelipadTower,
+    }),
+  );
 })();
 
 export const CONTAINER_PORT_SPEC = {
@@ -213,7 +230,12 @@ export const CONTAINER_PORT_SPEC = {
   stackTopY: Math.max(10, getTerrainHeight(366, 1650)) + 26,
 } as const;
 
-export const PORT_CRANES: readonly { readonly id: string; readonly x: number; readonly z: number; readonly height: number }[] = [
+export const PORT_CRANES: readonly {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly height: number;
+}[] = [
   { id: 'port-crane-1', x: 385, z: 1756, height: 42 },
   { id: 'port-crane-2', x: 435, z: 1756, height: 42 },
   { id: 'port-crane-3', x: 485, z: 1756, height: 42 },
@@ -377,11 +399,7 @@ const TRAIN_CAR_SPACING_M = 15.5;
 const TRAIN_SPEED_MPS = 17.5;
 
 /** Evaluates a single car pose along the ping-pong coastal railroad without allocating. */
-export function getTrainCarPose(
-  carIndex: number,
-  elapsedSec: number,
-  out: PolylineSampleOut,
-): void {
+export function getTrainCarPose(carIndex: number, elapsedSec: number, out: PolylineSampleOut): void {
   const usableSpan = Math.max(40, RAIL_LINE.totalLength - (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M - 30);
   const halfCycleSec = usableSpan / TRAIN_SPEED_MPS;
   const fullCycleSec = halfCycleSec * 2;
@@ -408,7 +426,14 @@ export const HYDRO_DAM_SPEC = {
   crestY: 104,
 } as const;
 
-export const POWER_PYLONS: readonly { readonly id: string; readonly x: number; readonly y: number; readonly z: number; readonly rotY: number; readonly height: number }[] = (() => {
+export const POWER_PYLONS: readonly {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly rotY: number;
+  readonly height: number;
+}[] = (() => {
   const raw: readonly [string, number, number, number][] = [
     ['pylon-n1', -1230, -1120, 0.5],
     ['pylon-n2', -940, -1290, 0.25],
@@ -433,8 +458,15 @@ export const POWER_PYLONS: readonly { readonly id: string; readonly x: number; r
 })();
 
 export const POWER_SPANS: readonly (readonly [number, number])[] = [
-  [0, 1], [1, 2], [2, 3], [3, 4], [4, 5],
-  [6, 7], [7, 8], [8, 9], [9, 10],
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 4],
+  [4, 5],
+  [6, 7],
+  [7, 8],
+  [8, 9],
+  [9, 10],
 ];
 
 export const OBSERVATORY_SPEC = {
@@ -459,9 +491,21 @@ export const SKI_RESORT_SPEC = {
 export const GONDOLA_CABIN_COUNT = 8;
 export const GONDOLA_ANCHORS: readonly (readonly [number, number, number])[] = [
   [SKI_RESORT_SPEC.base.x, SKI_RESORT_SPEC.base.y + 8.5, SKI_RESORT_SPEC.base.z],
-  [SKI_RESORT_SPEC.towers[0].x, SKI_RESORT_SPEC.towers[0].y + SKI_RESORT_SPEC.towers[0].height, SKI_RESORT_SPEC.towers[0].z],
-  [SKI_RESORT_SPEC.towers[1].x, SKI_RESORT_SPEC.towers[1].height + SKI_RESORT_SPEC.towers[1].y, SKI_RESORT_SPEC.towers[1].z],
-  [SKI_RESORT_SPEC.towers[2].x, SKI_RESORT_SPEC.towers[2].y + SKI_RESORT_SPEC.towers[2].height, SKI_RESORT_SPEC.towers[2].z],
+  [
+    SKI_RESORT_SPEC.towers[0].x,
+    SKI_RESORT_SPEC.towers[0].y + SKI_RESORT_SPEC.towers[0].height,
+    SKI_RESORT_SPEC.towers[0].z,
+  ],
+  [
+    SKI_RESORT_SPEC.towers[1].x,
+    SKI_RESORT_SPEC.towers[1].height + SKI_RESORT_SPEC.towers[1].y,
+    SKI_RESORT_SPEC.towers[1].z,
+  ],
+  [
+    SKI_RESORT_SPEC.towers[2].x,
+    SKI_RESORT_SPEC.towers[2].y + SKI_RESORT_SPEC.towers[2].height,
+    SKI_RESORT_SPEC.towers[2].z,
+  ],
   [SKI_RESORT_SPEC.summit.x, SKI_RESORT_SPEC.summit.y + 8.5, SKI_RESORT_SPEC.summit.z],
 ];
 
@@ -513,24 +557,25 @@ export const OFFSHORE_RIG_SPEC = {
   flareZ: 632,
 } as const;
 
-export const CHANNEL_BUOYS: readonly { readonly x: number; readonly z: number; readonly side: 'port' | 'starboard' }[] = [
-  // South Bay & Container Port entrance channel
-  { x: -80, z: 1920, side: 'port' },
-  { x: 160, z: 1920, side: 'starboard' },
-  { x: 350, z: 1890, side: 'port' },
-  { x: 520, z: 1890, side: 'starboard' },
-  { x: 350, z: 2080, side: 'port' },
-  { x: 520, z: 2080, side: 'starboard' },
-  // East Strait shipping lane under Suspension Bridge & Cove approach
-  { x: 1830, z: -820, side: 'port' },
-  { x: 1980, z: -920, side: 'starboard' },
-  { x: 1860, z: -640, side: 'port' },
-  { x: 2040, z: -740, side: 'starboard' },
-  { x: 1890, z: -460, side: 'port' },
-  { x: 2070, z: -560, side: 'starboard' },
-  { x: 1620, z: -980, side: 'port' },
-  { x: 1760, z: -960, side: 'starboard' },
-];
+export const CHANNEL_BUOYS: readonly { readonly x: number; readonly z: number; readonly side: 'port' | 'starboard' }[] =
+  [
+    // South Bay & Container Port entrance channel
+    { x: -80, z: 1920, side: 'port' },
+    { x: 160, z: 1920, side: 'starboard' },
+    { x: 350, z: 1890, side: 'port' },
+    { x: 520, z: 1890, side: 'starboard' },
+    { x: 350, z: 2080, side: 'port' },
+    { x: 520, z: 2080, side: 'starboard' },
+    // East Strait shipping lane under Suspension Bridge & Cove approach
+    { x: 1830, z: -820, side: 'port' },
+    { x: 1980, z: -920, side: 'starboard' },
+    { x: 1860, z: -640, side: 'port' },
+    { x: 2040, z: -740, side: 'starboard' },
+    { x: 1890, z: -460, side: 'port' },
+    { x: 2070, z: -560, side: 'starboard' },
+    { x: 1620, z: -980, side: 'port' },
+    { x: 1760, z: -960, side: 'starboard' },
+  ];
 
 interface OuterOutpostHouseSpec {
   readonly x: number;
@@ -549,7 +594,13 @@ interface OuterOutpostCluster {
   readonly elevationM: number;
   readonly summary: string;
   readonly tip: string;
-  readonly lighthouse?: { readonly x: number; readonly y: number; readonly z: number; readonly height: number; readonly radius: number };
+  readonly lighthouse?: {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly height: number;
+    readonly radius: number;
+  };
   readonly beaconMast?: { readonly x: number; readonly y: number; readonly z: number; readonly height: number };
   readonly structures: readonly OuterOutpostHouseSpec[];
 }
@@ -1018,7 +1069,19 @@ export function isNearCivilizationStructure(x: number, z: number): boolean {
   }
   if (Math.hypot(x - HYDRO_DAM_SPEC.cx, z - HYDRO_DAM_SPEC.cz) < 60) return true;
   if (Math.hypot(x - OBSERVATORY_SPEC.x, z - OBSERVATORY_SPEC.z) < 32) return true;
-  if (distPointToSegmentSq(x, 0, z, SKI_RESORT_SPEC.base.x, 0, SKI_RESORT_SPEC.base.z, SKI_RESORT_SPEC.summit.x, 0, SKI_RESORT_SPEC.summit.z) < 784) {
+  if (
+    distPointToSegmentSq(
+      x,
+      0,
+      z,
+      SKI_RESORT_SPEC.base.x,
+      0,
+      SKI_RESORT_SPEC.base.z,
+      SKI_RESORT_SPEC.summit.x,
+      0,
+      SKI_RESORT_SPEC.summit.z,
+    ) < 784
+  ) {
     return true;
   }
   for (const p of POWER_PYLONS) {

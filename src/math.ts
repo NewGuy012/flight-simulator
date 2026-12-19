@@ -28,7 +28,7 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
   }
   if (!Number.isFinite(x)) {
     if (Number.isNaN(x)) return 0;
-    return (x > 0) === (span > 0) ? 1 : 0;
+    return x > 0 === span > 0 ? 1 : 0;
   }
   const t = clamp((x - edge0) / span, 0, 1);
   return t * t * (3 - 2 * t);
@@ -206,12 +206,7 @@ const _qYaw = new Quaternion();
 const _qPitch = new Quaternion();
 const _qRoll = new Quaternion();
 
-export function setCraftOrientation(
-  out: Quaternion,
-  headingRad: number,
-  pitchRad: number,
-  bankRad: number,
-): void {
+export function setCraftOrientation(out: Quaternion, headingRad: number, pitchRad: number, bankRad: number): void {
   _qYaw.setFromAxisAngle(_upAxis, -headingRad);
   _qPitch.setFromAxisAngle(_rightAxis, pitchRad);
   _qRoll.setFromAxisAngle(_fwdZAxis, -bankRad);

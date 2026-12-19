@@ -8,12 +8,7 @@ import { getAircraftDef, isJetClass, type AircraftId } from './aircraft';
 import type { AmbientEvent, AmbientState } from './ambient';
 import { createAirportVisuals } from './airportVisuals';
 import { createAmbientVisuals } from './ambientVisuals';
-import {
-  CARRIER_DECK_Y,
-  CARRIER_ID,
-  carrierLocalToWorld,
-  type CarrierState,
-} from './carrier';
+import { CARRIER_DECK_Y, CARRIER_ID, carrierLocalToWorld, type CarrierState } from './carrier';
 import { createCarrierVisuals } from './carrierVisuals';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
@@ -33,11 +28,7 @@ import {
   type CockpitInterior,
   type CockpitWaypointInfo,
 } from './cockpit';
-import {
-  createEffectsManager,
-  createSidewinderGeometries,
-  type SmokePalette,
-} from './effects';
+import { createEffectsManager, createSidewinderGeometries, type SmokePalette } from './effects';
 import {
   addWingtipNavLights,
   applyControlSurfaces,
@@ -143,10 +134,7 @@ interface QualityRenderConfig {
   denseClouds: boolean;
 }
 
-export function getQualityRenderConfig(
-  quality: GraphicsQuality,
-  devicePixelRatio = 1,
-): QualityRenderConfig {
+export function getQualityRenderConfig(quality: GraphicsQuality, devicePixelRatio = 1): QualityRenderConfig {
   const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
   if (quality === 'simple') {
     return {
@@ -241,8 +229,8 @@ interface WorldView {
 type PapiLightState = 'white' | 'red' | 'off';
 
 interface CameraLookState {
-  yaw: number;       // rad (+ = look right)
-  pitch: number;     // rad (+ = look up)
+  yaw: number; // rad (+ = look right)
+  pitch: number; // rad (+ = look up)
   chaseZoom: number; // 0.65..2.0
   towerZoom: number; // 0.35..2.0
   recentering: boolean;
@@ -289,12 +277,7 @@ export function copyPoseSnapshot(src: FlightState, out: PoseSnapshot): void {
 }
 
 /** Interpolates player FlightState pose/telemetry between prev and curr into pre-allocated out. */
-export function interpolateFlightPose(
-  prev: PoseSnapshot,
-  curr: FlightState,
-  alpha: number,
-  out: FlightState,
-): void {
+export function interpolateFlightPose(prev: PoseSnapshot, curr: FlightState, alpha: number, out: FlightState): void {
   const t = clamp(alpha, 0, 1);
   const outPos = out.position;
   const outVel = out.velocity;
@@ -432,12 +415,7 @@ export function createCameraLookState(): CameraLookState {
   return { yaw: 0, pitch: 0, chaseZoom: 1, towerZoom: 1, recentering: false };
 }
 
-export function applyFreeLookDrag(
-  look: CameraLookState,
-  mode: CameraMode,
-  dx: number,
-  dy: number,
-): void {
+export function applyFreeLookDrag(look: CameraLookState, mode: CameraMode, dx: number, dy: number): void {
   if (mode === 'tower' || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   look.recentering = false;
   look.yaw += dx * LOOK_SENSITIVITY;
@@ -662,12 +640,12 @@ function resolveSolarSpan(phase: number): {
 } {
   const p = ((phase % 1) + 1) % 1;
   if (p < 0.34) return { a: 'day', b: 'day', t: 0, dominant: 'day', duskNightFrac: 0 };
-  if (p < 0.50) {
+  if (p < 0.5) {
     const t = (p - 0.34) / 0.16;
     return { a: 'day', b: 'sunset', t, dominant: t < 0.5 ? 'day' : 'sunset', duskNightFrac: t * 0.65 };
   }
-  if (p < 0.60) {
-    const t = (p - 0.50) / 0.10;
+  if (p < 0.6) {
+    const t = (p - 0.5) / 0.1;
     return { a: 'sunset', b: 'night', t, dominant: t < 0.5 ? 'sunset' : 'night', duskNightFrac: 0.65 + t * 0.35 };
   }
   if (p < 0.84) return { a: 'night', b: 'night', t: 0, dominant: 'night', duskNightFrac: 1 };
@@ -985,7 +963,13 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
   function syncColorsFull(): void {
     for (let i = 0; i < heights.length; i++) {
       const cOff = i * 3;
-      setElevationColor(heights[i], anchorX + localXZ[i * 2], anchorZ + localXZ[i * 2 + 1], normals[cOff + 1], tmpColor);
+      setElevationColor(
+        heights[i],
+        anchorX + localXZ[i * 2],
+        anchorZ + localXZ[i * 2 + 1],
+        normals[cOff + 1],
+        tmpColor,
+      );
       colors[cOff] = tmpColor.r;
       colors[cOff + 1] = tmpColor.g;
       colors[cOff + 2] = tmpColor.b;
@@ -1007,8 +991,8 @@ function createTerrainUpdater(terrainDetail: THREE.Texture): {
     anchorZ = az;
     mesh.position.set(ax, 0, az);
     terrainDetail.offset.set(
-      (((ax * detailRepeat) / WORLD_SIZE) % 1 + 1) % 1,
-      (((-az * detailRepeat) / WORLD_SIZE) % 1 + 1) % 1,
+      ((((ax * detailRepeat) / WORLD_SIZE) % 1) + 1) % 1,
+      ((((-az * detailRepeat) / WORLD_SIZE) % 1) + 1) % 1,
     );
     updateTerrainGrid(
       heights,
@@ -1103,8 +1087,7 @@ export function computeForestEcology(
   scorchFrac: number;
 } {
   const n1 =
-    Math.sin(x * 0.0031 + Math.cos(z * 0.0024) * 1.3 + 0.5) *
-    Math.cos(z * 0.0029 - Math.sin(x * 0.0021) * 1.1 - 0.7);
+    Math.sin(x * 0.0031 + Math.cos(z * 0.0024) * 1.3 + 0.5) * Math.cos(z * 0.0029 - Math.sin(x * 0.0021) * 1.1 - 0.7);
   const n2 = Math.sin((x + z) * 0.0074 + 1.2) * Math.cos((x - z) * 0.0068 - 0.4);
   const grove = clamp(0.62 + 0.28 * n1 + 0.16 * n2, 0.18, 1.0);
 
@@ -1401,7 +1384,16 @@ function createGroundScatter(): {
   type ConiferItem = { x: number; y: number; z: number; scale: number; snowDust: number; scorch: number };
   type BroadItem = { x: number; y: number; z: number; scale: number; squash: number; scorch: number };
   type BushItem = { x: number; y: number; z: number; scale: number; alpine: boolean; scorch: number };
-  type BoulderItem = { x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number; pitch: number };
+  type BoulderItem = {
+    x: number;
+    y: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    yaw: number;
+    pitch: number;
+  };
 
   const firs: ConiferItem[] = [];
   const spruces: ConiferItem[] = [];
@@ -1411,9 +1403,45 @@ function createGroundScatter(): {
   const boulders: BoulderItem[] = [];
 
   const boxes = [
-    { cx: 0, cz: 0, rx: 1750, rz: 1750, fir: 4600, spruce: 5200, krumm: 1200, broad: 1600, bush: 2500, rock: 800, isOuter: false },
-    { cx: AIRFIELDS[1].cx, cz: AIRFIELDS[1].cz, rx: 1000, rz: 950, fir: 1800, spruce: 2100, krumm: 450, broad: 600, bush: 950, rock: 320, isOuter: false },
-    { cx: 0, cz: 0, rx: 4600, rz: 4600, fir: 1900, spruce: 2000, krumm: 400, broad: 500, bush: 800, rock: 380, isOuter: true },
+    {
+      cx: 0,
+      cz: 0,
+      rx: 1750,
+      rz: 1750,
+      fir: 4600,
+      spruce: 5200,
+      krumm: 1200,
+      broad: 1600,
+      bush: 2500,
+      rock: 800,
+      isOuter: false,
+    },
+    {
+      cx: AIRFIELDS[1].cx,
+      cz: AIRFIELDS[1].cz,
+      rx: 1000,
+      rz: 950,
+      fir: 1800,
+      spruce: 2100,
+      krumm: 450,
+      broad: 600,
+      bush: 950,
+      rock: 320,
+      isOuter: false,
+    },
+    {
+      cx: 0,
+      cz: 0,
+      rx: 4600,
+      rz: 4600,
+      fir: 1900,
+      spruce: 2000,
+      krumm: 400,
+      broad: 500,
+      bush: 800,
+      rock: 380,
+      isOuter: true,
+    },
   ];
 
   for (const box of boxes) {
@@ -1524,7 +1552,14 @@ function createGroundScatter(): {
     } else if (ry < 138 && rand() < 0.52) {
       broadleaf.push({ x: rx, y: ry, z: rz, scale: 1.05 + rand() * 0.65, squash: 0.8 + rand() * 0.22, scorch: 0 });
     } else if (slope < 0.28) {
-      firs.push({ x: rx, y: ry, z: rz, scale: 1.15 + rand() * 0.7, snowDust: smoothstep(192, 248, ry) * 0.4, scorch: 0 });
+      firs.push({
+        x: rx,
+        y: ry,
+        z: rz,
+        scale: 1.15 + rand() * 0.7,
+        snowDust: smoothstep(192, 248, ry) * 0.4,
+        scorch: 0,
+      });
     }
   };
 
@@ -1537,7 +1572,16 @@ function createGroundScatter(): {
       if (i % 6 === 0 && isClearGroundSpot(rx, rz)) {
         const ry = getTerrainHeight(rx, rz);
         if (ry > 1.2) {
-          boulders.push({ x: rx, y: ry, z: rz, sx: 0.9 + rand() * 1.3, sy: 0.55 + rand() * 0.75, sz: 0.85 + rand() * 1.2, yaw: rand() * Math.PI * 2, pitch: (rand() - 0.5) * 0.35 });
+          boulders.push({
+            x: rx,
+            y: ry,
+            z: rz,
+            sx: 0.9 + rand() * 1.3,
+            sy: 0.55 + rand() * 0.75,
+            sz: 0.85 + rand() * 1.2,
+            yaw: rand() * Math.PI * 2,
+            pitch: (rand() - 0.5) * 0.35,
+          });
         }
       } else {
         tryPlaceRiparian(rx, rz, i % 2 === 0);
@@ -1558,7 +1602,16 @@ function createGroundScatter(): {
         if (k < 6 && sampleAlpineWater(rx, rz) === null) {
           const ry = getTerrainHeight(rx, rz);
           if (ry >= 1.2) {
-            boulders.push({ x: rx, y: ry, z: rz, sx: 1.0 + rand() * 1.4, sy: 0.65 + rand() * 0.85, sz: 0.95 + rand() * 1.3, yaw: rand() * Math.PI * 2, pitch: (rand() - 0.5) * 0.4 });
+            boulders.push({
+              x: rx,
+              y: ry,
+              z: rz,
+              sx: 1.0 + rand() * 1.4,
+              sy: 0.65 + rand() * 0.85,
+              sz: 0.95 + rand() * 1.3,
+              yaw: rand() * Math.PI * 2,
+              pitch: (rand() - 0.5) * 0.4,
+            });
           }
         } else {
           tryPlaceRiparian(rx, rz, k % 2 === 0);
@@ -1609,9 +1662,19 @@ function createGroundScatter(): {
   const trunkSimpleMat = new THREE.MeshLambertMaterial({ color: 0x4b2f1b });
   const trunkAdvMat = new THREE.MeshStandardMaterial({ color: 0x4b2f1b, roughness: 0.94, metalness: 0 });
   const foliageSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
-  const foliageAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, metalness: 0 });
+  const foliageAdvMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0,
+  });
   const rockSimpleMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true });
-  const rockAdvMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.04 });
+  const rockAdvMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
 
   const terrainAnchorUniform = { value: new THREE.Vector2(0, 0) };
   applyScatterTerrainBounds(trunkSimpleMat, terrainAnchorUniform, 'scatter-trunk-simple-v1');
@@ -2353,8 +2416,26 @@ function createAirfieldGroup(
     ] as const) {
       addMesh(towerGroup, ribGeo, towerRibMat, TOWER_LOCAL_X + rx, 11, TOWER_LOCAL_Z + rz, true, true);
     }
-    addMesh(towerGroup, new THREE.CylinderGeometry(5.0, 4.1, 1.3, 12), towerRibMat, TOWER_LOCAL_X, 21.4, TOWER_LOCAL_Z, true, true);
-    addMesh(towerGroup, new THREE.CylinderGeometry(5.45, 4.4, 3.8, 12), windowMat, TOWER_LOCAL_X, 24.0, TOWER_LOCAL_Z, true, false);
+    addMesh(
+      towerGroup,
+      new THREE.CylinderGeometry(5.0, 4.1, 1.3, 12),
+      towerRibMat,
+      TOWER_LOCAL_X,
+      21.4,
+      TOWER_LOCAL_Z,
+      true,
+      true,
+    );
+    addMesh(
+      towerGroup,
+      new THREE.CylinderGeometry(5.45, 4.4, 3.8, 12),
+      windowMat,
+      TOWER_LOCAL_X,
+      24.0,
+      TOWER_LOCAL_Z,
+      true,
+      false,
+    );
     // Slim radial window mullions & flared slate roof + rooftop antenna
     const mullionGeo = new THREE.BoxGeometry(0.18, 3.85, 0.22);
     for (let m = 0; m < 6; m++) {
@@ -2369,7 +2450,16 @@ function createAirfieldGroup(
       );
       mul.rotation.y = a;
     }
-    addMesh(towerGroup, new THREE.CylinderGeometry(5.95, 5.55, 0.65, 12), hangarMat, TOWER_LOCAL_X, 26.2, TOWER_LOCAL_Z, true, true);
+    addMesh(
+      towerGroup,
+      new THREE.CylinderGeometry(5.95, 5.55, 0.65, 12),
+      hangarMat,
+      TOWER_LOCAL_X,
+      26.2,
+      TOWER_LOCAL_Z,
+      true,
+      true,
+    );
     addBox(towerGroup, 1.8, 0.6, 1.8, towerRibMat, TOWER_LOCAL_X + 2.2, 26.8, TOWER_LOCAL_Z - 1.5, true, true);
     group.add(towerGroup);
 
@@ -2613,12 +2703,12 @@ const FLOAT_MODEL_SPEC: HighWingPropSpec = {
   cowl: [1.02, -2.52, -1.04, 0.16, 0.29, -0.36, -0.44],
   cowlStripe: [1.04, 0.16, 1.46, -0.07, -1.78],
   cabin: [1.14, 1.06, 2.2, 0.09, -0.05],
-  windshield: [1.0, 0.32, 0.54, 0.46, -0.90, -0.58],
+  windshield: [1.0, 0.32, 0.54, 0.46, -0.9, -0.58],
   tailCone: [0.22, 0.52, 2.6, 0.05, 2.2],
   wing: [11.8, 0.15, 1.48, 0.75, -0.03],
   wingStripe: [11.82, 0.16, 0.24, -0.63],
-  flap: [1.9, 0.36, 1.9, 0.73, 0.70],
-  aileron: [2.3, 0.32, 4.4, 0.73, 0.70],
+  flap: [1.9, 0.36, 1.9, 0.73, 0.7],
+  aileron: [2.3, 0.32, 4.4, 0.73, 0.7],
   nav: [5.9, 0.75, -0.18],
   strobe: [0.08, 1.44, 3.35],
   vStab: [0.11, 1.32, 0.76, 0.72, 2.9],
@@ -2684,27 +2774,101 @@ function createHighWingPropModel(
     'vertical',
   );
   addMesh(root, cowlGeo, body, 0, 0, 0, true, true);
-  addBox(root, spec.cowlStripe[0], spec.cowlStripe[1], spec.cowlStripe[2], accent, 0, spec.cowlStripe[3], spec.cowlStripe[4], true, true);
+  addBox(
+    root,
+    spec.cowlStripe[0],
+    spec.cowlStripe[1],
+    spec.cowlStripe[2],
+    accent,
+    0,
+    spec.cowlStripe[3],
+    spec.cowlStripe[4],
+    true,
+    true,
+  );
 
-  cabinHideable.push(addBox(root, spec.cabin[0], spec.cabin[1], spec.cabin[2], body, 0, spec.cabin[3], spec.cabin[4], true, true));
-  const windshield = addBox(root, spec.windshield[0], spec.windshield[1], spec.windshield[2], glass, 0, spec.windshield[3], spec.windshield[4]);
+  cabinHideable.push(
+    addBox(root, spec.cabin[0], spec.cabin[1], spec.cabin[2], body, 0, spec.cabin[3], spec.cabin[4], true, true),
+  );
+  const windshield = addBox(
+    root,
+    spec.windshield[0],
+    spec.windshield[1],
+    spec.windshield[2],
+    glass,
+    0,
+    spec.windshield[3],
+    spec.windshield[4],
+  );
   windshield.rotation.x = spec.windshield[5];
   cabinHideable.push(windshield);
 
-  const tailCone = addMesh(root, new THREE.CylinderGeometry(spec.tailCone[0], spec.tailCone[1], spec.tailCone[2], 10), body, 0, spec.tailCone[3], spec.tailCone[4], true, true);
+  const tailCone = addMesh(
+    root,
+    new THREE.CylinderGeometry(spec.tailCone[0], spec.tailCone[1], spec.tailCone[2], 10),
+    body,
+    0,
+    spec.tailCone[3],
+    spec.tailCone[4],
+    true,
+    true,
+  );
   tailCone.rotation.x = Math.PI / 2;
   cabinHideable.push(tailCone);
 
   addBox(root, spec.wing[0], spec.wing[1], spec.wing[2], body, 0, spec.wing[3], spec.wing[4], true, true);
   addBox(root, spec.wingStripe[0], spec.wingStripe[1], spec.wingStripe[2], accent, 0, spec.wing[3], spec.wingStripe[3]);
 
-  const leftFlap = createHingedBox(root, spec.flap[0], 0.08, spec.flap[1], -spec.flap[2], spec.flap[3], spec.flap[4], accent);
-  const rightFlap = createHingedBox(root, spec.flap[0], 0.08, spec.flap[1], spec.flap[2], spec.flap[3], spec.flap[4], accent);
-  const leftAileron = createHingedBox(root, spec.aileron[0], 0.08, spec.aileron[1], -spec.aileron[2], spec.aileron[3], spec.aileron[4], surfaceMat);
-  const rightAileron = createHingedBox(root, spec.aileron[0], 0.08, spec.aileron[1], spec.aileron[2], spec.aileron[3], spec.aileron[4], surfaceMat);
+  const leftFlap = createHingedBox(
+    root,
+    spec.flap[0],
+    0.08,
+    spec.flap[1],
+    -spec.flap[2],
+    spec.flap[3],
+    spec.flap[4],
+    accent,
+  );
+  const rightFlap = createHingedBox(
+    root,
+    spec.flap[0],
+    0.08,
+    spec.flap[1],
+    spec.flap[2],
+    spec.flap[3],
+    spec.flap[4],
+    accent,
+  );
+  const leftAileron = createHingedBox(
+    root,
+    spec.aileron[0],
+    0.08,
+    spec.aileron[1],
+    -spec.aileron[2],
+    spec.aileron[3],
+    spec.aileron[4],
+    surfaceMat,
+  );
+  const rightAileron = createHingedBox(
+    root,
+    spec.aileron[0],
+    0.08,
+    spec.aileron[1],
+    spec.aileron[2],
+    spec.aileron[3],
+    spec.aileron[4],
+    surfaceMat,
+  );
 
   addWingtipNavLights(root, spec.nav[0], spec.nav[1], spec.nav[2], navMats);
-  const tailStrobe = addMesh(root, new THREE.SphereGeometry(spec.strobe[0], 8, 8), navMats.strobeMat, 0, spec.strobe[1], spec.strobe[2]);
+  const tailStrobe = addMesh(
+    root,
+    new THREE.SphereGeometry(spec.strobe[0], 8, 8),
+    navMats.strobeMat,
+    0,
+    spec.strobe[1],
+    spec.strobe[2],
+  );
 
   addBox(root, spec.vStab[0], spec.vStab[1], spec.vStab[2], accent, 0, spec.vStab[3], spec.vStab[4], true, true);
   const rudder = new THREE.Group();
@@ -2750,7 +2914,16 @@ function createHighWingPropModel(
 
   const propeller = new THREE.Group();
   propeller.position.set(0, -0.02, spec.propZ);
-  const spinner = addMesh(propeller, new THREE.ConeGeometry(spec.spinnerR, spec.spinnerL, 12), spinnerMat, 0, 0, 0, true, false);
+  const spinner = addMesh(
+    propeller,
+    new THREE.ConeGeometry(spec.spinnerR, spec.spinnerL, 12),
+    spinnerMat,
+    0,
+    0,
+    0,
+    true,
+    false,
+  );
   spinner.rotation.x = -Math.PI / 2;
   addBox(propeller, spec.bladeLen, spec.bladeW, 0.04, dark, 0, 0, 0.02, true, false);
   if (spec.crossBlade) {
@@ -2774,8 +2947,20 @@ function createHighWingPropModel(
           ? Math.max(0.2, state.airspeedKnots * 0.03)
           : 4 + state.throttle * 34;
       propeller.rotation.z += propRps * Math.PI * 2 * dt;
-      tailStrobe.visible = !state.crashed && (elapsed % 1.4) < 0.09;
-      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.55, 0.42, 0.42);
+      tailStrobe.visible = !state.crashed && elapsed % 1.4 < 0.09;
+      applyControlSurfaces(
+        leftFlap,
+        rightFlap,
+        leftAileron,
+        rightAileron,
+        elevator,
+        state.flaps,
+        input?.roll ?? 0,
+        input?.pitch ?? 0,
+        0.55,
+        0.42,
+        0.42,
+      );
       rudder.rotation.y = (input?.yaw ?? 0) * 0.4;
     },
   };
@@ -2804,7 +2989,12 @@ function createEjectionVisuals(scene: THREE.Scene): {
   const suitMat = new THREE.MeshStandardMaterial({ color: 0x4d5d47, roughness: 0.75, metalness: 0.08 });
   const helmetMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.2 });
   const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.8 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.92, depthWrite: false });
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffaa33,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
   flameMat.color.setRGB(5.5, 2.4, 0.5);
 
   function buildSeat(parent: THREE.Object3D, withFlame: boolean): THREE.Mesh | null {
@@ -3334,7 +3524,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     rz: rainRand(),
   }));
 
-  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35, depthWrite: false });
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+  });
   const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 18), shadowMat);
   shadowDisc.rotation.x = -Math.PI / 2;
   scene.add(shadowDisc);
@@ -3349,8 +3544,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   // Mission 3D checkpoint gate rings (active + next preview)
   const gateGeo = new THREE.TorusGeometry(1, 0.04, 10, 32);
-  const activeGateMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, depthWrite: false });
-  const nextGateMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.36, depthWrite: false });
+  const activeGateMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const nextGateMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
   const activeGateRing = new THREE.Mesh(gateGeo, activeGateMat);
   const nextGateRing = new THREE.Mesh(gateGeo, nextGateMat);
   activeGateRing.visible = false;
@@ -3386,10 +3591,45 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const cameraLook = createCameraLookState();
   const listeners = new AbortController();
 
-  const SIMPLE_SKY_COLORS: Record<StaticTimeOfDay, { zenith: number; horizon: number; nadir: number; ocean: number; exposure: number; hemiIntensity: number; sunIntensity: number }> = {
-    day: { zenith: 0x1e60b5, horizon: 0x89bee5, nadir: 0x36526a, ocean: 0x0d5078, exposure: 0.90, hemiIntensity: 0.66, sunIntensity: 1.45 },
-    sunset: { zenith: 0x323b66, horizon: 0xd87a4a, nadir: 0x3b2a30, ocean: 0x1b405a, exposure: 1.04, hemiIntensity: 0.68, sunIntensity: 1.50 },
-    night: { zenith: 0x040914, horizon: 0x0f1c34, nadir: 0x050a14, ocean: 0x07182c, exposure: 1.15, hemiIntensity: 0.64, sunIntensity: 0.65 },
+  const SIMPLE_SKY_COLORS: Record<
+    StaticTimeOfDay,
+    {
+      zenith: number;
+      horizon: number;
+      nadir: number;
+      ocean: number;
+      exposure: number;
+      hemiIntensity: number;
+      sunIntensity: number;
+    }
+  > = {
+    day: {
+      zenith: 0x1e60b5,
+      horizon: 0x89bee5,
+      nadir: 0x36526a,
+      ocean: 0x0d5078,
+      exposure: 0.9,
+      hemiIntensity: 0.66,
+      sunIntensity: 1.45,
+    },
+    sunset: {
+      zenith: 0x323b66,
+      horizon: 0xd87a4a,
+      nadir: 0x3b2a30,
+      ocean: 0x1b405a,
+      exposure: 1.04,
+      hemiIntensity: 0.68,
+      sunIntensity: 1.5,
+    },
+    night: {
+      zenith: 0x040914,
+      horizon: 0x0f1c34,
+      nadir: 0x050a14,
+      ocean: 0x07182c,
+      exposure: 1.15,
+      hemiIntensity: 0.64,
+      sunIntensity: 0.65,
+    },
   };
   const PMREM_GROUND_COLORS: Record<StaticTimeOfDay, number> = {
     day: 0x284b52,
@@ -3521,7 +3761,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   function applyTimeOfDay(tod: TimeOfDay, force = false, solarPhase = 0): void {
     const bucketChanged = tod === 'live';
-    const quant = tod === 'live' ? Math.round(((solarPhase % 1) + 1) % 1 * 240) : -1;
+    const quant = tod === 'live' ? Math.round((((solarPhase % 1) + 1) % 1) * 240) : -1;
     if (tod === activeTod && !force && (!bucketChanged || quant === lastSolarBucketQuant)) return;
     activeTod = tod;
     lastSolarBucketQuant = quant;
@@ -3541,8 +3781,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       sun.position.copy(lightDirVec).multiplyScalar(550);
       simpleSky.setColors(simpleSpec.zenith, simpleSpec.horizon, simpleSpec.nadir);
       lastSkyQuant =
-        Math.max(0, lastSolarBucketQuant) * 100000 +
-        (bucket === 'day' ? 0 : bucket === 'sunset' ? 10000 : 20000);
+        Math.max(0, lastSolarBucketQuant) * 100000 + (bucket === 'day' ? 0 : bucket === 'sunset' ? 10000 : 20000);
       simpleOceanMat.color.setHex(simpleSpec.ocean);
       if (adv) adv.sky.visible = false;
       scene.environment = null;
@@ -3760,7 +3999,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       const heightAbove = Math.max(0, state.position.y - gearHeight - af.elevation);
       const aimOffset = getAimOffset(af);
       updateBar(av.primaryPapiMats, av.primaryPapiHalos, computePapiLights(heightAbove, -aimOffset - along, tmpPapi));
-      updateBar(av.reciprocalPapiMats, av.reciprocalPapiHalos, computePapiLights(heightAbove, along - aimOffset, tmpPapi));
+      updateBar(
+        av.reciprocalPapiMats,
+        av.reciprocalPapiHalos,
+        computePapiLights(heightAbove, along - aimOffset, tmpPapi),
+      );
     }
   }
 
@@ -3845,9 +4088,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       const eject = updateOpts?.eject;
       const pilotOut = Boolean(eject && eject.phase !== 'none');
-      const focusPos =
-        updateOpts?.overrideCamLookAt ??
-        (pilotOut && eject ? eject.pilotPos : state.position);
+      const focusPos = updateOpts?.overrideCamLookAt ?? (pilotOut && eject ? eject.pilotPos : state.position);
       const liveTowerMode = effectiveCamMode === 'tower' && !updateOpts?.overrideCamPos;
       const onCarrierNow = Boolean(pilotOut && eject ? eject.onCarrier : state.onCarrier);
       const towerTarget = liveTowerMode
@@ -3887,7 +4128,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       const storm = updateOpts?.storm;
       const flash = storm ? storm.lightningFlash : 0;
-      const stormMood = storm?.active ? 1 : clamp(Math.max(storm?.intensityAtPlayer ?? 0, storm?.squallFactor ?? 0), 0, 1);
+      const stormMood = storm?.active
+        ? 1
+        : clamp(Math.max(storm?.intensityAtPlayer ?? 0, storm?.squallFactor ?? 0), 0, 1);
       const overcastDim = 1 - stormMood * (activeSolarBucket === 'day' ? 0.36 : 0.22);
       const simpleSpecNow = activeSimpleSpec;
       const baseHemi = isSimple ? simpleSpecNow.hemiIntensity : todPreset.hemiIntensity;
@@ -3902,7 +4145,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
       if (storm && (storm.active || storm.offshoreActive)) {
         const distHome = storm.active ? Math.hypot(focusPos.x - storm.centerX, focusPos.z - storm.centerZ) : Infinity;
-        const distCyclone = storm.offshoreActive ? Math.hypot(focusPos.x - storm.cycloneX, focusPos.z - storm.cycloneZ) : Infinity;
+        const distCyclone = storm.offshoreActive
+          ? Math.hypot(focusPos.x - storm.cycloneX, focusPos.z - storm.cycloneZ)
+          : Infinity;
         const showCyclone = storm.offshoreActive && distCyclone < distHome && distCyclone < 9500;
         if (showCyclone) {
           stormGroup.visible = true;
@@ -3925,12 +4170,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
               const frac = i / BOLT_SEGS;
               const jx = i === 0 || i === BOLT_SEGS ? 0 : Math.sin(storm.boltSeed * 19 + i * 7.3) * 32;
               const jz = i === 0 || i === BOLT_SEGS ? 0 : Math.cos(storm.boltSeed * 23 + i * 5.9) * 32;
-              boltPosAttr.setXYZ(
-                i,
-                storm.boltPos.x + jx,
-                topY + (botY - topY) * frac,
-                storm.boltPos.z + jz,
-              );
+              boltPosAttr.setXYZ(i, storm.boltPos.x + jx, topY + (botY - topY) * frac, storm.boltPos.z + jz);
             }
             boltPosAttr.needsUpdate = true;
           }
@@ -3950,14 +4190,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       cloudDriftZ += dt * ((windVec?.z ?? 0.6) * 0.00018 + 0.0005);
 
       const sunInScatter =
-        activeSolarBucket === 'night'
-          ? 0.04
-          : (activeSolarBucket === 'sunset' ? 0.55 : 0.14) * (1 - stormMood * 0.65);
+        activeSolarBucket === 'night' ? 0.04 : (activeSolarBucket === 'sunset' ? 0.55 : 0.14) * (1 - stormMood * 0.65);
       const cloudCoverage = clamp(todPreset.cloudCoverage + stormMood * 0.42, 0, 0.95);
       const cloudShadowStrength =
-        activeSolarBucket === 'night'
-          ? 0
-          : (activeSolarBucket === 'sunset' ? 0.22 : 0.38) * (1 - stormMood * 0.72);
+        activeSolarBucket === 'night' ? 0 : (activeSolarBucket === 'sunset' ? 0.22 : 0.38) * (1 - stormMood * 0.72);
 
       const cu = clouds.material.uniforms;
       (cu.uSunDir.value as THREE.Vector3).copy(lightDirVec);
@@ -3980,7 +4216,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
 
       const volcanoAct = sampleVolcanoActivity(elapsedVisualTime, Boolean(updateOpts?.volcanoErupting));
-      pyreGlowMat.opacity = clamp((0.18 + activeDuskNightFrac * 0.56) * (0.52 + 0.88 * volcanoAct.intensity), 0.1, 0.92);
+      pyreGlowMat.opacity = clamp(
+        (0.18 + activeDuskNightFrac * 0.56) * (0.52 + 0.88 * volcanoAct.intensity),
+        0.1,
+        0.92,
+      );
       pyreGlowHalo.scale.setScalar(320 + volcanoAct.intensity * 195);
 
       if (!isSimple) {
@@ -4026,11 +4266,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           sun.shadow.camera.updateProjectionMatrix();
         }
         const shadowTexel = (activeShadowExtent * 2) / SHADOW_MAP_SIZE;
-        shadowFocusVec.set(
-          focusPos.x,
-          lerp(focusPos.y, groundY, clamp(aglMeters / 220, 0, 0.75)),
-          focusPos.z,
-        );
+        shadowFocusVec.set(focusPos.x, lerp(focusPos.y, groundY, clamp(aglMeters / 220, 0, 0.75)), focusPos.z);
         lightRightVec.crossVectors(worldUpVec, lightDirVec);
         if (lightRightVec.lengthSq() < 1e-6) {
           lightRightVec.set(1, 0, 0);
@@ -4079,7 +4315,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (updateOpts?.squawkEmergency) {
         wasEmergencyLights = true;
         const flash = Math.sin(elapsedVisualTime * 18) > 0 ? 1 : 0.15;
-        setRunwayEdgeLights((1 + todPreset.runwayGlowBoost) * (1.2 + 2.8 * flash), clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1));
+        setRunwayEdgeLights(
+          (1 + todPreset.runwayGlowBoost) * (1.2 + 2.8 * flash),
+          clamp(todPreset.haloOpacity + 0.55 * flash, 0, 1),
+        );
       } else if (wasEmergencyLights) {
         wasEmergencyLights = false;
         setRunwayEdgeLights(1 + todPreset.runwayGlowBoost, todPreset.haloOpacity);
@@ -4132,7 +4371,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         activeVisual.root.quaternion.copy(state.quaternion);
         activeVisual.landingLight.setPower(todPreset.landingLight, !isSimple && !inAircraftCockpit && !state.crashed);
         burnerIntensity =
-          activeVisual.updateVisuals(state, input, dt, shaderTime, updateOpts?.weapons, inAircraftCockpit, updateOpts?.failures) ?? 0;
+          activeVisual.updateVisuals(
+            state,
+            input,
+            dt,
+            shaderTime,
+            updateOpts?.weapons,
+            inAircraftCockpit,
+            updateOpts?.failures,
+          ) ?? 0;
       }
       landingSpotLight.visible = !isSimple;
       if (!isSimple && !hideAircraft && !state.crashed && todPreset.landingLight > 0.01) {
@@ -4343,9 +4590,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const lookPt = updateOpts.overrideCamLookAt ?? focusPos;
         camera.position.copy(updateOpts.overrideCamPos);
         const dist = camera.position.distanceTo(lookPt);
-        desiredFov = updateOpts.overrideCamLookAt
-          ? 64
-          : computeTowerFov(dist, cameraLook.towerZoom, baseFov);
+        desiredFov = updateOpts.overrideCamLookAt ? 64 : computeTowerFov(dist, cameraLook.towerZoom, baseFov);
         camera.up.set(0, 1, 0);
         camera.lookAt(lookPt);
         currentLookAt.copy(lookPt);
@@ -4424,18 +4669,25 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           Math.max(
             0,
             showcaseMode
-              ? getSurfaceHeight(desiredCamPos.x, desiredCamPos.z, desiredCamPos.y, state.onCarrier, updateOpts?.carrier)
+              ? getSurfaceHeight(
+                  desiredCamPos.x,
+                  desiredCamPos.z,
+                  desiredCamPos.y,
+                  state.onCarrier,
+                  updateOpts?.carrier,
+                )
               : getTerrainHeight(desiredCamPos.x, desiredCamPos.z),
           ) + 1.2;
         if (desiredCamPos.y < camFloorY) desiredCamPos.y = camFloorY;
 
         if (showcaseMode) {
-          desiredLookAt.set(0, -r * 0.14, 0).applyQuaternion(state.quaternion).add(state.position);
+          desiredLookAt
+            .set(0, -r * 0.14, 0)
+            .applyQuaternion(state.quaternion)
+            .add(state.position);
         } else {
           const centerWeight = clamp(Math.hypot(cameraLook.yaw, cameraLook.pitch) / 0.35, 0, 1);
-          lookOffset
-            .set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight))
-            .applyQuaternion(state.quaternion);
+          lookOffset.set(0, 0.6 * (1 - centerWeight * 0.5), -12 * (1 - centerWeight)).applyQuaternion(state.quaternion);
           desiredLookAt.copy(state.position).add(lookOffset);
         }
         applySmoothedCamera();

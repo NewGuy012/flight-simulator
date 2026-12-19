@@ -51,11 +51,18 @@ const LOW_ALT_STEP = { major: 100, minor: 50, pxPerFt: 0.34 } as const;
 const FUEL_TICK_FRACS = [0.25, 0.5, 0.75] as const;
 const VSI_TICK_FRACS = [-1, -0.5, 0, 0.5, 1] as const;
 
-export function getAirspeedTapeStep(isJet: boolean): { readonly major: number; readonly minor: number; readonly pxPerKt: number } {
+export function getAirspeedTapeStep(isJet: boolean): {
+  readonly major: number;
+  readonly minor: number;
+  readonly pxPerKt: number;
+} {
   return isJet ? JET_SPEED_STEP : PROP_SPEED_STEP;
 }
 
-export function getAltitudeTapeStep(isJet: boolean, altFt: number): { readonly major: number; readonly minor: number; readonly pxPerFt: number } {
+export function getAltitudeTapeStep(
+  isJet: boolean,
+  altFt: number,
+): { readonly major: number; readonly minor: number; readonly pxPerFt: number } {
   return isJet || Math.abs(altFt) > 6000 ? HIGH_ALT_STEP : LOW_ALT_STEP;
 }
 
@@ -87,14 +94,7 @@ export function ensureCanvasSize(
   return ctx;
 }
 
-function roundRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
 }
@@ -568,27 +568,38 @@ export function createMsfsGauges(
     const tapeCy = tapeTop + tapeH * 0.5;
     const { major, minor, pxPerKt } = getAirspeedTapeStep(isJet);
 
-    drawScrollingTape(ctx, 'AIRSPEED', spdX, spdW, tapeTop, tapeH, ias, major, minor, pxPerKt, 'right', true, 10.5, (cy) => {
-      const bands = isJet ? JET_SPEED_BANDS : PROP_SPEED_BANDS;
-      for (const b of bands) {
-        const yTop = cy - (b.maxKt - ias) * pxPerKt;
-        const yBot = cy - (b.minKt - ias) * pxPerKt;
-        if (yBot < tapeTop || yTop > tapeTop + tapeH) continue;
-        ctx.fillStyle = b.color;
-        ctx.fillRect(spdX + spdW - 4, yTop, 4, yBot - yTop);
-      }
-    });
+    drawScrollingTape(
+      ctx,
+      'AIRSPEED',
+      spdX,
+      spdW,
+      tapeTop,
+      tapeH,
+      ias,
+      major,
+      minor,
+      pxPerKt,
+      'right',
+      true,
+      10.5,
+      (cy) => {
+        const bands = isJet ? JET_SPEED_BANDS : PROP_SPEED_BANDS;
+        for (const b of bands) {
+          const yTop = cy - (b.maxKt - ias) * pxPerKt;
+          const yBot = cy - (b.minKt - ias) * pxPerKt;
+          if (yBot < tapeTop || yTop > tapeTop + tapeH) continue;
+          ctx.fillStyle = b.color;
+          ctx.fillRect(spdX + spdW - 4, yTop, 4, yBot - yTop);
+        }
+      },
+    );
 
     drawPointerBox(ctx, spdX + 4, tapeCy, 56, 22, 'right', String(Math.round(ias)));
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 9px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(
-      isJet ? `M ${mach.toFixed(2)} · ${gForce.toFixed(1)}G` : `GS ${Math.round(gs)} KT`,
-      spdX + 2,
-      h - 11,
-    );
+    ctx.fillText(isJet ? `M ${mach.toFixed(2)} · ${gForce.toFixed(1)}G` : `GS ${Math.round(gs)} KT`, spdX + 2, h - 11);
 
     const engCx = 140;
     const engCy = 70;
@@ -681,17 +692,7 @@ export function createMsfsGauges(
     const fuelW = 16;
     const fuelColor = getFuelColor(fuelFrac, refuelMode !== 'none');
 
-    drawVerticalBarFrame(
-      ctx,
-      fuelX,
-      aoaTop,
-      fuelW,
-      aoaH,
-      h,
-      'FUEL',
-      `${Math.round(fuelFrac * 100)}%`,
-      fuelColor,
-    );
+    drawVerticalBarFrame(ctx, fuelX, aoaTop, fuelW, aoaH, h, 'FUEL', `${Math.round(fuelFrac * 100)}%`, fuelColor);
 
     const innerH = aoaH - 4;
     ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';

@@ -139,7 +139,11 @@ describe('bidirectional ILS & PAPI guidance', () => {
     const jetState = createInitialState(VLY, 'jet');
     jetState.onGround = false;
     jetState.headingDeg = 360;
-    jetState.position.set(0, VLY.elevation + getAircraftDef('jet').gearHeight + 1000 * Math.tan((3 * Math.PI) / 180), 1460);
+    jetState.position.set(
+      0,
+      VLY.elevation + getAircraftDef('jet').gearHeight + 1000 * Math.tan((3 * Math.PI) / 180),
+      1460,
+    );
     expect(Math.abs(computeIlsGuidance(jetState, VLY).gsPx)).toBeLessThan(0.5);
 
     // Bidirectional ILS on heavy diagonal runway VLY-H (06 and 24)
@@ -335,7 +339,20 @@ describe('camera, minimap, gauges & quality presets', () => {
     const ref = makeBuffers();
     const tmpColor = new Color();
 
-    updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, 0, 0, tmpColor, inc.heightBytes);
+    updateTerrainGrid(
+      inc.heights,
+      inc.colors,
+      inc.normals,
+      localXZ,
+      TERRAIN_GRID,
+      TERRAIN_CELL,
+      TERRAIN_GRID,
+      TERRAIN_GRID,
+      0,
+      0,
+      tmpColor,
+      inc.heightBytes,
+    );
     const steps: readonly [number, number][] = [
       [1, 0],
       [2, -1],
@@ -347,9 +364,35 @@ describe('camera, minimap, gauges & quality presets', () => {
     for (const [dx, dz] of steps) {
       ax += dx * TERRAIN_CELL;
       az += dz * TERRAIN_CELL;
-      updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, dx, dz, ax, az, tmpColor, inc.heightBytes);
+      updateTerrainGrid(
+        inc.heights,
+        inc.colors,
+        inc.normals,
+        localXZ,
+        TERRAIN_GRID,
+        TERRAIN_CELL,
+        dx,
+        dz,
+        ax,
+        az,
+        tmpColor,
+        inc.heightBytes,
+      );
     }
-    updateTerrainGrid(ref.heights, ref.colors, ref.normals, localXZ, TERRAIN_GRID, TERRAIN_CELL, TERRAIN_GRID, TERRAIN_GRID, ax, az, tmpColor, ref.heightBytes);
+    updateTerrainGrid(
+      ref.heights,
+      ref.colors,
+      ref.normals,
+      localXZ,
+      TERRAIN_GRID,
+      TERRAIN_CELL,
+      TERRAIN_GRID,
+      TERRAIN_GRID,
+      ax,
+      az,
+      tmpColor,
+      ref.heightBytes,
+    );
 
     let maxHeightDiff = 0;
     let maxColorDiff = 0;
@@ -467,9 +510,25 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
     expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);
 
-    const hit = hitTestChartLandmark(entries, screen.x + 2, screen.y - 2, { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M }, 800, 600);
+    const hit = hitTestChartLandmark(
+      entries,
+      screen.x + 2,
+      screen.y - 2,
+      { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M },
+      800,
+      600,
+    );
     expect(hit?.id).toBe('mt-pyre');
-    expect(hitTestChartLandmark(entries, 0, 0, { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M }, 800, 600)).toBeNull();
+    expect(
+      hitTestChartLandmark(
+        entries,
+        0,
+        0,
+        { centerX: 0, centerZ: 0, halfSpanM: MAP_CHART_DEFAULT_HALF_SPAN_M },
+        800,
+        600,
+      ),
+    ).toBeNull();
 
     const clampedVp = clampChartViewport({ centerX: 99_000, centerZ: -99_000, halfSpanM: 50_000 });
     expect(clampedVp.halfSpanM).toBe(13500);

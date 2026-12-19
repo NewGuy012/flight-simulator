@@ -109,7 +109,14 @@ describe('flight controller', () => {
     expect(ctrl.input.pitch).toBe(0);
     expect(Number.isFinite(ctrl.input.throttle)).toBe(true);
 
-    ctrl.step(state, new Set(['KeyD']), DT, { roll: 0, pitch: 0, yaw: 0, throttleUp: 0, throttleDown: 0, brake: false });
+    ctrl.step(state, new Set(['KeyD']), DT, {
+      roll: 0,
+      pitch: 0,
+      yaw: 0,
+      throttleUp: 0,
+      throttleDown: 0,
+      brake: false,
+    });
     expect(ctrl.getControlMode()).toBe('assist');
     ctrl.step(state, new Set(), DT, { roll: 0.35, pitch: 0, yaw: 0, throttleUp: 0, throttleDown: 0, brake: false });
     expect(ctrl.getControlMode()).toBe('gamepad');

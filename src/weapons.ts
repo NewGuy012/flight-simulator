@@ -324,13 +324,18 @@ const ship =
 const barge = ship('barge', 19);
 const frigate = ship('frigate', 24);
 
-const radar = (
-  id: string,
-  centerX: number,
-  centerZ: number,
-  angularSpeed: number,
-  phase: number,
-): TargetSpec => ({ id, kind: 'radar', centerX, centerZ, baseY: 0, radiusX: 0, radiusZ: 0, angularSpeed, phase, hitRadius: 18 });
+const radar = (id: string, centerX: number, centerZ: number, angularSpeed: number, phase: number): TargetSpec => ({
+  id,
+  kind: 'radar',
+  centerX,
+  centerZ,
+  baseY: 0,
+  radiusX: 0,
+  radiusZ: 0,
+  angularSpeed,
+  phase,
+  hitRadius: 18,
+});
 
 const TARGET_SPECS: readonly TargetSpec[] = [
   drone('drone-1', 0, -2250, 460, 720, 480, 0.075, 0.4),
@@ -419,11 +424,8 @@ function syncTargetKinematics(t: TargetEntity): void {
 
 export function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEntity[] {
   const armed = isArmedAircraft(aircraftId);
-  return TARGET_SPECS
-    .filter((spec) => armed || spec.kind === 'radar')
-    .map((spec) => {
-    const baseY =
-      spec.kind === 'radar' ? getTerrainHeight(spec.centerX, spec.centerZ) + 4.0 : spec.baseY;
+  return TARGET_SPECS.filter((spec) => armed || spec.kind === 'radar').map((spec) => {
+    const baseY = spec.kind === 'radar' ? getTerrainHeight(spec.centerX, spec.centerZ) + 4.0 : spec.baseY;
     const altAmp = spec.altAmp ?? (spec.kind === 'drone' ? 35 : 0);
     const entity: TargetEntity = {
       id: spec.id,
@@ -900,9 +902,7 @@ export function fireMissile(
   }
 
   const targetId =
-    weapons.lockedTargetId !== null && weapons.lockStrength >= SEEKER_LOCK_ARM_MIN
-      ? weapons.lockedTargetId
-      : null;
+    weapons.lockedTargetId !== null && weapons.lockStrength >= SEEKER_LOCK_ARM_MIN ? weapons.lockedTargetId : null;
 
   const quaternion = new Quaternion().copy(state.quaternion);
   const missile: MissileState = {
@@ -932,18 +932,8 @@ export function fireMissile(
   return missile;
 }
 
-export function deployFlares(
-  weapons: WeaponSystemState,
-  state: FlightState,
-  events?: WeaponEvent[],
-): boolean {
-  if (
-    state.crashed ||
-    state.pilotless ||
-    state.onGround ||
-    weapons.flareCooldown > 0 ||
-    weapons.flaresRemaining <= 0
-  ) {
+export function deployFlares(weapons: WeaponSystemState, state: FlightState, events?: WeaponEvent[]): boolean {
+  if (state.crashed || state.pilotless || state.onGround || weapons.flareCooldown > 0 || weapons.flaresRemaining <= 0) {
     return false;
   }
 
@@ -1018,11 +1008,7 @@ function findActiveFlareById(flares: readonly FlareEntity[], id: number): FlareE
   return null;
 }
 
-function findDecoyFlareForSam(
-  weapons: WeaponSystemState,
-  m: MissileState,
-  state: FlightState,
-): FlareEntity | null {
+function findDecoyFlareForSam(weapons: WeaponSystemState, m: MissileState, state: FlightState): FlareEntity | null {
   if (weapons.flares.length === 0) return null;
   const speed = m.velocity.length();
   if (speed < 10) return null;
@@ -1072,13 +1058,12 @@ function guideMissileToward(
     return false;
   }
 
-  const relClosing =
-    -(
-      (_toTarget.x * (targetVel.x - m.velocity.x) +
-        _toTarget.y * (targetVel.y - m.velocity.y) +
-        _toTarget.z * (targetVel.z - m.velocity.z)) /
-      dist
-    );
+  const relClosing = -(
+    (_toTarget.x * (targetVel.x - m.velocity.x) +
+      _toTarget.y * (targetVel.y - m.velocity.y) +
+      _toTarget.z * (targetVel.z - m.velocity.z)) /
+    dist
+  );
   const tGo = clamp(dist / Math.max(80, relClosing), 0.04, 4.0);
 
   _desiredDir
@@ -1335,11 +1320,7 @@ function destroyPointTarget(
   });
 }
 
-function destroyTrafficAircraft(
-  weapons: WeaponSystemState,
-  traffic: TrafficAircraftBase,
-  events: WeaponEvent[],
-): void {
+function destroyTrafficAircraft(weapons: WeaponSystemState, traffic: TrafficAircraftBase, events: WeaponEvent[]): void {
   traffic.alive = false;
   traffic.bulletHits = 0;
   weapons.friendlyFirePenalty ??= `SHOT DOWN TRAFFIC (${traffic.callsign})`;
@@ -1410,7 +1391,11 @@ function stepCarrierDefense(
       continue;
     }
 
-    if (!state.crashed && !(state.onGround && state.onCarrier) && withinSegmentRadius(state.position, _prevPos, m.position, SAM_PROX_RADIUS_M)) {
+    if (
+      !state.crashed &&
+      !(state.onGround && state.onCarrier) &&
+      withinSegmentRadius(state.position, _prevPos, m.position, SAM_PROX_RADIUS_M)
+    ) {
       m.active = false;
       crashAircraft(state, state.position.y, 'SHOT DOWN BY CVN-71', !state.onGround);
       events.push({
@@ -1446,7 +1431,11 @@ function stepCarrierDefense(
     _tracerPrev.copy(tr.position);
     tr.position.addScaledVector(tr.velocity, dt);
 
-    if (!state.crashed && !state.onGround && withinSegmentRadius(state.position, _tracerPrev, tr.position, CIWS_PLAYER_HIT_RADIUS_M)) {
+    if (
+      !state.crashed &&
+      !state.onGround &&
+      withinSegmentRadius(state.position, _tracerPrev, tr.position, CIWS_PLAYER_HIT_RADIUS_M)
+    ) {
       tr.active = false;
       weapons.playerFlakHits++;
       weapons.playerFlakDecay = 0;
@@ -1487,8 +1476,7 @@ function stepCarrierDefense(
     carrier.ciwsTargetId = null;
     carrier.ciwsTrackSec = 0;
     weapons.carrierHostile = carrier.alertTimer > 0 && !carrier.sunk;
-    weapons.missileWarning =
-      !state.crashed && !state.pilotless && hasActivePlayerEnemyMissile(weapons.enemyMissiles);
+    weapons.missileWarning = !state.crashed && !state.pilotless && hasActivePlayerEnemyMissile(weapons.enemyMissiles);
     return;
   }
 
@@ -1525,7 +1513,13 @@ function stepCarrierDefense(
         carrier.ciwsCooldown = CIWS_FIRE_INTERVAL_SEC;
         const leadT = Math.sqrt(bestMissileDistSq) / CIWS_TRACER_SPEED_MPS;
         _leadPos.copy(threatMissile.position).addScaledVector(threatMissile.velocity, leadT);
-        spawnCiwsTracer(weapons, _mountPos, _leadPos, CIWS_SPREAD_RAD * 0.6, weapons.nextMissileId + carrier.phase * 100 + threatMissile.age * 60);
+        spawnCiwsTracer(
+          weapons,
+          _mountPos,
+          _leadPos,
+          CIWS_SPREAD_RAD * 0.6,
+          weapons.nextMissileId + carrier.phase * 100 + threatMissile.age * 60,
+        );
       }
 
       if (carrier.ciwsTrackSec >= CIWS_INTERCEPT_SEC) {
@@ -1555,7 +1549,13 @@ function stepCarrierDefense(
 
       if (carrier.ciwsCooldown <= 0) {
         carrier.ciwsCooldown = CIWS_FIRE_INTERVAL_SEC;
-        spawnCiwsTracer(weapons, _mountPos, _leadPos, CIWS_SPREAD_RAD, weapons.nextMissileId + carrier.phase * 100 + state.position.x * 0.13);
+        spawnCiwsTracer(
+          weapons,
+          _mountPos,
+          _leadPos,
+          CIWS_SPREAD_RAD,
+          weapons.nextMissileId + carrier.phase * 100 + state.position.x * 0.13,
+        );
       }
     } else {
       carrier.ciwsTargetId = null;
@@ -1675,10 +1675,7 @@ function solveTurretAimSolution(
     if (valid > 0) leadT = valid;
   }
   if (!Number.isFinite(leadT) || leadT <= 0 || leadT > TURRET_BULLET_LIFE_SEC) return false;
-  _leadPos
-    .copy(targetPos)
-    .addScaledVector(targetVel, leadT)
-    .addScaledVector(state.velocity, -leadT);
+  _leadPos.copy(targetPos).addScaledVector(targetVel, leadT).addScaledVector(state.velocity, -leadT);
   _localDir.copy(_leadPos).sub(state.position).applyQuaternion(_qInv);
   const len = _localDir.length();
   if (len < 1e-3) return false;
@@ -1765,7 +1762,8 @@ function findManualTrafficAim(
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (!t.alive) continue;
-      if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS, bestDist)) continue;
+      if (!solveTurretAimSolution(t.position, t.velocity, state, minPitchRad, MANUAL_TRAFFIC_CONE_COS, bestDist))
+        continue;
       if (!found || _aimSol.dist < bestDist) {
         found = true;
         bestDist = _aimSol.dist;
@@ -1798,13 +1796,9 @@ function updateTurretAndBullets(
     const minPitch = state.onGround ? TURRET_MIN_PITCH_GND : TURRET_MIN_PITCH_AIR;
     const manualAllowed = !craftDisabled && hasGunAmmo && turretFireHeld && weapons.friendlyFirePenalty === null;
     const solution =
-      craftDisabled || !hasGunAmmo
-        ? null
-        : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
+      craftDisabled || !hasGunAmmo ? null : findTurretTarget(weapons, state, minPitch, suppressCarrierAutoLock);
     const manualTraffic =
-      manualAllowed && !solution && ambient?.enabled
-        ? findManualTrafficAim(state, ambient, minPitch)
-        : null;
+      manualAllowed && !solution && ambient?.enabled ? findManualTrafficAim(state, ambient, minPitch) : null;
 
     weapons.turretTargetId = solution ? solution.target.id : null;
     const desiredYaw = solution ? solution.yaw : manualTraffic ? manualTraffic.yaw : 0;
@@ -1812,26 +1806,18 @@ function updateTurretAndBullets(
 
     const maxSlew = TURRET_SLEW_RATE * dt;
     const yawDiff = wrapAngleRad(desiredYaw - weapons.turretYaw);
-    weapons.turretYaw = wrapAngleRad(
-      weapons.turretYaw + clamp(yawDiff, -maxSlew, maxSlew),
-    );
+    weapons.turretYaw = wrapAngleRad(weapons.turretYaw + clamp(yawDiff, -maxSlew, maxSlew));
     weapons.turretPitch = clamp(moveToward(weapons.turretPitch, desiredPitch, maxSlew), minPitch, TURRET_MAX_PITCH);
 
     const cosP = Math.cos(weapons.turretPitch);
     _aimDirWorld
-      .set(
-        Math.sin(weapons.turretYaw) * cosP,
-        Math.sin(weapons.turretPitch),
-        -Math.cos(weapons.turretYaw) * cosP,
-      )
+      .set(Math.sin(weapons.turretYaw) * cosP, Math.sin(weapons.turretPitch), -Math.cos(weapons.turretYaw) * cosP)
       .applyQuaternion(state.quaternion)
       .normalize();
 
     const aimErr = Math.hypot(wrapAngleRad(desiredYaw - weapons.turretYaw), desiredPitch - weapons.turretPitch);
     const carrierAutoAllowed =
-      solution?.target.kind !== 'carrier' ||
-      weapons.designatedTargetId === CARRIER_TARGET_ID ||
-      weapons.carrierHostile;
+      solution?.target.kind !== 'carrier' || weapons.designatedTargetId === CARRIER_TARGET_ID || weapons.carrierHostile;
     const autoFire =
       !craftDisabled &&
       hasGunAmmo &&
@@ -1848,7 +1834,10 @@ function updateTurretAndBullets(
       if (weapons.turretCooldown <= 0) {
         weapons.turretCooldown = TURRET_FIRE_INTERVAL_SEC;
         weapons.gunAmmoRemaining = Math.max(0, weapons.gunAmmoRemaining - 1);
-        _mountPos.set(turretMount[0], turretMount[1], turretMount[2]).applyQuaternion(state.quaternion).add(state.position);
+        _mountPos
+          .set(turretMount[0], turretMount[1], turretMount[2])
+          .applyQuaternion(state.quaternion)
+          .add(state.position);
         _mountPos.addScaledVector(_aimDirWorld, 1.15);
 
         const shotDir = spawnTracerRound(
@@ -2079,7 +2068,14 @@ export function stepWeapons(
       if (m.targetId?.startsWith(FLARE_TARGET_PREFIX)) {
         decoyFlare = findActiveFlareById(weapons.flares, Number(m.targetId.slice(FLARE_TARGET_PREFIX.length)));
         if (decoyFlare) {
-          guideMissileToward(m, decoyFlare.position, decoyFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+          guideMissileToward(
+            m,
+            decoyFlare.position,
+            decoyFlare.velocity,
+            MISSILE_MAX_TURN_ACCEL,
+            MISSILE_GIMBAL_COS,
+            dt,
+          );
         } else {
           m.targetId = null;
         }
@@ -2106,7 +2102,14 @@ export function stepWeapons(
                 }
               }
               if (boreTraffic) {
-                guideMissileToward(m, boreTraffic.position, boreTraffic.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+                guideMissileToward(
+                  m,
+                  boreTraffic.position,
+                  boreTraffic.velocity,
+                  MISSILE_MAX_TURN_ACCEL,
+                  MISSILE_GIMBAL_COS,
+                  dt,
+                );
               }
             }
           }
@@ -2120,7 +2123,14 @@ export function stepWeapons(
           if (spoofFlare) {
             m.targetId = `${FLARE_TARGET_PREFIX}${spoofFlare.id}`;
             decoyFlare = spoofFlare;
-            guideMissileToward(m, decoyFlare.position, decoyFlare.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
+            guideMissileToward(
+              m,
+              decoyFlare.position,
+              decoyFlare.velocity,
+              MISSILE_MAX_TURN_ACCEL,
+              MISSILE_GIMBAL_COS,
+              dt,
+            );
           } else {
             guideMissileToward(m, target.position, target.velocity, MISSILE_MAX_TURN_ACCEL, MISSILE_GIMBAL_COS, dt);
           }
@@ -2139,7 +2149,8 @@ export function stepWeapons(
     }
 
     // 1. Check CVN-71 3D hull/deck/island collision (with deck launch clearance guard)
-    const canHitCarrier = carrier !== undefined && !carrier.sunk && (m.age > 0.08 || m.position.y < CARRIER_DECK_Y - 0.2);
+    const canHitCarrier =
+      carrier !== undefined && !carrier.sunk && (m.age > 0.08 || m.position.y < CARRIER_DECK_Y - 0.2);
     const carrierHit = canHitCarrier
       ? getCarrierHitboxCollision(
           _prevPos.x,

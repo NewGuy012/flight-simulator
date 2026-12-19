@@ -20,19 +20,9 @@ import type { FirefightingState } from './firefighting';
 import { createMsfsGauges, ensureCanvasSize, type CompassWaypoint } from './gauges';
 import type { GhostTrack, TrailRecorder } from './ghost';
 import { DISCOVERY_CATALOG, createLogbookState, type DiscoveryCategory, type LogbookState } from './logbook';
-import {
-  createWorldMap,
-  setToggleBtn,
-  type MapLiveData,
-  type MapWaypoint,
-} from './mapChart';
+import { createWorldMap, setToggleBtn, type MapLiveData, type MapWaypoint } from './mapChart';
 import { clamp, computeBearingDeg, createRng, formatHeadingDeg, NM_TO_METERS, RAD2DEG, wrapDeltaDeg } from './math';
-import {
-  createMinimap,
-  DEFAULT_MINIMAP_RANGE_IDX,
-  MINIMAP_RANGES_NM,
-  type MinimapOrient,
-} from './minimap';
+import { createMinimap, DEFAULT_MINIMAP_RANGE_IDX, MINIMAP_RANGES_NM, type MinimapOrient } from './minimap';
 import {
   formatDuration,
   formatMissionStepText,
@@ -272,13 +262,7 @@ function setTransform(el: HTMLElement, val: string): void {
   if (el.style.transform !== val) el.style.transform = val;
 }
 
-function updateAmmoPill(
-  el: HTMLElement,
-  label: string,
-  remaining: number,
-  safed: boolean,
-  safedText: string,
-): void {
+function updateAmmoPill(el: HTMLElement, label: string, remaining: number, safed: boolean, safedText: string): void {
   const empty = safed || remaining <= 0;
   setText(el, safed ? safedText : empty ? `${label} EMPTY` : `${label} × ${remaining}`);
   el.classList.toggle('armed', !empty);
@@ -481,10 +465,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
   const lastIdxByGroup = new Map<AircraftGroupId, number>();
   const compassWp: CompassWaypoint = { label: 'VLY', bearingDeg: 0, distNm: 0 };
 
-  function buildMissionCards(
-    activeMissionId: string | null,
-    records: Readonly<Record<string, number>>,
-  ): void {
+  function buildMissionCards(activeMissionId: string | null, records: Readonly<Record<string, number>>): void {
     const populate = (container: Element, ...aircraftIds: AircraftId[]) => {
       const fragment = document.createDocumentFragment();
       for (const m of MISSIONS) {
@@ -513,11 +494,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         }
 
         const windName = WEATHER_PRESETS[m.windIndex]?.label ?? 'CALM';
-        const startType = m.spawn.airborne
-          ? 'AIRBORNE'
-          : m.spawn.airfieldId === 'CVN'
-            ? 'CARRIER'
-            : 'RUNWAY';
+        const startType = m.spawn.airborne ? 'AIRBORNE' : m.spawn.airfieldId === 'CVN' ? 'CARRIER' : 'RUNWAY';
         const craftPrefix = m.aircraftId === 'hornet' ? 'F/A-18E · ' : '';
         btn.append(
           top,
@@ -672,7 +649,10 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         worldLife,
       } = view;
       hudEl.classList.toggle('clean-view', cleanView);
-      hudEl.classList.toggle('lightning-flash', Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34));
+      hudEl.classList.toggle(
+        'lightning-flash',
+        Boolean(storm && storm.nearMissTimerSec > 0 && storm.lightningFlash > 0.34),
+      );
       setAttr(cleanBtnEl, 'aria-pressed', String(cleanView));
       setHidden(restoreBtnEl, !cleanView);
       const nowMs = view.nowMs ?? performance.now();
@@ -690,10 +670,13 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
         const ils = computeIlsGuidance(state, targetAirfield);
         const afLabel = getAirfieldAirportId(targetAirfield);
-        const rwyDistNm = Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
+        const rwyDistNm =
+          Math.hypot(targetAirfield.cx - state.position.x, targetAirfield.cz - state.position.z) / NM_TO_METERS;
         const rwyBrg = computeBearingDeg(state.position.x, state.position.z, targetAirfield.cx, targetAirfield.cz);
         const pin = !missionObjective ? customWaypoint : null;
-        const navDistNm = pin ? Math.hypot(pin.x - state.position.x, pin.z - state.position.z) / NM_TO_METERS : rwyDistNm;
+        const navDistNm = pin
+          ? Math.hypot(pin.x - state.position.x, pin.z - state.position.z) / NM_TO_METERS
+          : rwyDistNm;
         const navBrg = pin ? computeBearingDeg(state.position.x, state.position.z, pin.x, pin.z) : rwyBrg;
         const navRel = wrapDeltaDeg(state.headingDeg, navBrg);
         const navArrow = Math.abs(navRel) < 12 ? '▲' : navRel > 0 ? '▶' : '◀';
@@ -706,10 +689,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         setText(windEl, windLabel);
         windEl.classList.toggle('active', windLabel !== 'CALM');
 
-        setText(
-          assistEl,
-          controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL',
-        );
+        setText(assistEl, controlMode === 'gamepad' ? 'GAMEPAD' : controlMode === 'assist' ? 'ASSIST' : 'MANUAL');
         assistEl.classList.toggle('active', controlMode === 'assist');
         assistEl.classList.toggle('gamepad', controlMode === 'gamepad');
 
@@ -746,10 +726,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
             setClass(waterBtnEl, 'hud-btn compact jet');
           } else {
             setText(waterBtnEl, `H2O ${Math.round(firefighting.tankLoadFrac * 100)}%`);
-            setClass(
-              waterBtnEl,
-              firefighting.tankLoadFrac > 0.05 ? 'hud-btn compact on' : 'hud-btn compact empty',
-            );
+            setClass(waterBtnEl, firefighting.tankLoadFrac > 0.05 ? 'hud-btn compact on' : 'hud-btn compact empty');
           }
         }
         if (pilotOut && eject) {
@@ -766,11 +743,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         const anyFail = failures ? hasActiveFailure(failures) : false;
         setClass(
           emergBtnEl,
-          anyFail
-            ? 'hud-btn compact empty'
-            : emergPanelOpen
-              ? 'hud-btn compact on'
-              : 'hud-btn compact muted',
+          anyFail ? 'hud-btn compact empty' : emergPanelOpen ? 'hud-btn compact on' : 'hud-btn compact muted',
         );
         setAttr(emergBtnEl, 'aria-pressed', String(emergPanelOpen));
         const showCaution = anyFail && !pilotOut && !state.crashed;
@@ -880,18 +853,11 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
             updateAmmoPill(ammoEl, 'AIM-9', weapons.ammoRemaining, weaponsSafed, 'SAFED');
             updateAmmoPill(gunAmmoEl, 'GUN', weapons.gunAmmoRemaining, weaponsSafed, 'GUN SAFED');
             setText(killsEl, `TGT ${weapons.kills}`);
-            setText(
-              targetModeEl,
-              weapons.designatedTargetId ? weapons.designatedTargetId.toUpperCase() : 'SEEK: AUTO',
-            );
+            setText(targetModeEl, weapons.designatedTargetId ? weapons.designatedTargetId.toUpperCase() : 'SEEK: AUTO');
             targetModeEl.classList.toggle('jet', weapons.designatedTargetId !== null);
             setText(
               turretModeEl,
-              weaponsSafed
-                ? 'TURRET: LOCKED'
-                : weapons.turretMode === 'auto'
-                  ? 'TURRET: AUTO'
-                  : 'TURRET: MAN',
+              weaponsSafed ? 'TURRET: LOCKED' : weapons.turretMode === 'auto' ? 'TURRET: AUTO' : 'TURRET: MAN',
             );
             const turretAuto = !weaponsSafed && weapons.turretMode === 'auto';
             turretModeEl.classList.toggle('on', turretAuto);
@@ -1135,7 +1101,8 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       if (showRainOverlay && storm) {
         const rw = Math.max(320, Math.round(cachedVw));
         const rh = Math.max(240, Math.round(cachedVh));
-        const rainPausedUnchanged = isPaused && lastRainMs >= 0 && rainCanvasEl.width === rw && rainCanvasEl.height === rh;
+        const rainPausedUnchanged =
+          isPaused && lastRainMs >= 0 && rainCanvasEl.width === rw && rainCanvasEl.height === rh;
         if (!rainPausedUnchanged) {
           const rCtx = ensureCanvasSize(rainCanvasEl, rw, rh, 1);
           if (rCtx) {
@@ -1265,8 +1232,13 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       }
       if (!cleanView) {
         const chuteDescending = pilotOut && eject?.phase !== 'landed';
-        setHidden(missionDoneBarEl, Boolean(replayInfo) || !missionCompleted || state.crashed || failBannerActive || pilotOut);
-        const showFailBar = Boolean(!replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive));
+        setHidden(
+          missionDoneBarEl,
+          Boolean(replayInfo) || !missionCompleted || state.crashed || failBannerActive || pilotOut,
+        );
+        const showFailBar = Boolean(
+          !replayInfo && !chuteDescending && ((mission && state.crashed) || failBannerActive),
+        );
         setHidden(failBarEl, !showFailBar);
         setHidden(failToFreeEl, !mission);
       }
@@ -1327,9 +1299,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
           if (!isActiveGroup) continue;
 
-          const groupEl = makeDiv(
-            `hangar-fleet-group${groupAllLocked ? ' locked' : ''}`,
-          );
+          const groupEl = makeDiv(`hangar-fleet-group${groupAllLocked ? ' locked' : ''}`);
           groupEl.setAttribute('role', 'group');
           groupEl.setAttribute('aria-label', group.label);
           groupEl.appendChild(makeDiv('hangar-fleet-group-label', group.label));
@@ -1397,9 +1367,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
 
         const badgeFrag = document.createDocumentFragment();
         for (const badge of selectedBriefing.badges) {
-          badgeFrag.appendChild(
-            makeDiv(`hangar-badge${selectedBriefing.locked ? ' locked' : ''}`, badge),
-          );
+          badgeFrag.appendChild(makeDiv(`hangar-badge${selectedBriefing.locked ? ' locked' : ''}`, badge));
         }
         hangarBadgesEl.replaceChildren(badgeFrag);
         hangarTipEl.textContent = selectedBriefing.handlingTip;

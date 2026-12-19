@@ -3,21 +3,10 @@ import type { AmbientState } from './ambient';
 import { clamp } from './math';
 import type { FlightState } from './physics';
 
-export type FailureKind =
-  | 'engineOut'
-  | 'engineFire'
-  | 'flapJam'
-  | 'gearJam'
-  | 'hydraulicsDegraded';
+export type FailureKind = 'engineOut' | 'engineFire' | 'flapJam' | 'gearJam' | 'hydraulicsDegraded';
 
 export interface FailureEvent {
-  readonly type:
-    | 'triggered'
-    | 'cleared'
-    | 'bird-strike'
-    | 'fire-extinguished'
-    | 'fire-seized'
-    | 'belly-landing';
+  readonly type: 'triggered' | 'cleared' | 'bird-strike' | 'fire-extinguished' | 'fire-seized' | 'belly-landing';
   readonly message: string;
 }
 
@@ -234,10 +223,7 @@ export function stepFailures(
     }
   }
 
-  const bellyActive =
-    fs.gearJam &&
-    state.onGround &&
-    state.lastTouchdown?.grade === 'BELLY SAFE';
+  const bellyActive = fs.gearJam && state.onGround && state.lastTouchdown?.grade === 'BELLY SAFE';
   if (bellyActive && !fs.wasBellySliding) {
     fs.wasBellySliding = true;
     outEvents?.push({

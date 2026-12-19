@@ -137,11 +137,7 @@ export function resetFirefighting(
   ff.specialEventCooldownSec = 0;
 }
 
-export function triggerWaterDrop(
-  ff: FirefightingState,
-  state: FlightState,
-  outEvents?: FirefightingEvent[],
-): boolean {
+export function triggerWaterDrop(ff: FirefightingState, state: FlightState, outEvents?: FirefightingEvent[]): boolean {
   if (
     !ff.active ||
     state.crashed ||
@@ -200,10 +196,7 @@ export function stepFirefighting(
     const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
     const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && terrainY < 0;
     canScoop =
-      (!state.onGround || onWaterSurface) &&
-      terrainY <= 0 &&
-      aglMeters >= -0.25 &&
-      aglMeters <= SCOOP_MAX_AGL_M;
+      (!state.onGround || onWaterSurface) && terrainY <= 0 && aglMeters >= -0.25 && aglMeters <= SCOOP_MAX_AGL_M;
   }
 
   if (canScoop) {

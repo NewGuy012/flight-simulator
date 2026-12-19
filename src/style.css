@@ -102,15 +102,26 @@ body {
 }
 
 .hud-g-vignette.blackout {
-  background: radial-gradient(circle at 50% 50%, rgba(2, 6, 14, 0.12) 22%, rgba(2, 6, 14, 0.72) 60%, rgba(0, 0, 0, 0.96) 92%);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(2, 6, 14, 0.12) 22%,
+    rgba(2, 6, 14, 0.72) 60%,
+    rgba(0, 0, 0, 0.96) 92%
+  );
 }
 
 .hud-g-vignette.redout {
-  background: radial-gradient(circle at 50% 50%, rgba(127, 29, 29, 0.08) 25%, rgba(185, 28, 28, 0.56) 66%, rgba(127, 29, 29, 0.88) 95%);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(127, 29, 29, 0.08) 25%,
+    rgba(185, 28, 28, 0.56) 66%,
+    rgba(127, 29, 29, 0.88) 95%
+  );
 }
 
 @keyframes sfx-pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
   }
   50% {
@@ -206,7 +217,10 @@ body.gfx-advanced .mission-modal {
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--text);
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
 
 .hud-btn:hover {
@@ -257,7 +271,11 @@ body.gfx-advanced .mission-modal {
   z-index: 12;
   opacity: 0.42;
   background: rgba(11, 18, 28, 0.58);
-  transition: opacity 0.16s, background 0.12s, border-color 0.12s, color 0.12s;
+  transition:
+    opacity 0.16s,
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
 
 .hud-restore:hover,
@@ -589,7 +607,9 @@ body.gfx-advanced .mission-modal {
   height: 24px;
   border: 1.8px dashed var(--cyan);
   border-radius: 3px;
-  transition: border-color 0.08s, transform 0.08s;
+  transition:
+    border-color 0.08s,
+    transform 0.08s;
 }
 
 .target-box.tracking .target-reticle {
@@ -1003,7 +1023,9 @@ body.gfx-advanced .mission-modal {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: border-color 0.12s, background 0.12s;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
 
 .mission-item:hover {
@@ -1185,7 +1207,9 @@ body.gfx-advanced .mission-modal {
   font: inherit;
   font-size: 10.5px;
   text-align: left;
-  transition: border-color 0.12s, background 0.12s;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
 
 .map-dir-item:hover,
@@ -1604,7 +1628,10 @@ body.gfx-advanced .mission-modal {
   letter-spacing: 0.07em;
   line-height: 1.25;
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
 
 .hangar-group-btn:hover {
@@ -1692,7 +1719,9 @@ body.gfx-advanced .mission-modal {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  transition: border-color 0.12s, background 0.12s;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
 
 .hangar-fleet-item.active {

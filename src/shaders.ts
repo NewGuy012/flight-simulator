@@ -1141,7 +1141,10 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
           const el = 0.35 + rand() * 0.55;
           const r = 3650;
           meteorStart.set(Math.cos(az) * Math.cos(el) * r, Math.sin(el) * r, Math.sin(az) * Math.cos(el) * r);
-          meteorDir.set(-Math.sin(az) * 0.75 + 0.2, -0.55, Math.cos(az) * 0.75).normalize().multiplyScalar(820);
+          meteorDir
+            .set(-Math.sin(az) * 0.75 + 0.2, -0.55, Math.cos(az) * 0.75)
+            .normalize()
+            .multiplyScalar(820);
           meteorAge = 0;
           meteorCooldown = 7 + rand() * 7;
         }

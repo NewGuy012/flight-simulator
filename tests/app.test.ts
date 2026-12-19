@@ -87,7 +87,15 @@ function installMockAudioWindow() {
     }
     createOscillator() {
       oscCount++;
-      const node = { type: 'sine', frequency: makeParam(0), onended: null as (() => void) | null, connect() {}, disconnect, start() {}, stop() {} };
+      const node = {
+        type: 'sine',
+        frequency: makeParam(0),
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect,
+        start() {},
+        stop() {},
+      };
       endedNodes.push(node);
       return node;
     }
@@ -96,7 +104,15 @@ function installMockAudioWindow() {
       return { getChannelData: () => buf };
     }
     createBufferSource() {
-      const node = { buffer: null, loop: false, onended: null as (() => void) | null, connect() {}, disconnect, start() {}, stop() {} };
+      const node = {
+        buffer: null,
+        loop: false,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect,
+        start() {},
+        stop() {},
+      };
       endedNodes.push(node);
       return node;
     }
@@ -323,7 +339,8 @@ describe('HTML, security & bundle contract', () => {
 
     const srcFiles = [...new Bun.Glob('*.ts').scanSync('src')];
     expect(srcFiles.length).toBeGreaterThan(15);
-    const unsafeSinkRe = /\b(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\(/;
+    const unsafeSinkRe =
+      /\b(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\(/;
     const allSrc = await Promise.all(srcFiles.map((f) => Bun.file(`src/${f}`).text()));
     for (const body of allSrc) {
       expect(unsafeSinkRe.test(body)).toBe(false);

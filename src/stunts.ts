@@ -280,7 +280,15 @@ export function stepStunts(
       const pad = sampleElevatedHelipadAt(px, pz, state.position.y);
       if (pad && state.groundspeedKnots < 2.5) {
         if (pad.id === 'offshore-rig' && !tracker.cooldowns.has('rig-touchdown')) {
-          emitStunt(tracker, 'rig-touchdown', 'RIG TOUCHDOWN', pad.label, getDiscoveryPoints('rig-touchdown'), 60, outEvents);
+          emitStunt(
+            tracker,
+            'rig-touchdown',
+            'RIG TOUCHDOWN',
+            pad.label,
+            getDiscoveryPoints('rig-touchdown'),
+            60,
+            outEvents,
+          );
         } else if (pad.id === 'skyline-tower' && !tracker.cooldowns.has('skyline-pad')) {
           emitStunt(tracker, 'skyline-pad', 'SKYLINE PAD', pad.label, getDiscoveryPoints('skyline-pad'), 60, outEvents);
         }
@@ -290,7 +298,15 @@ export function stepStunts(
       } else if (!tracker.cooldowns.has('hangar-52') && isInsideHangar52(px, state.position.y, pz)) {
         emitStunt(tracker, 'hangar-52', 'BLACK PROJECT', 'HANGAR 52', getDiscoveryPoints('hangar-52'), 60, outEvents);
       } else if (!tracker.cooldowns.has('island-hopper') && isOnOuterIsland(px, pz) && !isOnPavedSurface(px, pz)) {
-        emitStunt(tracker, 'island-hopper', 'ISLAND HOPPER', 'OUTER ISLE', getDiscoveryPoints('island-hopper'), 45, outEvents);
+        emitStunt(
+          tracker,
+          'island-hopper',
+          'ISLAND HOPPER',
+          'OUTER ISLE',
+          getDiscoveryPoints('island-hopper'),
+          45,
+          outEvents,
+        );
       } else if (!tracker.cooldowns.has('hangar-park')) {
         for (const h of VLY_HANGARS) {
           if (
@@ -299,7 +315,15 @@ export function stepStunts(
             Math.abs(pz - h.cz) <= h.depth * 0.42 &&
             state.position.y < AIRFIELDS[0].elevation + h.height
           ) {
-            emitStunt(tracker, 'hangar-park', 'HANGAR BAY', h.id.toUpperCase(), getDiscoveryPoints('hangar-park'), 30, outEvents);
+            emitStunt(
+              tracker,
+              'hangar-park',
+              'HANGAR BAY',
+              h.id.toUpperCase(),
+              getDiscoveryPoints('hangar-park'),
+              30,
+              outEvents,
+            );
             break;
           }
         }
@@ -309,14 +333,30 @@ export function stepStunts(
         !tracker.cooldowns.has('sub-level-4') &&
         Math.hypot(px - AREA_52_SILO_POS.x, pz - AREA_52_SILO_POS.z) <= 26
       ) {
-        emitStunt(tracker, 'sub-level-4', 'SUB-LEVEL 4', 'SILO CLEARANCE 0051', getDiscoveryPoints('sub-level-4'), 60, outEvents);
+        emitStunt(
+          tracker,
+          'sub-level-4',
+          'SUB-LEVEL 4',
+          'SILO CLEARANCE 0051',
+          getDiscoveryPoints('sub-level-4'),
+          60,
+          outEvents,
+        );
       }
       if (
         extras?.isNight &&
         !tracker.cooldowns.has('monolith-contact') &&
         Math.hypot(px - MONOLITH_POS.x, pz - MONOLITH_POS.z) <= 55
       ) {
-        emitStunt(tracker, 'monolith-contact', 'FULL OF STARS', 'MONOLITH', getDiscoveryPoints('monolith-contact'), 60, outEvents);
+        emitStunt(
+          tracker,
+          'monolith-contact',
+          'FULL OF STARS',
+          'MONOLITH',
+          getDiscoveryPoints('monolith-contact'),
+          60,
+          outEvents,
+        );
       }
     }
     return;
@@ -349,17 +389,55 @@ export function stepStunts(
     state.position.y <= CARRIER_DECK_Y + 35 &&
     Math.hypot(state.position.x - carrier.position.x, state.position.z - carrier.position.z) <= 65
   ) {
-    emitStunt(tracker, 'carrier-buzz', 'CARRIER BUZZ', `${Math.round(state.airspeedKnots)} KT`, getDiscoveryPoints('carrier-buzz'), 12, outEvents);
+    emitStunt(
+      tracker,
+      'carrier-buzz',
+      'CARRIER BUZZ',
+      `${Math.round(state.airspeedKnots)} KT`,
+      getDiscoveryPoints('carrier-buzz'),
+      12,
+      outEvents,
+    );
   }
 
-  stepSpinAccum(tracker, 'rollAccumRad', state.angularVel.z, 0.35, 'barrel-roll', 'BARREL ROLL', getDiscoveryPoints('barrel-roll'), 4, dt, outEvents);
-  stepSpinAccum(tracker, 'pitchAccumRad', state.angularVel.x, 0.25, 'full-loop', 'FULL LOOP', getDiscoveryPoints('full-loop'), 5, dt, outEvents);
+  stepSpinAccum(
+    tracker,
+    'rollAccumRad',
+    state.angularVel.z,
+    0.35,
+    'barrel-roll',
+    'BARREL ROLL',
+    getDiscoveryPoints('barrel-roll'),
+    4,
+    dt,
+    outEvents,
+  );
+  stepSpinAccum(
+    tracker,
+    'pitchAccumRad',
+    state.angularVel.x,
+    0.25,
+    'full-loop',
+    'FULL LOOP',
+    getDiscoveryPoints('full-loop'),
+    5,
+    dt,
+    outEvents,
+  );
 
   if (Math.abs(state.rollDeg) >= 140 && state.aglFeet < 1000) {
     tracker.invertedSec += dt;
     if (!tracker.cooldowns.has('inverted-pass') && tracker.invertedSec >= 2.5) {
       tracker.invertedSec = 0;
-      emitStunt(tracker, 'inverted-pass', 'INVERTED PASS', `${Math.round(state.aglFeet)} FT AGL`, getDiscoveryPoints('inverted-pass'), 6, outEvents);
+      emitStunt(
+        tracker,
+        'inverted-pass',
+        'INVERTED PASS',
+        `${Math.round(state.aglFeet)} FT AGL`,
+        getDiscoveryPoints('inverted-pass'),
+        6,
+        outEvents,
+      );
     }
   } else {
     tracker.invertedSec = 0;
@@ -388,12 +466,28 @@ export function stepStunts(
   } else if (tracker.wasSubsonic && state.mach >= 1.0) {
     tracker.wasSubsonic = false;
     if (!tracker.cooldowns.has('mach-boom')) {
-      emitStunt(tracker, 'mach-boom', 'MACH BOOM', `M${state.mach.toFixed(2)}`, getDiscoveryPoints('mach-boom'), 12, outEvents);
+      emitStunt(
+        tracker,
+        'mach-boom',
+        'MACH BOOM',
+        `M${state.mach.toFixed(2)}`,
+        getDiscoveryPoints('mach-boom'),
+        12,
+        outEvents,
+      );
     }
   }
 
   if (!tracker.cooldowns.has('stratosphere') && state.altitudeFeet >= 10000) {
-    emitStunt(tracker, 'stratosphere', 'STRATOSPHERE', `${Math.round(state.altitudeFeet)} FT`, getDiscoveryPoints('stratosphere'), 60, outEvents);
+    emitStunt(
+      tracker,
+      'stratosphere',
+      'STRATOSPHERE',
+      `${Math.round(state.altitudeFeet)} FT`,
+      getDiscoveryPoints('stratosphere'),
+      60,
+      outEvents,
+    );
   }
 
   const distHomeM = Math.hypot(state.position.x, state.position.z);
@@ -410,7 +504,15 @@ export function stepStunts(
   }
 
   if (!tracker.cooldowns.has('eye-of-storm') && extras?.storm?.inCycloneEye) {
-    emitStunt(tracker, 'eye-of-storm', 'EYE OF THE STORM', 'CALM EYE', getDiscoveryPoints('eye-of-storm'), 45, outEvents);
+    emitStunt(
+      tracker,
+      'eye-of-storm',
+      'EYE OF THE STORM',
+      'CALM EYE',
+      getDiscoveryPoints('eye-of-storm'),
+      45,
+      outEvents,
+    );
   }
 
   const prox = ambient?.enabled ? ambient.nearestTraffic : null;
@@ -418,13 +520,29 @@ export function stepStunts(
     tracker.formationStreakSec += dt;
     if (!tracker.cooldowns.has('wingman-ace') && tracker.formationStreakSec >= 10.0) {
       tracker.formationStreakSec = 0;
-      emitStunt(tracker, 'wingman-ace', 'WINGMAN ACE', prox.aircraft.callsign, getDiscoveryPoints('wingman-ace'), 15, outEvents);
+      emitStunt(
+        tracker,
+        'wingman-ace',
+        'WINGMAN ACE',
+        prox.aircraft.callsign,
+        getDiscoveryPoints('wingman-ace'),
+        15,
+        outEvents,
+      );
     }
     if (prox.aircraft.callsign === 'JANET-52') {
       tracker.janetFormationSec += dt;
       if (!tracker.cooldowns.has('janet-escort') && tracker.janetFormationSec >= 5.0) {
         tracker.janetFormationSec = 0;
-        emitStunt(tracker, 'janet-escort', 'JANET ESCORT', 'JANET-52', getDiscoveryPoints('janet-escort'), 45, outEvents);
+        emitStunt(
+          tracker,
+          'janet-escort',
+          'JANET ESCORT',
+          'JANET-52',
+          getDiscoveryPoints('janet-escort'),
+          45,
+          outEvents,
+        );
       }
     } else {
       tracker.janetFormationSec = 0;
@@ -443,7 +561,15 @@ export function stepStunts(
     tracker.siloHoverSec += dt;
     if (!tracker.cooldowns.has('sub-level-4') && tracker.siloHoverSec >= 1.2) {
       tracker.siloHoverSec = 0;
-      emitStunt(tracker, 'sub-level-4', 'SUB-LEVEL 4', 'VTOL SILO BREACH', getDiscoveryPoints('sub-level-4'), 60, outEvents);
+      emitStunt(
+        tracker,
+        'sub-level-4',
+        'SUB-LEVEL 4',
+        'VTOL SILO BREACH',
+        getDiscoveryPoints('sub-level-4'),
+        60,
+        outEvents,
+      );
     }
   } else {
     tracker.siloHoverSec = 0;
@@ -467,7 +593,12 @@ export function stepStunts(
     }
     if (!photoLabel && extras?.targets) {
       for (const t of extras.targets) {
-        if (t.alive && t.kind === 'bandit' && state.position.y > t.position.y - 8 && state.position.distanceTo(t.position) <= 65) {
+        if (
+          t.alive &&
+          t.kind === 'bandit' &&
+          state.position.y > t.position.y - 8 &&
+          state.position.distanceTo(t.position) <= 65
+        ) {
           photoLabel = 'BANDIT';
           break;
         }
@@ -484,7 +615,15 @@ export function stepStunts(
   } else if (tracker.bermudaPeakFrac >= 0.75 && bermudaFrac < 0.08) {
     tracker.bermudaPeakFrac = 0;
     if (!tracker.cooldowns.has('triangle-survivor')) {
-      emitStunt(tracker, 'triangle-survivor', 'SIGNAL SURVIVOR', 'BERMUDA EXIT', getDiscoveryPoints('triangle-survivor'), 60, outEvents);
+      emitStunt(
+        tracker,
+        'triangle-survivor',
+        'SIGNAL SURVIVOR',
+        'BERMUDA EXIT',
+        getDiscoveryPoints('triangle-survivor'),
+        60,
+        outEvents,
+      );
     }
   }
 }

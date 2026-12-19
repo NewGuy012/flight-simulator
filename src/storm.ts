@@ -138,7 +138,7 @@ export function triggerLightningStrike(
   spreadRadiusM = storm.coreRadiusM * 0.82,
 ): void {
   storm.boltSeed++;
-  const ang = ((storm.boltSeed * 2.39996) % (Math.PI * 2));
+  const ang = (storm.boltSeed * 2.39996) % (Math.PI * 2);
   const rad = ((storm.boltSeed * 173) % 100) * 0.01 * spreadRadiusM;
   const bx = anchorX + Math.cos(ang) * rad;
   const bz = anchorZ + Math.sin(ang) * rad;
@@ -179,10 +179,8 @@ function addSwirlAndTurb(
   const invD = dist > 5 ? 1 / dist : 0;
   const swirlX = -dz * invD;
   const swirlZ = dx * invD;
-  const turbX =
-    Math.sin(elapsedSec * 2.1 + dz * 0.008) * 3.8 + Math.cos(elapsedSec * 4.3 + dx * 0.015) * 2.2;
-  const turbZ =
-    Math.cos(elapsedSec * 1.9 + dx * 0.008) * 3.8 + Math.sin(elapsedSec * 3.9 + dz * 0.015) * 2.2;
+  const turbX = Math.sin(elapsedSec * 2.1 + dz * 0.008) * 3.8 + Math.cos(elapsedSec * 4.3 + dx * 0.015) * 2.2;
+  const turbZ = Math.cos(elapsedSec * 1.9 + dx * 0.008) * 3.8 + Math.sin(elapsedSec * 3.9 + dz * 0.015) * 2.2;
 
   outWind.x += (swirlX * swirlSpeed + turbX * turbScale) * strength;
   outWind.z += (swirlZ * swirlSpeed + turbZ * turbScale) * strength;
@@ -381,7 +379,7 @@ export function stepStormCell(
     if (storm.nextBoltTimer <= 0) {
       storm.nextBoltTimer = 5.5 + ((storm.boltSeed * 37) % 55) * 0.1;
       if (nearCyclone) {
-        const ang = ((storm.boltSeed * 1.97) % (Math.PI * 2));
+        const ang = (storm.boltSeed * 1.97) % (Math.PI * 2);
         const wallR = (CYCLONE_EYEWALL_IN_M + CYCLONE_EYEWALL_OUT_M) * 0.5;
         triggerLightningStrike(
           storm,
@@ -393,8 +391,7 @@ export function stepStormCell(
         );
       } else if (
         nearSquall &&
-        (!storm.active ||
-          Math.hypot(playerPos.x - storm.centerX, playerPos.z - storm.centerZ) > storm.outerRadiusM * 2)
+        (!storm.active || Math.hypot(playerPos.x - storm.centerX, playerPos.z - storm.centerZ) > storm.outerRadiusM * 2)
       ) {
         triggerLightningStrike(storm, playerPos, outEvents, playerPos.x + 280, playerPos.z - 280, 620);
       } else {

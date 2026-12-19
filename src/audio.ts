@@ -221,8 +221,7 @@ export function createAudio(): AudioController {
   function initGraph(): void {
     if (graph || typeof window === 'undefined') return;
     const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     let ctx: AudioContext | null = null;
@@ -461,7 +460,11 @@ export function createAudio(): AudioController {
     playThunder(distanceMeters: number, intensity: number): void {
       const g = getActiveGraph();
       if (!g) return;
-      const atten = clamp((1 / (1 + safePos(distanceMeters) * 0.0005)) * clamp(safePos(intensity, 0.5), 0.15, 1), 0.08, 1);
+      const atten = clamp(
+        (1 / (1 + safePos(distanceMeters) * 0.0005)) * clamp(safePos(intensity, 0.5), 0.15, 1),
+        0.08,
+        1,
+      );
       playTone(g, { type: 'sawtooth', f0: 78, f1: 24, g0: 0.34 * atten, dur: 0.9, stopPad: 0.05 });
       playNoise(g, { filterType: 'lowpass', f0: 360, f1: 72, q: 0.7, g0: 0.38 * atten, dur: 1.85, stopPad: 0.08 });
     },
@@ -513,7 +516,16 @@ export function createAudio(): AudioController {
       if (!g) return;
       const d = safePos(delaySec);
       playTone(g, { type: 'triangle', f0: 260, f1: 68, g0: 0.14, dur: 0.14, delay: d });
-      playNoise(g, { filterType: 'bandpass', f0: 2200, f1: 750, q: 1.1, g0: 0.16, dur: 0.28, delay: d + 0.02, stopPad: 0.02 });
+      playNoise(g, {
+        filterType: 'bandpass',
+        f0: 2200,
+        f1: 750,
+        q: 1.1,
+        g0: 0.16,
+        dur: 0.28,
+        delay: d + 0.02,
+        stopPad: 0.02,
+      });
     },
 
     playCameraShutter(): void {

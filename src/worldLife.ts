@@ -209,12 +209,12 @@ const EAGLE_SPECS: readonly [number, number, number, number, number, number, boo
   [-760, 680, 150, 132, -0.24, 3.1, false],
   [-760, 680, 220, 92, -0.18, 5.0, false],
   [2280, -2380, 165, 88, 0.23, 1.4, true],
-  [2280, -2380, 195, 112, 0.20, 4.1, false],
+  [2280, -2380, 195, 112, 0.2, 4.1, false],
   [960, 480, 190, 98, 0.21, 0.6, true],
   [960, 480, 155, 122, 0.24, 3.7, false],
   [585, -1080, 175, 92, -0.22, 1.2, true],
   [585, -1080, 205, 114, -0.19, 4.5, false],
-  [1480, -760, 210, 108, 0.20, 0.9, true],
+  [1480, -760, 210, 108, 0.2, 0.9, true],
   [1480, -760, 170, 134, 0.23, 3.3, false],
   [2480, -1420, 185, 96, -0.21, 2.1, true],
   [2480, -1420, 150, 120, -0.25, 5.2, false],
@@ -259,10 +259,11 @@ const WOLF_PACK_SPECS: readonly [number, number, number, number][] = [
   [2560, -2380, 64, 4],
 ];
 
-export const WILDLIFE_CLEARING_ZONES: readonly { readonly x: number; readonly z: number; readonly radiusM: number }[] = [
-  ...ELK_HERD_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 34 })),
-  ...WOLF_PACK_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 28 })),
-];
+export const WILDLIFE_CLEARING_ZONES: readonly { readonly x: number; readonly z: number; readonly radiusM: number }[] =
+  [
+    ...ELK_HERD_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 34 })),
+    ...WOLF_PACK_SPECS.map(([x, z, radiusM]) => ({ x, z, radiusM: radiusM + 28 })),
+  ];
 
 function syncEaglePose(e: EagleState, elapsed: number, sampleGround: boolean): void {
   const x = e.cx + Math.cos(e.phase) * e.radiusM;
@@ -297,8 +298,10 @@ function evalGooseLeader(g: GooseState): void {
 }
 
 function syncGooseFromLeader(g: GooseState, elapsed: number, sampleGround: boolean): void {
-  const x = _gooseLeader.lx - _gooseLeader.fwdX * (g.slotDepth * 13) + _gooseLeader.rightX * (g.slotSide * g.slotDepth * 9.5);
-  const z = _gooseLeader.lz - _gooseLeader.fwdZ * (g.slotDepth * 13) + _gooseLeader.rightZ * (g.slotSide * g.slotDepth * 9.5);
+  const x =
+    _gooseLeader.lx - _gooseLeader.fwdX * (g.slotDepth * 13) + _gooseLeader.rightX * (g.slotSide * g.slotDepth * 9.5);
+  const z =
+    _gooseLeader.lz - _gooseLeader.fwdZ * (g.slotDepth * 13) + _gooseLeader.rightZ * (g.slotSide * g.slotDepth * 9.5);
   if (sampleGround) g.groundY = Math.max(0, getTerrainHeight(x, z));
   g.position.set(x, g.groundY + g.clearanceM + Math.sin(elapsed * 0.9 + g.rank * 0.5) * 2.4, z);
   g.headingRad = _gooseLeader.headingRad;
@@ -331,7 +334,10 @@ function advanceGroundedRoam(
   const prevY = animal.position.y;
   const prevZ = animal.position.z;
   const hdg = syncGroundedRoam(homeX, homeZ, spanM, animal.phase, fleeFrac, fleeHeadingRad, animal.position);
-  if (isOnPavedSurface(animal.position.x, animal.position.z) || sampleAlpineWater(animal.position.x, animal.position.z) !== null) {
+  if (
+    isOnPavedSurface(animal.position.x, animal.position.z) ||
+    sampleAlpineWater(animal.position.x, animal.position.z) !== null
+  ) {
     animal.position.set(prevX, prevY, prevZ);
   } else {
     animal.headingRad = hdg;
@@ -673,7 +679,15 @@ export function resetWorldLife(wl: WorldLifeState): void {
       animal.alertSec = 0;
       animal.fleeHeadingRad = 0;
       animal.rearFrac = 0;
-      animal.headingRad = syncGroundedRoam(animal.homeX, animal.homeZ, animal.spanM, animal.phase, 0, 0, animal.position);
+      animal.headingRad = syncGroundedRoam(
+        animal.homeX,
+        animal.homeZ,
+        animal.spanM,
+        animal.phase,
+        0,
+        0,
+        animal.position,
+      );
     }
   }
   wl.sar.phase = 'dormant';
@@ -936,7 +950,10 @@ export function stepWorldLife(
         wl.dispatch.flareAccSec = 0;
         outEvents?.push({ type: 'distress-flare', position: sail.position.clone() });
       }
-      if (!state.onGround && Math.hypot(state.position.x - sail.position.x, state.position.z - sail.position.z) <= 360) {
+      if (
+        !state.onGround &&
+        Math.hypot(state.position.x - sail.position.x, state.position.z - sail.position.z) <= 360
+      ) {
         completeDispatch();
         return;
       }
@@ -950,7 +967,10 @@ export function stepWorldLife(
         return;
       }
     } else if (wl.dispatch.kind === 'balloon-festival') {
-      if (!state.onGround && Math.hypot(state.position.x - wl.dispatch.position.x, state.position.z - wl.dispatch.position.z) <= 650) {
+      if (
+        !state.onGround &&
+        Math.hypot(state.position.x - wl.dispatch.position.x, state.position.z - wl.dispatch.position.z) <= 650
+      ) {
         completeDispatch();
         return;
       }

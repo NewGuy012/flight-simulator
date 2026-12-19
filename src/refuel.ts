@@ -1,7 +1,16 @@
 import { Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from './aircraft';
 import { CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
-import { clamp, GRAVITY, normalizeDeg, projectHeadingCoords, RAD2DEG, setCraftOrientation, smoothstep, wrapDeltaDeg } from './math';
+import {
+  clamp,
+  GRAVITY,
+  normalizeDeg,
+  projectHeadingCoords,
+  RAD2DEG,
+  setCraftOrientation,
+  smoothstep,
+  wrapDeltaDeg,
+} from './math';
 import type { FlightState } from './physics';
 import { findServicePadAt } from './terrain';
 import { needsWeaponsRearm, rearmWeapons, type WeaponSystemState } from './weapons';
@@ -89,13 +98,7 @@ export function getFuelColor(fuelFrac: number, isRefueling = false): string {
 
 const _turnOut = { x: 0, z: 0, dirX: 0, dirZ: -1, bankRad: 0 };
 
-function evalRacetrackTurn(
-  u: number,
-  cx: number,
-  turnCz: number,
-  sign: -1 | 1,
-  out: typeof _turnOut,
-): void {
+function evalRacetrackTurn(u: number, cx: number, turnCz: number, sign: -1 | 1, out: typeof _turnOut): void {
   const theta = u / TANKER_TURN_RADIUS;
   const turnFrac = u / TANKER_ARC_LEN;
   const ease = smoothstep(0, 0.14, turnFrac) * smoothstep(1, 0.86, turnFrac);
@@ -290,11 +293,7 @@ export function stepRefuel(
   // 1. Ground service on runway or friendly CVN-71 deck
   const padId = isOnServicePad(state, carrier, weapons.carrierHostile, area52Cleared);
   const relDeckKt = getRelativeDeckSpeedKt(state, carrier);
-  if (
-    padId &&
-    weapons.friendlyFirePenalty === null &&
-    relDeckKt < GROUND_SERVICE_MAX_SPEED_KT
-  ) {
+  if (padId && weapons.friendlyFirePenalty === null && relDeckKt < GROUND_SERVICE_MAX_SPEED_KT) {
     refuel.approaching = false;
     refuel.drogueDistM = Infinity;
     const needsFuel = state.fuel < 0.999;
@@ -358,7 +357,15 @@ export function stepRefuel(
 
   const sinH = Math.sin(refuel.tanker.headingRad);
   const cosH = Math.cos(refuel.tanker.headingRad);
-  projectHeadingCoords(_nosePos.x, _nosePos.z, refuel.tanker.droguePos.x, refuel.tanker.droguePos.z, sinH, cosH, _aarProjScratch);
+  projectHeadingCoords(
+    _nosePos.x,
+    _nosePos.z,
+    refuel.tanker.droguePos.x,
+    refuel.tanker.droguePos.z,
+    sinH,
+    cosH,
+    _aarProjScratch,
+  );
 
   const relAft = -_aarProjScratch.along;
   const relLat = _aarProjScratch.lateral;

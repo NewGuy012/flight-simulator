@@ -109,12 +109,7 @@ export function createFlightController(): FlightController {
     return clamp(rad, -aircraft.assistMaxPitchRad, aircraft.assistMaxPitchRad);
   }
 
-  function computeAssistRoll(
-    rollOut: number,
-    kbRollTarget: number,
-    state: FlightState,
-    aircraft: AircraftDef,
-  ): number {
+  function computeAssistRoll(rollOut: number, kbRollTarget: number, state: FlightState, aircraft: AircraftDef): number {
     const rollRad = state.rollDeg * DEG2RAD;
     if (kbRollTarget !== 0) {
       return applySoftLimit(

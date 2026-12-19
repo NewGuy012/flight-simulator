@@ -284,7 +284,8 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: OFFSHORE_RIG_SPEC.cx,
     z: OFFSHORE_RIG_SPEC.cz,
     elevationM: OFFSHORE_RIG_SPEC.helipadY,
-    summary: 'Deep-water offshore platform west of Valley Island with gas flare boom, drilling derrick, and 26 m MSL helipad.',
+    summary:
+      'Deep-water offshore platform west of Valley Island with gas flare boom, drilling derrick, and 26 m MSL helipad.',
     tip: 'Land & stop on the cantilevered eastern helipad (26 m MSL) for "Rig Touchdown" (400 pts).',
     stuntId: 'rig-touchdown',
     color: '#fb923c',
@@ -322,7 +323,8 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: SKI_RESORT_SPEC.summit.x,
     z: SKI_RESORT_SPEC.summit.z,
     elevationM: Math.round(SKI_RESORT_SPEC.summit.y),
-    summary: 'East Valley alpine ski resort & aerial gondola climbing from the East Foothill rail station to the 287 m summit chalet.',
+    summary:
+      'East Valley alpine ski resort & aerial gondola climbing from the East Foothill rail station to the 287 m summit chalet.',
     tip: 'Trace the moving red gondola cabins up the eastern ridge east of Valley Intl.',
     color: '#f87171',
   },
@@ -410,7 +412,8 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: AREA_52_POS.x,
     z: AREA_52_POS.z,
     elevationM: AREA_52_POS.elevation,
-    summary: 'Classified Groom Lake-style desert airbase (36 m × 750 m runway 36/18, R-4808N restricted ring) in the southwest archipelago.',
+    summary:
+      'Classified Groom Lake-style desert airbase (36 m × 750 m runway 36/18, R-4808N restricted ring) in the southwest archipelago.',
     tip: 'Land cleanly for "You Saw Nothing" (500 pts · unlocks X-52 Blackbird). Squawk 0051 to light the runway and unlock ramp refuel/rearm!',
     stuntId: 'secret-base',
     color: '#c084fc',
@@ -449,7 +452,8 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: MONOLITH_POS.x,
     z: MONOLITH_POS.z,
     elevationM: AREA_52_POS.elevation,
-    summary: 'Anomalous black monolith beside the Area 52 apron surrounded by an electromagnetic missile-deflecting field.',
+    summary:
+      'Anomalous black monolith beside the Area 52 apron surrounded by an electromagnetic missile-deflecting field.',
     tip: 'Switch time to NIGHT (T) and taxi within 55 m of the monolith to unlock "Full of Stars" (600 pts).',
     stuntId: 'monolith-contact',
     color: '#e879f9',
@@ -475,7 +479,8 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: CYCLONE_CENTER_X,
     z: CYCLONE_CENTER_Z,
     elevationM: 0,
-    summary: 'Stationary oceanic cyclone (2.8 km outer radius) north of the carrier patrol lane with intense eyewall shear.',
+    summary:
+      'Stationary oceanic cyclone (2.8 km outer radius) north of the carrier patrol lane with intense eyewall shear.',
     tip: 'Penetrate the lightning eyewall into the calm eye center for "Eye of the Storm" (400 pts).',
     stuntId: 'eye-of-storm',
     color: '#facc15',
@@ -786,7 +791,7 @@ export function renderChartTerrainRows(
         const hR = px < size - 1 ? heights[idx + 1] : h;
         const hU = py > 0 ? heights[idx - size] : h;
         const hD = py < size - 1 ? heights[idx + size] : h;
-        const slope = ((hL - hR) + (hU - hD)) / Math.max(1, step * 2);
+        const slope = (hL - hR + (hU - hD)) / Math.max(1, step * 2);
         const shade = clamp(1 + slope * 0.42, 0.68, 1.32);
         r = clamp(Math.round(r * shade), 0, 255);
         g = clamp(Math.round(g * shade), 0, 255);
@@ -853,7 +858,11 @@ export function createWorldMap(
   let lastSidebarSignature = '';
   let lastListSignature = '';
   let lastSidebarDistSignature = '';
-  let sidebarRows: { readonly btn: HTMLButtonElement; readonly item: MapLandmarkEntry; readonly distEl: HTMLSpanElement }[] = [];
+  let sidebarRows: {
+    readonly btn: HTMLButtonElement;
+    readonly item: MapLandmarkEntry;
+    readonly distEl: HTMLSpanElement;
+  }[] = [];
   let lastDrawSignature = '';
   let uiRafId = 0;
   let pendingRedraw = false;
@@ -915,7 +924,14 @@ export function createWorldMap(
     bitmapHeights = new Float32Array(MAP_CHART_BITMAP_SIZE * MAP_CHART_BITMAP_SIZE);
     bitmapRow = 0;
     if (typeof requestAnimationFrame === 'undefined') {
-      renderChartTerrainRows(bitmapImg.data, bitmapHeights, MAP_CHART_BITMAP_SIZE, MAP_CHART_HALF_SPAN_M, 0, MAP_CHART_BITMAP_SIZE);
+      renderChartTerrainRows(
+        bitmapImg.data,
+        bitmapHeights,
+        MAP_CHART_BITMAP_SIZE,
+        MAP_CHART_HALF_SPAN_M,
+        0,
+        MAP_CHART_BITMAP_SIZE,
+      );
       ctx.putImageData(bitmapImg, 0, 0);
       bitmapRow = MAP_CHART_BITMAP_SIZE;
       bitmapHeights = null;
@@ -1028,15 +1044,16 @@ export function createWorldMap(
       dom.cursorEl.textContent = 'DRAG PAN · WHEEL ZOOM · CLICK INSPECT · DBL-CLICK PIN';
       return;
     }
-    const brg = formatHeadingDeg(computeBearingDeg(lastState.position.x, lastState.position.z, hoverWorld.x, hoverWorld.z));
+    const brg = formatHeadingDeg(
+      computeBearingDeg(lastState.position.x, lastState.position.z, hoverWorld.x, hoverWorld.z),
+    );
     const distNm = Math.hypot(hoverWorld.x - lastState.position.x, hoverWorld.z - lastState.position.z) / NM_TO_METERS;
     const elevStr = hoverWorld.elevationM <= 0 ? 'OCEAN' : `${Math.round(hoverWorld.elevationM * M_TO_FEET)} FT`;
     dom.cursorEl.textContent = `BRG ${brg}° · ${distNm.toFixed(1)} NM · ELEV ${elevStr}`;
   }
 
   function getSelectedTarget():
-    | { kind: 'landmark'; entry: MapLandmarkEntry }
-    | { kind: 'custom'; x: number; z: number; elevationM: number } {
+    { kind: 'landmark'; entry: MapLandmarkEntry } | { kind: 'custom'; x: number; z: number; elevationM: number } {
     if (customSpot && selectedId === null) {
       return { kind: 'custom', ...customSpot };
     }
@@ -1052,7 +1069,10 @@ export function createWorldMap(
     const pinSig = live.customWaypoint
       ? `${live.customWaypoint.id ?? 'c'}:${live.customWaypoint.x.toFixed(0)}:${live.customWaypoint.z.toFixed(0)}`
       : 'none';
-    const selSig = customSpot && selectedId === null ? `c:${customSpot.x.toFixed(0)}:${customSpot.z.toFixed(0)}` : (selectedId ?? '');
+    const selSig =
+      customSpot && selectedId === null
+        ? `c:${customSpot.x.toFixed(0)}:${customSpot.z.toFixed(0)}`
+        : (selectedId ?? '');
     const listSig = `${activeCategory}|${unlockedCount}|${filtered.length}`;
     const sig = `${listSig}|${selSig}|${pinSig}|${live.targetAirfield.id}`;
     const distSig = `${Math.round(state.position.x / 50)}:${Math.round(state.position.z / 50)}`;
@@ -1074,7 +1094,7 @@ export function createWorldMap(
           btn.type = 'button';
           const isSelected = selectedId === item.id;
           const isPinned =
-            (live.customWaypoint?.id === item.id) ||
+            live.customWaypoint?.id === item.id ||
             (!live.customWaypoint && item.airfieldId !== undefined && targetAirportId === item.airfieldId);
           btn.className = `map-dir-item${isSelected ? ' selected' : ''}${isPinned ? ' pinned' : ''}`;
           btn.dataset.mapId = item.id;
@@ -1098,7 +1118,7 @@ export function createWorldMap(
         for (const row of sidebarRows) {
           const isSelected = selectedId === row.item.id;
           const isPinned =
-            (live.customWaypoint?.id === row.item.id) ||
+            live.customWaypoint?.id === row.item.id ||
             (!live.customWaypoint && row.item.airfieldId !== undefined && targetAirportId === row.item.airfieldId);
           row.btn.classList.toggle('selected', isSelected);
           row.btn.classList.toggle('pinned', isPinned);
@@ -1263,8 +1283,22 @@ export function createWorldMap(
       ctx.setLineDash([]);
 
       const cPt = pt(CYCLONE_CENTER_X, CYCLONE_CENTER_Z);
-      drawAnnulus(ctx, cPt.x, cPt.y, CYCLONE_EYEWALL_IN_M * 0.75 * pxPerM, CYCLONE_OUTER_RADIUS_M * pxPerM, 'rgba(34, 197, 94, 0.16)');
-      drawAnnulus(ctx, cPt.x, cPt.y, CYCLONE_EYEWALL_IN_M * pxPerM, CYCLONE_EYEWALL_OUT_M * pxPerM, 'rgba(239, 68, 68, 0.25)');
+      drawAnnulus(
+        ctx,
+        cPt.x,
+        cPt.y,
+        CYCLONE_EYEWALL_IN_M * 0.75 * pxPerM,
+        CYCLONE_OUTER_RADIUS_M * pxPerM,
+        'rgba(34, 197, 94, 0.16)',
+      );
+      drawAnnulus(
+        ctx,
+        cPt.x,
+        cPt.y,
+        CYCLONE_EYEWALL_IN_M * pxPerM,
+        CYCLONE_EYEWALL_OUT_M * pxPerM,
+        'rgba(239, 68, 68, 0.25)',
+      );
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1341,7 +1375,7 @@ export function createWorldMap(
       if (h.width * pxPerM < 2.2) continue;
       const hPt = pt(h.cx, h.cz);
       ctx.fillStyle = h.openBay ? 'rgba(56, 189, 248, 0.7)' : 'rgba(100, 116, 139, 0.75)';
-      ctx.fillRect(hPt.x - (h.width * pxPerM) * 0.5, hPt.y - (h.depth * pxPerM) * 0.5, h.width * pxPerM, h.depth * pxPerM);
+      ctx.fillRect(hPt.x - h.width * pxPerM * 0.5, hPt.y - h.depth * pxPerM * 0.5, h.width * pxPerM, h.depth * pxPerM);
     }
 
     for (const af of AIRFIELDS) {
@@ -1407,7 +1441,15 @@ export function createWorldMap(
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
-        ctx.ellipse(cCenter.x, cCenter.y, live.carrier.radiusX * pxPerM, live.carrier.radiusZ * pxPerM, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          cCenter.x,
+          cCenter.y,
+          live.carrier.radiusX * pxPerM,
+          live.carrier.radiusZ * pxPerM,
+          0,
+          0,
+          Math.PI * 2,
+        );
         ctx.stroke();
         ctx.setLineDash([]);
         if (!live.carrier.sunk) {
@@ -1415,7 +1457,12 @@ export function createWorldMap(
           ctx.translate(cvnPt.x, cvnPt.y);
           ctx.rotate(live.carrier.headingRad);
           ctx.fillStyle = live.targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
-          ctx.fillRect(-Math.max(3, 24 * pxPerM), -Math.max(7, 130 * pxPerM), Math.max(6, 48 * pxPerM), Math.max(14, 260 * pxPerM));
+          ctx.fillRect(
+            -Math.max(3, 24 * pxPerM),
+            -Math.max(7, 130 * pxPerM),
+            Math.max(6, 48 * pxPerM),
+            Math.max(14, 260 * pxPerM),
+          );
         }
         ctx.restore();
       }
@@ -1678,7 +1725,9 @@ export function createWorldMap(
       obj ? `${Math.round(obj.x)}:${Math.round(obj.z)}` : '',
       live.storm?.active ? `${Math.round(live.storm.centerX)}:${Math.round(live.storm.centerZ)}` : '',
       fires,
-      car ? `${car.sunk ? 1 : 0}:${Math.round(car.position.x)}:${Math.round(car.position.z)}:${Math.round(car.headingRad * 100)}` : '',
+      car
+        ? `${car.sunk ? 1 : 0}:${Math.round(car.position.x)}:${Math.round(car.position.z)}:${Math.round(car.headingRad * 100)}`
+        : '',
       tkr ? `${Math.round(tkr.position.x)}:${Math.round(tkr.position.z)}` : '',
       dsp ? `${dsp.kind}:${Math.round(dsp.position.x)}:${Math.round(dsp.position.z)}` : '',
       vsl,
@@ -1744,37 +1793,45 @@ export function createWorldMap(
     redraw();
   };
 
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    activePointerId = e.pointerId;
-    canvas.setPointerCapture?.(e.pointerId);
-    dragging = true;
-    dragMovedPx = 0;
-    dragStartX = e.clientX;
-    dragStartY = e.clientY;
-    lastPtrX = e.clientX;
-    lastPtrY = e.clientY;
-  }, { signal });
-
-  canvas.addEventListener('pointermove', (e) => {
-    pendingHoverClientX = e.clientX;
-    pendingHoverClientY = e.clientY;
-    let wantRedraw = false;
-    if (dragging && activePointerId === e.pointerId) {
-      const m = getCanvasMetrics();
-      const dx = (e.clientX - lastPtrX) * (m.w / m.rectW);
-      const dy = (e.clientY - lastPtrY) * (m.h / m.rectH);
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 0) return;
+      activePointerId = e.pointerId;
+      canvas.setPointerCapture?.(e.pointerId);
+      dragging = true;
+      dragMovedPx = 0;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
-      dragMovedPx = Math.max(dragMovedPx, Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY));
-      const pxPerM = getChartPxPerMeter(vp, m.w, m.h);
-      vp.centerX -= dx / pxPerM;
-      vp.centerZ -= dy / pxPerM;
-      clampChartViewport(vp);
-      wantRedraw = true;
-    }
-    scheduleUiFrame(wantRedraw);
-  }, { signal });
+    },
+    { signal },
+  );
+
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      pendingHoverClientX = e.clientX;
+      pendingHoverClientY = e.clientY;
+      let wantRedraw = false;
+      if (dragging && activePointerId === e.pointerId) {
+        const m = getCanvasMetrics();
+        const dx = (e.clientX - lastPtrX) * (m.w / m.rectW);
+        const dy = (e.clientY - lastPtrY) * (m.h / m.rectH);
+        lastPtrX = e.clientX;
+        lastPtrY = e.clientY;
+        dragMovedPx = Math.max(dragMovedPx, Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY));
+        const pxPerM = getChartPxPerMeter(vp, m.w, m.h);
+        vp.centerX -= dx / pxPerM;
+        vp.centerZ -= dy / pxPerM;
+        clampChartViewport(vp);
+        wantRedraw = true;
+      }
+      scheduleUiFrame(wantRedraw);
+    },
+    { signal },
+  );
 
   const selectPointAtClient = (clientX: number, clientY: number): void => {
     const m = getCanvasMetrics();
@@ -1812,17 +1869,25 @@ export function createWorldMap(
 
   canvas.addEventListener('pointerup', (e) => endDrag(e, true), { signal });
   canvas.addEventListener('pointercancel', (e) => endDrag(e, false), { signal });
-  canvas.addEventListener('pointerleave', () => {
-    pendingHoverClientX = null;
-    pendingHoverClientY = null;
-    hoverWorld = null;
-    updateCursorReadout();
-  }, { signal });
+  canvas.addEventListener(
+    'pointerleave',
+    () => {
+      pendingHoverClientX = null;
+      pendingHoverClientY = null;
+      hoverWorld = null;
+      updateCursorReadout();
+    },
+    { signal },
+  );
 
-  canvas.addEventListener('dblclick', (e) => {
-    selectPointAtClient(e.clientX, e.clientY);
-    handlePinAction();
-  }, { signal });
+  canvas.addEventListener(
+    'dblclick',
+    (e) => {
+      selectPointAtClient(e.clientX, e.clientY);
+      handlePinAction();
+    },
+    { signal },
+  );
 
   canvas.addEventListener(
     'wheel',
@@ -1830,81 +1895,128 @@ export function createWorldMap(
       e.preventDefault();
       const m = getCanvasMetrics();
       const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0014);
-      zoomChartAtPoint(vp, factor, (e.clientX - m.left) * (m.w / m.rectW), (e.clientY - m.top) * (m.h / m.rectH), m.w, m.h);
+      zoomChartAtPoint(
+        vp,
+        factor,
+        (e.clientX - m.left) * (m.w / m.rectW),
+        (e.clientY - m.top) * (m.h / m.rectH),
+        m.w,
+        m.h,
+      );
       scheduleUiFrame(true);
     },
     { passive: false, signal },
   );
 
-  dom.catsEl.addEventListener('click', (e) => {
-    const btn = (e.target as Element | null)?.closest('button');
-    if (!(btn instanceof HTMLButtonElement)) return;
-    const cat = btn.dataset.mapCat as MapCategoryFilter | undefined;
-    if (!cat) return;
-    activeCategory = cat;
-    lastSidebarSignature = '';
-    redraw();
-    btn.blur();
-  }, { signal });
+  dom.catsEl.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      const cat = btn.dataset.mapCat as MapCategoryFilter | undefined;
+      if (!cat) return;
+      activeCategory = cat;
+      lastSidebarSignature = '';
+      redraw();
+      btn.blur();
+    },
+    { signal },
+  );
 
-  dom.listEl.addEventListener('click', (e) => {
-    const btn = (e.target as Element | null)?.closest('button');
-    if (!(btn instanceof HTMLButtonElement)) return;
-    const id = btn.dataset.mapId;
-    if (!id) return;
-    const entry = resolveLiveLandmarkEntries(lastLive ?? undefined).find((item) => item.id === id);
-    if (!entry) return;
-    selectedId = entry.id;
-    customSpot = null;
-    lastSidebarSignature = '';
-    focusOn(entry.x, entry.z, Math.min(vp.halfSpanM, 3400));
-    btn.blur();
-  }, { signal });
+  dom.listEl.addEventListener(
+    'click',
+    (e) => {
+      const btn = (e.target as Element | null)?.closest('button');
+      if (!(btn instanceof HTMLButtonElement)) return;
+      const id = btn.dataset.mapId;
+      if (!id) return;
+      const entry = resolveLiveLandmarkEntries(lastLive ?? undefined).find((item) => item.id === id);
+      if (!entry) return;
+      selectedId = entry.id;
+      customSpot = null;
+      lastSidebarSignature = '';
+      focusOn(entry.x, entry.z, Math.min(vp.halfSpanM, 3400));
+      btn.blur();
+    },
+    { signal },
+  );
 
-  dom.pinBtnEl.addEventListener('click', () => {
-    handlePinAction();
-    dom.pinBtnEl.blur();
-  }, { signal });
-  dom.clearPinBtnEl.addEventListener('click', () => {
-    callbacks.onClearWaypoint();
-    lastSidebarSignature = '';
-    lastDrawSignature = '';
-    scheduleUiFrame(true);
-    dom.clearPinBtnEl.blur();
-  }, { signal });
-  dom.focusBtnEl.addEventListener('click', () => {
-    const sel = getSelectedTarget();
-    const tx = sel.kind === 'custom' ? sel.x : sel.entry.x;
-    const tz = sel.kind === 'custom' ? sel.z : sel.entry.z;
-    focusOn(tx, tz, Math.min(vp.halfSpanM, 2600));
-    dom.focusBtnEl.blur();
-  }, { signal });
+  dom.pinBtnEl.addEventListener(
+    'click',
+    () => {
+      handlePinAction();
+      dom.pinBtnEl.blur();
+    },
+    { signal },
+  );
+  dom.clearPinBtnEl.addEventListener(
+    'click',
+    () => {
+      callbacks.onClearWaypoint();
+      lastSidebarSignature = '';
+      lastDrawSignature = '';
+      scheduleUiFrame(true);
+      dom.clearPinBtnEl.blur();
+    },
+    { signal },
+  );
+  dom.focusBtnEl.addEventListener(
+    'click',
+    () => {
+      const sel = getSelectedTarget();
+      const tx = sel.kind === 'custom' ? sel.x : sel.entry.x;
+      const tz = sel.kind === 'custom' ? sel.z : sel.entry.z;
+      focusOn(tx, tz, Math.min(vp.halfSpanM, 2600));
+      dom.focusBtnEl.blur();
+    },
+    { signal },
+  );
 
-  dom.zoomInBtnEl.addEventListener('click', () => {
-    zoomByFactor(0.72);
-    dom.zoomInBtnEl.blur();
-  }, { signal });
-  dom.zoomOutBtnEl.addEventListener('click', () => {
-    zoomByFactor(1.38);
-    dom.zoomOutBtnEl.blur();
-  }, { signal });
-  dom.fitBtnEl.addEventListener('click', () => {
-    focusOn(0, -300, MAP_CHART_DEFAULT_HALF_SPAN_M);
-    dom.fitBtnEl.blur();
-  }, { signal });
-  dom.centerBtnEl.addEventListener('click', () => {
-    if (lastState) focusOn(lastState.position.x, lastState.position.z, Math.min(vp.halfSpanM, 3600));
-    dom.centerBtnEl.blur();
-  }, { signal });
+  dom.zoomInBtnEl.addEventListener(
+    'click',
+    () => {
+      zoomByFactor(0.72);
+      dom.zoomInBtnEl.blur();
+    },
+    { signal },
+  );
+  dom.zoomOutBtnEl.addEventListener(
+    'click',
+    () => {
+      zoomByFactor(1.38);
+      dom.zoomOutBtnEl.blur();
+    },
+    { signal },
+  );
+  dom.fitBtnEl.addEventListener(
+    'click',
+    () => {
+      focusOn(0, -300, MAP_CHART_DEFAULT_HALF_SPAN_M);
+      dom.fitBtnEl.blur();
+    },
+    { signal },
+  );
+  dom.centerBtnEl.addEventListener(
+    'click',
+    () => {
+      if (lastState) focusOn(lastState.position.x, lastState.position.z, Math.min(vp.halfSpanM, 3600));
+      dom.centerBtnEl.blur();
+    },
+    { signal },
+  );
 
   const bindLayerToggle = (btn: HTMLButtonElement, key: keyof MapLayerVisibility): void => {
     setToggleBtn(btn, layers[key]);
-    btn.addEventListener('click', () => {
-      layers[key] = !layers[key];
-      setToggleBtn(btn, layers[key]);
-      redraw();
-      btn.blur();
-    }, { signal });
+    btn.addEventListener(
+      'click',
+      () => {
+        layers[key] = !layers[key];
+        setToggleBtn(btn, layers[key]);
+        redraw();
+        btn.blur();
+      },
+      { signal },
+    );
   };
   bindLayerToggle(dom.layerGridBtnEl, 'grid');
   bindLayerToggle(dom.layerWeatherBtnEl, 'weather');

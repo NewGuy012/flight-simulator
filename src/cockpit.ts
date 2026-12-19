@@ -49,7 +49,10 @@ export interface CockpitInterior {
   dispose(): void;
 }
 
-function makePanelCanvas(width: number, height: number): {
+function makePanelCanvas(
+  width: number,
+  height: number,
+): {
   ctx: CanvasRenderingContext2D | null;
   texture: THREE.CanvasTexture;
 } {
@@ -108,7 +111,7 @@ function updateCockpitCharmMotion(
   const gBob = clamp((state.gForce - 1) * 0.0035, -0.008, 0.012);
   const vib = (state.throttle > 0.1 || state.stalling ? 0.012 : 0.002) * Math.sin(nowMs * 0.028);
   const rollAngle = clamp(-state.rollDeg * DEG2RAD * 0.45 + (input?.yaw ?? 0) * 0.25, -0.55, 0.55);
-  const pitchAngle = clamp((state.pitchDeg * DEG2RAD * 0.35) + (state.gForce - 1) * 0.06, -0.4, 0.45);
+  const pitchAngle = clamp(state.pitchDeg * DEG2RAD * 0.35 + (state.gForce - 1) * 0.06, -0.4, 0.45);
   if (isHanging) {
     charm.rotation.z = rollAngle + vib * 1.8;
     charm.rotation.x = -pitchAngle + gBob * 8;
@@ -120,13 +123,7 @@ function updateCockpitCharmMotion(
   }
 }
 
-function drawDialBezel(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  label?: string,
-): void {
+function drawDialBezel(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, label?: string): void {
   ctx.fillStyle = '#0d1014';
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -324,8 +321,7 @@ function drawMiniRadar(
     projectPt(carrier.position.x, carrier.position.z);
     const cxPt = _radarPt.x;
     const cyPt = _radarPt.y;
-    ctx.fillStyle =
-      carrier.alertTimer > 0 ? '#ef4444' : targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
+    ctx.fillStyle = carrier.alertTimer > 0 ? '#ef4444' : targetAirfield.id === CARRIER_ID ? '#4ade80' : '#38bdf8';
     ctx.fillRect(cxPt - 2.5, cyPt - 4, 5, 8);
     ctx.font = '700 8px ui-monospace, monospace';
     ctx.textAlign = 'center';
@@ -438,22 +434,22 @@ export function createPropCockpit(): CockpitInterior {
   // Cabin floor, cream door panels, walnut window sills
   const sideWallGeo = new THREE.BoxGeometry(0.06, 0.54, 1.35);
   const walnutSillGeo = new THREE.BoxGeometry(0.08, 0.045, 1.25);
-  const aPillarGeo = new THREE.BoxGeometry(0.036, 0.49, 0.040);
+  const aPillarGeo = new THREE.BoxGeometry(0.036, 0.49, 0.04);
   const bPillarGeo = new THREE.BoxGeometry(0.045, 0.45, 0.05);
   addPart(group, new THREE.BoxGeometry(1.06, 0.06, 1.35), charcoalMat, 0, -0.22, -0.55);
   addPart(group, sideWallGeo, cabinCreamMat, -0.53, 0.04, -0.55);
   addPart(group, sideWallGeo, cabinCreamMat, 0.53, 0.04, -0.55);
-  addPart(group, walnutSillGeo, walnutMat, -0.50, 0.27, -0.55);
-  addPart(group, walnutSillGeo, walnutMat, 0.50, 0.27, -0.55);
+  addPart(group, walnutSillGeo, walnutMat, -0.5, 0.27, -0.55);
+  addPart(group, walnutSillGeo, walnutMat, 0.5, 0.27, -0.55);
 
   // Instrument panel face + molded brown leather glare shield (low profile for cowling visibility)
-  addPart(group, new THREE.BoxGeometry(1.02, 0.32, 0.10), panelTanMat, 0, 0.14, -1.06);
+  addPart(group, new THREE.BoxGeometry(1.02, 0.32, 0.1), panelTanMat, 0, 0.14, -1.06);
   addPart(group, new THREE.BoxGeometry(1.04, 0.026, 0.17), leatherMat, 0, 0.296, -1.02, -0.05, 0, 0);
 
   // Slim windshield A-pillars, raised roof brow, and compact header-mounted magnetic compass
   addPart(group, aPillarGeo, cabinCreamMat, -0.485, 0.49, -0.895, 0.62, 0, -0.03);
   addPart(group, aPillarGeo, cabinCreamMat, 0.485, 0.49, -0.895, 0.62, 0, 0.03);
-  addPart(group, new THREE.BoxGeometry(1.00, 0.04, 0.42), cabinCreamMat, 0, 0.70, -0.56);
+  addPart(group, new THREE.BoxGeometry(1.0, 0.04, 0.42), cabinCreamMat, 0, 0.7, -0.56);
   addPart(group, bPillarGeo, cabinCreamMat, -0.51, 0.495, -0.42, 0, 0, -0.1);
   addPart(group, bPillarGeo, cabinCreamMat, 0.51, 0.495, -0.42, 0, 0, 0.1);
 
@@ -478,7 +474,7 @@ export function createPropCockpit(): CockpitInterior {
   const yokeCapGeo = new THREE.BoxGeometry(0.075, 0.044, 0.03);
   function createYokeAssembly(xPos: number): { slide: THREE.Group; wheel: THREE.Group } {
     const slide = new THREE.Group();
-    slide.position.set(xPos, 0.125, -0.90);
+    slide.position.set(xPos, 0.125, -0.9);
     group.add(slide);
 
     addPart(slide, yokeShaftGeo, chromeMat, 0, 0, -0.07, Math.PI / 2);
@@ -505,7 +501,7 @@ export function createPropCockpit(): CockpitInterior {
   group.add(throttleRod);
 
   const flapsLever = new THREE.Group();
-  flapsLever.position.set(0.075, 0.088, -0.90);
+  flapsLever.position.set(0.075, 0.088, -0.9);
   addPart(flapsLever, new THREE.BoxGeometry(0.012, 0.068, 0.014), chromeMat, 0, 0.025, 0);
   addPart(flapsLever, new THREE.BoxGeometry(0.024, 0.018, 0.024), cabinCreamMat, 0, 0.058, 0);
   group.add(flapsLever);
@@ -516,14 +512,25 @@ export function createPropCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
+    update(
+      state,
+      input,
+      targetAirfield,
+      weapons,
+      waypoint,
+      nowMs,
+      ambient,
+      carrier,
+      refuel,
+      refreshPanels = true,
+    ): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
       const rollIn = input?.roll ?? 0;
-      leftYoke.slide.position.z = -0.90 + pitchIn * 0.05;
+      leftYoke.slide.position.z = -0.9 + pitchIn * 0.05;
       leftYoke.wheel.rotation.z = -rollIn * 0.68;
-      rightYoke.slide.position.z = -0.90 + pitchIn * 0.05;
+      rightYoke.slide.position.z = -0.9 + pitchIn * 0.05;
       rightYoke.wheel.rotation.z = -rollIn * 0.68;
       throttleRod.position.z = -0.92 - state.throttle * 0.065;
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
@@ -755,21 +762,21 @@ export function createJetCockpit(): CockpitInterior {
   addPart(group, new THREE.BoxGeometry(0.76, 0.08, 1.35), compositeMat, 0, 0.14, -2.95);
   const ftrConsoleGeo = new THREE.BoxGeometry(0.19, 0.24, 1.3);
   const ftrSillGeo = new THREE.BoxGeometry(0.055, 0.05, 1.55);
-  addPart(group, ftrConsoleGeo, consoleMat, -0.30, 0.36, -2.95, 0, 0, 0.14);
-  addPart(group, ftrConsoleGeo, consoleMat, 0.30, 0.36, -2.95, 0, 0, -0.14);
+  addPart(group, ftrConsoleGeo, consoleMat, -0.3, 0.36, -2.95, 0, 0, 0.14);
+  addPart(group, ftrConsoleGeo, consoleMat, 0.3, 0.36, -2.95, 0, 0, -0.14);
   addPart(group, ftrSillGeo, titaniumMat, -0.39, 0.56, -2.92);
   addPart(group, ftrSillGeo, titaniumMat, 0.39, 0.56, -2.92);
 
   // Sloped stealth glare shield, protruding nose cowl & center cockpit bulkhead
-  addPart(group, new THREE.BoxGeometry(0.78, 0.40, 0.12), compositeMat, 0, 0.42, -3.44);
+  addPart(group, new THREE.BoxGeometry(0.78, 0.4, 0.12), compositeMat, 0, 0.42, -3.44);
   addPart(group, new THREE.BoxGeometry(0.74, 0.042, 0.22), compositeMat, 0, 0.635, -3.42, -0.06, 0, 0);
   addPart(group, new THREE.BoxGeometry(0.84, 0.26, 1.35), consoleMat, 0, 0.36, -4.18, -0.18, 0, 0);
 
   // Frameless bubble canopy arch behind head (NO center windshield post!)
   const canopyStrutGeo = new THREE.BoxGeometry(0.04, 0.48, 0.055);
-  addPart(group, canopyStrutGeo, titaniumMat, -0.40, 0.76, -2.26, -0.25, 0, 0.18);
-  addPart(group, canopyStrutGeo, titaniumMat, 0.40, 0.76, -2.26, -0.25, 0, -0.18);
-  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.00, -2.28);
+  addPart(group, canopyStrutGeo, titaniumMat, -0.4, 0.76, -2.26, -0.25, 0, 0.18);
+  addPart(group, canopyStrutGeo, titaniumMat, 0.4, 0.76, -2.26, -0.25, 0, -0.18);
+  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.0, -2.28);
 
   // Sculpted wide-angle F-16 HUD projector cradle, glowing collimator lens & dual titanium brackets
   addPart(group, new THREE.BoxGeometry(0.28, 0.055, 0.18), compositeMat, 0, 0.65, -3.35);
@@ -787,7 +794,7 @@ export function createJetCockpit(): CockpitInterior {
   addPart(group, new THREE.BoxGeometry(0.165, 0.135, 0.075), compositeMat, 0, 0.56, -3.34, -0.14, 0, 0);
 
   // Yellow-and-black ejection seat handle peeking at lower center
-  addPart(group, new THREE.BoxGeometry(0.075, 0.018, 0.02), ejectYellowMat, 0, 0.405, -3.20);
+  addPart(group, new THREE.BoxGeometry(0.075, 0.018, 0.02), ejectYellowMat, 0, 0.405, -3.2);
   addPart(group, new THREE.BoxGeometry(0.025, 0.02, 0.022), gripMat, 0, 0.405, -3.198);
 
   // Visible HOTAS right-hand side stick & left-hand AB slide throttle in lower viewport corners
@@ -832,14 +839,25 @@ export function createJetCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
+    update(
+      state,
+      input,
+      targetAirfield,
+      weapons,
+      waypoint,
+      nowMs,
+      ambient,
+      carrier,
+      refuel,
+      refreshPanels = true,
+    ): void {
       if (!group.visible) return;
 
       const pitchIn = input?.pitch ?? 0;
       const rollIn = input?.roll ?? 0;
       stickPivot.rotation.x = pitchIn * 0.25;
       stickPivot.rotation.z = -rollIn * 0.3;
-      throttlePivot.position.z = -2.94 - state.throttle * 0.10;
+      throttlePivot.position.z = -2.94 - state.throttle * 0.1;
       if (!refreshPanels) return;
       updateCockpitCharmMotion(jetCharm, state, input, nowMs, true);
 
@@ -1073,7 +1091,9 @@ export function createJetCockpit(): CockpitInterior {
         rCtx.font = '700 11px ui-monospace, monospace';
         rCtx.textAlign = 'center';
         rCtx.fillText(
-          waypoint ? `HSD · ${waypoint.label} ${waypoint.distNm.toFixed(1)}NM` : `FCR · ${getAirfieldAirportId(targetAirfield)}`,
+          waypoint
+            ? `HSD · ${waypoint.label} ${waypoint.distNm.toFixed(1)}NM`
+            : `FCR · ${getAirfieldAirportId(targetAirfield)}`,
           128,
           240,
         );
@@ -1115,14 +1135,14 @@ export function createVtolCockpit(): CockpitInterior {
   addPart(group, vtolSillGeo, titaniumMat, -0.41, 0.57, -2.82);
   addPart(group, vtolSillGeo, titaniumMat, 0.41, 0.57, -2.82);
   addPart(group, new THREE.BoxGeometry(0.82, 0.38, 0.12), compositeMat, 0, 0.44, -3.32);
-  addPart(group, new THREE.BoxGeometry(0.78, 0.04, 0.22), compositeMat, 0, 0.65, -3.30, -0.05, 0, 0);
+  addPart(group, new THREE.BoxGeometry(0.78, 0.04, 0.22), compositeMat, 0, 0.65, -3.3, -0.05, 0, 0);
   addPart(group, new THREE.BoxGeometry(0.88, 0.24, 1.3), consoleMat, 0, 0.36, -4.05, -0.18, 0, 0);
 
   // Stealth canopy bow arch framing F-35B panoramic view
   const vtolArchGeo = new THREE.BoxGeometry(0.04, 0.48, 0.055);
   addPart(group, vtolArchGeo, titaniumMat, -0.41, 0.78, -2.18, -0.24, 0, 0.18);
   addPart(group, vtolArchGeo, titaniumMat, 0.41, 0.78, -2.18, -0.24, 0, -0.18);
-  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.02, -2.20);
+  addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.02, -2.2);
 
   // Animated right-hand side-stick & STOVL throttle
   const vtolStickPivot = new THREE.Group();
@@ -1154,7 +1174,18 @@ export function createVtolCockpit(): CockpitInterior {
 
   return {
     group,
-    update(state, input, targetAirfield, weapons, waypoint, nowMs, ambient, carrier, refuel, refreshPanels = true): void {
+    update(
+      state,
+      input,
+      targetAirfield,
+      weapons,
+      waypoint,
+      nowMs,
+      ambient,
+      carrier,
+      refuel,
+      refreshPanels = true,
+    ): void {
       if (!group.visible) return;
       vtolStickPivot.rotation.x = (input?.pitch ?? 0) * 0.22;
       vtolStickPivot.rotation.z = -(input?.roll ?? 0) * 0.26;
@@ -1317,13 +1348,13 @@ export function createVtolCockpit(): CockpitInterior {
         pCtx.fillText(`FUEL: ${Math.round(vtolFuelFrac * 100)}%`, 184, 126);
         drawFuelBar(pCtx, 184, 134, 122, 8, vtolFuelFrac, vtolFuelCol, '#0f172a');
         pCtx.fillStyle = weapons?.lockedTargetId ? '#f87171' : '#4ade80';
-        pCtx.fillText(weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN', 184, 164);
-        pCtx.fillStyle = '#cbd5e1';
         pCtx.fillText(
-          waypoint ? `WPT: ${waypoint.label}` : `TAC: ${getAirfieldAirportId(targetAirfield)}`,
+          weapons?.lockedTargetId ? `LOCK ${weapons.lockedTargetId.toUpperCase()}` : 'SEEK: SCAN',
           184,
-          196,
+          164,
         );
+        pCtx.fillStyle = '#cbd5e1';
+        pCtx.fillText(waypoint ? `WPT: ${waypoint.label}` : `TAC: ${getAirfieldAirportId(targetAirfield)}`, 184, 196);
 
         // Right pane: HSD Radar
         drawMiniRadar(pCtx, 416, 112, 86, state, targetAirfield, weapons, waypoint, ambient, carrier, false, refuel);

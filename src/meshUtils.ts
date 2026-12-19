@@ -365,9 +365,29 @@ export function buildSharedCraftAirframe(
     addPartLocal(new THREE.BoxGeometry(3.12, 0.24, 24.4), mats.accent, 0, 0.08, -0.2);
     addPartLocal(new THREE.BoxGeometry(1.68, 0.42, 1.35), mats.glass, 0, 0.62, -13.1, 0.14, 0, false);
     addPartLocal(geos.airlinerWing, mats.livery, 0, -0.35, -0.5);
-    const vTailGeo = createExtrudedShape([[0, 0], [1.9, 5.1], [3.6, 5.1], [3.8, 0]], 0.26, 'vertical');
+    const vTailGeo = createExtrudedShape(
+      [
+        [0, 0],
+        [1.9, 5.1],
+        [3.6, 5.1],
+        [3.8, 0],
+      ],
+      0.26,
+      'vertical',
+    );
     addPartLocal(vTailGeo, mats.accent, 0, 1.1, 9.6);
-    const hTailGeo = createExtrudedShape([[-0.9, -0.5], [-4.9, 1.1], [-4.9, 2.0], [4.9, 2.0], [4.9, 1.1], [0.9, -0.5]], 0.18, 'horizontal');
+    const hTailGeo = createExtrudedShape(
+      [
+        [-0.9, -0.5],
+        [-4.9, 1.1],
+        [-4.9, 2.0],
+        [4.9, 2.0],
+        [4.9, 1.1],
+        [0.9, -0.5],
+      ],
+      0.18,
+      'horizontal',
+    );
     addPartLocal(hTailGeo, mats.livery, 0, 0.62, 11.6);
     const podGeo = new THREE.CylinderGeometry(0.68, 0.62, 3.4, 12);
     podGeo.rotateX(Math.PI / 2);
@@ -408,17 +428,35 @@ export function buildSharedCraftAirframe(
     const canopy = addPartLocal(new THREE.SphereGeometry(0.52, 14, 10), mats.glass, 0, 0.54, -2.55, 0, 0, false);
     canopy.scale.set(0.86, 0.72, 2.75);
     addPartLocal(geos.patrolWing, mats.livery, 0, 0.02, 0);
-    const tailGeo = createExtrudedShape([[0.25, 0], [1.1, 2.15], [1.9, 2.15], [1.85, 0]], 0.1, 'vertical');
+    const tailGeo = createExtrudedShape(
+      [
+        [0.25, 0],
+        [1.1, 2.15],
+        [1.9, 2.15],
+        [1.85, 0],
+      ],
+      0.1,
+      'vertical',
+    );
     const railGeo = new THREE.BoxGeometry(0.08, 0.12, 1.75);
-    const stabGeo = createExtrudedShape([[0.58, -0.4], [2.45, 0.45], [2.45, 1.05], [0.58, 0.72]], 0.085, 'horizontal');
-    const intakeGeo = new THREE.BoxGeometry(0.46, 0.50, 3.6);
+    const stabGeo = createExtrudedShape(
+      [
+        [0.58, -0.4],
+        [2.45, 0.45],
+        [2.45, 1.05],
+        [0.58, 0.72],
+      ],
+      0.085,
+      'horizontal',
+    );
+    const intakeGeo = new THREE.BoxGeometry(0.46, 0.5, 3.6);
     const nozzleGeo = new THREE.CylinderGeometry(0.34, 0.28, 0.72, 10, 1, true);
     nozzleGeo.rotateX(Math.PI / 2);
     const exhaustGeo = mats.exhaust ? new THREE.ConeGeometry(0.28, 2.0, 10, 1, true) : null;
     for (const side of [-1, 1] as const) {
       addPartLocal(intakeGeo, mats.dark, side * 0.76, -0.08, -0.35);
       addPartLocal(railGeo, mats.dark, side * 5.08, 0.02, 1.25);
-      addPartLocal(tailGeo, mats.accent, side * 0.58, 0.18, 2.85, 0, -side * 0.30);
+      addPartLocal(tailGeo, mats.accent, side * 0.58, 0.18, 2.85, 0, -side * 0.3);
       const stab = addPartLocal(stabGeo, mats.livery, 0, -0.02, 4.25);
       if (side < 0) stab.scale.x = -1;
       addPartLocal(nozzleGeo, mats.dark, side * 0.42, -0.02, 5.42);

@@ -44,12 +44,7 @@ export function pushRadioCall(
   durationMs = 4200,
   lowPriority = false,
 ): boolean {
-  if (
-    !Number.isFinite(nowMs) ||
-    !Number.isFinite(cooldownMs) ||
-    !Number.isFinite(durationMs) ||
-    durationMs <= 0
-  ) {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(cooldownMs) || !Number.isFinite(durationMs) || durationMs <= 0) {
     return false;
   }
   if (lowPriority && radio.current && nowMs < radio.current.untilMs) return false;
@@ -64,7 +59,12 @@ export function pushRadioCall(
 export function queueRadioSequence(
   radio: RadioState,
   category: string,
-  lines: readonly { readonly sender: string; readonly text: string; readonly delayMs: number; readonly durationMs?: number }[],
+  lines: readonly {
+    readonly sender: string;
+    readonly text: string;
+    readonly delayMs: number;
+    readonly durationMs?: number;
+  }[],
   nowMs: number,
   cooldownMs = 25000,
 ): boolean {
@@ -75,7 +75,8 @@ export function queueRadioSequence(
   radio.cooldowns.set(category, nowMs + cooldownMs);
   for (const line of lines) {
     const delay = Number.isFinite(line.delayMs) && line.delayMs > 0 ? line.delayMs : 0;
-    const dur = line.durationMs !== undefined && Number.isFinite(line.durationMs) && line.durationMs > 0 ? line.durationMs : 4200;
+    const dur =
+      line.durationMs !== undefined && Number.isFinite(line.durationMs) && line.durationMs > 0 ? line.durationMs : 4200;
     radio.queue.push({
       sender: line.sender,
       text: line.text,

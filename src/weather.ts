@@ -117,8 +117,7 @@ export function sampleLocalWind(
 
   let thermalStrength = 0;
   if (preset.thermalPeakMps > 0 && ambient && pos.y >= 30 && pos.y <= THERMAL_CEILING_M) {
-    const altFade =
-      clamp((pos.y - 30) / 60, 0, 1) * clamp((THERMAL_CEILING_M - pos.y) / 140, 0, 1);
+    const altFade = clamp((pos.y - 30) / 60, 0, 1) * clamp((THERMAL_CEILING_M - pos.y) / 140, 0, 1);
     const rSqMax = THERMAL_RADIUS_M * THERMAL_RADIUS_M;
 
     for (const flock of ambient.flocks) {

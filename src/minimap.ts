@@ -11,12 +11,7 @@ import { DEG2RAD, M_TO_FEET, NM_TO_METERS } from './math';
 import type { MissionObjectiveView } from './missions';
 import type { FlightState } from './physics';
 import type { RefuelState } from './refuel';
-import {
-  CYCLONE_EYEWALL_IN_M,
-  CYCLONE_EYEWALL_OUT_M,
-  CYCLONE_OUTER_RADIUS_M,
-  type StormCellState,
-} from './storm';
+import { CYCLONE_EYEWALL_IN_M, CYCLONE_EYEWALL_OUT_M, CYCLONE_OUTER_RADIUS_M, type StormCellState } from './storm';
 import {
   AIRFIELDS,
   ALL_PAVED_ZONES,
@@ -26,13 +21,7 @@ import {
   getTerrainHeight,
   type AirfieldDef,
 } from './terrain';
-import {
-  getLockedTarget,
-  SEEKER_CONE_DEG,
-  SEEKER_MAX_RANGE_M,
-  TARGET_COLORS,
-  type WeaponSystemState,
-} from './weapons';
+import { getLockedTarget, SEEKER_CONE_DEG, SEEKER_MAX_RANGE_M, TARGET_COLORS, type WeaponSystemState } from './weapons';
 
 export type MinimapOrient = 'heading' | 'north';
 
@@ -456,7 +445,10 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       // Area 52 R-4808N restricted airspace ring & runway strip (range-culled)
       const a52Dx = AREA_52_POS.x - acX;
       const a52Dz = AREA_52_POS.z - acZ;
-      if (Math.abs(a52Dx) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M && Math.abs(a52Dz) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M) {
+      if (
+        Math.abs(a52Dx) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M &&
+        Math.abs(a52Dz) <= visLimitM + AREA_52_RESTRICTED_RADIUS_M
+      ) {
         ctx.save();
         ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
         ctx.lineWidth = 1.2;
@@ -482,7 +474,10 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         );
       }
 
-      if (Math.abs(a52Dx) <= visLimitM + AREA_52_POS.length * 0.5 && Math.abs(a52Dz) <= visLimitM + AREA_52_POS.length * 0.5) {
+      if (
+        Math.abs(a52Dx) <= visLimitM + AREA_52_POS.length * 0.5 &&
+        Math.abs(a52Dz) <= visLimitM + AREA_52_POS.length * 0.5
+      ) {
         drawRotatedRect(
           ctx,
           a52Dx * pxPerMeter,
@@ -626,7 +621,12 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
       ctx.lineWidth = 1;
       for (const rb of roadBounds) {
-        if (acX + visLimitM < rb.minX || acX - visLimitM > rb.maxX || acZ + visLimitM < rb.minZ || acZ - visLimitM > rb.maxZ) {
+        if (
+          acX + visLimitM < rb.minX ||
+          acX - visLimitM > rb.maxX ||
+          acZ + visLimitM < rb.minZ ||
+          acZ - visLimitM > rb.maxZ
+        ) {
           continue;
         }
         ctx.beginPath();
@@ -666,11 +666,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
             const isFullLock = isLocked && weapons.lockStrength >= 0.98;
             const isDesignated = t.id === weapons.designatedTargetId;
             const isTurretTracked = t.id === weapons.turretTargetId;
-            const baseColor = isFullLock
-              ? '#f87171'
-              : isLocked
-                ? '#fbbf24'
-                : TARGET_COLORS[t.kind];
+            const baseColor = isFullLock ? '#f87171' : isLocked ? '#fbbf24' : TARGET_COLORS[t.kind];
 
             if (!pt.inRange) {
               if (isDesignated || isLocked) {

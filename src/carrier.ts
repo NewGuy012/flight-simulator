@@ -288,11 +288,7 @@ export function setCarrierPhase(carrier: CarrierState, phase: number): void {
 }
 
 /** Projects world (x, z) into deck coordinates (+along toward bow, +lateral starboard). */
-export function getCarrierLocalCoords(
-  x: number,
-  z: number,
-  carrier: CarrierState,
-): { along: number; lateral: number } {
+export function getCarrierLocalCoords(x: number, z: number, carrier: CarrierState): { along: number; lateral: number } {
   return projectHeadingCoords(
     x,
     z,
@@ -306,7 +302,7 @@ export function getCarrierLocalCoords(
 const _carrierLocalA = { along: 0, lateral: 0 };
 const _carrierLocalB = { along: 0, lateral: 0 };
 const _deckCheckLocal = { along: 0, lateral: 0 };
-const CARRIER_DECK_BROAD_SQ = (CARRIER_LENGTH * 0.55) * (CARRIER_LENGTH * 0.55);
+const CARRIER_DECK_BROAD_SQ = CARRIER_LENGTH * 0.55 * (CARRIER_LENGTH * 0.55);
 export const CARRIER_CIWS_FWD_LOCAL = { along: 98, y: CARRIER_DECK_Y + 2.4, lateral: -22.5 } as const;
 export const CARRIER_CIWS_AFT_LOCAL = { along: -112, y: CARRIER_DECK_Y + 2.4, lateral: 22.5 } as const;
 export const CARRIER_SAM_LOCAL = { along: -74, y: CARRIER_DECK_Y + 3.2, lateral: 22.5 } as const;
@@ -316,18 +312,12 @@ export function getCarrierYawRateRad(carrier: CarrierState): number {
   const speedSq = carrier.velocity.x * carrier.velocity.x + carrier.velocity.z * carrier.velocity.z;
   if (speedSq < 1e-8 || carrier.angularSpeed === 0) return 0;
   return (
-    (carrier.radiusX * carrier.radiusZ * carrier.angularSpeed * carrier.angularSpeed * carrier.angularSpeed) /
-    speedSq
+    (carrier.radiusX * carrier.radiusZ * carrier.angularSpeed * carrier.angularSpeed * carrier.angularSpeed) / speedSq
   );
 }
 
 /** Computes world-space deck surface velocity (m/s) at (x, z), including carrier yaw rotation. */
-export function getCarrierDeckVelocity(
-  x: number,
-  z: number,
-  carrier: CarrierState,
-  out: Vector3,
-): Vector3 {
+export function getCarrierDeckVelocity(x: number, z: number, carrier: CarrierState, out: Vector3): Vector3 {
   const yawRate = getCarrierYawRateRad(carrier);
   const rx = x - carrier.position.x;
   const rz = z - carrier.position.z;
@@ -365,7 +355,9 @@ export function isOnCarrierDeck(x: number, z: number, carrier: CarrierState): bo
     Math.cos(carrier.headingRad),
     _deckCheckLocal,
   );
-  return Math.abs(_deckCheckLocal.along) <= CARRIER_LENGTH / 2 && Math.abs(_deckCheckLocal.lateral) <= CARRIER_WIDTH / 2;
+  return (
+    Math.abs(_deckCheckLocal.along) <= CARRIER_LENGTH / 2 && Math.abs(_deckCheckLocal.lateral) <= CARRIER_WIDTH / 2
+  );
 }
 
 export function detectCarrierWire(along: number): 1 | 2 | 3 | 4 | null {

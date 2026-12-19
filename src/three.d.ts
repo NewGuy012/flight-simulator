@@ -93,13 +93,7 @@ declare module 'three' {
   }
 
   export class DataTexture extends Texture {
-    constructor(
-      data?: ArrayBufferView | null,
-      width?: number,
-      height?: number,
-      format?: number,
-      type?: number,
-    );
+    constructor(data?: ArrayBufferView | null, width?: number, height?: number, format?: number, type?: number);
   }
 
   export class CanvasTexture extends Texture {
@@ -180,7 +174,13 @@ declare module 'three' {
   export class ExtrudeGeometry extends BufferGeometry {
     constructor(
       shapes: Shape | Shape[],
-      options?: { depth?: number; bevelEnabled?: boolean; bevelThickness?: number; bevelSize?: number; bevelSegments?: number },
+      options?: {
+        depth?: number;
+        bevelEnabled?: boolean;
+        bevelThickness?: number;
+        bevelSize?: number;
+        bevelSegments?: number;
+      },
     );
   }
 
@@ -191,10 +191,25 @@ declare module 'three' {
     constructor(width?: number, height?: number, depth?: number);
   }
   export class CylinderGeometry extends BufferGeometry {
-    constructor(radiusTop?: number, radiusBottom?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean, thetaStart?: number, thetaLength?: number);
+    constructor(
+      radiusTop?: number,
+      radiusBottom?: number,
+      height?: number,
+      radialSegments?: number,
+      heightSegments?: number,
+      openEnded?: boolean,
+      thetaStart?: number,
+      thetaLength?: number,
+    );
   }
   export class ConeGeometry extends BufferGeometry {
-    constructor(radius?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean);
+    constructor(
+      radius?: number,
+      height?: number,
+      radialSegments?: number,
+      heightSegments?: number,
+      openEnded?: boolean,
+    );
   }
   export class SphereGeometry extends BufferGeometry {
     constructor(
@@ -536,11 +551,7 @@ declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
 declare module 'three/addons/postprocessing/ShaderPass.js' {
   export class ShaderPass {
     uniforms: Record<string, { value: unknown }>;
-    constructor(shader: {
-      uniforms: Record<string, { value: unknown }>;
-      vertexShader: string;
-      fragmentShader: string;
-    });
+    constructor(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string });
     dispose(): void;
   }
 }

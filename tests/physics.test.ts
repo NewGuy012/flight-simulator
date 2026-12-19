@@ -16,11 +16,7 @@ import {
   getRelativeDeckSpeedKt,
   stepCarrier,
 } from '../src/carrier';
-import {
-  createFirefightingState,
-  resetFirefighting,
-  WATER_TANK_CAPACITY_KG,
-} from '../src/firefighting';
+import { createFirefightingState, resetFirefighting, WATER_TANK_CAPACITY_KG } from '../src/firefighting';
 import { createFailureState, resetFailures } from '../src/failures';
 import {
   BLIMP_HANGAR_SPEC,
@@ -87,12 +83,7 @@ import {
   sampleStormWindAndFog,
   SQUALL_FULL_RADIUS_M,
 } from '../src/storm';
-import {
-  BERMUDA_CENTER,
-  sampleLocalWind,
-  sampleMagneticAnomaly,
-  WEATHER_PRESETS,
-} from '../src/weather';
+import { BERMUDA_CENTER, sampleLocalWind, sampleMagneticAnomaly, WEATHER_PRESETS } from '../src/weather';
 
 const DT = 1 / 120;
 const [VLY, RDG, VLY_HEAVY] = AIRFIELDS;
@@ -460,7 +451,9 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const thermals = WEATHER_PRESETS[3];
     const windOut = new Vector3();
 
-    expect(sampleLocalWind(thermals, 5, new Vector3(hawkFlock.center.x, 300, hawkFlock.center.z), ambient, windOut)).toBeGreaterThan(0.8);
+    expect(
+      sampleLocalWind(thermals, 5, new Vector3(hawkFlock.center.x, 300, hawkFlock.center.z), ambient, windOut),
+    ).toBeGreaterThan(0.8);
     expect(windOut.y).toBeGreaterThan(3.5);
     expect(sampleLocalWind(thermals, 5, new Vector3(-3000, 300, 3000), ambient, windOut)).toBe(0);
     expect(windOut.y).toBe(0);
@@ -497,7 +490,11 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const cosH = Math.cos(carrier.headingRad);
     const trap = createInitialState(carrierToAirfieldDef(carrier), jetDef);
     trap.onGround = false;
-    trap.position.set(carrier.position.x - 62 * sinH, CARRIER_DECK_Y + jetDef.gearHeight + 0.04, carrier.position.z + 62 * cosH);
+    trap.position.set(
+      carrier.position.x - 62 * sinH,
+      CARRIER_DECK_Y + jetDef.gearHeight + 0.04,
+      carrier.position.z + 62 * cosH,
+    );
     trap.velocity.set(sinH * 65, -3.5, -cosH * 65);
 
     const idle = neutralInput();
@@ -517,7 +514,11 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(detectCarrierWire(-10)).toBeNull();
     const bolter = createInitialState(carrierToAirfieldDef(carrier), jetDef);
     bolter.onGround = false;
-    bolter.position.set(carrier.position.x + 10 * sinH, CARRIER_DECK_Y + jetDef.gearHeight + 0.04, carrier.position.z - 10 * cosH);
+    bolter.position.set(
+      carrier.position.x + 10 * sinH,
+      CARRIER_DECK_Y + jetDef.gearHeight + 0.04,
+      carrier.position.z - 10 * cosH,
+    );
     bolter.velocity.set(sinH * 65, -3.5, -cosH * 65);
     for (let i = 0; i < 10 && !bolter.onGround; i++) stepPhysics(bolter, idle, 1 / 60, { carrier });
     expect(bolter.lastTouchdown?.grade).toBe('BOLTER');
@@ -569,12 +570,42 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const cosH = Math.cos(carrier.headingRad);
 
     for (const { local, vel, dur, throttle, ground, yaw } of [
-      { local: [-145, 10, 0], vel: [sinH * 140, 0, -cosH * 140], dur: 0.5, throttle: 0.7, ground: false, yaw: -carrier.headingRad },
-      { local: [-140, CARRIER_DECK_Y + jetDef.gearHeight - 0.9, 0], vel: [sinH * 90, 0, -cosH * 90], dur: 0.4, throttle: 0.6, ground: false, yaw: -carrier.headingRad },
-      { local: [-45, 26, 19.5], vel: [sinH * 120, 0, -cosH * 120], dur: 0.4, throttle: 0.6, ground: false, yaw: -carrier.headingRad },
-      { local: [-40, CARRIER_DECK_Y + jetDef.gearHeight, 18.5], vel: [sinH * 28, 0, -cosH * 28], dur: 1.0, throttle: 0.5, ground: true, yaw: -carrier.headingRad },
+      {
+        local: [-145, 10, 0],
+        vel: [sinH * 140, 0, -cosH * 140],
+        dur: 0.5,
+        throttle: 0.7,
+        ground: false,
+        yaw: -carrier.headingRad,
+      },
+      {
+        local: [-140, CARRIER_DECK_Y + jetDef.gearHeight - 0.9, 0],
+        vel: [sinH * 90, 0, -cosH * 90],
+        dur: 0.4,
+        throttle: 0.6,
+        ground: false,
+        yaw: -carrier.headingRad,
+      },
+      {
+        local: [-45, 26, 19.5],
+        vel: [sinH * 120, 0, -cosH * 120],
+        dur: 0.4,
+        throttle: 0.6,
+        ground: false,
+        yaw: -carrier.headingRad,
+      },
+      {
+        local: [-40, CARRIER_DECK_Y + jetDef.gearHeight, 18.5],
+        vel: [sinH * 28, 0, -cosH * 28],
+        dur: 1.0,
+        throttle: 0.5,
+        ground: true,
+        yaw: -carrier.headingRad,
+      },
     ] as const) {
-      const craft = ground ? createInitialState(carrierToAirfieldDef(carrier), jetDef) : airborne(local[1], 0, 0, 0, 'jet');
+      const craft = ground
+        ? createInitialState(carrierToAirfieldDef(carrier), jetDef)
+        : airborne(local[1], 0, 0, 0, 'jet');
       craft.onCarrier = ground;
       craft.onGround = ground;
       carrierLocalToWorld(local[0], local[1], local[2], carrier, craft.position);
@@ -621,7 +652,15 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     // 6. Sunken carrier provides no deck surface
     damageCarrier(sinkTestCarrier, 3);
     expect(sinkTestCarrier.sunk).toBe(true);
-    expect(getSurfaceHeight(sinkTestCarrier.position.x, sinkTestCarrier.position.z, CARRIER_DECK_Y + 2, false, sinkTestCarrier)).toBe(0);
+    expect(
+      getSurfaceHeight(
+        sinkTestCarrier.position.x,
+        sinkTestCarrier.position.z,
+        CARRIER_DECK_Y + 2,
+        false,
+        sinkTestCarrier,
+      ),
+    ).toBe(0);
   });
 
   test('crashes properly into VLY watch tower, cab/beacon, hangar, and rotated RDG building while clearing flyovers', () => {
@@ -629,12 +668,84 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     const towerWorldZ = VLY.cz + TOWER_LOCAL_Z;
 
     for (const c of [
-      { y: VLY.elevation + 14, x: towerWorldX, z: towerWorldZ + 55, vx: 0, vz: -140, ac: 'jet' as const, dur: 0.5, thr: 0.7, ground: false, yaw: 0, reason: 'CRASHED INTO WATCH TOWER' },
-      { y: VLY.elevation + 24.5, x: towerWorldX - 3, z: towerWorldZ + 32, vx: 0, vz: -60, ac: 'prop' as const, dur: 0.7, thr: 0.75, ground: false, yaw: 0, reason: 'CRASHED INTO WATCH TOWER' },
-      { y: VLY.elevation + 27.3, x: towerWorldX, z: towerWorldZ + 38, vx: 0, vz: -100, ac: 'jet' as const, dur: 0.5, thr: 0.7, ground: false, yaw: 0, reason: 'CRASHED INTO WATCH TOWER' },
-      { y: VLY.elevation + getAircraftDef('prop').gearHeight, x: towerWorldX, z: towerWorldZ + 28, vx: 0, vz: -24, ac: 'prop' as const, dur: 1.5, thr: 0.6, ground: true, yaw: 0, reason: 'CRASHED INTO WATCH TOWER' },
-      { y: VLY.elevation + 5, x: 68, z: 265, vx: 0, vz: -90, ac: 'prop' as const, dur: 0.6, thr: 0.75, ground: false, yaw: 0, reason: 'CRASHED INTO HANGAR' },
-      { y: RDG.elevation + 2.5, x: RDG.cx - 70, z: RDG.cz + 30, vx: 110, vz: 0, ac: 'jet' as const, dur: 0.5, thr: 0.65, ground: false, yaw: -Math.PI / 2, reason: 'CRASHED INTO AIRFIELD BUILDING' },
+      {
+        y: VLY.elevation + 14,
+        x: towerWorldX,
+        z: towerWorldZ + 55,
+        vx: 0,
+        vz: -140,
+        ac: 'jet' as const,
+        dur: 0.5,
+        thr: 0.7,
+        ground: false,
+        yaw: 0,
+        reason: 'CRASHED INTO WATCH TOWER',
+      },
+      {
+        y: VLY.elevation + 24.5,
+        x: towerWorldX - 3,
+        z: towerWorldZ + 32,
+        vx: 0,
+        vz: -60,
+        ac: 'prop' as const,
+        dur: 0.7,
+        thr: 0.75,
+        ground: false,
+        yaw: 0,
+        reason: 'CRASHED INTO WATCH TOWER',
+      },
+      {
+        y: VLY.elevation + 27.3,
+        x: towerWorldX,
+        z: towerWorldZ + 38,
+        vx: 0,
+        vz: -100,
+        ac: 'jet' as const,
+        dur: 0.5,
+        thr: 0.7,
+        ground: false,
+        yaw: 0,
+        reason: 'CRASHED INTO WATCH TOWER',
+      },
+      {
+        y: VLY.elevation + getAircraftDef('prop').gearHeight,
+        x: towerWorldX,
+        z: towerWorldZ + 28,
+        vx: 0,
+        vz: -24,
+        ac: 'prop' as const,
+        dur: 1.5,
+        thr: 0.6,
+        ground: true,
+        yaw: 0,
+        reason: 'CRASHED INTO WATCH TOWER',
+      },
+      {
+        y: VLY.elevation + 5,
+        x: 68,
+        z: 265,
+        vx: 0,
+        vz: -90,
+        ac: 'prop' as const,
+        dur: 0.6,
+        thr: 0.75,
+        ground: false,
+        yaw: 0,
+        reason: 'CRASHED INTO HANGAR',
+      },
+      {
+        y: RDG.elevation + 2.5,
+        x: RDG.cx - 70,
+        z: RDG.cz + 30,
+        vx: 110,
+        vz: 0,
+        ac: 'jet' as const,
+        dur: 0.5,
+        thr: 0.65,
+        ground: false,
+        yaw: -Math.PI / 2,
+        reason: 'CRASHED INTO AIRFIELD BUILDING',
+      },
     ]) {
       const craft = c.ground ? createInitialState(VLY, c.ac) : airborne(c.y, c.vz, c.x, c.z, c.ac);
       craft.onGround = c.ground;
@@ -663,13 +774,34 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
     // Back wall & side wall & roof collisions inside Hangar 2
     expect(
-      getAirfieldStructureCollision(h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz, h2.cx + h2.width * 0.5 + 2, VLY.elevation + GEAR_HEIGHT, h2.cz)?.reason,
+      getAirfieldStructureCollision(
+        h2.cx,
+        VLY.elevation + GEAR_HEIGHT,
+        h2.cz,
+        h2.cx + h2.width * 0.5 + 2,
+        VLY.elevation + GEAR_HEIGHT,
+        h2.cz,
+      )?.reason,
     ).toBe('CRASHED INTO HANGAR');
     expect(
-      getAirfieldStructureCollision(h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz, h2.cx, VLY.elevation + GEAR_HEIGHT, h2.cz + h2.depth * 0.5 + 2)?.reason,
+      getAirfieldStructureCollision(
+        h2.cx,
+        VLY.elevation + GEAR_HEIGHT,
+        h2.cz,
+        h2.cx,
+        VLY.elevation + GEAR_HEIGHT,
+        h2.cz + h2.depth * 0.5 + 2,
+      )?.reason,
     ).toBe('CRASHED INTO HANGAR');
     expect(
-      getAirfieldStructureCollision(h2.cx, VLY.elevation + h2.height + 1, h2.cz - 20, h2.cx, VLY.elevation + h2.height + 1, h2.cz + 5)?.reason,
+      getAirfieldStructureCollision(
+        h2.cx,
+        VLY.elevation + h2.height + 1,
+        h2.cz - 20,
+        h2.cx,
+        VLY.elevation + h2.height + 1,
+        h2.cz + 5,
+      )?.reason,
     ).toBe('CRASHED INTO HANGAR');
 
     // Passenger Terminal collision in VLY-H local space
@@ -693,14 +825,28 @@ describe('weather thermals & CVN-71 carrier ops', () => {
       getAirfieldStructureCollision(h52.cx, a52Y, h52.cz, h52.cx, a52Y, h52.cz + h52.depth * 0.5 + 2)?.reason,
     ).toBe('CRASHED INTO HANGAR 52');
     const has1 = AREA_52_SHELTERS[0];
+    expect(getAirfieldStructureCollision(has1.cx - 30, a52Y, has1.cz, has1.cx, a52Y, has1.cz)?.reason).toBe(
+      'CRASHED INTO HARDENED SHELTER',
+    );
     expect(
-      getAirfieldStructureCollision(has1.cx - 30, a52Y, has1.cz, has1.cx, a52Y, has1.cz)?.reason,
-    ).toBe('CRASHED INTO HARDENED SHELTER');
-    expect(
-      getAirfieldStructureCollision(AREA_52_TOWER_POS.x - 20, AREA_52_POS.elevation + 14, AREA_52_TOWER_POS.z, AREA_52_TOWER_POS.x, AREA_52_POS.elevation + 14, AREA_52_TOWER_POS.z)?.reason,
+      getAirfieldStructureCollision(
+        AREA_52_TOWER_POS.x - 20,
+        AREA_52_POS.elevation + 14,
+        AREA_52_TOWER_POS.z,
+        AREA_52_TOWER_POS.x,
+        AREA_52_POS.elevation + 14,
+        AREA_52_TOWER_POS.z,
+      )?.reason,
     ).toBe('CRASHED INTO AREA 52 TOWER');
     expect(
-      getAirfieldStructureCollision(AREA_52_RADOME_POS.x - 25, AREA_52_POS.elevation + 10, AREA_52_RADOME_POS.z, AREA_52_RADOME_POS.x, AREA_52_POS.elevation + 10, AREA_52_RADOME_POS.z)?.reason,
+      getAirfieldStructureCollision(
+        AREA_52_RADOME_POS.x - 25,
+        AREA_52_POS.elevation + 10,
+        AREA_52_RADOME_POS.z,
+        AREA_52_RADOME_POS.x,
+        AREA_52_POS.elevation + 10,
+        AREA_52_RADOME_POS.z,
+      )?.reason,
     ).toBe('CRASHED INTO GEODESIC RADOME');
 
     // Collision with active airport AI aircraft and ground service vehicles when ambient is enabled
@@ -746,7 +892,14 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     resetFirefighting(ff, { active: true, initialLoadFrac: 1 });
     const fire = ff.fires[0];
     const windOut = new Vector3();
-    const strength = sampleLocalWind(WEATHER_PRESETS[0], 0, new Vector3(fire.x, fire.y + 120, fire.z), undefined, windOut, ff);
+    const strength = sampleLocalWind(
+      WEATHER_PRESETS[0],
+      0,
+      new Vector3(fire.x, fire.y + 120, fire.z),
+      undefined,
+      windOut,
+      ff,
+    );
     expect(strength).toBeGreaterThan(0.5);
     expect(windOut.y).toBeGreaterThan(2.5);
   });
@@ -768,18 +921,33 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     // Offshore cyclone eyewall, calm eye, boundary squall, high-altitude jet stream & Bermuda anomaly
     const calmPresetStorm = createStormCellState(false);
     const eyeWind = new Vector3();
-    const eyeEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z), 2.0, eyeWind);
+    const eyeEnv = sampleStormWindAndFog(
+      calmPresetStorm,
+      new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z),
+      2.0,
+      eyeWind,
+    );
     expect(eyeEnv.rainIntensity).toBe(0);
     expect(eyeWind.length()).toBe(0);
 
     const wallR = (CYCLONE_EYEWALL_IN_M + CYCLONE_EYEWALL_OUT_M) * 0.5;
     const wallWind = new Vector3();
-    const wallEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(CYCLONE_CENTER_X + wallR, 400, CYCLONE_CENTER_Z), 2.0, wallWind);
+    const wallEnv = sampleStormWindAndFog(
+      calmPresetStorm,
+      new Vector3(CYCLONE_CENTER_X + wallR, 400, CYCLONE_CENTER_Z),
+      2.0,
+      wallWind,
+    );
     expect(wallEnv.rainIntensity).toBeGreaterThan(0.7);
     expect(wallWind.length()).toBeGreaterThan(10);
 
     const squallWind = new Vector3();
-    const squallEnv = sampleStormWindAndFog(calmPresetStorm, new Vector3(SQUALL_FULL_RADIUS_M, 400, 0), 2.0, squallWind);
+    const squallEnv = sampleStormWindAndFog(
+      calmPresetStorm,
+      new Vector3(SQUALL_FULL_RADIUS_M, 400, 0),
+      2.0,
+      squallWind,
+    );
     expect(squallEnv.rainIntensity).toBeGreaterThan(0.7);
     expect(squallEnv.fogBoost).toBeGreaterThan(2.5);
 
@@ -991,7 +1159,9 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     // Bridge upper towers detect crashes (including swept segment tunneling) while midspan & between-tower lane clear
     const southTowerX = BRIDGE_SPEC.midX - BRIDGE_SPEC.dirX * BRIDGE_SPEC.towerAlong + BRIDGE_SPEC.normX * 9.5;
     const southTowerZ = BRIDGE_SPEC.midZ - BRIDGE_SPEC.dirZ * BRIDGE_SPEC.towerAlong + BRIDGE_SPEC.normZ * 9.5;
-    expect(getLandmarkCollision(southTowerX, 80, southTowerZ, southTowerX, 80, southTowerZ, opts)?.reason).toBe('CRASHED INTO BRIDGE TOWER');
+    expect(getLandmarkCollision(southTowerX, 80, southTowerZ, southTowerX, 80, southTowerZ, opts)?.reason).toBe(
+      'CRASHED INTO BRIDGE TOWER',
+    );
     expect(
       getLandmarkCollision(
         southTowerX + BRIDGE_SPEC.dirX * 22,
@@ -1016,44 +1186,134 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     ).toBeNull();
 
     // Clear under bridge midspan, crash into deck
-    expect(getLandmarkCollision(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, opts)).toBeNull();
-    expect(getLandmarkCollision(BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, BRIDGE_SPEC.deckY - 1, BRIDGE_SPEC.midZ, opts)?.reason).toBe('CRASHED INTO STRAIT BRIDGE');
+    expect(
+      getLandmarkCollision(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ, opts),
+    ).toBeNull();
+    expect(
+      getLandmarkCollision(
+        BRIDGE_SPEC.midX,
+        BRIDGE_SPEC.deckY - 1,
+        BRIDGE_SPEC.midZ,
+        BRIDGE_SPEC.midX,
+        BRIDGE_SPEC.deckY - 1,
+        BRIDGE_SPEC.midZ,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO STRAIT BRIDGE');
 
     // Clear through sea arch opening, crash into crown
-    expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, opts)).toBeNull();
-    expect(getLandmarkCollision(SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, SEA_ARCH_SPEC.clearHeight + 4, SEA_ARCH_SPEC.cz, opts)?.reason).toBe('CRASHED INTO SEA ARCH');
+    expect(
+      getLandmarkCollision(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz, opts),
+    ).toBeNull();
+    expect(
+      getLandmarkCollision(
+        SEA_ARCH_SPEC.cx,
+        SEA_ARCH_SPEC.clearHeight + 4,
+        SEA_ARCH_SPEC.cz,
+        SEA_ARCH_SPEC.cx,
+        SEA_ARCH_SPEC.clearHeight + 4,
+        SEA_ARCH_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO SEA ARCH');
 
     // Lighthouse upper cylinder/lantern room hit (> 26m) & Blimp Hangar plinth slab hit
-    expect(getLandmarkCollision(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz + 12, LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + 20, LIGHTHOUSE_SPEC.cz, opts)?.reason).toBe('CRASHED INTO LIGHTHOUSE');
-    expect(getLandmarkCollision(LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1, LIGHTHOUSE_SPEC.cz + 10, LIGHTHOUSE_SPEC.cx, LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1, LIGHTHOUSE_SPEC.cz, opts)?.reason).toBe('CRASHED INTO LIGHTHOUSE');
+    expect(
+      getLandmarkCollision(
+        LIGHTHOUSE_SPEC.cx,
+        LIGHTHOUSE_SPEC.baseY + 20,
+        LIGHTHOUSE_SPEC.cz + 12,
+        LIGHTHOUSE_SPEC.cx,
+        LIGHTHOUSE_SPEC.baseY + 20,
+        LIGHTHOUSE_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO LIGHTHOUSE');
+    expect(
+      getLandmarkCollision(
+        LIGHTHOUSE_SPEC.cx,
+        LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1,
+        LIGHTHOUSE_SPEC.cz + 10,
+        LIGHTHOUSE_SPEC.cx,
+        LIGHTHOUSE_SPEC.baseY + LIGHTHOUSE_SPEC.height - 1,
+        LIGHTHOUSE_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO LIGHTHOUSE');
 
     // Clear through open-ended Blimp Hangar interior, crash into roof or plinth slab
-    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz - 30, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz + 30, opts)).toBeNull();
-    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
-    expect(getLandmarkCollision(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY - 4, BLIMP_HANGAR_SPEC.cz, opts)?.reason).toBe('CRASHED INTO BLIMP HANGAR');
+    expect(
+      getLandmarkCollision(
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY + 10,
+        BLIMP_HANGAR_SPEC.cz - 30,
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY + 10,
+        BLIMP_HANGAR_SPEC.cz + 30,
+        opts,
+      ),
+    ).toBeNull();
+    expect(
+      getLandmarkCollision(
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1,
+        BLIMP_HANGAR_SPEC.cz,
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY + BLIMP_HANGAR_SPEC.height + 1,
+        BLIMP_HANGAR_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO BLIMP HANGAR');
+    expect(
+      getLandmarkCollision(
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY - 4,
+        BLIMP_HANGAR_SPEC.cz,
+        BLIMP_HANGAR_SPEC.cx,
+        BLIMP_HANGAR_SPEC.floorY - 4,
+        BLIMP_HANGAR_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO BLIMP HANGAR');
 
     // Bridge tunnel portals and tall civilization towers collide accurately
     const vpX = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * (BRIDGE_SPEC.valleyPortalAlong - 2);
     const vpZ = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * (BRIDGE_SPEC.valleyPortalAlong - 2);
     const rpX = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * (BRIDGE_SPEC.ridgePortalAlong + 2);
     const rpZ = BRIDGE_SPEC.midZ + BRIDGE_SPEC.dirZ * (BRIDGE_SPEC.ridgePortalAlong + 2);
-    expect(getLandmarkCollision(vpX, BRIDGE_SPEC.deckY + 11, vpZ, vpX, BRIDGE_SPEC.deckY + 11, vpZ, opts)?.reason).toBe('CRASHED INTO TUNNEL PORTAL');
-    expect(getLandmarkCollision(rpX, BRIDGE_SPEC.deckY + 11, rpZ, rpX, BRIDGE_SPEC.deckY + 11, rpZ, opts)?.reason).toBe('CRASHED INTO TUNNEL PORTAL');
+    expect(getLandmarkCollision(vpX, BRIDGE_SPEC.deckY + 11, vpZ, vpX, BRIDGE_SPEC.deckY + 11, vpZ, opts)?.reason).toBe(
+      'CRASHED INTO TUNNEL PORTAL',
+    );
+    expect(getLandmarkCollision(rpX, BRIDGE_SPEC.deckY + 11, rpZ, rpX, BRIDGE_SPEC.deckY + 11, rpZ, opts)?.reason).toBe(
+      'CRASHED INTO TUNNEL PORTAL',
+    );
     for (const tw of CIVILIZATION_TOWERS) {
-      expect(getLandmarkCollision(tw.x, tw.y + tw.height * 0.5, tw.z, tw.x, tw.y + tw.height * 0.5, tw.z, opts)?.reason).toBe(tw.reason);
+      expect(
+        getLandmarkCollision(tw.x, tw.y + tw.height * 0.5, tw.z, tw.x, tw.y + tw.height * 0.5, tw.z, opts)?.reason,
+      ).toBe(tw.reason);
       expect(findRunwayAt(tw.x, tw.z)).toBeNull();
     }
 
     // Tall PNW civilization setpieces collide accurately while clearing all runways
     const bv = CITY_BUILDINGS[0];
-    expect(getLandmarkCollision(bv.x, bv.y + 20, bv.z, bv.x, bv.y + 20, bv.z, opts)?.reason).toBe('CRASHED INTO BAYVIEW TOWER');
-    expect(getLandmarkCollision(PORT_CRANES[0].x, 25, PORT_CRANES[0].z, PORT_CRANES[0].x, 25, PORT_CRANES[0].z, opts)?.reason).toBe('CRASHED INTO PORT CRANE');
-    expect(getLandmarkCollision(HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, opts)?.reason).toBe('CRASHED INTO HYDRO DAM');
+    expect(getLandmarkCollision(bv.x, bv.y + 20, bv.z, bv.x, bv.y + 20, bv.z, opts)?.reason).toBe(
+      'CRASHED INTO BAYVIEW TOWER',
+    );
+    expect(
+      getLandmarkCollision(PORT_CRANES[0].x, 25, PORT_CRANES[0].z, PORT_CRANES[0].x, 25, PORT_CRANES[0].z, opts)
+        ?.reason,
+    ).toBe('CRASHED INTO PORT CRANE');
+    expect(
+      getLandmarkCollision(HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, HYDRO_DAM_SPEC.cx, 75, HYDRO_DAM_SPEC.cz, opts)
+        ?.reason,
+    ).toBe('CRASHED INTO HYDRO DAM');
     // Rotated hydro dam wing hits along its angled crest and misses the unrotated off-axis quadrant
     const damHitX = HYDRO_DAM_SPEC.cx + HYDRO_DAM_SPEC.cosH * 36;
     const damHitZ = HYDRO_DAM_SPEC.cz - HYDRO_DAM_SPEC.sinH * 36;
     const damMissZ = HYDRO_DAM_SPEC.cz + HYDRO_DAM_SPEC.sinH * 36;
-    expect(getLandmarkCollision(damHitX, 75, damHitZ, damHitX, 75, damHitZ, opts)?.reason).toBe('CRASHED INTO HYDRO DAM');
+    expect(getLandmarkCollision(damHitX, 75, damHitZ, damHitX, 75, damHitZ, opts)?.reason).toBe(
+      'CRASHED INTO HYDRO DAM',
+    );
     expect(getLandmarkCollision(damHitX, 75, damMissZ, damHitX, 75, damMissZ, opts)).toBeNull();
     // Swept segment crossing Bayview Tower (t ~ 0.02) before Strait Bridge (t ~ 0.35) returns the nearer civilization hit
     const rayDx = BRIDGE_SPEC.midX - bv.x;
@@ -1069,11 +1329,44 @@ describe('weather thermals & CVN-71 carrier ops', () => {
         opts,
       )?.reason,
     ).toBe('CRASHED INTO BAYVIEW TOWER');
-    expect(getLandmarkCollision(OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y + 8, OBSERVATORY_SPEC.z, opts)?.reason).toBe('CRASHED INTO OBSERVATORY');
-    expect(getLandmarkCollision(OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, OFFSHORE_RIG_SPEC.cx + 5, 36, OFFSHORE_RIG_SPEC.cz, opts)?.reason).toBe('CRASHED INTO RIG DERRICK');
-    expect(getLandmarkCollision(POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, POWER_PYLONS[0].x, POWER_PYLONS[0].y + 18, POWER_PYLONS[0].z, opts)?.reason).toBe('CRASHED INTO POWER PYLON');
+    expect(
+      getLandmarkCollision(
+        OBSERVATORY_SPEC.x,
+        OBSERVATORY_SPEC.y + 8,
+        OBSERVATORY_SPEC.z,
+        OBSERVATORY_SPEC.x,
+        OBSERVATORY_SPEC.y + 8,
+        OBSERVATORY_SPEC.z,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO OBSERVATORY');
+    expect(
+      getLandmarkCollision(
+        OFFSHORE_RIG_SPEC.cx + 5,
+        36,
+        OFFSHORE_RIG_SPEC.cz,
+        OFFSHORE_RIG_SPEC.cx + 5,
+        36,
+        OFFSHORE_RIG_SPEC.cz,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO RIG DERRICK');
+    expect(
+      getLandmarkCollision(
+        POWER_PYLONS[0].x,
+        POWER_PYLONS[0].y + 18,
+        POWER_PYLONS[0].z,
+        POWER_PYLONS[0].x,
+        POWER_PYLONS[0].y + 18,
+        POWER_PYLONS[0].z,
+        opts,
+      )?.reason,
+    ).toBe('CRASHED INTO POWER PYLON');
     const cascadeLh = OUTER_OUTPOSTS.find((o) => o.id === 'outpost-cascade')!.lighthouse!;
-    expect(getLandmarkCollision(cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, opts)?.reason).toBe('CRASHED INTO OUTER LIGHTHOUSE');
+    expect(
+      getLandmarkCollision(cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, cascadeLh.x, cascadeLh.y + 12, cascadeLh.z, opts)
+        ?.reason,
+    ).toBe('CRASHED INTO OUTER LIGHTHOUSE');
     for (const b of CITY_BUILDINGS) expect(findRunwayAt(b.x, b.z)).toBeNull();
     for (const p of POWER_PYLONS) expect(findRunwayAt(p.x, p.z)).toBeNull();
   });
@@ -1122,7 +1415,10 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(Math.abs(wake.rollTorque)).toBeGreaterThan(0.2);
 
     const jet = airborne(1500, -200, 0, 0, 'jet');
-    stepPhysics(jet, neutralInput({ throttle: 0.7 }), 0.2, { wakeRollTorque: wake.rollTorque, wakeIntensity: wake.intensity });
+    stepPhysics(jet, neutralInput({ throttle: 0.7 }), 0.2, {
+      wakeRollTorque: wake.rollTorque,
+      wakeIntensity: wake.intensity,
+    });
     expect(Math.abs(jet.angularVel.z)).toBeGreaterThan(0.05);
   });
 
@@ -1226,6 +1522,8 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     stepSeconds(deckWreck, 1.0, () => neutralInput(), { carrier });
     stepSeconds(nonDeckWreck, 1.0, () => neutralInput(), { carrier });
     expect(Math.hypot(deckWreck.position.x - deckStartX, deckWreck.position.z - deckStartZ)).toBeGreaterThan(5);
-    expect(Math.hypot(nonDeckWreck.position.x - nonDeckStartX, nonDeckWreck.position.z - nonDeckStartZ)).toBeLessThan(1e-6);
+    expect(Math.hypot(nonDeckWreck.position.x - nonDeckStartX, nonDeckWreck.position.z - nonDeckStartZ)).toBeLessThan(
+      1e-6,
+    );
   });
 });

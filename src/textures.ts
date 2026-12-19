@@ -22,7 +22,10 @@ export interface ProceduralTextures {
   dispose(): void;
 }
 
-function makeCanvas(width: number, height: number): {
+function makeCanvas(
+  width: number,
+  height: number,
+): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 } {
@@ -123,7 +126,14 @@ function blendRectPixels(
 }
 
 /** Sets RGB of fully transparent pixels to foreground tint to prevent bilinear dark fringes. */
-function bleedTransparentRgb(ctx: CanvasRenderingContext2D, w: number, h: number, r: number, g: number, b: number): void {
+function bleedTransparentRgb(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  r: number,
+  g: number,
+  b: number,
+): void {
   const img = ctx.getImageData(0, 0, w, h);
   const data = img.data;
   for (let i = 0; i < data.length; i += 4) {
@@ -549,7 +559,18 @@ function createCarrierDeckTexture(anisotropy: number): THREE.CanvasTexture {
   fillSolidImage(deckImg.data, 37, 44, 56);
   for (let i = 0; i < 4800; i++) {
     const shade = 28 + ((rand() * 26) | 0);
-    fillRectPixels(deckImg.data, w, h, rand() * w, rand() * h, 2 + rand() * 5, 2 + rand() * 9, shade, shade + 5, shade + 14);
+    fillRectPixels(
+      deckImg.data,
+      w,
+      h,
+      rand() * w,
+      rand() * h,
+      2 + rand() * 5,
+      2 + rand() * 9,
+      shade,
+      shade + 5,
+      shade + 14,
+    );
   }
   ctx.putImageData(deckImg, 0, 0);
 

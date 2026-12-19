@@ -5,7 +5,12 @@ import type { FailureState } from './failures';
 import { clamp, DEG2RAD, lerp, smoothstep } from './math';
 import { addBox, addMesh, type createNavLightMaterials } from './meshUtils';
 import type { ControlInput, FlightState } from './physics';
-import { createAfterburnerMaterial, createLandingBeamMaterial, createMachCone, createWingtipVaporMaterial } from './shaders';
+import {
+  createAfterburnerMaterial,
+  createLandingBeamMaterial,
+  createMachCone,
+  createWingtipVaporMaterial,
+} from './shaders';
 import type { ProceduralTextures } from './textures';
 import type { WeaponSystemState } from './weapons';
 
@@ -158,10 +163,7 @@ const AIRFOIL_HALF_THICK = AIRFOIL_T.map((t) =>
 );
 
 /** Lofts a NACA-profiled tapered airfoil wing (mirrored left + right by default) with world-scale UVs. */
-export function createTaperedAirfoilWing(
-  stations: readonly WingStation[],
-  mirror = true,
-): THREE.BufferGeometry {
+export function createTaperedAirfoilWing(stations: readonly WingStation[], mirror = true): THREE.BufferGeometry {
   const ring = AIRFOIL_T.length;
   const rows = stations.length;
   const sides: readonly (1 | -1)[] = mirror ? [1, -1] : [1];
@@ -480,14 +482,30 @@ function addCaretIntake(
 
   // 4 corners front (0..3) and 4 corners back (4..7): top-in, top-out, bot-out, bot-in
   const verts = [
-    side * cfg.xIn, cfg.yTop, cfg.zFrontTop,
-    side * cfg.xOut, cfg.yTop - 0.04, cfg.zFrontOut,
-    side * (cfg.xOut - 0.05), cfg.yBot, cfg.zFrontBot + 0.14,
-    side * cfg.xIn, cfg.yBot, cfg.zFrontBot,
-    side * backIn, backTop, cfg.zBack,
-    side * backOut, backTop - 0.03, cfg.zBack,
-    side * backOut, backBot, cfg.zBack,
-    side * backIn, backBot, cfg.zBack,
+    side * cfg.xIn,
+    cfg.yTop,
+    cfg.zFrontTop,
+    side * cfg.xOut,
+    cfg.yTop - 0.04,
+    cfg.zFrontOut,
+    side * (cfg.xOut - 0.05),
+    cfg.yBot,
+    cfg.zFrontBot + 0.14,
+    side * cfg.xIn,
+    cfg.yBot,
+    cfg.zFrontBot,
+    side * backIn,
+    backTop,
+    cfg.zBack,
+    side * backOut,
+    backTop - 0.03,
+    cfg.zBack,
+    side * backOut,
+    backBot,
+    cfg.zBack,
+    side * backIn,
+    backBot,
+    cfg.zBack,
   ];
   const quads: readonly [number, number, number, number][] = [
     [0, 1, 5, 4], // top
@@ -521,12 +539,30 @@ function addCaretIntake(
 
   // Crisp contrasting leading-edge cowl lip
   const lipLen = Math.hypot(cfg.xOut - cfg.xIn, cfg.zFrontOut - cfg.zFrontTop);
-  const lip = addBox(parent, lipLen, 0.045, 0.09, lipMat, side * midX, cfg.yTop - 0.015, (cfg.zFrontTop + cfg.zFrontOut) * 0.5);
+  const lip = addBox(
+    parent,
+    lipLen,
+    0.045,
+    0.09,
+    lipMat,
+    side * midX,
+    cfg.yTop - 0.015,
+    (cfg.zFrontTop + cfg.zFrontOut) * 0.5,
+  );
   lip.rotation.y = side * -Math.atan2(cfg.zFrontOut - cfg.zFrontTop, cfg.xOut - cfg.xIn);
 
   if (cfg.dsiBump) {
     // Curved Diverterless Supersonic Inlet (DSI) compression bump hugging fuselage flank
-    const bump = addMesh(parent, new THREE.SphereGeometry(0.24, 12, 10), shellMat, side * (cfg.xIn + 0.02), midY, cfg.zFrontTop + 0.06, true, true);
+    const bump = addMesh(
+      parent,
+      new THREE.SphereGeometry(0.24, 12, 10),
+      shellMat,
+      side * (cfg.xIn + 0.02),
+      midY,
+      cfg.zFrontTop + 0.06,
+      true,
+      true,
+    );
     bump.scale.set(0.68, 1.05, 1.85);
   }
 }
@@ -549,9 +585,10 @@ function createFeatheredNozzle(
   g.position.set(x, y, z);
 
   // Open-ended inner liner so glowing turbine core is NEVER occluded by a solid cylinder cap
-  const innerLinerMat = liningMat instanceof THREE.MeshStandardMaterial
-    ? new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.72, metalness: 0.45, side: THREE.DoubleSide })
-    : liningMat;
+  const innerLinerMat =
+    liningMat instanceof THREE.MeshStandardMaterial
+      ? new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.72, metalness: 0.45, side: THREE.DoubleSide })
+      : liningMat;
   const coreGeo = new THREE.CylinderGeometry(outerR * 0.9, innerR * 0.92, length, 16, 1, true);
   coreGeo.rotateX(Math.PI / 2);
   addMesh(g, coreGeo, innerLinerMat, 0, 0, length * 0.48, true, false);
@@ -611,9 +648,16 @@ function addCockpitCrew(
   });
 
   cabinHideable.push(addBox(root, 0.34, 0.48, 0.14, darkMat, 0, seatY + 0.12, seatZ + 0.22));
-  cabinHideable.push(addBox(root, 0.40, 0.20, 0.22, suitMat, 0, seatY - 0.05, seatZ + 0.02));
+  cabinHideable.push(addBox(root, 0.4, 0.2, 0.22, suitMat, 0, seatY - 0.05, seatZ + 0.02));
   cabinHideable.push(addMesh(root, new THREE.SphereGeometry(0.145, 12, 10), helmetMat, 0, seatY + 0.16, seatZ - 0.01));
-  const visor = addMesh(root, new THREE.SphereGeometry(0.135, 10, 8, -0.7, 1.4, 0.85, 0.75), visorMat, 0, seatY + 0.16, seatZ - 0.03);
+  const visor = addMesh(
+    root,
+    new THREE.SphereGeometry(0.135, 10, 8, -0.7, 1.4, 0.85, 0.75),
+    visorMat,
+    0,
+    seatY + 0.16,
+    seatZ - 0.03,
+  );
   visor.rotation.y = Math.PI;
   cabinHideable.push(visor);
   cabinHideable.push(addBox(root, coamingWidth, 0.14, 0.56, darkMat, 0, seatY - 0.14, coamingZ));
@@ -741,11 +785,34 @@ function createRetractableGear(
   const noseLen = Math.max(0.3, cfg.noseTopY - noseAxleY);
   const nosePivot = new THREE.Group();
   nosePivot.position.set(0, cfg.noseTopY, cfg.noseZ);
-  addMesh(nosePivot, new THREE.CylinderGeometry(cfg.noseRadius, cfg.noseRadius * 0.9, noseLen * 0.62, 8), strutMat, 0, -noseLen * 0.31, 0, true, false);
-  addMesh(nosePivot, new THREE.CylinderGeometry(cfg.noseRadius * 0.68, cfg.noseRadius * 0.68, noseLen * 0.44, 8), chromeMat, 0, -noseLen * 0.78, 0, true, false);
+  addMesh(
+    nosePivot,
+    new THREE.CylinderGeometry(cfg.noseRadius, cfg.noseRadius * 0.9, noseLen * 0.62, 8),
+    strutMat,
+    0,
+    -noseLen * 0.31,
+    0,
+    true,
+    false,
+  );
+  addMesh(
+    nosePivot,
+    new THREE.CylinderGeometry(cfg.noseRadius * 0.68, cfg.noseRadius * 0.68, noseLen * 0.44, 8),
+    chromeMat,
+    0,
+    -noseLen * 0.78,
+    0,
+    true,
+    false,
+  );
   const noseWheelGeo = new THREE.CylinderGeometry(cfg.noseWheelR, cfg.noseWheelR, cfg.noseWheelW, 12);
   noseWheelGeo.rotateZ(Math.PI / 2);
-  const noseHubGeo = new THREE.CylinderGeometry(cfg.noseWheelR * 0.48, cfg.noseWheelR * 0.48, cfg.noseWheelW + 0.015, 10);
+  const noseHubGeo = new THREE.CylinderGeometry(
+    cfg.noseWheelR * 0.48,
+    cfg.noseWheelR * 0.48,
+    cfg.noseWheelW + 0.015,
+    10,
+  );
   noseHubGeo.rotateZ(Math.PI / 2);
   if (cfg.dualNose) {
     for (const sx of [-1, 1] as const) {
@@ -775,7 +842,12 @@ function createRetractableGear(
   const mainTilt = Math.atan2(mainDx, mainDy);
   const mainWheelGeo = new THREE.CylinderGeometry(cfg.mainWheelR, cfg.mainWheelR, cfg.mainWheelW, 12);
   mainWheelGeo.rotateZ(Math.PI / 2);
-  const mainHubGeo = new THREE.CylinderGeometry(cfg.mainWheelR * 0.48, cfg.mainWheelR * 0.48, cfg.mainWheelW + 0.015, 10);
+  const mainHubGeo = new THREE.CylinderGeometry(
+    cfg.mainWheelR * 0.48,
+    cfg.mainWheelR * 0.48,
+    cfg.mainWheelW + 0.015,
+    10,
+  );
   mainHubGeo.rotateZ(Math.PI / 2);
   const upperGeo = new THREE.CylinderGeometry(cfg.mainRadius, cfg.mainRadius * 0.88, mainLen * 0.62, 8);
   const oleoGeo = new THREE.CylinderGeometry(cfg.mainRadius * 0.66, cfg.mainRadius * 0.66, mainLen * 0.44, 8);
@@ -858,7 +930,14 @@ function createAfterburnerAssembly(
   ): number;
 } {
   const nozzleGlowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  addMesh(parent, new THREE.CircleGeometry(cfg.glowRadius, 16), nozzleGlowMat, cfg.glowPos[0], cfg.glowPos[1], cfg.glowPos[2]);
+  addMesh(
+    parent,
+    new THREE.CircleGeometry(cfg.glowRadius, 16),
+    nozzleGlowMat,
+    cfg.glowPos[0],
+    cfg.glowPos[1],
+    cfg.glowPos[2],
+  );
 
   const abOuterMat = createAfterburnerMaterial();
   const abInnerMat = new THREE.MeshBasicMaterial({
@@ -891,7 +970,11 @@ function createAfterburnerAssembly(
       if (showFlame && !engineDead) {
         const flicker = 0.9 + 0.16 * Math.sin(elapsed * 73) * Math.cos(elapsed * 119);
         group.visible = true;
-        group.scale.set(0.86 + 0.17 * powerFrac, 0.86 + 0.17 * powerFrac, (0.65 + 0.65 * powerFrac) * flicker * lenFactor);
+        group.scale.set(
+          0.86 + 0.17 * powerFrac,
+          0.86 + 0.17 * powerFrac,
+          (0.65 + 0.65 * powerFrac) * flicker * lenFactor,
+        );
         (abOuterMat.uniforms.uTime.value as number) = elapsed;
         (abOuterMat.uniforms.uPower.value as number) = powerFrac;
         nozzleGlowMat.color.setRGB(2.8, 3.6, 4.4);
@@ -1138,7 +1221,12 @@ export function createBlackbirdModel(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x161f2c, roughness: 0.32, metalness: 0.62, envMapIntensity: 1.25 });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x161f2c,
+    roughness: 0.32,
+    metalness: 0.62,
+    envMapIntensity: 1.25,
+  });
   const glass = makeCanopyMaterial(0x28476e, 0x0e1d33, 0.72);
   const slimeMat = new THREE.MeshBasicMaterial({ color: 0x86efac });
 
@@ -1146,7 +1234,7 @@ export function createBlackbirdModel(
   const noseGeo = createLoftedFuselage(
     [
       { z: -10.15, y: 0.01, rx: 0.025, ry: 0.02 },
-      { z: -8.2, y: 0.02, rx: 0.36, ry: 0.20, chine: 0.36, flatBot: 0.68 },
+      { z: -8.2, y: 0.02, rx: 0.36, ry: 0.2, chine: 0.36, flatBot: 0.68 },
       { z: -6.1, y: 0.06, rx: 0.58, ry: 0.34, chine: 0.62, flatBot: 0.72 },
       { z: -4.25, y: 0.14, rx: 0.72, ry: 0.44, chine: 0.76, flatBot: 0.72 },
     ],
@@ -1160,7 +1248,7 @@ export function createBlackbirdModel(
   const bodyGeo = createLoftedFuselage(
     [
       { z: -4.3, y: 0.14, rx: 0.72, ry: 0.44, chine: 0.76, flatBot: 0.72 },
-      { z: -2.4, y: 0.14, rx: 0.82, ry: 0.50, chine: 0.72, flatBot: 0.7, spineH: 0.16 },
+      { z: -2.4, y: 0.14, rx: 0.82, ry: 0.5, chine: 0.72, flatBot: 0.7, spineH: 0.16 },
       { z: 0.4, y: 0.08, rx: 0.86, ry: 0.52, chine: 0.55, flatBot: 0.65, spineH: 0.18 },
       { z: 3.4, y: 0.05, rx: 0.74, ry: 0.46, chine: 0.28, flatBot: 0.52, spineH: 0.12 },
       { z: 5.25, y: 0.04, rx: 0.48, ry: 0.34, flatBot: 0.4 },
@@ -1175,10 +1263,10 @@ export function createBlackbirdModel(
     root,
     [
       { z: -4.85, y: 0.48, rx: 0.14, ry: 0.06 },
-      { z: -4.15, y: 0.54, rx: 0.40, ry: 0.31 },
+      { z: -4.15, y: 0.54, rx: 0.4, ry: 0.31 },
       { z: -3.35, y: 0.56, rx: 0.46, ry: 0.39 },
-      { z: -2.35, y: 0.56, rx: 0.40, ry: 0.29 },
-      { z: -1.45, y: 0.58, rx: 0.22, ry: 0.10 },
+      { z: -2.35, y: 0.56, rx: 0.4, ry: 0.29 },
+      { z: -1.45, y: 0.58, rx: 0.22, ry: 0.1 },
     ],
     glass,
     titanium,
@@ -1189,7 +1277,7 @@ export function createBlackbirdModel(
   const splitBar = addBox(root, 0.055, 0.05, 0.85, titanium, 0, 0.76, -4.35);
   splitBar.rotation.x = 0.32;
   cabinHideable.push(splitBar);
-  addCockpitCrew(root, cabinHideable, 0.50, -3.45, -4.05, 0.58, darkMetal);
+  addCockpitCrew(root, cabinHideable, 0.5, -3.45, -4.05, 0.58, darkMetal);
 
   // Flush two-segment crimson Skunk Works dorsal spine stripe following the aft spine taper
   const spineFwd = addBox(root, 0.16, 0.04, 1.76, redTrim, 0, 0.782, -0.52);
@@ -1220,7 +1308,7 @@ export function createBlackbirdModel(
       { z: -2.85, y: 0.04, rx: 0.44, ry: 0.42, chine: 0.12 },
       { z: -1.4, y: 0.04, rx: 0.58, ry: 0.52, chine: 0.22 },
       { z: 1.6, y: 0.04, rx: 0.64, ry: 0.56, chine: 0.18 },
-      { z: 4.88, y: 0.04, rx: 0.52, ry: 0.50 },
+      { z: 4.88, y: 0.04, rx: 0.52, ry: 0.5 },
     ],
     18,
   );
@@ -1327,7 +1415,10 @@ export function createBlackbirdModel(
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(bbDef, state.throttle).abFrac) : 0;
       let lightIntensity = 0;
       for (const ab of afterburners) {
-        lightIntensity = Math.max(lightIntensity, ab.update(state.afterburner, dead, state.throttle, abFrac, 1.2, 5.2, 7.6, elapsed));
+        lightIntensity = Math.max(
+          lightIntensity,
+          ab.update(state.afterburner, dead, state.throttle, abFrac, 1.2, 5.2, 7.6, elapsed),
+        );
       }
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
@@ -1352,8 +1443,13 @@ export function createJetModel(
   const bodyLight = makePanelMaterial(0x9aa6b4, 0.42, 0.34, textures);
   const bodyMid = makePanelMaterial(0x637080, 0.46, 0.36, textures);
   const viperBlack = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.42, metalness: 0.34 });
-  const radomeMat = new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.48, metalness: 0.20 });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.32, metalness: 0.62, envMapIntensity: 1.25 });
+  const radomeMat = new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.48, metalness: 0.2 });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x1a2230,
+    roughness: 0.32,
+    metalness: 0.62,
+    envMapIntensity: 1.25,
+  });
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     roughness: 0.38,
@@ -1392,8 +1488,8 @@ export function createJetModel(
   const bodyGeo = createLoftedFuselage(
     [
       { z: -4.0, y: 0.01, rx: 0.65, ry: 0.52, flatBot: 0.35 },
-      { z: -1.6, y: 0.04, rx: 0.88, ry: 0.60, chine: 0.24, flatBot: 0.45, spineH: 0.16 },
-      { z: 1.5, y: 0.03, rx: 0.90, ry: 0.62, chine: 0.18, flatBot: 0.42, spineH: 0.26 },
+      { z: -1.6, y: 0.04, rx: 0.88, ry: 0.6, chine: 0.24, flatBot: 0.45, spineH: 0.16 },
+      { z: 1.5, y: 0.03, rx: 0.9, ry: 0.62, chine: 0.18, flatBot: 0.42, spineH: 0.26 },
       { z: 3.7, y: 0.01, rx: 0.74, ry: 0.55, spineH: 0.16 },
       { z: 4.76, y: -0.02, rx: 0.56, ry: 0.52 },
     ],
@@ -1404,7 +1500,7 @@ export function createJetModel(
   // Signature curved oval F-16 ventral chin intake with boundary-layer diverter gap
   const chinIntakeGeo = createLoftedFuselage(
     [
-      { z: -3.65, y: -0.60, rx: 0.50, ry: 0.24, flatBot: 0.2 },
+      { z: -3.65, y: -0.6, rx: 0.5, ry: 0.24, flatBot: 0.2 },
       { z: -2.4, y: -0.58, rx: 0.54, ry: 0.27, flatBot: 0.25 },
       { z: -0.4, y: -0.46, rx: 0.58, ry: 0.32, flatBot: 0.35 },
       { z: 1.2, y: -0.32, rx: 0.48, ry: 0.26, flatBot: 0.4 },
@@ -1413,7 +1509,7 @@ export function createJetModel(
   );
   addMesh(root, chinIntakeGeo, bodyMid, 0, 0, 0, true, true);
   // Dark recessed oval intake throat + diverter splitter plate
-  const ovalThroat = addMesh(root, new THREE.CircleGeometry(0.42, 16), darkMetal, 0, -0.60, -3.56);
+  const ovalThroat = addMesh(root, new THREE.CircleGeometry(0.42, 16), darkMetal, 0, -0.6, -3.56);
   ovalThroat.scale.set(1.05, 0.48, 1);
   ovalThroat.rotation.y = Math.PI;
   addBox(root, 0.76, 0.05, 0.42, viperBlack, 0, -0.36, -3.45, true, true);
@@ -1427,7 +1523,7 @@ export function createJetModel(
     [
       { z: -4.25, y: 0.44, rx: 0.22, ry: 0.09 },
       { z: -3.55, y: 0.48, rx: 0.48, ry: 0.46 },
-      { z: -2.55, y: 0.50, rx: 0.52, ry: 0.55 },
+      { z: -2.55, y: 0.5, rx: 0.52, ry: 0.55 },
       { z: -1.45, y: 0.52, rx: 0.44, ry: 0.36 },
       { z: -0.55, y: 0.58, rx: 0.25, ry: 0.15 },
     ],
@@ -1453,7 +1549,7 @@ export function createJetModel(
     { x: 0.66, y: 0.04, zLe: -3.75, zTe: 2.25, thick: 0.28, camber: 0.014 },
     { x: 1.15, y: 0.03, zLe: -1.48, zTe: 1.98, thick: 0.23, camber: 0.015 },
     { x: 3.15, y: 0.02, zLe: -0.18, zTe: 1.95, thick: 0.14, camber: 0.014 },
-    { x: 4.98, y: 0.01, zLe: 1.05, zTe: 1.95, thick: 0.075, camber: 0.010 },
+    { x: 4.98, y: 0.01, zLe: 1.05, zTe: 1.95, thick: 0.075, camber: 0.01 },
   ]);
   addMesh(root, wingGeo, bodyLight, 0, 0, 0, true, true);
 
@@ -1464,19 +1560,26 @@ export function createJetModel(
     // Wingtip LAU-129 missile rails + underwing pylons aligned to aircraft.ts hardpoints
     addBox(root, 0.08, 0.12, 1.95, darkMetal, side * 5.02, 0.01, 1.38, true, true);
     addBox(root, 0.07, 0.23, 1.35, bodyMid, side * 3.35, -0.09, 1.02, true, true);
-    addBox(root, 0.07, 0.25, 1.55, bodyMid, side * 2.25, -0.10, 0.74, true, true);
+    addBox(root, 0.07, 0.25, 1.55, bodyMid, side * 2.25, -0.1, 0.74, true, true);
   }
   addWingDecal(root, insigniaMat, -2.85, 0.12, 1.05, 1.15, 0.58);
 
-  const leftFlap = createSweptControlSurface(root, -1.18, -2.55, 0.02, 1.96, 1.95, 0.42, 0.40, 0.09, bodyMid);
-  const rightFlap = createSweptControlSurface(root, 1.18, 2.55, 0.02, 1.96, 1.95, 0.42, 0.40, 0.09, bodyMid);
+  const leftFlap = createSweptControlSurface(root, -1.18, -2.55, 0.02, 1.96, 1.95, 0.42, 0.4, 0.09, bodyMid);
+  const rightFlap = createSweptControlSurface(root, 1.18, 2.55, 0.02, 1.96, 1.95, 0.42, 0.4, 0.09, bodyMid);
   const leftAileron = createSweptControlSurface(root, -2.68, -4.65, 0.01, 1.95, 1.95, 0.38, 0.34, 0.075, bodyLight);
   const rightAileron = createSweptControlSurface(root, 2.68, 4.65, 0.01, 1.95, 1.95, 0.38, 0.34, 0.075, bodyLight);
 
   // Authentic F-16 intake-flank nav lights (stay attached when wingtip AIM-9s fire!)
   addWingtipNavLights(root, 0.56, -0.52, -3.28, navMats);
   const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), navMats.strobeMat, 0, 3.34, 4.18);
-  const missileSlots = mountSidewinders(root, jetDef.missileHardpoints, missileMat, darkMetal, accentMat, sidewinderGeos);
+  const missileSlots = mountSidewinders(
+    root,
+    jetDef.missileHardpoints,
+    missileMat,
+    darkMetal,
+    accentMat,
+    sidewinderGeos,
+  );
 
   // Tapered airfoil all-moving horizontal stabilators
   const elevator = new THREE.Group();
@@ -1491,18 +1594,18 @@ export function createJetModel(
   // Tall single tapered airfoil vertical tail with zero-Z-fight non-overlapping gold Squadron tip
   const vTailLower = createTaperedAirfoilFin([
     { y: 0.42, zLe: 1.42, zTe: 4.55, thick: 0.18 },
-    { y: 2.92, zLe: 3.50, zTe: 4.55, thick: 0.095 },
+    { y: 2.92, zLe: 3.5, zTe: 4.55, thick: 0.095 },
   ]);
   const vTailTip = createTaperedAirfoilFin([
-    { y: 2.92, zLe: 3.50, zTe: 4.55, thick: 0.095 },
-    { y: 3.30, zLe: 3.78, zTe: 4.55, thick: 0.072 },
+    { y: 2.92, zLe: 3.5, zTe: 4.55, thick: 0.095 },
+    { y: 3.3, zLe: 3.78, zTe: 4.55, thick: 0.072 },
   ]);
   addMesh(root, vTailLower, viperBlack, 0, 0, 0, true, true);
   addMesh(root, vTailTip, accentMat, 0, 0, 0, true, false);
   // Aft parabrake / RWR fairing at tail base
   addBox(root, 0.24, 0.28, 1.32, bodyMid, 0, 0.52, 4.35, true, true);
 
-  const rudder = createSweptRudder(root, 0.62, 3.10, 4.55, 4.55, 0.56, 0.46, 0.085, bodyLight);
+  const rudder = createSweptRudder(root, 0.62, 3.1, 4.55, 4.55, 0.56, 0.46, 0.085, bodyLight);
 
   for (const side of [-1, 1] as const) {
     const strake = addBox(root, 0.055, 0.46, 1.65, bodyMid, side * 0.44, -0.54, 3.55, true, false);
@@ -1511,7 +1614,7 @@ export function createJetModel(
 
   const createAirbrake = (side: -1 | 1): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.60, 0.02, 3.92);
+    pivot.position.set(side * 0.6, 0.02, 3.92);
     addBox(pivot, 0.065, 0.34, 0.88, bodyMid, 0, 0, 0.44, true, false);
     addBox(pivot, 0.02, 0.28, 0.78, brakeInnerMat, -side * 0.036, 0, 0.44);
     root.add(pivot);
@@ -1569,7 +1672,19 @@ export function createJetModel(
     burnerLightOffset: [0, 0.1, 7.2],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
-      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
+      applyControlSurfaces(
+        leftFlap,
+        rightFlap,
+        leftAileron,
+        rightAileron,
+        elevator,
+        state.flaps,
+        input?.roll ?? 0,
+        input?.pitch ?? 0,
+        0.5,
+        0.4,
+        0.34,
+      );
       rudder.rotation.y = (input?.yaw ?? 0) * 0.38;
       dorsalStrobe.visible = !state.crashed && elapsed % 1.2 < 0.08;
       if (turret) updateAircraftTurretVisual(turret, weapons, state.crashed, elapsed);
@@ -1586,7 +1701,16 @@ export function createJetModel(
 
       const jetEngineDead = isEngineDead(state, failures);
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(jetDef, state.throttle).abFrac) : 0;
-      const lightIntensity = afterburner.update(state.afterburner, jetEngineDead, state.throttle, abFrac, 1, 4.5, 6.5, elapsed);
+      const lightIntensity = afterburner.update(
+        state.afterburner,
+        jetEngineDead,
+        state.throttle,
+        abFrac,
+        1,
+        4.5,
+        6.5,
+        elapsed,
+      );
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
       return lightIntensity;
@@ -1610,7 +1734,7 @@ export function createHornetModel(
 
   const bodyGhost = makePanelMaterial(0x909dab, 0.42, 0.34, textures);
   const bodySlate = makePanelMaterial(0x5b6776, 0.46, 0.38, textures);
-  const maverickBlack = new THREE.MeshStandardMaterial({ color: 0x1b222d, roughness: 0.40, metalness: 0.38 });
+  const maverickBlack = new THREE.MeshStandardMaterial({ color: 0x1b222d, roughness: 0.4, metalness: 0.38 });
   const maverickBlue = new THREE.MeshStandardMaterial({
     color: 0x1d4ed8,
     roughness: 0.38,
@@ -1627,7 +1751,12 @@ export function createHornetModel(
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.32, metalness: 0.62, envMapIntensity: 1.25 });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x18202c,
+    roughness: 0.32,
+    metalness: 0.62,
+    envMapIntensity: 1.25,
+  });
   const missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.22 });
   const hookStripeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
   const canopyMat = makeCanopyMaterial(0x527ca0, 0x102234, 0.66);
@@ -1639,14 +1768,14 @@ export function createHornetModel(
     [
       { z: -8.25, y: -0.02, rx: 0.02, ry: 0.02 },
       { z: -7.15, y: -0.01, rx: 0.34, ry: 0.31 },
-      { z: -6.05, y: 0.0, rx: 0.50, ry: 0.44 },
+      { z: -6.05, y: 0.0, rx: 0.5, ry: 0.44 },
     ],
     22,
   );
   addMesh(root, radomeGeo, bodySlate, 0, 0, 0, true, true);
   const fwdNoseGeo = createLoftedFuselage(
     [
-      { z: -6.08, y: 0.0, rx: 0.50, ry: 0.44 },
+      { z: -6.08, y: 0.0, rx: 0.5, ry: 0.44 },
       { z: -4.2, y: 0.08, rx: 0.72, ry: 0.56, flatBot: 0.45 },
     ],
     22,
@@ -1657,9 +1786,9 @@ export function createHornetModel(
   const bodyGeo = createLoftedFuselage(
     [
       { z: -4.25, y: 0.08, rx: 0.72, ry: 0.56, flatBot: 0.45 },
-      { z: -1.6, y: 0.08, rx: 1.04, ry: 0.60, chine: 0.34, flatBot: 0.52, spineH: 0.14 },
-      { z: 1.6, y: 0.05, rx: 1.18, ry: 0.58, chine: 0.24, flatBot: 0.50, spineH: 0.18 },
-      { z: 4.55, y: 0.02, rx: 1.06, ry: 0.50, flatBot: 0.44, spineH: 0.08 },
+      { z: -1.6, y: 0.08, rx: 1.04, ry: 0.6, chine: 0.34, flatBot: 0.52, spineH: 0.14 },
+      { z: 1.6, y: 0.05, rx: 1.18, ry: 0.58, chine: 0.24, flatBot: 0.5, spineH: 0.18 },
+      { z: 4.55, y: 0.02, rx: 1.06, ry: 0.5, flatBot: 0.44, spineH: 0.08 },
     ],
     24,
     true,
@@ -1692,7 +1821,16 @@ export function createHornetModel(
       maverickBlack,
     );
     // Twin engine tail decks directly supporting the outward-canted vertical tails
-    const deck = addMesh(root, new THREE.CylinderGeometry(0.46, 0.52, 3.0, 14), bodyGhost, side * 0.56, 0.02, 3.05, true, true);
+    const deck = addMesh(
+      root,
+      new THREE.CylinderGeometry(0.46, 0.52, 3.0, 14),
+      bodyGhost,
+      side * 0.56,
+      0.02,
+      3.05,
+      true,
+      true,
+    );
     deck.rotation.x = Math.PI / 2;
   }
   addDropTank(root, 0, -0.82, 0.45, 0.26, 3.45, bodySlate, maverickBlack, 0.24);
@@ -1702,10 +1840,10 @@ export function createHornetModel(
     root,
     [
       { z: -4.65, y: 0.52, rx: 0.22, ry: 0.09 },
-      { z: -3.95, y: 0.56, rx: 0.50, ry: 0.48 },
+      { z: -3.95, y: 0.56, rx: 0.5, ry: 0.48 },
       { z: -2.85, y: 0.58, rx: 0.54, ry: 0.54 },
       { z: -1.65, y: 0.58, rx: 0.45, ry: 0.36 },
-      { z: -0.75, y: 0.60, rx: 0.26, ry: 0.15 },
+      { z: -0.75, y: 0.6, rx: 0.26, ry: 0.15 },
     ],
     canopyMat,
     maverickBlack,
@@ -1716,37 +1854,44 @@ export function createHornetModel(
 
   // Tapered NACA airfoil Super Hornet wings with sweeping LERX & authentic leading-edge dogtooth!
   const wingGeo = createTaperedAirfoilWing([
-    { x: 0.78, y: 0.08, zLe: -4.25, zTe: 2.28, thick: 0.30, camber: 0.015 },
+    { x: 0.78, y: 0.08, zLe: -4.25, zTe: 2.28, thick: 0.3, camber: 0.015 },
     { x: 1.52, y: 0.06, zLe: -1.35, zTe: 2.25, thick: 0.26, camber: 0.016 },
-    { x: 3.75, y: 0.04, zLe: 0.08, zTe: 2.20, thick: 0.16, camber: 0.014 },
-    { x: 3.92, y: 0.04, zLe: -0.08, zTe: 2.20, thick: 0.15, camber: 0.014 }, // Authentic Super Hornet dogtooth notch!
-    { x: 6.22, y: 0.02, zLe: 1.15, zTe: 2.15, thick: 0.075, camber: 0.010 },
+    { x: 3.75, y: 0.04, zLe: 0.08, zTe: 2.2, thick: 0.16, camber: 0.014 },
+    { x: 3.92, y: 0.04, zLe: -0.08, zTe: 2.2, thick: 0.15, camber: 0.014 }, // Authentic Super Hornet dogtooth notch!
+    { x: 6.22, y: 0.02, zLe: 1.15, zTe: 2.15, thick: 0.075, camber: 0.01 },
   ]);
   addMesh(root, wingGeo, bodyGhost, 0, 0, 0, true, true);
 
   // Visible Maverick wingtip flashes, wing-fold hinge fairings, rails, pylons & decals
   for (const side of [-1, 1] as const) {
     addWingDecal(root, maverickBlue, side * 5.62, 0.075, 1.68, 0.76, 0.82);
-    addWingDecal(root, maverickGold, side * 5.14, 0.082, 1.66, 0.20, 0.84);
+    addWingDecal(root, maverickGold, side * 5.14, 0.082, 1.66, 0.2, 0.84);
     // Wing-fold actuator fairing ridge
     addBox(root, 0.09, 0.16, 1.55, bodySlate, side * 3.88, 0.05, 1.15, true, false);
     // Wingtip LAU-127 rails + 4 underwing pylons
     addBox(root, 0.085, 0.13, 2.0, darkMetal, side * 6.26, 0.03, 1.48, true, true);
-    addBox(root, 0.075, 0.25, 1.45, bodySlate, side * 4.1, -0.10, 1.02, true, true);
-    addBox(root, 0.075, 0.27, 1.65, bodySlate, side * 2.75, -0.11, 0.70, true, true);
+    addBox(root, 0.075, 0.25, 1.45, bodySlate, side * 4.1, -0.1, 1.02, true, true);
+    addBox(root, 0.075, 0.27, 1.65, bodySlate, side * 2.75, -0.11, 0.7, true, true);
     // Formation slime strips along LERX & aft flank
     addBox(root, 0.03, 0.06, 0.58, slimeMat, side * 1.18, 0.16, 2.65);
   }
   addWingDecal(root, insigniaMat, -3.2, 0.14, 1.12, 1.28, 0.64);
 
-  const leftFlap = createSweptControlSurface(root, -1.25, -3.45, 0.04, 2.25, 2.20, 0.48, 0.45, 0.10, bodySlate);
-  const rightFlap = createSweptControlSurface(root, 1.25, 3.45, 0.04, 2.25, 2.20, 0.48, 0.45, 0.10, bodySlate);
-  const leftAileron = createSweptControlSurface(root, -3.6, -5.95, 0.03, 2.20, 2.15, 0.40, 0.35, 0.08, bodyGhost);
-  const rightAileron = createSweptControlSurface(root, 3.6, 5.95, 0.03, 2.20, 2.15, 0.40, 0.35, 0.08, bodyGhost);
+  const leftFlap = createSweptControlSurface(root, -1.25, -3.45, 0.04, 2.25, 2.2, 0.48, 0.45, 0.1, bodySlate);
+  const rightFlap = createSweptControlSurface(root, 1.25, 3.45, 0.04, 2.25, 2.2, 0.48, 0.45, 0.1, bodySlate);
+  const leftAileron = createSweptControlSurface(root, -3.6, -5.95, 0.03, 2.2, 2.15, 0.4, 0.35, 0.08, bodyGhost);
+  const rightAileron = createSweptControlSurface(root, 3.6, 5.95, 0.03, 2.2, 2.15, 0.4, 0.35, 0.08, bodyGhost);
   addWingtipNavLights(root, 1.34, 0.08, -1.65, navMats);
   const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.08, 8, 8), navMats.strobeMat, 0, 0.76, 2.8);
 
-  const missileSlots = mountSidewinders(root, hornetDef.missileHardpoints, missileMat, darkMetal, maverickBlue, sidewinderGeos);
+  const missileSlots = mountSidewinders(
+    root,
+    hornetDef.missileHardpoints,
+    missileMat,
+    darkMetal,
+    maverickBlue,
+    sidewinderGeos,
+  );
 
   // Swept tapered horizontal stabilators
   const elevator = new THREE.Group();
@@ -1765,10 +1910,10 @@ export function createHornetModel(
   ]);
   const vTailGold = createTaperedAirfoilFin([
     { y: 2.08, zLe: 2.86, zTe: 4.02, thick: 0.095 },
-    { y: 2.24, zLe: 2.98, zTe: 4.00, thick: 0.088 },
+    { y: 2.24, zLe: 2.98, zTe: 4.0, thick: 0.088 },
   ]);
   const vTailBlue = createTaperedAirfoilFin([
-    { y: 2.24, zLe: 2.98, zTe: 4.00, thick: 0.088 },
+    { y: 2.24, zLe: 2.98, zTe: 4.0, thick: 0.088 },
     { y: 2.66, zLe: 3.28, zTe: 3.96, thick: 0.072 },
   ]);
   const rudders: THREE.Group[] = [];
@@ -1788,10 +1933,21 @@ export function createHornetModel(
   // Articulated carrier arrestor tailhook with tapered beam, zebra stripes & forked arrestor shoe
   const hookPivot = new THREE.Group();
   hookPivot.position.set(0, -0.34, 3.55);
-  const hookShaft = addMesh(hookPivot, new THREE.CylinderGeometry(0.055, 0.04, 1.92, 8), darkMetal, 0, 0, 0.96, true, false);
+  const hookShaft = addMesh(
+    hookPivot,
+    new THREE.CylinderGeometry(0.055, 0.04, 1.92, 8),
+    darkMetal,
+    0,
+    0,
+    0.96,
+    true,
+    false,
+  );
   hookShaft.rotation.x = Math.PI / 2;
-  addMesh(hookPivot, new THREE.CylinderGeometry(0.058, 0.054, 0.28, 8), hookStripeMat, 0, 0, 1.35).rotation.x = Math.PI / 2;
-  addMesh(hookPivot, new THREE.CylinderGeometry(0.054, 0.05, 0.24, 8), hookStripeMat, 0, 0, 1.72).rotation.x = Math.PI / 2;
+  addMesh(hookPivot, new THREE.CylinderGeometry(0.058, 0.054, 0.28, 8), hookStripeMat, 0, 0, 1.35).rotation.x =
+    Math.PI / 2;
+  addMesh(hookPivot, new THREE.CylinderGeometry(0.054, 0.05, 0.24, 8), hookStripeMat, 0, 0, 1.72).rotation.x =
+    Math.PI / 2;
   const hookShoe = addMesh(hookPivot, new THREE.TorusGeometry(0.11, 0.036, 8, 12), maverickBlack, 0, -0.08, 1.95);
   hookShoe.rotation.y = Math.PI / 2;
   root.add(hookPivot);
@@ -1835,14 +1991,16 @@ export function createHornetModel(
     mainWheelX: 1.56,
     mainZ: 1.05,
     mainRadius: 0.062,
-    mainWheelR: 0.30,
-    mainWheelW: 0.20,
+    mainWheelR: 0.3,
+    mainWheelW: 0.2,
   });
 
   const landingLight = createLandingLight(root, -0.68, -3.9, 320, -3.4, -46);
   let gearDeploy = 1;
   let hookDeploy = 0;
-  const turret = hornetDef.turretMount ? createAircraftTurretVisual(root, hornetDef.turretMount, bodySlate, darkMetal) : null;
+  const turret = hornetDef.turretMount
+    ? createAircraftTurretVisual(root, hornetDef.turretMount, bodySlate, darkMetal)
+    : null;
 
   return {
     root,
@@ -1854,7 +2012,19 @@ export function createHornetModel(
     burnerLightOffset: [0, 0.08, 6.4],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
-      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.52, 0.42, 0.36);
+      applyControlSurfaces(
+        leftFlap,
+        rightFlap,
+        leftAileron,
+        rightAileron,
+        elevator,
+        state.flaps,
+        input?.roll ?? 0,
+        input?.pitch ?? 0,
+        0.52,
+        0.42,
+        0.36,
+      );
       const yawDefl = input?.yaw ?? 0;
       for (const r of rudders) r.rotation.y = yawDefl * 0.38;
       dorsalStrobe.visible = !state.crashed && elapsed % 1.2 < 0.08;
@@ -1874,7 +2044,10 @@ export function createHornetModel(
       const abFrac = state.afterburner ? Math.max(0.15, computeThrottleSplit(hornetDef, state.throttle).abFrac) : 0;
       let lightIntensity = 0;
       for (const ab of afterburners) {
-        lightIntensity = Math.max(lightIntensity, ab.update(state.afterburner, engineDead, state.throttle, abFrac, 1.0, 5.0, 7.2, elapsed));
+        lightIntensity = Math.max(
+          lightIntensity,
+          ab.update(state.afterburner, engineDead, state.throttle, abFrac, 1.0, 5.0, 7.2, elapsed),
+        );
       }
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
@@ -1898,11 +2071,26 @@ export function createVtolModel(
   const vtolDef = getAircraftDef('vtol');
 
   // Have Glass V metallic stealth grey + lighter dove-grey RAM tape contrast (tuned for BOTH Simple & Advanced!)
-  const stealthBody = makePanelMaterial(0x627083, 0.36, 0.40, textures, true);
+  const stealthBody = makePanelMaterial(0x627083, 0.36, 0.4, textures, true);
   const ramLight = makePanelMaterial(0x96a4b7, 0.42, 0.32, textures, true);
-  const stealthDark = new THREE.MeshStandardMaterial({ color: 0x424e60, roughness: 0.44, metalness: 0.36, envMapIntensity: 1.2 });
-  const nozzleMetal = new THREE.MeshStandardMaterial({ color: 0x333f52, roughness: 0.28, metalness: 0.58, envMapIntensity: 1.3 });
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e2736, roughness: 0.30, metalness: 0.62, envMapIntensity: 1.3 });
+  const stealthDark = new THREE.MeshStandardMaterial({
+    color: 0x424e60,
+    roughness: 0.44,
+    metalness: 0.36,
+    envMapIntensity: 1.2,
+  });
+  const nozzleMetal = new THREE.MeshStandardMaterial({
+    color: 0x333f52,
+    roughness: 0.28,
+    metalness: 0.58,
+    envMapIntensity: 1.3,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x1e2736,
+    roughness: 0.3,
+    metalness: 0.62,
+    envMapIntensity: 1.3,
+  });
   const eotsMat = new THREE.MeshPhysicalMaterial({
     color: 0x0f2b46,
     emissive: 0x061526,
@@ -1930,7 +2118,7 @@ export function createVtolModel(
   const radomeGeo = createLoftedFuselage(
     [
       { z: -7.65, y: -0.02, rx: 0.02, ry: 0.018 },
-      { z: -6.55, y: -0.01, rx: 0.36, ry: 0.27, chine: 0.20, flatBot: 0.62 },
+      { z: -6.55, y: -0.01, rx: 0.36, ry: 0.27, chine: 0.2, flatBot: 0.62 },
       { z: -5.35, y: 0.0, rx: 0.56, ry: 0.39, chine: 0.28, flatBot: 0.66 },
     ],
     24,
@@ -1939,28 +2127,28 @@ export function createVtolModel(
   const fwdNoseGeo = createLoftedFuselage(
     [
       { z: -5.38, y: 0.0, rx: 0.56, ry: 0.39, chine: 0.28, flatBot: 0.66 },
-      { z: -3.75, y: 0.03, rx: 0.80, ry: 0.50, chine: 0.38, flatBot: 0.70 },
+      { z: -3.75, y: 0.03, rx: 0.8, ry: 0.5, chine: 0.38, flatBot: 0.7 },
     ],
     24,
   );
   addMesh(root, fwdNoseGeo, stealthBody, 0, 0, 0, true, true);
 
   // Signature sapphire chin EOTS (Electro-Optical Targeting System) diamond prism
-  const eotsHousing = addMesh(root, new THREE.ConeGeometry(0.19, 0.52, 4), stealthDark, 0, -0.30, -5.05, true, false);
+  const eotsHousing = addMesh(root, new THREE.ConeGeometry(0.19, 0.52, 4), stealthDark, 0, -0.3, -5.05, true, false);
   eotsHousing.rotation.x = -Math.PI / 2;
   eotsHousing.rotation.z = Math.PI / 4;
-  const eotsPrism = addMesh(root, new THREE.ConeGeometry(0.14, 0.26, 4), eotsMat, 0, -0.32, -5.30);
+  const eotsPrism = addMesh(root, new THREE.ConeGeometry(0.14, 0.26, 4), eotsMat, 0, -0.32, -5.3);
   eotsPrism.rotation.x = -Math.PI / 2;
   eotsPrism.rotation.z = Math.PI / 4;
 
   // 2. Sculpted chined stealth fuselage with pronounced F-35B LiftFan hump (in cabinHideable)
   const bodyGeo = createLoftedFuselage(
     [
-      { z: -3.80, y: 0.03, rx: 0.80, ry: 0.50, chine: 0.38, flatBot: 0.70 },
+      { z: -3.8, y: 0.03, rx: 0.8, ry: 0.5, chine: 0.38, flatBot: 0.7 },
       { z: -1.85, y: 0.04, rx: 1.05, ry: 0.55, chine: 0.34, flatBot: 0.72, spineH: 0.06 },
       { z: -0.65, y: 0.03, rx: 1.14, ry: 0.56, chine: 0.28, flatBot: 0.72, spineH: 0.05 },
       { z: 1.85, y: 0.02, rx: 1.06, ry: 0.54, chine: 0.22, flatBot: 0.66, spineH: 0.06 },
-      { z: 4.18, y: -0.01, rx: 0.72, ry: 0.50, flatBot: 0.45 },
+      { z: 4.18, y: -0.01, rx: 0.72, ry: 0.5, flatBot: 0.45 },
     ],
     24,
     true,
@@ -1970,8 +2158,8 @@ export function createVtolModel(
   // Twin aft stealth tail-boom fairings flanking the central 3BSM engine bay (solid foundation for twin vertical tails!)
   const boomGeo = createLoftedFuselage(
     [
-      { z: 1.45, y: 0.04, rx: 0.34, ry: 0.30, chine: 0.14, flatBot: 0.5 },
-      { z: 3.15, y: 0.06, rx: 0.36, ry: 0.30, chine: 0.14, flatBot: 0.5 },
+      { z: 1.45, y: 0.04, rx: 0.34, ry: 0.3, chine: 0.14, flatBot: 0.5 },
+      { z: 3.15, y: 0.06, rx: 0.36, ry: 0.3, chine: 0.14, flatBot: 0.5 },
       { z: 4.55, y: 0.04, rx: 0.16, ry: 0.16, chine: 0.08, flatBot: 0.5 },
     ],
     14,
@@ -1984,7 +2172,7 @@ export function createVtolModel(
   // Belly internal weapons-bay door seam lines (subtle stealth detail on flat underside)
   addBox(root, 0.04, 0.02, 2.9, stealthDark, 0, -0.35, 0.85);
   addBox(root, 0.92, 0.02, 0.04, stealthDark, 0, -0.35, -0.58);
-  addBox(root, 0.92, 0.02, 0.04, stealthDark, 0, -0.35, 2.30);
+  addBox(root, 0.92, 0.02, 0.04, stealthDark, 0, -0.35, 2.3);
 
   // 3. Forward-swept stealth caret DSI intakes with compression bumps & dark throats
   for (const side of [-1, 1] as const) {
@@ -1998,7 +2186,7 @@ export function createVtolModel(
         yBot: -0.32,
         zFrontTop: -3.55,
         zFrontBot: -3.18,
-        zFrontOut: -3.10,
+        zFrontOut: -3.1,
         zBack: 0.65,
         backScale: 0.78,
         dsiBump: true,
@@ -2016,7 +2204,7 @@ export function createVtolModel(
     root,
     [
       { z: -4.18, y: 0.48, rx: 0.22, ry: 0.09 },
-      { z: -3.48, y: 0.52, rx: 0.50, ry: 0.46 },
+      { z: -3.48, y: 0.52, rx: 0.5, ry: 0.46 },
       { z: -2.55, y: 0.54, rx: 0.54, ry: 0.52 },
       { z: -1.78, y: 0.58, rx: 0.44, ry: 0.28 },
     ],
@@ -2025,7 +2213,7 @@ export function createVtolModel(
     [1, 3],
   );
   cabinHideable.push(canopy, ...canopyFrames);
-  addCockpitCrew(root, cabinHideable, 0.50, -2.62, -3.72, 0.60, darkMetal);
+  addCockpitCrew(root, cabinHideable, 0.5, -2.62, -3.72, 0.6, darkMetal);
 
   // 5. VISIBLE Rolls-Royce STOVL LiftFan Bay (proud above spine at y = 0.65, animated spinning rotor + hinged door!)
   const liftFanWell = new THREE.Group();
@@ -2051,7 +2239,7 @@ export function createVtolModel(
   // Forward-hinged dorsal LiftFan intake door (opens upward cleanly in hover!)
   const liftFanDoorPivot = new THREE.Group();
   liftFanDoorPivot.position.set(0, 0.665, -1.68);
-  addBox(liftFanDoorPivot, 0.96, 0.055, 1.30, stealthBody, 0, 0.025, 0.65, true, true);
+  addBox(liftFanDoorPivot, 0.96, 0.055, 1.3, stealthBody, 0, 0.025, 0.65, true, true);
   addBox(liftFanDoorPivot, 0.98, 0.02, 0.12, ramLight, 0, 0.048, 1.24);
   root.add(liftFanDoorPivot);
   cabinHideable.push(liftFanDoorPivot);
@@ -2074,7 +2262,7 @@ export function createVtolModel(
   bellyExhaust.rotation.x = Math.PI / 2;
   // Underwing roll-control post nozzles
   for (const side of [-1, 1] as const) {
-    addMesh(root, new THREE.CylinderGeometry(0.11, 0.09, 0.10, 10), darkMetal, side * 3.15, -0.06, 0.85);
+    addMesh(root, new THREE.CylinderGeometry(0.11, 0.09, 0.1, 10), darkMetal, side * 3.15, -0.06, 0.85);
   }
 
   // 6. Diamond trapezoidal tapered NACA airfoil stealth wings + RAM leading edges
@@ -2089,7 +2277,7 @@ export function createVtolModel(
   for (const side of [-1, 1] as const) {
     addWingDecal(root, ramLight, side * 4.72, 0.062, 1.46, 0.56, 0.88);
     // Canted stealth underwing pylons matched directly to aircraft.ts hardpoints (±4.15, ±2.85)
-    addBox(root, 0.075, 0.22, 1.38, stealthDark, side * 4.15, -0.09, 1.30, true, true);
+    addBox(root, 0.075, 0.22, 1.38, stealthDark, side * 4.15, -0.09, 1.3, true, true);
     addBox(root, 0.085, 0.26, 1.56, stealthDark, side * 2.85, -0.11, 1.02, true, true);
     // Green formation slime lights on wings & aft booms
     addBox(root, 0.05, 0.035, 0.55, slimeMat, side * 5.08, 0.045, 1.48);
@@ -2097,14 +2285,21 @@ export function createVtolModel(
   }
   addWingDecal(root, insigniaMat, -2.95, 0.125, 0.92, 1.18, 0.58);
 
-  const leftFlap = createSweptControlSurface(root, -1.18, -2.75, 0.03, 2.10, 2.05, 0.44, 0.42, 0.095, stealthDark);
-  const rightFlap = createSweptControlSurface(root, 1.18, 2.75, 0.03, 2.10, 2.05, 0.44, 0.42, 0.095, stealthDark);
+  const leftFlap = createSweptControlSurface(root, -1.18, -2.75, 0.03, 2.1, 2.05, 0.44, 0.42, 0.095, stealthDark);
+  const rightFlap = createSweptControlSurface(root, 1.18, 2.75, 0.03, 2.1, 2.05, 0.44, 0.42, 0.095, stealthDark);
   const leftAileron = createSweptControlSurface(root, -2.88, -4.88, 0.02, 2.04, 1.98, 0.38, 0.34, 0.075, stealthBody);
   const rightAileron = createSweptControlSurface(root, 2.88, 4.88, 0.02, 2.04, 1.98, 0.38, 0.34, 0.075, stealthBody);
   addWingtipNavLights(root, 5.18, 0.02, 1.15, navMats);
   const dorsalStrobe = addMesh(root, new THREE.SphereGeometry(0.075, 8, 8), navMats.strobeMat, 0, 0.62, 2.45);
 
-  const missileSlots = mountSidewinders(root, vtolDef.missileHardpoints, missileMat, darkMetal, usmcAccent, sidewinderGeos);
+  const missileSlots = mountSidewinders(
+    root,
+    vtolDef.missileHardpoints,
+    missileMat,
+    darkMetal,
+    usmcAccent,
+    sidewinderGeos,
+  );
 
   // 7. Tapered stealth horizontal stabilators
   const elevator = new THREE.Group();
@@ -2123,11 +2318,11 @@ export function createVtolModel(
   ]);
   const vFinBand = createTaperedAirfoilFin([
     { y: 2.05, zLe: 3.12, zTe: 3.92, thick: 0.09 },
-    { y: 2.22, zLe: 3.24, zTe: 3.90, thick: 0.084 },
+    { y: 2.22, zLe: 3.24, zTe: 3.9, thick: 0.084 },
   ]);
   const vFinTip = createTaperedAirfoilFin([
-    { y: 2.22, zLe: 3.24, zTe: 3.90, thick: 0.084 },
-    { y: 2.58, zLe: 3.50, zTe: 3.88, thick: 0.068 },
+    { y: 2.22, zLe: 3.24, zTe: 3.9, thick: 0.084 },
+    { y: 2.58, zLe: 3.5, zTe: 3.88, thick: 0.068 },
   ]);
   const rudders: THREE.Group[] = [];
   for (const side of [-1, 1] as const) {
@@ -2138,7 +2333,7 @@ export function createVtolModel(
     addMesh(finGroup, vFinLower, stealthBody, 0, 0, 0, true, true);
     addMesh(finGroup, vFinBand, usmcAccent, 0, 0, 0);
     addMesh(finGroup, vFinTip, ramLight, 0, 0, 0, true, false);
-    const r = createSweptRudder(finGroup, 0.16, 2.34, 4.02, 3.88, 0.40, 0.32, 0.075, stealthDark);
+    const r = createSweptRudder(finGroup, 0.16, 2.34, 4.02, 3.88, 0.4, 0.32, 0.075, stealthDark);
     rudders.push(r);
     root.add(finGroup);
   }
@@ -2153,7 +2348,7 @@ export function createVtolModel(
 
   const afterburner = createAfterburnerAssembly(nozzlePivot, {
     glowRadius: 0.41,
-    glowPos: [0, 0, 0.50],
+    glowPos: [0, 0, 0.5],
     abPos: [0, 0, 0.98],
     outerR: 0.42,
     flameLen: 4.6,
@@ -2181,13 +2376,15 @@ export function createVtolModel(
     mainWheelX: 1.42,
     mainZ: 0.92,
     mainRadius: 0.06,
-    mainWheelR: 0.30,
+    mainWheelR: 0.3,
     mainWheelW: 0.19,
   });
 
   const landingLight = createLandingLight(root, -0.62, -3.55, 320, -3.4, -46);
   let gearDeploy = 1;
-  const turret = vtolDef.turretMount ? createAircraftTurretVisual(root, vtolDef.turretMount, stealthDark, darkMetal) : null;
+  const turret = vtolDef.turretMount
+    ? createAircraftTurretVisual(root, vtolDef.turretMount, stealthDark, darkMetal)
+    : null;
 
   return {
     root,
@@ -2198,7 +2395,19 @@ export function createVtolModel(
     burnerLightOffset: [0, -0.2, 6.4],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
-      applyControlSurfaces(leftFlap, rightFlap, leftAileron, rightAileron, elevator, state.flaps, input?.roll ?? 0, input?.pitch ?? 0, 0.5, 0.4, 0.34);
+      applyControlSurfaces(
+        leftFlap,
+        rightFlap,
+        leftAileron,
+        rightAileron,
+        elevator,
+        state.flaps,
+        input?.roll ?? 0,
+        input?.pitch ?? 0,
+        0.5,
+        0.4,
+        0.34,
+      );
       const yawDefl = input?.yaw ?? 0;
       for (const r of rudders) r.rotation.y = yawDefl * 0.36;
       dorsalStrobe.visible = !state.crashed && elapsed % 1.2 < 0.08;
@@ -2209,8 +2418,7 @@ export function createVtolModel(
       const nozDeg = clamp(state.nozzleDeg ?? 0, 0, 90);
       const nozFrac = clamp(nozDeg / 90, 0, 1);
       const wantGear =
-        !failures?.gearJam &&
-        (state.onGround || state.aglFeet < 85 || state.flaps > 0.25 || nozDeg >= 35);
+        !failures?.gearJam && (state.onGround || state.aglFeet < 85 || state.flaps > 0.25 || nozDeg >= 35);
       gearDeploy = stepRetractableGear(landingGear, gearDeploy, wantGear, stepDt);
 
       // Animate STOVL LiftFan intake door, auxiliary engine scoops, spinning rotor & 3BSM vectoring nozzle
@@ -2237,7 +2445,16 @@ export function createVtolModel(
         ? Math.max(0.25, computeThrottleSplit(vtolDef, state.throttle).abFrac)
         : clamp(state.throttle * 0.72, 0.2, 0.75);
       const lenFactor = nozDeg >= 45 ? 0.42 : 1.0;
-      const lightIntensity = afterburner.update(showJetFlame, engineDead, state.throttle, powerFrac, lenFactor, 3.8, 5.5, elapsed);
+      const lightIntensity = afterburner.update(
+        showJetFlame,
+        engineDead,
+        state.throttle,
+        powerFrac,
+        lenFactor,
+        3.8,
+        5.5,
+        elapsed,
+      );
       machCone.update(state.mach, state.crashed || inCockpit, elapsed);
       wingtipVapor.update(state);
       return lightIntensity;

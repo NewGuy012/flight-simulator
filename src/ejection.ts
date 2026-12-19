@@ -32,13 +32,7 @@ const _spinAxis = new Vector3();
 const _dq = new Quaternion();
 
 export interface EjectionEvent {
-  readonly type:
-    | 'armed'
-    | 'canopy-jettison'
-    | 'rocket-ignite'
-    | 'chute-deploy'
-    | 'pilot-landed'
-    | 'aircraft-impact';
+  readonly type: 'armed' | 'canopy-jettison' | 'rocket-ignite' | 'chute-deploy' | 'pilot-landed' | 'aircraft-impact';
   readonly position: Vector3;
   readonly surface?: ChuteLandingSurface;
   readonly isWater?: boolean;
@@ -220,11 +214,7 @@ function stepDebrisBody(
   return pos.y > surfaceY + 0.15;
 }
 
-function findAliveFrigateAt(
-  x: number,
-  z: number,
-  targets?: readonly TargetEntity[],
-): TargetEntity | null {
+function findAliveFrigateAt(x: number, z: number, targets?: readonly TargetEntity[]): TargetEntity | null {
   if (!targets) return null;
   for (const t of targets) {
     if (t.kind === 'frigate' && t.alive && Math.hypot(x - t.position.x, z - t.position.z) <= 26) {
@@ -300,15 +290,7 @@ export function stepEjection(
   }
   if (eject.seatActive) {
     _localVec.set(2.4, 0.8, -1.5);
-    eject.seatActive = stepDebrisBody(
-      eject.seatPos,
-      eject.seatVel,
-      eject.seatQuat,
-      _localVec,
-      0.32,
-      dt,
-      carrier,
-    );
+    eject.seatActive = stepDebrisBody(eject.seatPos, eject.seatVel, eject.seatQuat, _localVec, 0.32, dt, carrier);
   }
 
   eject.timerSec += dt;
@@ -338,7 +320,8 @@ export function stepEjection(
     eject.pilotVel.y -= GRAVITY * dt;
     eject.pilotVel.multiplyScalar(Math.exp(-0.75 * dt));
     eject.pilotPos.addScaledVector(eject.pilotVel, dt);
-    const floorY = getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.y, eject.pilotPos.z, carrier, targets).groundY + 0.9;
+    const floorY =
+      getPilotSurfaceInfo(eject.pilotPos.x, eject.pilotPos.y, eject.pilotPos.z, carrier, targets).groundY + 0.9;
     if (eject.pilotPos.y < floorY) {
       eject.pilotPos.y = floorY;
       eject.pilotVel.y = Math.max(0, eject.pilotVel.y);
@@ -355,8 +338,7 @@ export function stepEjection(
     eject.chuteDeployFrac = clamp(eject.chuteDeployFrac + dt / CHUTE_INFLATE_SEC, 0, 1);
 
     const turnCmd =
-      (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
-      (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const flareHeld = keys.has('KeyS') || keys.has('ArrowDown');
     const diveHeld = keys.has('KeyW') || keys.has('ArrowUp');
 

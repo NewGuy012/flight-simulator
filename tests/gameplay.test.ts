@@ -62,7 +62,14 @@ import {
   RAIL_LINE,
   TRAIN_CAR_COUNT,
 } from '../src/civilization';
-import { DISCOVERY_CATALOG, getDiscoveryPoints, loadLogbook, parseLogbookJson, recordDiscovery, saveLogbook } from '../src/logbook';
+import {
+  DISCOVERY_CATALOG,
+  getDiscoveryPoints,
+  loadLogbook,
+  parseLogbookJson,
+  recordDiscovery,
+  saveLogbook,
+} from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -99,7 +106,14 @@ import {
   TRAIL_MAX_POINTS,
 } from '../src/ghost';
 import { createInitialState, stepPhysics } from '../src/physics';
-import { createRadioState, getActiveRadioLine, pushRadioCall, queueRadioSequence, resetRadio, stepRadioQueue } from '../src/radio';
+import {
+  createRadioState,
+  getActiveRadioLine,
+  pushRadioCall,
+  queueRadioSequence,
+  resetRadio,
+  stepRadioQueue,
+} from '../src/radio';
 import {
   createRefuelState,
   GROUND_REARM_DELAY_SEC,
@@ -131,11 +145,38 @@ import {
   triggerLightningStrike,
   type StormEvent,
 } from '../src/storm';
-import { createStuntTracker, recordChuteLandingStunt, resetStuntTracker, stepStunts, type StuntEvent } from '../src/stunts';
-import { AIRFIELDS, AREA_52_HANGAR_52, AREA_52_POS, AREA_52_SILO_POS, findRunwayAt, getTerrainHeight, getTowerPosition, isOnPavedSurface, MONOLITH_POS, MT_PYRE_POS, sampleAlpineWater, TOWER_LOCAL_X, TOWER_LOCAL_Z, VLY_HANGARS } from '../src/terrain';
+import {
+  createStuntTracker,
+  recordChuteLandingStunt,
+  resetStuntTracker,
+  stepStunts,
+  type StuntEvent,
+} from '../src/stunts';
+import {
+  AIRFIELDS,
+  AREA_52_HANGAR_52,
+  AREA_52_POS,
+  AREA_52_SILO_POS,
+  findRunwayAt,
+  getTerrainHeight,
+  getTowerPosition,
+  isOnPavedSurface,
+  MONOLITH_POS,
+  MT_PYRE_POS,
+  sampleAlpineWater,
+  TOWER_LOCAL_X,
+  TOWER_LOCAL_Z,
+  VLY_HANGARS,
+} from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, sampleVolcanoActivity, WEATHER_PRESETS } from '../src/weather';
-import { createWorldLifeState, resetWorldLife, stepWorldLife, WILDLIFE_CLEARING_ZONES, type WorldLifeEvent } from '../src/worldLife';
+import {
+  createWorldLifeState,
+  resetWorldLife,
+  stepWorldLife,
+  WILDLIFE_CLEARING_ZONES,
+  type WorldLifeEvent,
+} from '../src/worldLife';
 import { computeForestEcology } from '../src/world';
 
 const DT = 1 / 120;
@@ -171,7 +212,11 @@ describe('missions', () => {
     const propWeapons = createWeaponState('prop');
     const rt = createMissionRuntime(recon);
     for (let i = 0; i < 120; i++) {
-      stepPhysics(state, { pitch: 0, roll: 0, yaw: 0, throttle: initialThrottle, flaps: initialFlaps, brake: false }, DT);
+      stepPhysics(
+        state,
+        { pitch: 0, roll: 0, yaw: 0, throttle: initialThrottle, flaps: initialFlaps, brake: false },
+        DT,
+      );
     }
     expect(state.crashed).toBe(false);
     expect(state.stalling).toBe(false);
@@ -208,11 +253,20 @@ describe('missions', () => {
     fState.lastTouchdown = null;
     stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []);
     expect(rtFinal.completed).toBe(false);
-    fState.lastTouchdown = { fpm: 180, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, score: 35, grade: 'GREAT' };
+    fState.lastTouchdown = {
+      fpm: 180,
+      airfieldId: 'VLY',
+      onRunway: true,
+      centerlineErrorM: 2,
+      score: 35,
+      grade: 'GREAT',
+    };
     stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []);
     expect(rtFinal.completed).toBe(false);
     fState.lastTouchdown.score = 88;
-    expect(stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []).justCompleted).toBe(true);
+    expect(
+      stepMission(rtFinal, fState, fState.position.x, fState.position.y, fState.position.z, 0.5, []).justCompleted,
+    ).toBe(true);
 
     // VLY landing mission also accepts landing cleanly on heavy runway VLY 06/24
     const finalHeavyMsn = getMissionById('prop-crosswind-final')!;
@@ -226,8 +280,17 @@ describe('missions', () => {
     fhState.onGround = true;
     fhState.position.set(VLY_HEAVY.cx, VLY_HEAVY.elevation + 1.35, VLY_HEAVY.cz);
     fhState.groundspeedKnots = 4;
-    fhState.lastTouchdown = { fpm: 160, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 1.5, score: 90, grade: 'GREAT' };
-    expect(stepMission(rtHeavy, fhState, fhState.position.x, fhState.position.y, fhState.position.z, 0.2, []).justCompleted).toBe(true);
+    fhState.lastTouchdown = {
+      fpm: 160,
+      airfieldId: 'VLY',
+      onRunway: true,
+      centerlineErrorM: 1.5,
+      score: 90,
+      grade: 'GREAT',
+    };
+    expect(
+      stepMission(rtHeavy, fhState, fhState.position.x, fhState.position.y, fhState.position.z, 0.2, []).justCompleted,
+    ).toBe(true);
 
     // Kills + Mach gate
     const canyon = getMissionById('jet-mach-canyon')!;
@@ -242,7 +305,9 @@ describe('missions', () => {
     expect(rtCanyon.completed).toBe(false);
     expect(formatMissionStepText(rtCanyon)).toContain('Mach 1.0');
     cState.mach = 1.04;
-    expect(stepMission(rtCanyon, cState, cState.position.x, cState.position.y, cState.position.z, 0.1, []).justCompleted).toBe(true);
+    expect(
+      stepMission(rtCanyon, cState, cState.position.x, cState.position.y, cState.position.z, 0.1, []).justCompleted,
+    ).toBe(true);
 
     // Thermal + Escort + Carrier trap
     const ambient = createAmbientState();
@@ -253,15 +318,22 @@ describe('missions', () => {
     const { state: tState } = spawnMissionFlightState(thermal);
     const rtThermal = createMissionRuntime(thermal);
     tState.altitudeFeet = 1800;
-    expect(stepMission(rtThermal, tState, tState.position.x, tState.position.y, tState.position.z, 0.5, [], ambient, carrier).stepAdvanced).toBe(true);
+    expect(
+      stepMission(rtThermal, tState, tState.position.x, tState.position.y, tState.position.z, 0.5, [], ambient, carrier)
+        .stepAdvanced,
+    ).toBe(true);
 
     // Any ambient traffic accepts tight formation alignment (not limited to VIPER-2)
     resetAmbient(ambient);
     const janet = ambient.traffic.find((t) => t.callsign === 'JANET-52')!;
     const formJet = createInitialState(VLY, 'jet');
     formJet.onGround = false;
-    formJet.headingDeg = ((janet.headingRad * RAD2DEG) % 360 + 360) % 360;
-    formJet.position.set(janet.position.x - Math.cos(janet.headingRad) * 90, janet.position.y, janet.position.z - Math.sin(janet.headingRad) * 90);
+    formJet.headingDeg = (((janet.headingRad * RAD2DEG) % 360) + 360) % 360;
+    formJet.position.set(
+      janet.position.x - Math.cos(janet.headingRad) * 90,
+      janet.position.y,
+      janet.position.z - Math.sin(janet.headingRad) * 90,
+    );
     stepAmbient(ambient, formJet, 0.02);
     expect(ambient.nearestTraffic?.isFormation).toBe(true);
 
@@ -284,28 +356,116 @@ describe('missions', () => {
     const trap = getMissionById('jet-carrier-trap')!;
     const { state: trapState } = spawnMissionFlightState(trap);
     const rtTrap = createMissionRuntime(trap);
-    const bargeHit: WeaponEvent = { type: 'impact', position: new Vector3(0, 0, -2300), kind: 'target', targetKind: 'barge' };
-    stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.5, [bargeHit, bargeHit], ambient, carrier);
+    const bargeHit: WeaponEvent = {
+      type: 'impact',
+      position: new Vector3(0, 0, -2300),
+      kind: 'target',
+      targetKind: 'barge',
+    };
+    stepMission(
+      rtTrap,
+      trapState,
+      trapState.position.x,
+      trapState.position.y,
+      trapState.position.z,
+      0.5,
+      [bargeHit, bargeHit],
+      ambient,
+      carrier,
+    );
     expect(getMissionObjectiveView(rtTrap, trapState, jetWeapons, ambient, carrier)?.label).toBe(`TRAP ${CARRIER_ID}`);
     trapState.onGround = true;
     trapState.onCarrier = true;
     trapState.position.set(carrier.position.x, CARRIER_DECK_Y + 1.55, carrier.position.z);
     trapState.velocity.copy(carrier.velocity);
-    trapState.lastTouchdown = { fpm: 320, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1.5, score: 94, grade: 'WIRE 3' };
-    expect(stepMission(rtTrap, trapState, trapState.position.x, trapState.position.y, trapState.position.z, 0.2, [], ambient, carrier).justCompleted).toBe(true);
+    trapState.lastTouchdown = {
+      fpm: 320,
+      airfieldId: CARRIER_ID,
+      onRunway: true,
+      centerlineErrorM: 1.5,
+      score: 94,
+      grade: 'WIRE 3',
+    };
+    expect(
+      stepMission(
+        rtTrap,
+        trapState,
+        trapState.position.x,
+        trapState.position.y,
+        trapState.position.z,
+        0.2,
+        [],
+        ambient,
+        carrier,
+      ).justCompleted,
+    ).toBe(true);
 
     // New SEAD/Bandit & Carrier Strike missions (non-lethal carrier hit doesn't complete sink step)
     const strike = getMissionById('jet-carrier-strike')!;
     const { state: strikeState } = spawnMissionFlightState(strike);
     const rtStrike = createMissionRuntime(strike);
-    const frigHit: WeaponEvent = { type: 'impact', position: new Vector3(0, 0, -3450), kind: 'target', targetKind: 'frigate', destroyed: true };
-    stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [frigHit, frigHit], ambient, carrier);
+    const frigHit: WeaponEvent = {
+      type: 'impact',
+      position: new Vector3(0, 0, -3450),
+      kind: 'target',
+      targetKind: 'frigate',
+      destroyed: true,
+    };
+    stepMission(
+      rtStrike,
+      strikeState,
+      strikeState.position.x,
+      strikeState.position.y,
+      strikeState.position.z,
+      0.5,
+      [frigHit, frigHit],
+      ambient,
+      carrier,
+    );
     expect(rtStrike.stepIndex).toBe(1);
-    const cvnScratch: WeaponEvent = { type: 'impact', position: new Vector3(0, 18, -2500), kind: 'target', targetKind: 'carrier', destroyed: false, hpRemaining: 2, maxHp: 3 };
-    stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [cvnScratch], ambient, carrier);
+    const cvnScratch: WeaponEvent = {
+      type: 'impact',
+      position: new Vector3(0, 18, -2500),
+      kind: 'target',
+      targetKind: 'carrier',
+      destroyed: false,
+      hpRemaining: 2,
+      maxHp: 3,
+    };
+    stepMission(
+      rtStrike,
+      strikeState,
+      strikeState.position.x,
+      strikeState.position.y,
+      strikeState.position.z,
+      0.5,
+      [cvnScratch],
+      ambient,
+      carrier,
+    );
     expect(rtStrike.completed).toBe(false);
-    const cvnSink: WeaponEvent = { type: 'impact', position: new Vector3(0, 18, -2500), kind: 'target', targetKind: 'carrier', destroyed: true, hpRemaining: 0, maxHp: 3 };
-    expect(stepMission(rtStrike, strikeState, strikeState.position.x, strikeState.position.y, strikeState.position.z, 0.5, [cvnSink], ambient, carrier).justCompleted).toBe(true);
+    const cvnSink: WeaponEvent = {
+      type: 'impact',
+      position: new Vector3(0, 18, -2500),
+      kind: 'target',
+      targetKind: 'carrier',
+      destroyed: true,
+      hpRemaining: 0,
+      maxHp: 3,
+    };
+    expect(
+      stepMission(
+        rtStrike,
+        strikeState,
+        strikeState.position.x,
+        strikeState.position.y,
+        strikeState.position.z,
+        0.5,
+        [cvnSink],
+        ambient,
+        carrier,
+      ).justCompleted,
+    ).toBe(true);
 
     // Shooting down ambient traffic fails the mission immediately and blocks completion
     const hop = getMissionById('prop-island-hop')!;
@@ -319,13 +479,35 @@ describe('missions', () => {
       trafficKind: 'airliner',
       destroyed: true,
     };
-    const failRes = stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.2, [tfcKill], ambient, carrier);
+    const failRes = stepMission(
+      rtHop,
+      hopState,
+      hopState.position.x,
+      hopState.position.y,
+      hopState.position.z,
+      0.2,
+      [tfcKill],
+      ambient,
+      carrier,
+    );
     expect(failRes.justFailed).toBe(true);
     expect(rtHop.failed).toBe(true);
     expect(rtHop.failReason).toContain('JANET-52');
     expect(formatMissionStepText(rtHop)).toContain('FAILED');
     expect(getMissionObjectiveView(rtHop, hopState, jetWeapons, ambient, carrier)).toBeNull();
-    expect(stepMission(rtHop, hopState, hopState.position.x, hopState.position.y, hopState.position.z, 0.5, [], ambient, carrier).justCompleted).toBe(false);
+    expect(
+      stepMission(
+        rtHop,
+        hopState,
+        hopState.position.x,
+        hopState.position.y,
+        hopState.position.z,
+        0.5,
+        [],
+        ambient,
+        carrier,
+      ).justCompleted,
+    ).toBe(false);
     expect(rtHop.completed).toBe(false);
 
     // Multi-option recovery step picks the nearest viable airfield and avoids a sunk carrier
@@ -336,7 +518,9 @@ describe('missions', () => {
     stormState.position.set(0, 400, 0);
     expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe('LAND VLY');
     stormState.position.set(carrier.position.x + 80, 400, carrier.position.z);
-    expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe(`TRAP ${CARRIER_ID}`);
+    expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe(
+      `TRAP ${CARRIER_ID}`,
+    );
     carrier.sunk = true;
     expect(getMissionObjectiveView(rtStorm, stormState, jetWeapons, ambient, carrier)?.label).toBe('LAND VLY');
     carrier.sunk = false;
@@ -352,7 +536,10 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     for (let i = 0; i < 140; i++) {
       stepAmbient(ambient, player, 1.5);
       for (const t of ambient.traffic) {
-        minTrafficClear = Math.min(minTrafficClear, t.position.y - Math.max(0, getTerrainHeight(t.position.x, t.position.z)));
+        minTrafficClear = Math.min(
+          minTrafficClear,
+          t.position.y - Math.max(0, getTerrainHeight(t.position.x, t.position.z)),
+        );
       }
       for (const b of ambient.flocks[0].birds) {
         minBirdClear = Math.min(minBirdClear, b.position.y - Math.max(0, getTerrainHeight(b.position.x, b.position.z)));
@@ -390,8 +577,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
     resetAmbient(ambient);
     const lead = ambient.traffic.find((t) => t.callsign === 'VIPER-2')!;
-    jet.headingDeg = ((lead.headingRad * RAD2DEG) % 360 + 360) % 360;
-    jet.position.set(lead.position.x - Math.cos(lead.headingRad) * 120, lead.position.y - 10, lead.position.z - Math.sin(lead.headingRad) * 120);
+    jet.headingDeg = (((lead.headingRad * RAD2DEG) % 360) + 360) % 360;
+    jet.position.set(
+      lead.position.x - Math.cos(lead.headingRad) * 120,
+      lead.position.y - 10,
+      lead.position.z - Math.sin(lead.headingRad) * 120,
+    );
     stepAmbient(ambient, jet, 0.02);
     expect(ambient.nearestTraffic?.isFormation).toBe(true);
     expect(ambient.nearestTraffic?.clockPos).toBe(3);
@@ -440,7 +631,13 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     stepStunts(tracker, jet, ambient, 0.1, events);
     jet.mach = 1.04;
     stepStunts(tracker, jet, ambient, 0.1, events);
-    ambient.nearestTraffic = { aircraft: ambient.traffic.find((t) => t.callsign === 'VIPER-2')!, distanceM: 90, relAltFt: 20, clockPos: 3, isFormation: true };
+    ambient.nearestTraffic = {
+      aircraft: ambient.traffic.find((t) => t.callsign === 'VIPER-2')!,
+      distanceM: 90,
+      relAltFt: 20,
+      clockPos: 3,
+      isFormation: true,
+    };
     for (let i = 0; i < 105; i++) stepStunts(tracker, jet, ambient, 0.1, events);
 
     const kinds = new Set(events.map((e) => e.kind));
@@ -536,7 +733,9 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     }
     expect(rec.count).toBe(REPLAY_MAX_FRAMES);
     expect(startReplay(rec)).toBe(true);
-    expect(rec.flybyCamPos.y).toBeGreaterThanOrEqual(Math.max(0, getTerrainHeight(rec.flybyCamPos.x, rec.flybyCamPos.z)) + 5);
+    expect(rec.flybyCamPos.y).toBeGreaterThanOrEqual(
+      Math.max(0, getTerrainHeight(rec.flybyCamPos.x, rec.flybyCamPos.z)) + 5,
+    );
 
     const out = createInitialState(VLY, 'prop');
     const s0 = sampleReplayState(rec, 0, out);
@@ -621,7 +820,11 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     resetAmbient(ambient);
     const gv0 = ambient.groundVehicles[0];
     const gv1 = ambient.groundVehicles[1];
-    gv1.position.set(gv0.position.x + Math.sin(gv0.headingRad) * 12, gv0.position.y, gv0.position.z - Math.cos(gv0.headingRad) * 12);
+    gv1.position.set(
+      gv0.position.x + Math.sin(gv0.headingRad) * 12,
+      gv0.position.y,
+      gv0.position.z - Math.cos(gv0.headingRad) * 12,
+    );
     stepAmbient(ambient, playerOn36, 0.05, events);
     expect(gv0.yielding).toBe(true);
 
@@ -657,7 +860,8 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       stepAmbient(ambient, departed, 0.25);
       for (let idx = 0; idx < ambient.groundVehicles.length; idx++) {
         const gv = ambient.groundVehicles[idx];
-        if (i >= 40) vehicleDist[idx] += Math.hypot(gv.position.x - prevVehicleX[idx], gv.position.z - prevVehicleZ[idx]);
+        if (i >= 40)
+          vehicleDist[idx] += Math.hypot(gv.position.x - prevVehicleX[idx], gv.position.z - prevVehicleZ[idx]);
         prevVehicleX[idx] = gv.position.x;
         prevVehicleZ[idx] = gv.position.z;
       }
@@ -845,7 +1049,10 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
           throw new Error('QuotaExceededError');
         },
       };
-      const intactRecords = { 'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' }, 'prop-island-hop': track };
+      const intactRecords = {
+        'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' },
+        'prop-island-hop': track,
+      };
       saveMissionGhosts(intactRecords, 'prop-island-hop');
       expect(Object.keys(intactRecords).sort()).toEqual(['prop-coastal-recon', 'prop-island-hop']);
     } finally {
@@ -876,7 +1083,11 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     );
     expect(Object.keys(parsedRecords)).toEqual(['prop-island-hop']);
     expect(parsedRecords['prop-island-hop']).toBe(84.5);
-    for (const [raw, expected] of [[' 92 ', 92], ['0', 0], ['100', 100]] as const) {
+    for (const [raw, expected] of [
+      [' 92 ', 92],
+      ['0', 0],
+      ['100', 100],
+    ] as const) {
       expect(parseBestScore(raw)).toBe(expected);
     }
     for (const bad of ['101', '-1', '95.5', '50.0', '1e2', '0x10', '+50', '', 'bad']) {
@@ -884,7 +1095,13 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     }
 
     // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
-    const badMonotonic = { ...track, samples: [{ ...track.samples[0], t: 2 }, { ...track.samples[1], t: 1 }] };
+    const badMonotonic = {
+      ...track,
+      samples: [
+        { ...track.samples[0], t: 2 },
+        { ...track.samples[1], t: 1 },
+      ],
+    };
     const badQuat = { ...track, samples: [{ ...track.samples[0], qx: 0, qy: 0, qz: 0, qw: 0 }] };
     const badBounds = { ...track, samples: [{ ...track.samples[0], x: 2e6 }] };
     const badJson = JSON.stringify({
@@ -1011,7 +1228,18 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(getMissionObjectiveView(rt, prop, propWeapons, undefined, undefined, ff)?.label).toBe(ff.fires[1].label);
 
     ff.extinguishedCount = 2;
-    const stepRes = stepMission(rt, prop, prop.position.x, prop.position.y, prop.position.z, 0.1, [], undefined, undefined, ff);
+    const stepRes = stepMission(
+      rt,
+      prop,
+      prop.position.x,
+      prop.position.y,
+      prop.position.z,
+      0.1,
+      [],
+      undefined,
+      undefined,
+      ff,
+    );
     expect(stepRes.stepAdvanced).toBe(true);
     expect(formatMissionStepText(rt)).toContain('Valley Intl');
   });
@@ -1177,7 +1405,21 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     const seizedRt = createMissionRuntime(fireMsn);
     const seizedFs = createFailureState();
     seizedFs.engineOut = true;
-    expect(stepMission(seizedRt, jetSpawn, jetSpawn.position.x, jetSpawn.position.y, jetSpawn.position.z, 0.1, [], ambient, undefined, undefined, seizedFs).justFailed).toBe(true);
+    expect(
+      stepMission(
+        seizedRt,
+        jetSpawn,
+        jetSpawn.position.x,
+        jetSpawn.position.y,
+        jetSpawn.position.z,
+        0.1,
+        [],
+        ambient,
+        undefined,
+        undefined,
+        seizedFs,
+      ).justFailed,
+    ).toBe(true);
     expect(seizedRt.failed).toBe(true);
 
     // Mayday glide fails cleanly if stopped below landing score threshold instead of soft-locking
@@ -1189,8 +1431,27 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     glideState.onGround = true;
     glideState.position.set(VLY.cx, VLY.elevation + 1.35, VLY.cz);
     glideState.groundspeedKnots = 0.5;
-    glideState.lastTouchdown = { fpm: 420, airfieldId: 'VLY', onRunway: true, centerlineErrorM: 2, score: 35, grade: 'HARD' };
-    stepMission(glideRt, glideState, glideState.position.x, glideState.position.y, glideState.position.z, 0.2, [], ambient, undefined, undefined, glideFs);
+    glideState.lastTouchdown = {
+      fpm: 420,
+      airfieldId: 'VLY',
+      onRunway: true,
+      centerlineErrorM: 2,
+      score: 35,
+      grade: 'HARD',
+    };
+    stepMission(
+      glideRt,
+      glideState,
+      glideState.position.x,
+      glideState.position.y,
+      glideState.position.z,
+      0.2,
+      [],
+      ambient,
+      undefined,
+      undefined,
+      glideFs,
+    );
     expect(glideRt.failed).toBe(true);
   });
 
@@ -1440,7 +1701,14 @@ describe('logbook, combos & easter eggs', () => {
     beaverDeck.onGround = true;
     beaverDeck.onCarrier = true;
     beaverDeck.arrestingWire = null;
-    beaverDeck.lastTouchdown = { fpm: 150, airfieldId: CARRIER_ID, onRunway: true, centerlineErrorM: 1, score: 85, grade: 'GOOD' };
+    beaverDeck.lastTouchdown = {
+      fpm: 150,
+      airfieldId: CARRIER_ID,
+      onRunway: true,
+      centerlineErrorM: 1,
+      score: 85,
+      grade: 'GOOD',
+    };
     beaverDeck.position.copy(carrier.position);
     getCarrierDeckVelocity(beaverDeck.position.x, beaverDeck.position.z, carrier, beaverDeck.velocity);
     stepStunts(tracker, beaverDeck, ambient, 0.05, deckEvents, { carrier });
@@ -1482,7 +1750,16 @@ describe('logbook, combos & easter eggs', () => {
     }
 
     const kinds = new Set(events.map((e) => e.kind));
-    for (const k of ['volcano-diver', 'polaroid', 'triangle-survivor', 'c172-trap', 'monolith-contact', 'hangar-52', 'sub-level-4', 'janet-escort'] as const) {
+    for (const k of [
+      'volcano-diver',
+      'polaroid',
+      'triangle-survivor',
+      'c172-trap',
+      'monolith-contact',
+      'hangar-52',
+      'sub-level-4',
+      'janet-escort',
+    ] as const) {
       expect(kinds.has(k)).toBe(true);
     }
 
@@ -1572,7 +1849,9 @@ describe('logbook, combos & easter eggs', () => {
       fogActive: true,
       stunts: tracker,
       stuntEvents: events,
-      onFoghorn: () => { foghornPlayed = true; },
+      onFoghorn: () => {
+        foghornPlayed = true;
+      },
     });
     expect(foghornPlayed).toBe(true);
     expect(lm.aldisColor).toBe('red');
@@ -1582,11 +1861,26 @@ describe('logbook, combos & easter eggs', () => {
     expect(lm.aldisColor).toBe('green');
 
     jet.position.set(BRIDGE_SPEC.midX, 24, BRIDGE_SPEC.midZ);
-    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+    stepLandmarksAndThreads(lm, jet, 0.05, {
+      squawkCode: '1200',
+      fogActive: false,
+      stunts: tracker,
+      stuntEvents: events,
+    });
     jet.position.set(SEA_ARCH_SPEC.cx, 16, SEA_ARCH_SPEC.cz);
-    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+    stepLandmarksAndThreads(lm, jet, 0.05, {
+      squawkCode: '1200',
+      fogActive: false,
+      stunts: tracker,
+      stuntEvents: events,
+    });
     jet.position.set(BLIMP_HANGAR_SPEC.cx, BLIMP_HANGAR_SPEC.floorY + 10, BLIMP_HANGAR_SPEC.cz);
-    stepLandmarksAndThreads(lm, jet, 0.05, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: events });
+    stepLandmarksAndThreads(lm, jet, 0.05, {
+      squawkCode: '1200',
+      fogActive: false,
+      stunts: tracker,
+      stuntEvents: events,
+    });
 
     const unlocked = new Set(events.map((e) => e.kind));
     expect(unlocked.has('bridge-thread')).toBe(true);
@@ -1635,7 +1929,13 @@ describe('logbook, combos & easter eggs', () => {
     const subEvents: StuntEvent[] = [];
     const subTracker = createStuntTracker();
     prop.position.set(wl.whales[0].x, 120, wl.whales[0].z);
-    stepWorldLife(wl, prop, 0.05, { eject, activeMission: false, isNight: false, stunts: subTracker, stuntEvents: subEvents }, lifeOut);
+    stepWorldLife(
+      wl,
+      prop,
+      0.05,
+      { eject, activeMission: false, isNight: false, stunts: subTracker, stuntEvents: subEvents },
+      lifeOut,
+    );
     expect(subEvents.some((e) => e.kind === 'whale-watcher')).toBe(false);
 
     // Step 12s: whale 0 breaches, sleigh triggers on Dec night
@@ -1875,7 +2175,12 @@ describe('logbook, combos & easter eggs', () => {
     jet.airspeedKnots = 180;
     jet.position.set(HYDRO_DAM_SPEC.cx, HYDRO_DAM_SPEC.crestY + 12, HYDRO_DAM_SPEC.cz);
     const damEvents: StuntEvent[] = [];
-    stepLandmarksAndThreads(lm, jet, 0.1, { squawkCode: '1200', fogActive: false, stunts: tracker, stuntEvents: damEvents });
+    stepLandmarksAndThreads(lm, jet, 0.1, {
+      squawkCode: '1200',
+      fogActive: false,
+      stunts: tracker,
+      stuntEvents: damEvents,
+    });
     expect(damEvents.some((e) => e.kind === 'dam-skim')).toBe(true);
 
     for (const [pad, expectedKind] of [

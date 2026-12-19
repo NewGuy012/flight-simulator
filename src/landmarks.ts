@@ -10,13 +10,7 @@ import {
 import { clamp, segmentIntersectsBox } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
-import {
-  AIRFIELDS,
-  BRIDGE_ANCHOR_SPEC,
-  getTerrainHeight,
-  getTowerPosition,
-  sampleAlpineWater,
-} from './terrain';
+import { AIRFIELDS, BRIDGE_ANCHOR_SPEC, getTerrainHeight, getTowerPosition, sampleAlpineWater } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
 interface HarborHouseSpec {
@@ -739,7 +733,12 @@ export function stepLandmarksAndThreads(
     const dz = pz - SEA_ARCH_SPEC.cz;
     const lx = Math.abs(dx * SEA_ARCH_SPEC.cosH - dz * SEA_ARCH_SPEC.sinH);
     const lz = Math.abs(dx * SEA_ARCH_SPEC.sinH + dz * SEA_ARCH_SPEC.cosH);
-    if (lx <= SEA_ARCH_SPEC.clearWidth * 0.44 && lz <= SEA_ARCH_SPEC.depth * 0.6 && py >= 2.5 && py <= SEA_ARCH_SPEC.clearHeight - 2) {
+    if (
+      lx <= SEA_ARCH_SPEC.clearWidth * 0.44 &&
+      lz <= SEA_ARCH_SPEC.depth * 0.6 &&
+      py >= 2.5 &&
+      py <= SEA_ARCH_SPEC.clearHeight - 2
+    ) {
       awardCustomStunt(opts.stunts, 'arch-thread', 'ARCH RUNNER', 'SEA ARCH', 12, opts.stuntEvents);
     }
   }
@@ -776,7 +775,7 @@ export function getBridgeCarPosition(
   const minAlong = BRIDGE_SPEC.valleyPortalAlong - 12;
   const maxAlong = BRIDGE_SPEC.ridgePortalAlong + 12;
   const span = maxAlong - minAlong;
-  const raw = (((elapsedSec * speedMps + index * 78) % span) + span) % span / span;
+  const raw = ((((elapsedSec * speedMps + index * 78) % span) + span) % span) / span;
   const along = lane > 0 ? minAlong + raw * span : maxAlong - raw * span;
   const lat = lane * 3.2;
   out.x = BRIDGE_SPEC.midX + BRIDGE_SPEC.dirX * along + BRIDGE_SPEC.normX * lat;
@@ -801,5 +800,5 @@ export function getScenicRoadCarPosition(
 
 export function computeLiveSolarPhase(simSec: number, offsetPhase = 0): number {
   const CYCLE_SEC = 480;
-  return clamp(((simSec / CYCLE_SEC + offsetPhase) % 1 + 1) % 1, 0, 1);
+  return clamp((((simSec / CYCLE_SEC + offsetPhase) % 1) + 1) % 1, 0, 1);
 }

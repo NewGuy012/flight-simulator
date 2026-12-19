@@ -55,7 +55,11 @@ function disableTargets(weapons: WeaponSystemState, ...keepIds: string[]): void 
   }
 }
 
-function expectMissileImpact(weapons: WeaponSystemState, jet: ReturnType<typeof airborneJet>, expectedKind: 'ground' | 'water'): void {
+function expectMissileImpact(
+  weapons: WeaponSystemState,
+  jet: ReturnType<typeof airborneJet>,
+  expectedKind: 'ground' | 'water',
+): void {
   fireMissile(weapons, jet);
   let hit: WeaponEvent | undefined;
   for (let i = 0; i < Math.round(4 / DT) && !hit; i++) {
@@ -125,7 +129,11 @@ describe('F-16 weapons & missile system', () => {
       acState.position.set(0, 4000, 0);
       acState.velocity.set(0, 0, -180);
       const acWeapons = createWeaponState(id);
-      expect([acWeapons.ammoRemaining, acWeapons.gunAmmoRemaining, acWeapons.flaresRemaining]).toEqual([missiles, gun, flares]);
+      expect([acWeapons.ammoRemaining, acWeapons.gunAmmoRemaining, acWeapons.flaresRemaining]).toEqual([
+        missiles,
+        gun,
+        flares,
+      ]);
       for (let station = 0; station < missiles; station++) {
         if (station > 0) stepWeapons(acWeapons, acState, MISSILE_COOLDOWN_SEC + 0.02);
         const m = fireMissile(acWeapons, acState);
@@ -256,7 +264,12 @@ describe('F-16 weapons & missile system', () => {
     disableTargets(weapons, 'drone-1');
     const d1Reset = weapons.targets.find((t) => t.id === 'drone-1')!;
     const outsideOff = coneRange * Math.tan((SEEKER_CONE_DEG + 1.5) * (Math.PI / 180));
-    const outsideConeJet = airborneJet(d1Reset.position.x + outsideOff, d1Reset.position.y, d1Reset.position.z + coneRange, -240);
+    const outsideConeJet = airborneJet(
+      d1Reset.position.x + outsideOff,
+      d1Reset.position.y,
+      d1Reset.position.z + coneRange,
+      -240,
+    );
     for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, outsideConeJet, DT);
     expect(weapons.lockedTargetId).toBeNull();
 
@@ -384,7 +397,12 @@ describe('F-16 weapons & missile system', () => {
     disableTargets(weapons);
     const freshCarrier = createCarrierState();
     syncCarrierTarget(weapons, freshCarrier);
-    const closeAttacker = airborneJet(freshCarrier.position.x, CARRIER_DECK_Y + 35, freshCarrier.position.z + 520, -260);
+    const closeAttacker = airborneJet(
+      freshCarrier.position.x,
+      CARRIER_DECK_Y + 35,
+      freshCarrier.position.z + 520,
+      -260,
+    );
     closeAttacker.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -0.04);
 
     let hits = 0;
@@ -603,7 +621,12 @@ describe('F-16 weapons & missile system', () => {
     disableTargets(weapons);
 
     // Put airborne Jet 260m behind JANET-52 pointing straight at it
-    const jetShooter = airborneJet(targetTraffic.position.x, targetTraffic.position.y, targetTraffic.position.z + 260, -180);
+    const jetShooter = airborneJet(
+      targetTraffic.position.x,
+      targetTraffic.position.y,
+      targetTraffic.position.z + 260,
+      -180,
+    );
     const dirToT = new Vector3().copy(targetTraffic.position).sub(jetShooter.position).normalize();
     jetShooter.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), dirToT);
     jetShooter.velocity.copy(dirToT).multiplyScalar(180);
@@ -729,7 +752,9 @@ describe('F-16 weapons & missile system', () => {
     weapons.gunAmmoRemaining = 3;
     let shots = 0;
     for (let i = 0; i < 60; i++) {
-      shots += stepWeapons(weapons, jet, 0.05, undefined, undefined, false, true).filter((e) => e.type === 'turret-fire').length;
+      shots += stepWeapons(weapons, jet, 0.05, undefined, undefined, false, true).filter(
+        (e) => e.type === 'turret-fire',
+      ).length;
     }
     expect(shots).toBe(3);
     expect(weapons.gunAmmoRemaining).toBe(0);
@@ -763,7 +788,9 @@ describe('F-16 weapons & missile system', () => {
     mMono.position.set(MONOLITH_POS.x, MONOLITH_POS.y, MONOLITH_POS.z + 10);
     mMono.velocity.set(0, 0, -400);
     const monoEvents = stepWeapons(weapons, jet, 0.05);
-    expect(monoEvents.some((e) => e.type === 'impact' && e.kind === 'intercept' && e.special === 'monolith')).toBe(true);
+    expect(monoEvents.some((e) => e.type === 'impact' && e.kind === 'intercept' && e.special === 'monolith')).toBe(
+      true,
+    );
 
     stepWeapons(weapons, jet, MISSILE_COOLDOWN_SEC + 0.05);
     jet.position.set(MT_PYRE_POS.x, 450, MT_PYRE_POS.z);

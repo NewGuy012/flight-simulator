@@ -144,11 +144,7 @@ export function sampleGhostTrack(
 }
 
 /** Estimates live split delta (negative = player ahead of ghost, positive = behind). */
-export function computeGhostSplitSec(
-  track: GhostTrack,
-  playerPos: Vector3,
-  elapsedSec: number,
-): number | null {
+export function computeGhostSplitSec(track: GhostTrack, playerPos: Vector3, elapsedSec: number): number | null {
   const list = track.samples;
   if (list.length < 2 || !Number.isFinite(elapsedSec)) return null;
 
@@ -190,11 +186,18 @@ function isValidSample(s: unknown, minT: number): s is GhostSample {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
   const r = s as Record<string, unknown>;
   if (
-    !isFiniteNum(r.t) || r.t < minT ||
-    !isFiniteNum(r.x) || Math.abs(r.x) > 1e6 ||
-    !isFiniteNum(r.y) || Math.abs(r.y) > 1e6 ||
-    !isFiniteNum(r.z) || Math.abs(r.z) > 1e6 ||
-    !isFiniteNum(r.qx) || !isFiniteNum(r.qy) || !isFiniteNum(r.qz) || !isFiniteNum(r.qw)
+    !isFiniteNum(r.t) ||
+    r.t < minT ||
+    !isFiniteNum(r.x) ||
+    Math.abs(r.x) > 1e6 ||
+    !isFiniteNum(r.y) ||
+    Math.abs(r.y) > 1e6 ||
+    !isFiniteNum(r.z) ||
+    Math.abs(r.z) > 1e6 ||
+    !isFiniteNum(r.qx) ||
+    !isFiniteNum(r.qy) ||
+    !isFiniteNum(r.qz) ||
+    !isFiniteNum(r.qw)
   ) {
     return false;
   }
@@ -233,8 +236,14 @@ export function parseMissionGhostsJson(raw: string | null): Record<string, Ghost
         }
         prevT = s.t;
         validSamples.push({
-          t: s.t, x: s.x, y: s.y, z: s.z,
-          qx: s.qx, qy: s.qy, qz: s.qz, qw: s.qw,
+          t: s.t,
+          x: s.x,
+          y: s.y,
+          z: s.z,
+          qx: s.qx,
+          qy: s.qy,
+          qz: s.qz,
+          qw: s.qw,
         });
       }
       if (!allValid || validSamples.length === 0) continue;

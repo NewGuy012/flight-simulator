@@ -196,7 +196,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     assistAoaProtectSpanDeg: 3,
     chaseDist: Math.hypot(3.1, 11.2),
     chaseElev: Math.atan2(3.1, 11.2),
-    cockpitEye: [0, 0.46, -0.50],
+    cockpitEye: [0, 0.46, -0.5],
     cockpitBasePitch: -6.5 * DEG2RAD,
     shadowRadius: 3.8,
     windAudioRefKt: 110,
@@ -215,7 +215,8 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       role: 'Light Piston Trainer & Water Bomber',
       classTag: 'PISTON · PROP',
       tagline: 'Forgiving high-wing trainer built for bush strips, canyon runs, and firefighting water drops.',
-      handlingTip: 'Rotate cleanly around 55 kt with 1 flap notch (F). Press 8 for Fire Ops or catch the 3-wire challenge.',
+      handlingTip:
+        'Rotate cleanly around 55 kt with 1 flap notch (F). Press 8 for Fire Ops or catch the 3-wire challenge.',
       ratings: { speed: 24, agility: 52, thrust: 22, range: 64 },
     },
   },
@@ -282,7 +283,7 @@ export const AIRCRAFT: readonly AircraftDef[] = [
     assistAoaProtectSpanDeg: 3,
     chaseDist: Math.hypot(3.3, 12.2),
     chaseElev: Math.atan2(3.3, 12.2),
-    cockpitEye: [0, 0.50, -0.50],
+    cockpitEye: [0, 0.5, -0.5],
     cockpitBasePitch: -6.5 * DEG2RAD,
     shadowRadius: 4.4,
     windAudioRefKt: 115,
@@ -301,8 +302,10 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       fullName: 'Beaver Floatplane',
       role: 'Amphibious Bush & Maritime Patrol',
       classTag: 'AMPHIBIOUS · FLOAT',
-      tagline: 'Twin-pontoon utility bush plane capable of landing on open ocean straits and skimming firefighting refills.',
-      handlingTip: 'Touch down gently on water (< 75 kt) to scoop and taxi across the strait, or use flaps (F) on short strips.',
+      tagline:
+        'Twin-pontoon utility bush plane capable of landing on open ocean straits and skimming firefighting refills.',
+      handlingTip:
+        'Touch down gently on water (< 75 kt) to scoop and taxi across the strait, or use flaps (F) on short strips.',
       ratings: { speed: 28, agility: 56, thrust: 32, range: 72 },
     },
   },
@@ -398,7 +401,8 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       role: 'Supersonic Multirole Fighter',
       classTag: 'SUPERSONIC · JET',
       tagline: 'High-G fly-by-wire air superiority fighter armed with AIM-9 missiles, dorsal cannon, and flares.',
-      handlingTip: 'Push past 80% throttle for afterburner. Press Tab to designate targets, Space for AIM-9, and 5 for flares.',
+      handlingTip:
+        'Push past 80% throttle for afterburner. Press Tab to designate targets, Space for AIM-9, and 5 for flares.',
       ratings: { speed: 84, agility: 96, thrust: 82, range: 54 },
     },
   },
@@ -494,8 +498,10 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       fullName: 'F/A-18E Super Hornet',
       role: 'Carrier Strike Fighter · Top Gun',
       classTag: 'CARRIER · STRIKE',
-      tagline: 'Twin-engine naval strike fighter with extreme high-AoA authority, carrier tailhook, 6 AIM-9 rails, and dual F414 afterburners.',
-      handlingTip: 'Launch off CVN-71 with full afterburner. High-AoA LERX powers through steep canyon turns; drop flaps on final for 3-wire traps.',
+      tagline:
+        'Twin-engine naval strike fighter with extreme high-AoA authority, carrier tailhook, 6 AIM-9 rails, and dual F414 afterburners.',
+      handlingTip:
+        'Launch off CVN-71 with full afterburner. High-AoA LERX powers through steep canyon turns; drop flaps on final for 3-wire traps.',
       ratings: { speed: 88, agility: 94, thrust: 92, range: 76 },
     },
   },
@@ -590,7 +596,8 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       role: 'STOVL Carrier Strike Fighter',
       classTag: 'STOVL · CARRIER',
       tagline: 'Thrust-vectoring naval fighter launching off CVN-71 with vertical hover, gun, and Sidewinder pylons.',
-      handlingTip: "Cycle nozzle angle with 9 (or ; / ') from 0° cruise to 45° short takeoff and 90° vertical carrier hover.",
+      handlingTip:
+        "Cycle nozzle angle with 9 (or ; / ') from 0° cruise to 45° short takeoff and 90° vertical carrier hover.",
       ratings: { speed: 78, agility: 84, thrust: 88, range: 62 },
     },
   },
@@ -680,7 +687,8 @@ export const AIRCRAFT: readonly AircraftDef[] = [
       role: 'High-Altitude Mach 3+ Recon Prototype',
       classTag: 'HYPERSONIC · RECON',
       tagline: 'Classified twin-ramjet Area 52 testbed engineered for stratospheric cruise beyond Mach 3.',
-      handlingTip: 'Climb above 10,000 ft in afterburner for peak Mach. Unarmed—use flares (5) and raw velocity to evade.',
+      handlingTip:
+        'Climb above 10,000 ft in afterburner for peak Mach. Unarmed—use flares (5) and raw velocity to evade.',
       ratings: { speed: 100, agility: 64, thrust: 100, range: 94 },
     },
   },

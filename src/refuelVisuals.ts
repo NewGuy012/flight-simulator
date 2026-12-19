@@ -66,13 +66,33 @@ export function createRefuelVisuals(scene: THREE.Scene, textures: ProceduralText
   root.add(wing);
 
   // Swept vertical & horizontal tail surfaces
-  const vTailGeo = createExtrudedShape([[0, 0], [2.4, 6.0], [4.4, 6.0], [4.6, 0]], 0.30, 'vertical');
+  const vTailGeo = createExtrudedShape(
+    [
+      [0, 0],
+      [2.4, 6.0],
+      [4.4, 6.0],
+      [4.6, 0],
+    ],
+    0.3,
+    'vertical',
+  );
   const vTail = new THREE.Mesh(vTailGeo, fuselageMat);
   vTail.position.set(0, 1.35, 11.4);
   vTail.castShadow = true;
   const tailBand = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.05, 2.75), trimMat);
   tailBand.position.set(0, 5.9, 14.3);
-  const hTailGeo = createExtrudedShape([[-1.1, -0.6], [-5.9, 1.4], [-5.9, 2.5], [5.9, 2.5], [5.9, 1.4], [1.1, -0.6]], 0.22, 'horizontal');
+  const hTailGeo = createExtrudedShape(
+    [
+      [-1.1, -0.6],
+      [-5.9, 1.4],
+      [-5.9, 2.5],
+      [5.9, 2.5],
+      [5.9, 1.4],
+      [1.1, -0.6],
+    ],
+    0.22,
+    'horizontal',
+  );
   const hTail = new THREE.Mesh(hTailGeo, fuselageMat);
   hTail.position.set(0, 0.75, 13.8);
   root.add(vTail, tailBand, hTail);

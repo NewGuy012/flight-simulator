@@ -142,12 +142,78 @@ export interface HangarVisualSpec {
 }
 
 export const VLY_HANGARS: readonly HangarVisualSpec[] = [
-  { id: 'hangar-1', cx: 68, cz: 220, width: 28, depth: 34, height: 10, roofType: 'arched', openBay: false, roofHex: 0x64748b, wallHex: 0x475569 },
-  { id: 'hangar-2', cx: 152, cz: 305, width: 28, depth: 32, height: 10, roofType: 'arched', openBay: true, roofHex: 0x3b82f6, wallHex: 0xe2e8f0 },
-  { id: 'hangar-3', cx: 152, cz: 363.5, width: 28, depth: 32, height: 10, roofType: 'gabled', openBay: true, roofHex: 0x0ea5e9, wallHex: 0xe2e8f0 },
-  { id: 'hangar-4', cx: 152, cz: 422, width: 28, depth: 32, height: 10, roofType: 'arched', openBay: true, roofHex: 0x10b981, wallHex: 0xe2e8f0 },
-  { id: 'hangar-5', cx: 272, cz: 220, width: 44, depth: 48, height: 14, roofType: 'gabled', openBay: false, roofHex: 0x334155, wallHex: 0xcbd5e1 },
-  { id: 'hangar-6', cx: 272, cz: 310, width: 44, depth: 48, height: 14, roofType: 'gabled', openBay: false, roofHex: 0x475569, wallHex: 0xcbd5e1 },
+  {
+    id: 'hangar-1',
+    cx: 68,
+    cz: 220,
+    width: 28,
+    depth: 34,
+    height: 10,
+    roofType: 'arched',
+    openBay: false,
+    roofHex: 0x64748b,
+    wallHex: 0x475569,
+  },
+  {
+    id: 'hangar-2',
+    cx: 152,
+    cz: 305,
+    width: 28,
+    depth: 32,
+    height: 10,
+    roofType: 'arched',
+    openBay: true,
+    roofHex: 0x3b82f6,
+    wallHex: 0xe2e8f0,
+  },
+  {
+    id: 'hangar-3',
+    cx: 152,
+    cz: 363.5,
+    width: 28,
+    depth: 32,
+    height: 10,
+    roofType: 'gabled',
+    openBay: true,
+    roofHex: 0x0ea5e9,
+    wallHex: 0xe2e8f0,
+  },
+  {
+    id: 'hangar-4',
+    cx: 152,
+    cz: 422,
+    width: 28,
+    depth: 32,
+    height: 10,
+    roofType: 'arched',
+    openBay: true,
+    roofHex: 0x10b981,
+    wallHex: 0xe2e8f0,
+  },
+  {
+    id: 'hangar-5',
+    cx: 272,
+    cz: 220,
+    width: 44,
+    depth: 48,
+    height: 14,
+    roofType: 'gabled',
+    openBay: false,
+    roofHex: 0x334155,
+    wallHex: 0xcbd5e1,
+  },
+  {
+    id: 'hangar-6',
+    cx: 272,
+    cz: 310,
+    width: 44,
+    depth: 48,
+    height: 14,
+    roofType: 'gabled',
+    openBay: false,
+    roofHex: 0x475569,
+    wallHex: 0xcbd5e1,
+  },
 ];
 
 export const VLY_TERMINAL_SPEC = {
@@ -176,11 +242,29 @@ export const VLY_PAVED_ZONES: readonly PavedZoneDef[] = [
   { airportId: 'VLY', kind: 'taxiway', cx: 30, cz: 540, width: 24, length: 18, headingDeg: 0, serviceable: false },
   { airportId: 'VLY', kind: 'taxiway', cx: 34, cz: 260, width: 32, length: 18, headingDeg: 0, serviceable: false },
   { airportId: 'VLY', kind: 'taxiway', cx: 30, cz: -20, width: 24, length: 18, headingDeg: 0, serviceable: false },
-  { airportId: 'VLY', kind: 'taxiway', cx: bravoCx, cz: bravoCz, width: 20, length: 1680, headingDeg: 60, serviceable: false },
+  {
+    airportId: 'VLY',
+    kind: 'taxiway',
+    cx: bravoCx,
+    cz: bravoCz,
+    width: 20,
+    length: 1680,
+    headingDeg: 60,
+    serviceable: false,
+  },
   { airportId: 'VLY', kind: 'taxiway', cx: b1Cx, cz: b1Cz, width: 48, length: 22, headingDeg: 60, serviceable: false },
   { airportId: 'VLY', kind: 'taxiway', cx: b2Cx, cz: b2Cz, width: 48, length: 22, headingDeg: 60, serviceable: false },
   { airportId: 'VLY', kind: 'taxiway', cx: b3Cx, cz: b3Cz, width: 48, length: 22, headingDeg: 60, serviceable: false },
-  { airportId: 'VLY', kind: 'apron', cx: heavyApronCx, cz: heavyApronCz, width: 139, length: 300, headingDeg: 60, serviceable: true },
+  {
+    airportId: 'VLY',
+    kind: 'apron',
+    cx: heavyApronCx,
+    cz: heavyApronCz,
+    width: 139,
+    length: 300,
+    headingDeg: 60,
+    serviceable: true,
+  },
   { airportId: 'VLY', kind: 'apron', cx: 132.5, cz: 297.5, width: 165, length: 365, headingDeg: 0, serviceable: true },
   { airportId: 'VLY', kind: 'apron', cx: 232.5, cz: 265, width: 35, length: 200, headingDeg: 0, serviceable: true },
   {
@@ -193,18 +277,16 @@ export const VLY_PAVED_ZONES: readonly PavedZoneDef[] = [
     headingDeg: computeBearingDeg(0, 0, linkDx, linkDz),
     serviceable: false,
   },
-  ...VLY_HANGARS.filter((h) => h.openBay).map(
-    (h): PavedZoneDef => ({
-      airportId: 'VLY',
-      kind: 'hangar-floor',
-      cx: h.cx,
-      cz: h.cz,
-      width: h.width,
-      length: h.depth,
-      headingDeg: 0,
-      serviceable: true,
-    }),
-  ),
+  ...VLY_HANGARS.filter((h) => h.openBay).map((h): PavedZoneDef => ({
+    airportId: 'VLY',
+    kind: 'hangar-floor',
+    cx: h.cx,
+    cz: h.cz,
+    width: h.width,
+    length: h.depth,
+    headingDeg: 0,
+    serviceable: true,
+  })),
 ];
 
 export const RDG_PAVED_ZONES: readonly PavedZoneDef[] = [
@@ -273,14 +355,86 @@ export const AREA_52_WATCHTOWERS: readonly { readonly x: number; readonly z: num
 ];
 
 export const AREA_52_PAVED_ZONES: readonly PavedZoneDef[] = [
-  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x, cz: AREA_52_POS.z - 393, width: 36, length: 36, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x, cz: AREA_52_POS.z + 393, width: 36, length: 36, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 58, cz: AREA_52_POS.z, width: 18, length: 750, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z - 300, width: 33, length: 18, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z, width: 33, length: 18, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'taxiway', cx: AREA_52_POS.x + 33.5, cz: AREA_52_POS.z + 300, width: 33, length: 18, headingDeg: 0, serviceable: false },
-  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x + 116, cz: AREA_52_POS.z - 10, width: 100, length: 410, headingDeg: 0, serviceable: true },
-  { airportId: 'A52', kind: 'apron', cx: AREA_52_POS.x + 115, cz: AREA_52_POS.z + 280, width: 100, length: 130, headingDeg: 0, serviceable: true },
+  {
+    airportId: 'A52',
+    kind: 'apron',
+    cx: AREA_52_POS.x,
+    cz: AREA_52_POS.z - 393,
+    width: 36,
+    length: 36,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'apron',
+    cx: AREA_52_POS.x,
+    cz: AREA_52_POS.z + 393,
+    width: 36,
+    length: 36,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'taxiway',
+    cx: AREA_52_POS.x + 58,
+    cz: AREA_52_POS.z,
+    width: 18,
+    length: 750,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'taxiway',
+    cx: AREA_52_POS.x + 33.5,
+    cz: AREA_52_POS.z - 300,
+    width: 33,
+    length: 18,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'taxiway',
+    cx: AREA_52_POS.x + 33.5,
+    cz: AREA_52_POS.z,
+    width: 33,
+    length: 18,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'taxiway',
+    cx: AREA_52_POS.x + 33.5,
+    cz: AREA_52_POS.z + 300,
+    width: 33,
+    length: 18,
+    headingDeg: 0,
+    serviceable: false,
+  },
+  {
+    airportId: 'A52',
+    kind: 'apron',
+    cx: AREA_52_POS.x + 116,
+    cz: AREA_52_POS.z - 10,
+    width: 100,
+    length: 410,
+    headingDeg: 0,
+    serviceable: true,
+  },
+  {
+    airportId: 'A52',
+    kind: 'apron',
+    cx: AREA_52_POS.x + 115,
+    cz: AREA_52_POS.z + 280,
+    width: 100,
+    length: 130,
+    headingDeg: 0,
+    serviceable: true,
+  },
   {
     airportId: 'A52',
     kind: 'hangar-floor',
@@ -291,7 +445,16 @@ export const AREA_52_PAVED_ZONES: readonly PavedZoneDef[] = [
     headingDeg: 0,
     serviceable: true,
   },
-  { airportId: 'A52', kind: 'apron', cx: MONOLITH_POS.x, cz: MONOLITH_POS.z, width: 34, length: 34, headingDeg: 0, serviceable: false },
+  {
+    airportId: 'A52',
+    kind: 'apron',
+    cx: MONOLITH_POS.x,
+    cz: MONOLITH_POS.z,
+    width: 34,
+    length: 34,
+    headingDeg: 0,
+    serviceable: false,
+  },
 ];
 
 interface AirfieldSpawn {
@@ -379,7 +542,13 @@ interface AirfieldBoxDef {
 const HANGAR_WALL_THICK = 1.5;
 
 function buildOpenBayHangarBoxes(
-  h: { readonly cx: number; readonly cz: number; readonly width: number; readonly depth: number; readonly height: number },
+  h: {
+    readonly cx: number;
+    readonly cz: number;
+    readonly width: number;
+    readonly depth: number;
+    readonly height: number;
+  },
   reason: string,
   roofPad: number,
 ): AirfieldBoxDef[] {
@@ -387,10 +556,42 @@ function buildOpenBayHangarBoxes(
   const hd = h.depth * 0.5;
   // Hollow open-bay hangars face -X: north/south walls, east back wall, and roof form a clear tunnel
   return [
-    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz - hd, maxZ: h.cz - hd + HANGAR_WALL_THICK },
-    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz + hd - HANGAR_WALL_THICK, maxZ: h.cz + hd },
-    { reason, minX: h.cx + hw - HANGAR_WALL_THICK, maxX: h.cx + hw, minY: 0, maxY: h.height, minZ: h.cz - hd, maxZ: h.cz + hd },
-    { reason, minX: h.cx - hw, maxX: h.cx + hw, minY: h.height - 1.0, maxY: h.height + roofPad, minZ: h.cz - hd, maxZ: h.cz + hd },
+    {
+      reason,
+      minX: h.cx - hw,
+      maxX: h.cx + hw,
+      minY: 0,
+      maxY: h.height,
+      minZ: h.cz - hd,
+      maxZ: h.cz - hd + HANGAR_WALL_THICK,
+    },
+    {
+      reason,
+      minX: h.cx - hw,
+      maxX: h.cx + hw,
+      minY: 0,
+      maxY: h.height,
+      minZ: h.cz + hd - HANGAR_WALL_THICK,
+      maxZ: h.cz + hd,
+    },
+    {
+      reason,
+      minX: h.cx + hw - HANGAR_WALL_THICK,
+      maxX: h.cx + hw,
+      minY: 0,
+      maxY: h.height,
+      minZ: h.cz - hd,
+      maxZ: h.cz + hd,
+    },
+    {
+      reason,
+      minX: h.cx - hw,
+      maxX: h.cx + hw,
+      minY: h.height - 1.0,
+      maxY: h.height + roofPad,
+      minZ: h.cz - hd,
+      maxZ: h.cz + hd,
+    },
   ];
 }
 
@@ -477,17 +678,15 @@ const HEAVY_FIELD_STRUCTURES: readonly AirfieldBoxDef[] = [
     minZ: -(VLY_TERMINAL_SPEC.alongCenter + 60),
     maxZ: -(VLY_TERMINAL_SPEC.alongCenter - 60),
   },
-  ...VLY_TERMINAL_SPEC.gateAlongs.map(
-    (s): AirfieldBoxDef => ({
-      reason: 'CRASHED INTO JETWAY',
-      minX: 186,
-      maxX: VLY_TERMINAL_SPEC.latCenter - VLY_TERMINAL_SPEC.depth * 0.5,
-      minY: 3.5,
-      maxY: 7.5,
-      minZ: -(s + 2.5),
-      maxZ: -(s - 2.5),
-    }),
-  ),
+  ...VLY_TERMINAL_SPEC.gateAlongs.map((s): AirfieldBoxDef => ({
+    reason: 'CRASHED INTO JETWAY',
+    minX: 186,
+    maxX: VLY_TERMINAL_SPEC.latCenter - VLY_TERMINAL_SPEC.depth * 0.5,
+    minY: 3.5,
+    maxY: 7.5,
+    minZ: -(s + 2.5),
+    maxZ: -(s - 2.5),
+  })),
 ];
 
 const RDG_SHED_CENTER_X = AIRFIELDS[1].width / 2 + 16;
@@ -504,17 +703,15 @@ const RDG_SHED_BOX: AirfieldBoxDef = {
 const AREA_52_STRUCTURES: readonly AirfieldBoxDef[] = [
   ...buildOpenBayHangarBoxes(AREA_52_HANGAR_52, 'CRASHED INTO HANGAR 52', 3.8),
   // 3 Hardened Aircraft Shelters
-  ...AREA_52_SHELTERS.map(
-    (s): AirfieldBoxDef => ({
-      reason: 'CRASHED INTO HARDENED SHELTER',
-      minX: s.cx - s.width * 0.5,
-      maxX: s.cx + s.width * 0.5,
-      minY: 0,
-      maxY: s.height + 3.2,
-      minZ: s.cz - s.depth * 0.5,
-      maxZ: s.cz + s.depth * 0.5,
-    }),
-  ),
+  ...AREA_52_SHELTERS.map((s): AirfieldBoxDef => ({
+    reason: 'CRASHED INTO HARDENED SHELTER',
+    minX: s.cx - s.width * 0.5,
+    maxX: s.cx + s.width * 0.5,
+    minY: 0,
+    maxY: s.height + 3.2,
+    minZ: s.cz - s.depth * 0.5,
+    maxZ: s.cz + s.depth * 0.5,
+  })),
   // Military Ops Tower (shaft + cab)
   {
     reason: 'CRASHED INTO AREA 52 TOWER',
@@ -565,17 +762,15 @@ const AREA_52_STRUCTURES: readonly AirfieldBoxDef[] = [
     maxZ: AREA_52_FUEL_POS.z + 13,
   },
   // 6 Perimeter Security Watchtowers
-  ...AREA_52_WATCHTOWERS.map(
-    (wt): AirfieldBoxDef => ({
-      reason: 'CRASHED INTO SECURITY TOWER',
-      minX: wt.x - 2.5,
-      maxX: wt.x + 2.5,
-      minY: 0,
-      maxY: 15,
-      minZ: wt.z - 2.5,
-      maxZ: wt.z + 2.5,
-    }),
-  ),
+  ...AREA_52_WATCHTOWERS.map((wt): AirfieldBoxDef => ({
+    reason: 'CRASHED INTO SECURITY TOWER',
+    minX: wt.x - 2.5,
+    maxX: wt.x + 2.5,
+    minY: 0,
+    maxY: 15,
+    minZ: wt.z - 2.5,
+    maxZ: wt.z + 2.5,
+  })),
 ];
 
 /** Tests world segment (a -> b) against airfield watch tower, hangar, and ops buildings. */
@@ -729,12 +924,7 @@ export function getAirfieldSpawn(af: AirfieldDef): AirfieldSpawn {
 }
 
 // Resolves primary vs. reciprocal runway end from heading and position
-export function getActiveRunwayEnd(
-  x: number,
-  z: number,
-  headingDeg: number,
-  af: AirfieldDef,
-): ActiveRunwayEnd {
+export function getActiveRunwayEnd(x: number, z: number, headingDeg: number, af: AirfieldDef): ActiveRunwayEnd {
   const { lateral, along } = getLocalRunwayCoords(x, z, af);
   const cosRel = Math.cos((headingDeg - af.headingDeg) * DEG2RAD);
   const isReciprocal = Math.abs(cosRel) < 0.15 ? along > 0 : cosRel < 0;
@@ -771,7 +961,11 @@ export function isOnOuterIsland(x: number, z: number): boolean {
   return vlyRadius > 3000 && rdgRadius > 1350 && getTerrainHeight(x, z) > 0;
 }
 
-export const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [...VLY_PAVED_ZONES, ...RDG_PAVED_ZONES, ...AREA_52_PAVED_ZONES];
+export const ALL_PAVED_ZONES: readonly PavedZoneDef[] = [
+  ...VLY_PAVED_ZONES,
+  ...RDG_PAVED_ZONES,
+  ...AREA_52_PAVED_ZONES,
+];
 
 const PRECOMPUTED_PAVED_ZONES = ALL_PAVED_ZONES.map((zone) => {
   const { sinH, cosH } = getHeadingBasis(zone.headingDeg);
@@ -1186,7 +1380,12 @@ function getValleyIslandHeight(x: number, z: number): number {
     gaussianPeak(x, z, 880, -1240, 460, 440) * 85;
 
   const peakEnvelope =
-    (westMassif + eastMassif + northFlanks) * corridorMask * thermalClear * lighthouseClear * patternClear * silverValley;
+    (westMassif + eastMassif + northFlanks) *
+    corridorMask *
+    thermalClear *
+    lighthouseClear *
+    patternClear *
+    silverValley;
   const cragBlend = peakEnvelope > 85 ? smoothstep(85, 250, peakEnvelope) : 0;
   const crags = cragBlend > 0 ? 8 * ridgedFbm(x * 0.0025 - 2.1, z * 0.0025 + 1.7, 3) : 0;
   const alpineHeight = peakEnvelope * (0.78 + 0.24 * ridge) + crags * cragBlend;
@@ -1273,9 +1472,7 @@ export function getTerrainHeight(x: number, z: number): number {
   // Procedural outer alpine fjord islands beyond the two home airfields
   const farBlend = smoothstep(2850, 3650, vlyRadius) * smoothstep(1050, 1550, rdgRadius);
   if (farBlend > 0) {
-    const macro =
-      Math.sin(x * 0.00072 + 1.2) * Math.cos(z * 0.00068 - 0.6) +
-      0.45 * Math.sin((x - z) * 0.00043);
+    const macro = Math.sin(x * 0.00072 + 1.2) * Math.cos(z * 0.00068 - 0.6) + 0.45 * Math.sin((x - z) * 0.00043);
     const islandShape = smoothstep(0.18, 0.78, macro);
     if (islandShape > 0) {
       const ridge = ridgedFbm(x * 0.00085 - 2.6, z * 0.00085 + 1.8, 4);

@@ -15,7 +15,15 @@ import {
   type LandmarkState,
 } from './landmarks';
 import { clamp, lerp } from './math';
-import { addBox, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
+import {
+  addBox,
+  addMesh,
+  createRibbonGeometry,
+  disposeObjectTree,
+  makeHaloMat,
+  pushRibbonQuad,
+  type RibbonBuffers,
+} from './meshUtils';
 import { AIRFIELDS, getTerrainHeight, getTowerPosition } from './terrain';
 import { BERMUDA_CENTER } from './weather';
 
@@ -88,10 +96,7 @@ function buildScenicRoadsGeometry(): { roadGeo: THREE.BufferGeometry; stripeGeo:
   return { roadGeo: createRibbonGeometry(roadBuf), stripeGeo: createRibbonGeometry(stripeBuf) };
 }
 
-export function createLandmarkVisuals(
-  scene: THREE.Scene,
-  glowTexture: THREE.CanvasTexture,
-): LandmarkVisuals {
+export function createLandmarkVisuals(scene: THREE.Scene, glowTexture: THREE.CanvasTexture): LandmarkVisuals {
   const root = new THREE.Group();
 
   // 1. East Strait Suspension Bridge + Mountain Highway Tunnel Portals
@@ -116,7 +121,18 @@ export function createLandmarkVisuals(
   const deckMaxAlong = BRIDGE_SPEC.ridgePortalAlong + BRIDGE_SPEC.boreDepth;
   const totalDeckLen = deckMaxAlong - deckMinAlong;
   const deckCenterAlong = (deckMinAlong + deckMaxAlong) * 0.5;
-  addBox(bridgeGroup, BRIDGE_SPEC.deckWidth, 2.8, totalDeckLen, deckMat, 0, BRIDGE_SPEC.deckY - 1.2, deckCenterAlong, false, true);
+  addBox(
+    bridgeGroup,
+    BRIDGE_SPEC.deckWidth,
+    2.8,
+    totalDeckLen,
+    deckMat,
+    0,
+    BRIDGE_SPEC.deckY - 1.2,
+    deckCenterAlong,
+    false,
+    true,
+  );
   addBox(bridgeGroup, 0.55, 0.1, totalDeckLen - 8, centerStripeMat, 0, BRIDGE_SPEC.deckY + 0.26, deckCenterAlong);
 
   // Wide single-bore concrete arch tunnel portals into Valley & Ridge mountainsides
@@ -143,24 +159,99 @@ export function createLandmarkVisuals(
     const faceZ = portalAlong;
     const boreMidZ = faceZ - outwardSign * (BRIDGE_SPEC.boreDepth * 0.5);
     addMesh(bridgeGroup, portalHeadGeo, concreteMat, 0, BRIDGE_SPEC.deckY, faceZ - outwardSign * 2.0, true, true);
-    addMesh(bridgeGroup, portalCorniceGeo, concreteMat, 0, BRIDGE_SPEC.deckY + BRIDGE_SPEC.portalHeight + 0.45, faceZ - outwardSign * 2.0, true, true);
-    addBox(bridgeGroup, BRIDGE_SPEC.archWidth + 2.0, 0.85, 0.4, centerStripeMat, 0, BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight + 0.85, faceZ + outwardSign * 0.12);
+    addMesh(
+      bridgeGroup,
+      portalCorniceGeo,
+      concreteMat,
+      0,
+      BRIDGE_SPEC.deckY + BRIDGE_SPEC.portalHeight + 0.45,
+      faceZ - outwardSign * 2.0,
+      true,
+      true,
+    );
+    addBox(
+      bridgeGroup,
+      BRIDGE_SPEC.archWidth + 2.0,
+      0.85,
+      0.4,
+      centerStripeMat,
+      0,
+      BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight + 0.85,
+      faceZ + outwardSign * 0.12,
+    );
 
     for (const side of [-1, 1] as const) {
-      const wing = addMesh(bridgeGroup, wingWallGeo, concreteMat, side * 14.2, BRIDGE_SPEC.deckY + 2.2, faceZ + outwardSign * 8.4, true, true);
+      const wing = addMesh(
+        bridgeGroup,
+        wingWallGeo,
+        concreteMat,
+        side * 14.2,
+        BRIDGE_SPEC.deckY + 2.2,
+        faceZ + outwardSign * 8.4,
+        true,
+        true,
+      );
       wing.rotation.y = side * outwardSign * 0.28;
-      addMesh(bridgeGroup, boreWallGeo, darkBoreMat, side * (BRIDGE_SPEC.archWidth * 0.5 + 0.2), BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight * 0.5, boreMidZ);
-      addMesh(bridgeGroup, cableAnchorGeo, concreteMat, side * 9.5, BRIDGE_SPEC.deckY + 0.8, faceZ + outwardSign * 6.0, true, true);
-      const shoulder = addMesh(bridgeGroup, rockShoulderGeo, rockCutMat, side * 15.8, BRIDGE_SPEC.deckY + 6.4, faceZ - outwardSign * 19.5, false, true);
+      addMesh(
+        bridgeGroup,
+        boreWallGeo,
+        darkBoreMat,
+        side * (BRIDGE_SPEC.archWidth * 0.5 + 0.2),
+        BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight * 0.5,
+        boreMidZ,
+      );
+      addMesh(
+        bridgeGroup,
+        cableAnchorGeo,
+        concreteMat,
+        side * 9.5,
+        BRIDGE_SPEC.deckY + 0.8,
+        faceZ + outwardSign * 6.0,
+        true,
+        true,
+      );
+      const shoulder = addMesh(
+        bridgeGroup,
+        rockShoulderGeo,
+        rockCutMat,
+        side * 15.8,
+        BRIDGE_SPEC.deckY + 6.4,
+        faceZ - outwardSign * 19.5,
+        false,
+        true,
+      );
       shoulder.rotation.z = side * 0.24;
     }
 
     addMesh(bridgeGroup, boreCeilingGeo, darkBoreMat, 0, BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight + 0.4, boreMidZ);
-    addMesh(bridgeGroup, boreBulkheadGeo, pitchBlackMat, 0, BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight * 0.5, faceZ - outwardSign * (BRIDGE_SPEC.boreDepth - 0.5));
-    addMesh(bridgeGroup, overburdenGeo, rockCutMat, 0, BRIDGE_SPEC.deckY + 14.8, faceZ - outwardSign * 19.5, false, true);
+    addMesh(
+      bridgeGroup,
+      boreBulkheadGeo,
+      pitchBlackMat,
+      0,
+      BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight * 0.5,
+      faceZ - outwardSign * (BRIDGE_SPEC.boreDepth - 0.5),
+    );
+    addMesh(
+      bridgeGroup,
+      overburdenGeo,
+      rockCutMat,
+      0,
+      BRIDGE_SPEC.deckY + 14.8,
+      faceZ - outwardSign * 19.5,
+      false,
+      true,
+    );
 
     for (let li = 0; li < 4; li++) {
-      addMesh(bridgeGroup, tunnelLampGeo, tunnelLampMat, 0, BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight - 0.35, faceZ - outwardSign * (3.5 + li * 6.0));
+      addMesh(
+        bridgeGroup,
+        tunnelLampGeo,
+        tunnelLampMat,
+        0,
+        BRIDGE_SPEC.deckY + BRIDGE_SPEC.archHeight - 0.35,
+        faceZ - outwardSign * (3.5 + li * 6.0),
+      );
     }
   }
 
@@ -172,7 +263,16 @@ export function createLandmarkVisuals(
   for (const along of [-BRIDGE_SPEC.towerAlong, BRIDGE_SPEC.towerAlong]) {
     addMesh(bridgeGroup, bridgeBaseGeo, concreteMat, 0, -2, along);
     for (const lat of [-9.5, 9.5]) {
-      addMesh(bridgeGroup, bridgeTowerGeo, towerSteelMat, lat, (BRIDGE_SPEC.towerTopY - 4) * 0.5 + 2, along, true, false);
+      addMesh(
+        bridgeGroup,
+        bridgeTowerGeo,
+        towerSteelMat,
+        lat,
+        (BRIDGE_SPEC.towerTopY - 4) * 0.5 + 2,
+        along,
+        true,
+        false,
+      );
       addMesh(bridgeGroup, bridgeBeaconGeo, redBeaconMat, lat, BRIDGE_SPEC.towerTopY + 0.8, along);
       const sp = new THREE.Sprite(redHaloMat);
       sp.position.set(lat, BRIDGE_SPEC.towerTopY + 0.8, along);
@@ -325,7 +425,11 @@ export function createLandmarkVisuals(
     cottages.length,
   );
   const cottageLampMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-  const cottageLampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.4, 8.25), cottageLampMat, cottages.length);
+  const cottageLampMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.4, 1.4, 8.25),
+    cottageLampMat,
+    cottages.length,
+  );
 
   for (let i = 0; i < cottages.length; i++) {
     const c = cottages[i];
@@ -353,7 +457,11 @@ export function createLandmarkVisuals(
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
     Math.max(1, houses.length),
   );
-  const houseLampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 1.8, 9.45), cottageLampMat, Math.max(1, houses.length));
+  const houseLampMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.6, 1.8, 9.45),
+    cottageLampMat,
+    Math.max(1, houses.length),
+  );
   houseWallMesh.count = houses.length;
   houseRoofMesh.count = houses.length;
   houseLampMesh.count = houses.length;
@@ -467,9 +575,21 @@ export function createLandmarkVisuals(
   const docks = OUTPOST_STRUCTURES.filter((o) => o.kind === 'dock');
   const timberMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9 });
   const aframeRoofMat = new THREE.MeshStandardMaterial({ color: 0x1e3a2f, roughness: 0.85 });
-  const cabinWallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(8.2, 4.4, 7.2), timberMat, Math.max(1, cabins.length));
-  const cabinRoofMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(6.8, 4.6, 4), aframeRoofMat, Math.max(1, cabins.length));
-  const cabinGlowMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 1.4, 7.45), cottageLampMat, Math.max(1, cabins.length));
+  const cabinWallMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(8.2, 4.4, 7.2),
+    timberMat,
+    Math.max(1, cabins.length),
+  );
+  const cabinRoofMesh = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(6.8, 4.6, 4),
+    aframeRoofMat,
+    Math.max(1, cabins.length),
+  );
+  const cabinGlowMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.5, 1.4, 7.45),
+    cottageLampMat,
+    Math.max(1, cabins.length),
+  );
   cabinWallMesh.count = cabins.length;
   cabinRoofMesh.count = cabins.length;
   cabinGlowMesh.count = cabins.length;
@@ -574,8 +694,10 @@ export function createLandmarkVisuals(
         );
       }
       addBox(tg, 4.2, 0.4, 0.4, relayWhiteMat, 0, 26, 0);
-      addMesh(tg, new THREE.CylinderGeometry(0.95, 0.95, 0.7, 8), relayWhiteMat, -1.6, 26.2, 0.5).rotation.x = Math.PI * 0.5;
-      addMesh(tg, new THREE.CylinderGeometry(0.95, 0.95, 0.7, 8), relayWhiteMat, 1.6, 26.2, -0.5).rotation.x = Math.PI * 0.5;
+      addMesh(tg, new THREE.CylinderGeometry(0.95, 0.95, 0.7, 8), relayWhiteMat, -1.6, 26.2, 0.5).rotation.x =
+        Math.PI * 0.5;
+      addMesh(tg, new THREE.CylinderGeometry(0.95, 0.95, 0.7, 8), relayWhiteMat, 1.6, 26.2, -0.5).rotation.x =
+        Math.PI * 0.5;
       addMesh(tg, bridgeBeaconGeo, strobeBeaconMat, 0, 34.4, 0);
       const sp = new THREE.Sprite(redHaloMat);
       sp.position.set(0, 34.4, 0);
@@ -666,12 +788,65 @@ export function createLandmarkVisuals(
   const hangarLightMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   hangarLightMat.color.setRGB(2.6, 1.8, 0.6);
   // Anchor plinth firmly down into sloped island
-  addBox(blimpGroup, BLIMP_HANGAR_SPEC.width + 10, 14, BLIMP_HANGAR_SPEC.length + 12, concreteMat, 0, -7, 0, false, true);
-  addBox(blimpGroup, 4, BLIMP_HANGAR_SPEC.height, BLIMP_HANGAR_SPEC.length, hangarWallMat, -BLIMP_HANGAR_SPEC.width * 0.5, BLIMP_HANGAR_SPEC.height * 0.5, 0, true, true);
-  addBox(blimpGroup, 4, BLIMP_HANGAR_SPEC.height, BLIMP_HANGAR_SPEC.length, hangarWallMat, BLIMP_HANGAR_SPEC.width * 0.5, BLIMP_HANGAR_SPEC.height * 0.5, 0, true, true);
-  addBox(blimpGroup, BLIMP_HANGAR_SPEC.width + 6, 4.5, BLIMP_HANGAR_SPEC.length, hangarRoofMat, 0, BLIMP_HANGAR_SPEC.height + 1.5, 0, true, true);
+  addBox(
+    blimpGroup,
+    BLIMP_HANGAR_SPEC.width + 10,
+    14,
+    BLIMP_HANGAR_SPEC.length + 12,
+    concreteMat,
+    0,
+    -7,
+    0,
+    false,
+    true,
+  );
+  addBox(
+    blimpGroup,
+    4,
+    BLIMP_HANGAR_SPEC.height,
+    BLIMP_HANGAR_SPEC.length,
+    hangarWallMat,
+    -BLIMP_HANGAR_SPEC.width * 0.5,
+    BLIMP_HANGAR_SPEC.height * 0.5,
+    0,
+    true,
+    true,
+  );
+  addBox(
+    blimpGroup,
+    4,
+    BLIMP_HANGAR_SPEC.height,
+    BLIMP_HANGAR_SPEC.length,
+    hangarWallMat,
+    BLIMP_HANGAR_SPEC.width * 0.5,
+    BLIMP_HANGAR_SPEC.height * 0.5,
+    0,
+    true,
+    true,
+  );
+  addBox(
+    blimpGroup,
+    BLIMP_HANGAR_SPEC.width + 6,
+    4.5,
+    BLIMP_HANGAR_SPEC.length,
+    hangarRoofMat,
+    0,
+    BLIMP_HANGAR_SPEC.height + 1.5,
+    0,
+    true,
+    true,
+  );
   for (const side of [-1, 1]) {
-    addBox(blimpGroup, 0.8, 0.9, BLIMP_HANGAR_SPEC.length - 6, hangarLightMat, side * (BLIMP_HANGAR_SPEC.width * 0.5 - 2.3), BLIMP_HANGAR_SPEC.height - 2.5, 0);
+    addBox(
+      blimpGroup,
+      0.8,
+      0.9,
+      BLIMP_HANGAR_SPEC.length - 6,
+      hangarLightMat,
+      side * (BLIMP_HANGAR_SPEC.width * 0.5 - 2.3),
+      BLIMP_HANGAR_SPEC.height - 2.5,
+      0,
+    );
   }
   root.add(blimpGroup);
 
@@ -830,7 +1005,10 @@ export function createLandmarkVisuals(
       boatMastMesh.visible = boatsVisible;
       if (
         boatsVisible &&
-        (distHome < 900 || lm.elapsedSec < lastBoatUpdateSec || lm.elapsedSec - lastBoatUpdateSec >= 0.05 || lastBoatUpdateSec < 0)
+        (distHome < 900 ||
+          lm.elapsedSec < lastBoatUpdateSec ||
+          lm.elapsedSec - lastBoatUpdateSec >= 0.05 ||
+          lastBoatUpdateSec < 0)
       ) {
         lastBoatUpdateSec = lm.elapsedSec;
         let mastIdx = 0;

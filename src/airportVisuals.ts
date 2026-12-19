@@ -231,7 +231,16 @@ export function createAirportVisuals(
     const dz = bz - az;
     const len = Math.hypot(dx, dz);
     if (len < 0.2) return;
-    addStripe((ax + bx) * 0.5, (az + bz) * 0.5, width, len, (Math.atan2(dx, -dz) * 180) / Math.PI, yellowLineMat, y, parent);
+    addStripe(
+      (ax + bx) * 0.5,
+      (az + bz) * 0.5,
+      width,
+      len,
+      (Math.atan2(dx, -dz) * 180) / Math.PI,
+      yellowLineMat,
+      y,
+      parent,
+    );
   };
 
   // Alpha + A1..A3
@@ -674,7 +683,18 @@ export function createAirportVisuals(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  addBox(a52Group, AREA_52_POS.width, 0.12, AREA_52_POS.length, new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }), 0, -0.02, 0, false, true);
+  addBox(
+    a52Group,
+    AREA_52_POS.width,
+    0.12,
+    AREA_52_POS.length,
+    new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.9 }),
+    0,
+    -0.02,
+    0,
+    false,
+    true,
+  );
   const a52DeckGeo = new THREE.PlaneGeometry(AREA_52_POS.width, AREA_52_POS.length);
   a52DeckGeo.rotateX(-Math.PI / 2);
   const a52Uv = a52DeckGeo.attributes.uv;
@@ -721,7 +741,8 @@ export function createAirportVisuals(
   const a52AimGeo = new THREE.PlaneGeometry(3.0, 24);
   a52AimGeo.rotateX(-Math.PI / 2);
   for (const az of [a52AimZ, -a52AimZ]) {
-    for (const side of [-1, 1] as const) addMesh(a52Group, a52AimGeo, a52StripeMat, side * AREA_52_POS.width * 0.24, 0.105, az, false, true);
+    for (const side of [-1, 1] as const)
+      addMesh(a52Group, a52AimGeo, a52StripeMat, side * AREA_52_POS.width * 0.24, 0.105, az, false, true);
   }
   const a52NumGeo = new THREE.PlaneGeometry(15, 18);
   a52NumGeo.rotateX(-Math.PI / 2);
@@ -750,16 +771,41 @@ export function createAirportVisuals(
     }
   }
   const a52LineY = a52Elev + 0.05;
-  addSegmentLine(AREA_52_POS.x + 58, AREA_52_POS.z - 360, AREA_52_POS.x + 58, AREA_52_POS.z + 360, 0.38, a52LineY, a52WorldRoot);
+  addSegmentLine(
+    AREA_52_POS.x + 58,
+    AREA_52_POS.z - 360,
+    AREA_52_POS.x + 58,
+    AREA_52_POS.z + 360,
+    0.38,
+    a52LineY,
+    a52WorldRoot,
+  );
   for (const dz of [-300, 0, 300] as const) {
     const wz = AREA_52_POS.z + dz;
     addSegmentLine(AREA_52_POS.x + 18, wz, AREA_52_POS.x + 58, wz, 0.38, a52LineY, a52WorldRoot);
     addStripe(AREA_52_POS.x + 26, wz, 14, 1.35, 90, holdBlackMat, a52Elev + 0.049, a52WorldRoot);
     addStripe(AREA_52_POS.x + 26, wz, 14, 0.7, 90, yellowLineMat, a52Elev + 0.052, a52WorldRoot);
   }
-  addSegmentLine(AREA_52_POS.x + 58, AREA_52_HANGAR_52.cz, AREA_52_HANGAR_52.cx + 4, AREA_52_HANGAR_52.cz, 0.36, a52LineY, a52WorldRoot);
+  addSegmentLine(
+    AREA_52_POS.x + 58,
+    AREA_52_HANGAR_52.cz,
+    AREA_52_HANGAR_52.cx + 4,
+    AREA_52_HANGAR_52.cz,
+    0.36,
+    a52LineY,
+    a52WorldRoot,
+  );
   addSegmentLine(AREA_52_POS.x + 58, MONOLITH_POS.z, MONOLITH_POS.x - 18, MONOLITH_POS.z, 0.34, a52LineY, a52WorldRoot);
-  addHelipadVisual(a52WorldRoot, AREA_52_HELIPAD_POS.x, a52Elev, AREA_52_HELIPAD_POS.z, 7.2, stoneMat, yellowLineMat, lightMetalMat);
+  addHelipadVisual(
+    a52WorldRoot,
+    AREA_52_HELIPAD_POS.x,
+    a52Elev,
+    AREA_52_HELIPAD_POS.z,
+    7.2,
+    stoneMat,
+    yellowLineMat,
+    lightMetalMat,
+  );
 
   // 10b. Clearance-Gated Tactical Runway & Taxiway Lighting
   const a52EdgeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -899,7 +945,14 @@ export function createAirportVisuals(
     true,
     true,
   );
-  addMesh(radomeGroup, new THREE.SphereGeometry(0.32, 8, 8), radarBeaconMat, 0, AREA_52_RADOME_POS.pedestalH + AREA_52_RADOME_POS.radius * 1.72, 0);
+  addMesh(
+    radomeGroup,
+    new THREE.SphereGeometry(0.32, 8, 8),
+    radarBeaconMat,
+    0,
+    AREA_52_RADOME_POS.pedestalH + AREA_52_RADOME_POS.radius * 1.72,
+    0,
+  );
   a52WorldRoot.add(radomeGroup);
 
   const a52RadarGroup = new THREE.Group();
@@ -989,7 +1042,16 @@ export function createAirportVisuals(
   const monolithMesh = addBox(monoPadGroup, 2.2, 10, 0.8, monolithMat, 0, 5, 0, true, true);
   const monolithGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   monolithGlowMat.color.setRGB(1.8, 3.2, 3.6);
-  const monolithOrb = addMesh(monolithMesh, new THREE.SphereGeometry(0.45, 8, 8), monolithGlowMat, 0, 5.4, 0, false, false);
+  const monolithOrb = addMesh(
+    monolithMesh,
+    new THREE.SphereGeometry(0.45, 8, 8),
+    monolithGlowMat,
+    0,
+    5.4,
+    0,
+    false,
+    false,
+  );
   for (const [px, pz] of [
     [-9.5, -9.5],
     [9.5, -9.5],

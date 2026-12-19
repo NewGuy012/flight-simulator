@@ -1,12 +1,6 @@
 import * as THREE from 'three';
 import { setCraftOrientation } from './math';
-import type {
-  AirportTrafficAircraft,
-  AmbientState,
-  BirdEntity,
-  GroundVehicle,
-  TrafficAircraftBase,
-} from './ambient';
+import type { AirportTrafficAircraft, AmbientState, BirdEntity, GroundVehicle, TrafficAircraftBase } from './ambient';
 import {
   buildLandingGearGroup,
   buildSharedCraftAirframe,
@@ -167,7 +161,9 @@ export function createAmbientVisuals(
     );
     let strobeMesh: THREE.Object3D;
     let strobeHalo: THREE.Sprite;
-    let gearExtras: { gearGroup: THREE.Group; gearHeight: number; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite } | undefined;
+    let gearExtras:
+      | { gearGroup: THREE.Group; gearHeight: number; landingLightMesh: THREE.Object3D; landingHalo: THREE.Sprite }
+      | undefined;
 
     if (t.kind === 'ga-prop') {
       ({ strobeMesh, strobeHalo } = addNavAndStrobe(group, 5.3, 0.65, -0.2, 1.42, 4.0, beaconMat));
@@ -314,7 +310,14 @@ export function createAmbientVisuals(
           }
         }
         const birdCount = flatBirds.length;
-        birdColorsInitialized = updateBirdFlockRig(birdRig, flatBirds, birdCount, renderLagSec, 1, birdColorsInitialized);
+        birdColorsInitialized = updateBirdFlockRig(
+          birdRig,
+          flatBirds,
+          birdCount,
+          renderLagSec,
+          1,
+          birdColorsInitialized,
+        );
       }
 
       for (const t of ambient.traffic) {
@@ -369,10 +372,23 @@ export function createAmbientVisuals(
       scene.remove(root);
       disposeObjectTree(root, undefined, sharedGeoSet);
       for (const r of [
-        darkMetalMat, glassMat, vehicleWhiteMat, vehicleYellowMat, vehicleBlueMat,
-        redNavMat, greenNavMat, strobeMat, exhaustMat,
-        landingLightMat, landingHaloMat, navBulbGeo, strobeBulbGeo, landingBulbGeo,
-        strobeHaloMat, ufoHaloMat, ufoGeo,
+        darkMetalMat,
+        glassMat,
+        vehicleWhiteMat,
+        vehicleYellowMat,
+        vehicleBlueMat,
+        redNavMat,
+        greenNavMat,
+        strobeMat,
+        exhaustMat,
+        landingLightMat,
+        landingHaloMat,
+        navBulbGeo,
+        strobeBulbGeo,
+        landingBulbGeo,
+        strobeHaloMat,
+        ufoHaloMat,
+        ufoGeo,
       ]) {
         r.dispose();
       }

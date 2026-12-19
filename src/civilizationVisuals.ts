@@ -23,7 +23,16 @@ import {
   type PolylineSampleOut,
 } from './civilization';
 import { clamp, lerp } from './math';
-import { addBox, addHelipadVisual, addMesh, createRibbonGeometry, disposeObjectTree, makeHaloMat, pushRibbonQuad, type RibbonBuffers } from './meshUtils';
+import {
+  addBox,
+  addHelipadVisual,
+  addMesh,
+  createRibbonGeometry,
+  disposeObjectTree,
+  makeHaloMat,
+  pushRibbonQuad,
+  type RibbonBuffers,
+} from './meshUtils';
 import { getTerrainHeight } from './terrain';
 
 interface CivilizationVisuals {
@@ -116,14 +125,7 @@ function buildRailBallastAndTrackGeometries(): {
       const y1 = Math.max(0.5, getTerrainHeight(x1, z1)) + 0.22;
       pushRibbonQuad(ballastBuf, x0, y0, z0, x1, y1, z1, rx, rz, halfW);
       for (const railOff of [-1.05, 1.05] as const) {
-        linePos.push(
-          x0 + rx * railOff,
-          y0 + 0.14,
-          z0 + rz * railOff,
-          x1 + rx * railOff,
-          y1 + 0.14,
-          z1 + rz * railOff,
-        );
+        linePos.push(x0 + rx * railOff, y0 + 0.14, z0 + rz * railOff, x1 + rx * railOff, y1 + 0.14, z1 + rz * railOff);
       }
     }
   }
@@ -133,10 +135,7 @@ function buildRailBallastAndTrackGeometries(): {
   return { ballastGeo: createRibbonGeometry(ballastBuf), railLineGeo };
 }
 
-export function createCivilizationVisuals(
-  scene: THREE.Scene,
-  glowTexture: THREE.CanvasTexture,
-): CivilizationVisuals {
+export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE.CanvasTexture): CivilizationVisuals {
   const root = new THREE.Group();
   const tieredEntries: TieredMeshEntry[] = [];
   const tieredCache = new Map<string, { simple: THREE.MeshLambertMaterial; adv: THREE.MeshStandardMaterial }>();
@@ -243,8 +242,18 @@ export function createCivilizationVisuals(
     const bodyMat = getTieredMat(0xffffff, 0.72, 0.16);
     const crownMat = getTieredMat(0xffffff, 0.65, 0.25);
 
-    const bodyMesh = registerTiered(new THREE.InstancedMesh(bodyGeo, bodyMat.simple, items.length), bodyMat, castAdv, true);
-    const crownMesh = registerTiered(new THREE.InstancedMesh(crownGeo, crownMat.simple, items.length), crownMat, false, false);
+    const bodyMesh = registerTiered(
+      new THREE.InstancedMesh(bodyGeo, bodyMat.simple, items.length),
+      bodyMat,
+      castAdv,
+      true,
+    );
+    const crownMesh = registerTiered(
+      new THREE.InstancedMesh(crownGeo, crownMat.simple, items.length),
+      crownMat,
+      false,
+      false,
+    );
     const winMesh = new THREE.InstancedMesh(winGeo, warmWindowMat, items.length);
 
     for (let i = 0; i < items.length; i++) {
@@ -322,7 +331,12 @@ export function createCivilizationVisuals(
   clockGrp.position.set(clockTower.x, clockTower.y, clockTower.z);
   registerTiered(addBox(clockGrp, 6.8, 20, 6.8, barnRedMat.simple, 0, 9, 0), barnRedMat, true, true);
   addBox(clockGrp, 7.2, 3.2, 7.2, warmWindowMat, 0, 17.5, 0);
-  registerTiered(addMesh(clockGrp, new THREE.ConeGeometry(5.2, 6, 4), roofSlateMat.simple, 0, 22, 0), roofSlateMat, false, false).rotation.y = Math.PI * 0.25;
+  registerTiered(
+    addMesh(clockGrp, new THREE.ConeGeometry(5.2, 6, 4), roofSlateMat.simple, 0, 22, 0),
+    roofSlateMat,
+    false,
+    false,
+  ).rotation.y = Math.PI * 0.25;
   freezeStatic(clockGrp);
   southBayRoot.add(clockGrp);
 
@@ -337,7 +351,11 @@ export function createCivilizationVisuals(
     new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 5.2, 0.3), darkSteelMat.simple, streetLampPts.length),
     darkSteelMat,
   );
-  const sBulbMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.75, 0.45, 0.75), headlightMat, streetLampPts.length);
+  const sBulbMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.75, 0.45, 0.75),
+    headlightMat,
+    streetLampPts.length,
+  );
   for (let i = 0; i < streetLampPts.length; i++) {
     const [sx, sz] = streetLampPts[i];
     const sy = Math.max(2, getTerrainHeight(sx, sz));
@@ -446,16 +464,46 @@ export function createCivilizationVisuals(
 
   // 3. Valley & Ridge Farms (merged plots + instanced barns, silos, greenhouses, farmhouses)
   const farmPlotsMat = getTieredMat(0xffffff, 0.92, 0.02, { vertexColors: true, polygonOffset: true });
-  const farmPlotsMesh = registerTiered(new THREE.Mesh(buildDrapedFarmsGeometry(), farmPlotsMat.simple), farmPlotsMat, false, true);
+  const farmPlotsMesh = registerTiered(
+    new THREE.Mesh(buildDrapedFarmsGeometry(), farmPlotsMat.simple),
+    farmPlotsMat,
+    false,
+    true,
+  );
   freezeStatic(farmPlotsMesh);
   farmsRoot.add(farmPlotsMesh);
 
   const fCount = FARM_SPECS.length;
-  const barnWallMesh = registerTiered(new THREE.InstancedMesh(new THREE.BoxGeometry(13, 6.2, 18), barnRedMat.simple, fCount), barnRedMat, false, true);
-  const barnRoofMesh = registerTiered(new THREE.InstancedMesh(new THREE.ConeGeometry(11.4, 4.4, 4), roofSlateMat.simple, fCount), roofSlateMat, false, false);
-  const siloMesh = registerTiered(new THREE.InstancedMesh(new THREE.CylinderGeometry(2.6, 2.6, 12.5, 10), siloMat.simple, fCount * 2), siloMat, false, true);
-  const greenMesh = registerTiered(new THREE.InstancedMesh(new THREE.BoxGeometry(8, 3.2, 14), glassMat.simple, fCount), glassMat, false, false);
-  const houseMesh = registerTiered(new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 4.8, 7.5), lightSteelMat.simple, fCount), lightSteelMat, false, false);
+  const barnWallMesh = registerTiered(
+    new THREE.InstancedMesh(new THREE.BoxGeometry(13, 6.2, 18), barnRedMat.simple, fCount),
+    barnRedMat,
+    false,
+    true,
+  );
+  const barnRoofMesh = registerTiered(
+    new THREE.InstancedMesh(new THREE.ConeGeometry(11.4, 4.4, 4), roofSlateMat.simple, fCount),
+    roofSlateMat,
+    false,
+    false,
+  );
+  const siloMesh = registerTiered(
+    new THREE.InstancedMesh(new THREE.CylinderGeometry(2.6, 2.6, 12.5, 10), siloMat.simple, fCount * 2),
+    siloMat,
+    false,
+    true,
+  );
+  const greenMesh = registerTiered(
+    new THREE.InstancedMesh(new THREE.BoxGeometry(8, 3.2, 14), glassMat.simple, fCount),
+    glassMat,
+    false,
+    false,
+  );
+  const houseMesh = registerTiered(
+    new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 4.8, 7.5), lightSteelMat.simple, fCount),
+    lightSteelMat,
+    false,
+    false,
+  );
   const houseWinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(8.7, 1.3, 5.2), warmWindowMat, fCount);
 
   for (let i = 0; i < fCount; i++) {
@@ -525,7 +573,16 @@ export function createCivilizationVisuals(
   damGroup.rotation.y = HYDRO_DAM_SPEC.headingRad;
   const damHeight = HYDRO_DAM_SPEC.crestY - HYDRO_DAM_SPEC.baseY;
   registerTiered(
-    addBox(damGroup, HYDRO_DAM_SPEC.width, damHeight, HYDRO_DAM_SPEC.thickness, concreteMat.simple, 0, HYDRO_DAM_SPEC.baseY + damHeight * 0.5, 0),
+    addBox(
+      damGroup,
+      HYDRO_DAM_SPEC.width,
+      damHeight,
+      HYDRO_DAM_SPEC.thickness,
+      concreteMat.simple,
+      0,
+      HYDRO_DAM_SPEC.baseY + damHeight * 0.5,
+      0,
+    ),
     concreteMat,
     true,
     true,
@@ -538,15 +595,39 @@ export function createCivilizationVisuals(
       true,
     );
   }
-  const spillwayFoamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, depthWrite: false });
-  const spillwayMesh = addBox(damGroup, 42, damHeight * 0.92, 1.4, spillwayFoamMat, 0, HYDRO_DAM_SPEC.baseY + damHeight * 0.46, -HYDRO_DAM_SPEC.thickness * 0.5 - 0.8);
+  const spillwayFoamMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const spillwayMesh = addBox(
+    damGroup,
+    42,
+    damHeight * 0.92,
+    1.4,
+    spillwayFoamMat,
+    0,
+    HYDRO_DAM_SPEC.baseY + damHeight * 0.46,
+    -HYDRO_DAM_SPEC.thickness * 0.5 - 0.8,
+  );
   spillwayMesh.rotation.x = 0.14;
   addBox(damGroup, HYDRO_DAM_SPEC.width - 8, 0.8, 1.2, headlightMat, 0, HYDRO_DAM_SPEC.crestY + 0.6, 0);
-  registerTiered(addBox(damGroup, 28, 10, 16, darkSteelMat.simple, 22, HYDRO_DAM_SPEC.baseY + 4, -22), darkSteelMat, false, true);
+  registerTiered(
+    addBox(damGroup, 28, 10, 16, darkSteelMat.simple, 22, HYDRO_DAM_SPEC.baseY + 4, -22),
+    darkSteelMat,
+    false,
+    true,
+  );
   freezeStatic(damGroup);
   northInfraRoot.add(damGroup);
 
-  const buildPylonRun = (parent: THREE.Group, startIdx: number, count: number, spans: readonly (readonly [number, number])[]): void => {
+  const buildPylonRun = (
+    parent: THREE.Group,
+    startIdx: number,
+    count: number,
+    spans: readonly (readonly [number, number])[],
+  ): void => {
     const legMesh = registerTiered(
       new THREE.InstancedMesh(new THREE.CylinderGeometry(0.9, 3.2, 34, 4), darkSteelMat.simple, count),
       darkSteelMat,
@@ -621,8 +702,25 @@ export function createCivilizationVisuals(
   // 6. Ridge Summit Observatory
   const obsGroup = new THREE.Group();
   obsGroup.position.set(OBSERVATORY_SPEC.x, OBSERVATORY_SPEC.y, OBSERVATORY_SPEC.z);
-  registerTiered(addMesh(obsGroup, new THREE.CylinderGeometry(10.5, 11.2, 11, 14), whitePaintMat.simple, 0, 4.5, 0), whitePaintMat, true, true);
-  registerTiered(addMesh(obsGroup, new THREE.SphereGeometry(10.4, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), whitePaintMat.simple, 0, 9.8, 0), whitePaintMat, true, true);
+  registerTiered(
+    addMesh(obsGroup, new THREE.CylinderGeometry(10.5, 11.2, 11, 14), whitePaintMat.simple, 0, 4.5, 0),
+    whitePaintMat,
+    true,
+    true,
+  );
+  registerTiered(
+    addMesh(
+      obsGroup,
+      new THREE.SphereGeometry(10.4, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      whitePaintMat.simple,
+      0,
+      9.8,
+      0,
+    ),
+    whitePaintMat,
+    true,
+    true,
+  );
   registerTiered(addBox(obsGroup, 14, 6.5, 10, concreteMat.simple, -12, 3.2, 0), concreteMat, false, true);
   registerTiered(addBox(obsGroup, 2.2, 8.2, 10.6, darkSteelMat.simple, 0, 14.5, 5.2), darkSteelMat, true, false);
   addBox(obsGroup, 14.4, 1.4, 6, warmWindowMat, -12, 4.2, 0);
@@ -632,22 +730,68 @@ export function createCivilizationVisuals(
 
   // 7. Valley East Alpine Ski Lodge & Gondola
   registerTiered(
-    addBox(skiRoot, 22, 8, 16, timberMat.simple, SKI_RESORT_SPEC.base.x, SKI_RESORT_SPEC.base.y + 3.5, SKI_RESORT_SPEC.base.z),
+    addBox(
+      skiRoot,
+      22,
+      8,
+      16,
+      timberMat.simple,
+      SKI_RESORT_SPEC.base.x,
+      SKI_RESORT_SPEC.base.y + 3.5,
+      SKI_RESORT_SPEC.base.z,
+    ),
     timberMat,
     false,
     true,
   );
-  addBox(skiRoot, 22.4, 2.2, 14, warmWindowMat, SKI_RESORT_SPEC.base.x, SKI_RESORT_SPEC.base.y + 4.8, SKI_RESORT_SPEC.base.z);
+  addBox(
+    skiRoot,
+    22.4,
+    2.2,
+    14,
+    warmWindowMat,
+    SKI_RESORT_SPEC.base.x,
+    SKI_RESORT_SPEC.base.y + 4.8,
+    SKI_RESORT_SPEC.base.z,
+  );
   registerTiered(
-    addBox(skiRoot, 18, 7.5, 14, timberMat.simple, SKI_RESORT_SPEC.summit.x, SKI_RESORT_SPEC.summit.y + 3.5, SKI_RESORT_SPEC.summit.z),
+    addBox(
+      skiRoot,
+      18,
+      7.5,
+      14,
+      timberMat.simple,
+      SKI_RESORT_SPEC.summit.x,
+      SKI_RESORT_SPEC.summit.y + 3.5,
+      SKI_RESORT_SPEC.summit.z,
+    ),
     timberMat,
     false,
     true,
   );
-  addBox(skiRoot, 18.4, 2.0, 12, warmWindowMat, SKI_RESORT_SPEC.summit.x, SKI_RESORT_SPEC.summit.y + 4.4, SKI_RESORT_SPEC.summit.z);
+  addBox(
+    skiRoot,
+    18.4,
+    2.0,
+    12,
+    warmWindowMat,
+    SKI_RESORT_SPEC.summit.x,
+    SKI_RESORT_SPEC.summit.y + 4.4,
+    SKI_RESORT_SPEC.summit.z,
+  );
 
   for (const t of SKI_RESORT_SPEC.towers) {
-    registerTiered(addMesh(skiRoot, new THREE.CylinderGeometry(0.55, 0.9, t.height + 2, 6), darkSteelMat.simple, t.x, t.y + t.height * 0.5 - 1, t.z), darkSteelMat);
+    registerTiered(
+      addMesh(
+        skiRoot,
+        new THREE.CylinderGeometry(0.55, 0.9, t.height + 2, 6),
+        darkSteelMat.simple,
+        t.x,
+        t.y + t.height * 0.5 - 1,
+        t.z,
+      ),
+      darkSteelMat,
+    );
     registerTiered(addBox(skiRoot, 2.0, 0.8, 8.6, darkSteelMat.simple, t.x, t.y + t.height, t.z), darkSteelMat);
   }
   const anchors = GONDOLA_ANCHORS;
@@ -674,7 +818,11 @@ export function createCivilizationVisuals(
     new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 2.2, 3.2), craneRedMat.simple, GONDOLA_CABIN_COUNT),
     craneRedMat,
   );
-  const gondolaWinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2.48, 0.9, 2.4), warmWindowMat, GONDOLA_CABIN_COUNT);
+  const gondolaWinMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2.48, 0.9, 2.4),
+    warmWindowMat,
+    GONDOLA_CABIN_COUNT,
+  );
   gondolaCabMesh.frustumCulled = false;
   gondolaWinMesh.frustumCulled = false;
   skiRoot.add(gondolaCabMesh, gondolaWinMesh);
@@ -684,18 +832,57 @@ export function createCivilizationVisuals(
   rigGrp.position.set(OFFSHORE_RIG_SPEC.cx, 0, OFFSHORE_RIG_SPEC.cz);
   for (const lx of [-18, 18] as const) {
     for (const lz of [-13, 13] as const) {
-      registerTiered(addMesh(rigGrp, new THREE.CylinderGeometry(2.2, 2.6, 36, 8), darkSteelMat.simple, lx, 4, lz), darkSteelMat, true, false);
+      registerTiered(
+        addMesh(rigGrp, new THREE.CylinderGeometry(2.2, 2.6, 36, 8), darkSteelMat.simple, lx, 4, lz),
+        darkSteelMat,
+        true,
+        false,
+      );
     }
   }
-  registerTiered(addBox(rigGrp, OFFSHORE_RIG_SPEC.deckW, 3.4, OFFSHORE_RIG_SPEC.deckD, darkSteelMat.simple, 0, OFFSHORE_RIG_SPEC.deckY - 1.7, 0), darkSteelMat, true, true);
+  registerTiered(
+    addBox(
+      rigGrp,
+      OFFSHORE_RIG_SPEC.deckW,
+      3.4,
+      OFFSHORE_RIG_SPEC.deckD,
+      darkSteelMat.simple,
+      0,
+      OFFSHORE_RIG_SPEC.deckY - 1.7,
+      0,
+    ),
+    darkSteelMat,
+    true,
+    true,
+  );
   // Crew living quarters + lit porthole rows
-  registerTiered(addBox(rigGrp, 13, 10, 24, lightSteelMat.simple, -11, OFFSHORE_RIG_SPEC.deckY + 5, 0), lightSteelMat, true, true);
+  registerTiered(
+    addBox(rigGrp, 13, 10, 24, lightSteelMat.simple, -11, OFFSHORE_RIG_SPEC.deckY + 5, 0),
+    lightSteelMat,
+    true,
+    true,
+  );
   addBox(rigGrp, 13.4, 2.2, 20, warmWindowMat, -11, OFFSHORE_RIG_SPEC.deckY + 6.8, 0);
   // Lattice derrick + crane
-  registerTiered(addMesh(rigGrp, new THREE.CylinderGeometry(1.6, 5.2, 36, 4), craneRedMat.simple, 5, OFFSHORE_RIG_SPEC.deckY + 18, 0), craneRedMat, true, false).rotation.y = Math.PI * 0.25;
+  registerTiered(
+    addMesh(
+      rigGrp,
+      new THREE.CylinderGeometry(1.6, 5.2, 36, 4),
+      craneRedMat.simple,
+      5,
+      OFFSHORE_RIG_SPEC.deckY + 18,
+      0,
+    ),
+    craneRedMat,
+    true,
+    false,
+  ).rotation.y = Math.PI * 0.25;
   redBeaconPts.push(OFFSHORE_RIG_SPEC.cx + 5, OFFSHORE_RIG_SPEC.derrickTopY + 1, OFFSHORE_RIG_SPEC.cz);
   // Angled flare boom + additive flickering flame
-  const boom = registerTiered(addBox(rigGrp, 24, 1.0, 1.0, darkSteelMat.simple, -28, OFFSHORE_RIG_SPEC.deckY + 9, -9), darkSteelMat);
+  const boom = registerTiered(
+    addBox(rigGrp, 24, 1.0, 1.0, darkSteelMat.simple, -28, OFFSHORE_RIG_SPEC.deckY + 9, -9),
+    darkSteelMat,
+  );
   boom.rotation.z = -0.55;
   boom.rotation.y = 0.42;
   const flareMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
@@ -767,7 +954,13 @@ export function createCivilizationVisuals(
   });
 
   // 9. Outer Fjord Island Outposts (terrain-window clipped; beacons stay inside outpost group)
-  const outerEntries: { cx: number; cz: number; group: THREE.Group; lhPivot?: THREE.Group; lhBeamMat?: THREE.MeshBasicMaterial }[] = [];
+  const outerEntries: {
+    cx: number;
+    cz: number;
+    group: THREE.Group;
+    lhPivot?: THREE.Group;
+    lhBeamMat?: THREE.MeshBasicMaterial;
+  }[] = [];
   for (const cluster of OUTER_OUTPOSTS) {
     const og = new THREE.Group();
     const cottages = cluster.structures.filter((s) => s.kind === 'cottage');
@@ -776,8 +969,14 @@ export function createCivilizationVisuals(
     const boats = cluster.structures.filter((s) => s.kind === 'boat');
 
     if (cottages.length > 0) {
-      const cw = registerTiered(new THREE.InstancedMesh(new THREE.BoxGeometry(9.2, 5.0, 7.8), lightSteelMat.simple, cottages.length), lightSteelMat);
-      const cr = registerTiered(new THREE.InstancedMesh(new THREE.ConeGeometry(7.0, 3.2, 4), barnRedMat.simple, cottages.length), barnRedMat);
+      const cw = registerTiered(
+        new THREE.InstancedMesh(new THREE.BoxGeometry(9.2, 5.0, 7.8), lightSteelMat.simple, cottages.length),
+        lightSteelMat,
+      );
+      const cr = registerTiered(
+        new THREE.InstancedMesh(new THREE.ConeGeometry(7.0, 3.2, 4), barnRedMat.simple, cottages.length),
+        barnRedMat,
+      );
       const cl = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 1.3, 8.0), warmWindowMat, cottages.length);
       for (let i = 0; i < cottages.length; i++) {
         const s = cottages[i];
@@ -817,8 +1016,14 @@ export function createCivilizationVisuals(
       const lh = cluster.lighthouse;
       const lg = new THREE.Group();
       lg.position.set(lh.x, lh.y, lh.z);
-      registerTiered(addMesh(lg, new THREE.CylinderGeometry(4.2, 5.4, 14, 10), whitePaintMat.simple, 0, 7, 0), whitePaintMat);
-      registerTiered(addMesh(lg, new THREE.CylinderGeometry(3.2, 4.2, 14, 10), craneRedMat.simple, 0, 21, 0), craneRedMat);
+      registerTiered(
+        addMesh(lg, new THREE.CylinderGeometry(4.2, 5.4, 14, 10), whitePaintMat.simple, 0, 7, 0),
+        whitePaintMat,
+      );
+      registerTiered(
+        addMesh(lg, new THREE.CylinderGeometry(3.2, 4.2, 14, 10), craneRedMat.simple, 0, 21, 0),
+        craneRedMat,
+      );
       registerTiered(addMesh(lg, new THREE.ConeGeometry(3.8, 3.6, 10), craneRedMat.simple, 0, 31.8, 0), craneRedMat);
       addMesh(lg, new THREE.SphereGeometry(1.7, 8, 8), headlightMat, 0, 29.2, 0);
       lhPivot = new THREE.Group();
@@ -840,7 +1045,17 @@ export function createCivilizationVisuals(
     }
     if (cluster.beaconMast) {
       const bm = cluster.beaconMast;
-      registerTiered(addMesh(og, new THREE.CylinderGeometry(0.4, 0.9, bm.height, 6), darkSteelMat.simple, bm.x, bm.y + bm.height * 0.5, bm.z), darkSteelMat);
+      registerTiered(
+        addMesh(
+          og,
+          new THREE.CylinderGeometry(0.4, 0.9, bm.height, 6),
+          darkSteelMat.simple,
+          bm.x,
+          bm.y + bm.height * 0.5,
+          bm.z,
+        ),
+        darkSteelMat,
+      );
       const bmGeo = new THREE.BufferGeometry();
       bmGeo.setAttribute('position', new THREE.Float32BufferAttribute([bm.x, bm.y + bm.height + 0.4, bm.z], 3));
       og.add(new THREE.Points(bmGeo, redPointsMat));

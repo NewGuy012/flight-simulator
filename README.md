@@ -6,7 +6,7 @@
   <p>
     <a href="https://flight-simulator.juyoung-m-yoo.workers.dev/"><img src="https://img.shields.io/badge/Live-Play_Now-f38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white" alt="Play Live" /></a>
     <img src="https://img.shields.io/github/actions/workflow/status/NewGuy012/flight-simulator/ci.yml?style=for-the-badge&label=CI" alt="CI" />
-    <img src="https://img.shields.io/badge/Bun-1.4+-000000?style=for-the-badge&logo=bun&logoColor=fbf0df" alt="Bun" />
+    <img src="https://img.shields.io/badge/Bun-1.5+-000000?style=for-the-badge&logo=bun&logoColor=fbf0df" alt="Bun" />
     <img src="https://img.shields.io/badge/TypeScript-Strict-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Three.js-WebGL-049ef4?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js" />
   </p>
@@ -36,17 +36,17 @@ bun run dev
 
 Press `H` in-game for the full interactive key reference.
 
-| Action | Keys |
-| :--- | :--- |
-| **Pitch / Roll / Yaw** | `W` `S` / `A` `D` (or Arrow keys) / `Q` `E` |
-| **Throttle** | `X` / `Z` (also `Shift` / `Ctrl`, `=` / `-`, `PgUp` / `PgDn`) — afterburner `>80%` |
-| **Flaps / Brakes & Airbrake** | `F` / `B` *(CVN catapult: hold `B` + full throttle, release)* |
-| **Trim / VTOL Nozzle** (`F-35B`) | `[` `]` (`\` reset) · `;` `'` (`9` presets) |
-| **Fire AIM-9 / Water Drop** | `Space` or `Enter` (`8` toggles water bomber on `C172`/`Beaver`) |
-| **Turret / Flares / Target** | `/` or `4` (turret) · `5` or `.` (flares) · `Tab` (`Shift+Tab` clear) |
-| **Refuel & Rearm / Eject** | `Backspace` (when landed) · `0` × 2 (eject; `Space` chute) |
-| **Camera & Free-Look** | `C` or `1`–`3` (`6` missile cam) · `Drag` look · `Scroll` zoom · `Right-Click` recenter |
-| **Missions / Map / Logbook** | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook & Transponder) |
+| Action                           | Keys                                                                                    |
+| :------------------------------- | :-------------------------------------------------------------------------------------- |
+| **Pitch / Roll / Yaw**           | `W` `S` / `A` `D` (or Arrow keys) / `Q` `E`                                             |
+| **Throttle**                     | `X` / `Z` (also `Shift` / `Ctrl`, `=` / `-`, `PgUp` / `PgDn`) — afterburner `>80%`      |
+| **Flaps / Brakes & Airbrake**    | `F` / `B` _(CVN catapult: hold `B` + full throttle, release)_                           |
+| **Trim / VTOL Nozzle** (`F-35B`) | `[` `]` (`\` reset) · `;` `'` (`9` presets)                                             |
+| **Fire AIM-9 / Water Drop**      | `Space` or `Enter` (`8` toggles water bomber on `C172`/`Beaver`)                        |
+| **Turret / Flares / Target**     | `/` or `4` (turret) · `5` or `.` (flares) · `Tab` (`Shift+Tab` clear)                   |
+| **Refuel & Rearm / Eject**       | `Backspace` (when landed) · `0` × 2 (eject; `Space` chute)                              |
+| **Camera & Free-Look**           | `C` or `1`–`3` (`6` missile cam) · `Drag` look · `Scroll` zoom · `Right-Click` recenter |
+| **Missions / Map / Logbook**     | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook & Transponder)                            |
 
 - **Aircraft & World**: `J` aircraft · `N` departure / `CVN-71` · `T` time (`Shift+T` live) · `V` weather · `U` traffic (`Shift+U` `VIPER-2`)
 - **Sim & Display**: `L` FBW assist · `K` graphics (`Simple`/`Advanced`) · `M` sound · `I` 15s replay · `7` ghost · `Y` smoke · `` ` `` drills · `F1` clean HUD · `P`/`Esc` pause · `R` reset
