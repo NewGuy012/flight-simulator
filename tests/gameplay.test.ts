@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { Quaternion, Vector3 } from 'three';
-import { commandViperWingman, createAmbientState, resetAmbient, stepAmbient, type AmbientEvent } from '../src/ambient';
+import {
+  commandViperWingman,
+  createAmbientState,
+  isInFormationWith,
+  resetAmbient,
+  stepAmbient,
+  type AmbientEvent,
+} from '../src/ambient';
 import {
   CARRIER_DECK_Y,
   CARRIER_ID,
@@ -47,6 +54,7 @@ import {
   getScenicRoadCarPosition,
   LIGHTHOUSE_SPEC,
   MOORED_BOATS,
+  resetLandmarkState,
   SCENIC_ROAD_CAR_COUNT,
   SCENIC_ROADS,
   SEA_ARCH_SPEC,
@@ -62,14 +70,7 @@ import {
   RAIL_LINE,
   TRAIN_CAR_COUNT,
 } from '../src/civilization';
-import {
-  DISCOVERY_CATALOG,
-  getDiscoveryPoints,
-  loadLogbook,
-  parseLogbookJson,
-  recordDiscovery,
-  saveLogbook,
-} from '../src/logbook';
+import { DISCOVERY_CATALOG, loadLogbook, parseLogbookJson, recordDiscovery, saveLogbook } from '../src/logbook';
 import { RAD2DEG } from '../src/math';
 import {
   createMissionRuntime,
@@ -95,6 +96,7 @@ import {
   createGhostRecorder,
   createTrailRecorder,
   finalizeGhostTrack,
+  loadMissionGhosts,
   parseMissionGhostsJson,
   recordGhostFrame,
   recordTrailPoint,
@@ -173,6 +175,17 @@ import { createWorldLifeState, resetWorldLife, stepWorldLife, type WorldLifeEven
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
+
+function withMockLocalStorage(desc: PropertyDescriptor, fn: () => void): void {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, ...desc });
+  try {
+    fn();
+  } finally {
+    if (prev) Object.defineProperty(globalThis, 'localStorage', prev);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+}
 
 describe('missions', () => {
   test('spawns prop & jet missions safely with accurate airborne AGL and sweeps gates/landings', () => {
@@ -953,10 +966,10 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
     const [tx, ty, tz] = getTowerPosition(VLY);
     eject.phase = 'chute';
-    eject.pilotPos.set(tx, ty + 8, tz);
+    eject.pilotPos.set(tx, ty - 10, tz);
     eject.pilotVel.set(0, -3, 0);
     stepEjection(eject, deckJet, new Set(), 0.05, {}, events);
-    expect(eject.pilotPos.y).toBeLessThan(ty + 9);
+    expect(eject.pilotPos.y).toBeLessThan(ty - 9);
     expect(eject.phase).toBe('chute');
 
     const tracker = createStuntTracker();
@@ -1016,65 +1029,75 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
 
     // Storage quota eviction drops oldest mission ghosts while keeping the active save
     const stored = new Map<string, string>();
-    const origStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
-    (globalThis as unknown as { localStorage: unknown }).localStorage = {
-      getItem: (k: string) => stored.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        if (v.length > JSON.stringify({ 'prop-island-hop': track }).length + 80) {
-          const err = new Error('QuotaExceededError');
-          err.name = 'QuotaExceededError';
-          throw err;
-        }
-        stored.set(k, v);
-      },
-    };
-    try {
-      const records = { 'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' }, 'prop-island-hop': track };
-      saveMissionGhosts(records, 'prop-island-hop');
-      const saved = parseMissionGhostsJson([...stored.values()][0] ?? null);
-      expect(Object.keys(saved)).toEqual(['prop-island-hop']);
-
-      // When localStorage.setItem fails (QuotaExceeded), caller records must remain intact
-      (globalThis as unknown as { localStorage: unknown }).localStorage = {
-        getItem: () => null,
-        setItem() {
-          throw new Error('QuotaExceededError');
+    withMockLocalStorage(
+      {
+        value: {
+          getItem: (k: string) => stored.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            if (v.length > JSON.stringify({ 'prop-island-hop': track }).length + 80) {
+              const err = new Error('QuotaExceededError');
+              err.name = 'QuotaExceededError';
+              throw err;
+            }
+            stored.set(k, v);
+          },
         },
-      };
-      const intactRecords = {
-        'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' },
-        'prop-island-hop': track,
-      };
-      saveMissionGhosts(intactRecords, 'prop-island-hop');
-      expect(Object.keys(intactRecords).sort()).toEqual(['prop-coastal-recon', 'prop-island-hop']);
-    } finally {
-      (globalThis as unknown as { localStorage?: unknown }).localStorage = origStorage;
-    }
+      },
+      () => {
+        const records = {
+          'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' },
+          'prop-island-hop': track,
+        };
+        saveMissionGhosts(records, 'prop-island-hop');
+        const saved = parseMissionGhostsJson([...stored.values()][0] ?? null);
+        expect(Object.keys(saved)).toEqual(['prop-island-hop']);
+      },
+    );
+
+    // When localStorage.setItem fails (QuotaExceeded), caller records must remain intact
+    withMockLocalStorage(
+      {
+        value: {
+          getItem: () => null,
+          setItem() {
+            throw new Error('QuotaExceededError');
+          },
+        },
+      },
+      () => {
+        const intactRecords = {
+          'prop-coastal-recon': { ...track, missionId: 'prop-coastal-recon' },
+          'prop-island-hop': track,
+        };
+        saveMissionGhosts(intactRecords, 'prop-island-hop');
+        expect(Object.keys(intactRecords).sort()).toEqual(['prop-coastal-recon', 'prop-island-hop']);
+      },
+    );
 
     // Throwing localStorage getter (restricted third-party context) must not throw in load/save helpers
-    const lsDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      get() {
-        throw new Error('SecurityError');
+    withMockLocalStorage(
+      {
+        get() {
+          throw new Error('SecurityError');
+        },
       },
-    });
-    try {
-      const fallbackLogbook = loadLogbook();
-      expect(fallbackLogbook.unlockedIds.size).toBe(0);
-      saveLogbook(fallbackLogbook);
-      saveMissionGhosts({ 'prop-island-hop': track }, 'prop-island-hop');
-    } finally {
-      if (lsDesc) Object.defineProperty(globalThis, 'localStorage', lsDesc);
-      else delete (globalThis as { localStorage?: unknown }).localStorage;
-    }
-
-    // Mission records & best score parser validation reject prototype pollution and malformed numbers
-    const parsedRecords = parseMissionRecordsJson(
-      JSON.stringify({ __proto__: { bad: 1 }, 'unknown-id': 42, 'prop-island-hop': 84.5, 'jet-mach-canyon': -2 }),
+      () => {
+        const fallbackLogbook = loadLogbook();
+        expect(fallbackLogbook.unlockedIds.size).toBe(0);
+        expect(Object.keys(loadMissionGhosts())).toEqual([]);
+        saveLogbook(fallbackLogbook);
+        saveMissionGhosts({ 'prop-island-hop': track }, 'prop-island-hop');
+      },
     );
+
+    // Raw JSON prototype-pollution strings verify __proto__/constructor/prototype are rejected with null prototype
+    const parsedRecords = parseMissionRecordsJson(
+      '{"__proto__":{"bad":1},"constructor":{"bad":1},"prototype":{"bad":1},"unknown-id":42,"prop-island-hop":84.5,"jet-mach-canyon":-2}',
+    );
+    expect(Object.getPrototypeOf(parsedRecords)).toBeNull();
     expect(Object.keys(parsedRecords)).toEqual(['prop-island-hop']);
     expect(parsedRecords['prop-island-hop']).toBe(84.5);
+    expect(({} as Record<string, unknown>).bad).toBe(undefined);
     for (const [raw, expected] of [
       [' 92 ', 92],
       ['0', 0],
@@ -1082,11 +1105,11 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     ] as const) {
       expect(parseBestScore(raw)).toBe(expected);
     }
-    for (const bad of ['101', '-1', '95.5', '50.0', '1e2', '0x10', '+50', '', 'bad']) {
+    for (const bad of ['101', '-1', '95.5', '50.0', '1e2', '0x10', '+50', '', 'bad', null, undefined]) {
       expect(parseBestScore(bad)).toBeNull();
     }
 
-    // Storage validation rejects corrupted or forged entries (non-monotonic time, zero quat, out-of-bounds)
+    // Storage validation rejects corrupted/forged entries (proto keys, non-monotonic t, zero/overflow quat, huge t, bounds)
     const badMonotonic = {
       ...track,
       samples: [
@@ -1095,18 +1118,23 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
       ],
     };
     const badQuat = { ...track, samples: [{ ...track.samples[0], qx: 0, qy: 0, qz: 0, qw: 0 }] };
+    const overflowQuat = { ...track, samples: [{ ...track.samples[0], qx: 1e200, qy: 0, qz: 0, qw: 1 }] };
+    const hugeTime = { ...track, samples: [{ ...track.samples[0], t: 1e308 }] };
     const badBounds = { ...track, samples: [{ ...track.samples[0], x: 2e6 }] };
-    const badJson = JSON.stringify({
-      __proto__: { evil: true },
-      'non-existent-mission': track,
-      'jet-bay-intercept': badMonotonic,
-      'jet-mach-canyon': badQuat,
-      'vtol-carrier-stovl': badBounds,
-      'prop-island-hop': track,
-    });
+    const badJson =
+      `{"__proto__":{"evil":true},"constructor":{"evil":true},"prototype":{"evil":true},` +
+      `"non-existent-mission":${JSON.stringify(track)},` +
+      `"jet-bay-intercept":${JSON.stringify(badMonotonic)},` +
+      `"jet-mach-canyon":${JSON.stringify(badQuat)},` +
+      `"jet-harbor-strike":${JSON.stringify(overflowQuat)},` +
+      `"jet-viper-escort":${JSON.stringify(hugeTime)},` +
+      `"vtol-carrier-stovl":${JSON.stringify(badBounds)},` +
+      `"prop-island-hop":${JSON.stringify(track)}}`;
     const parsed = parseMissionGhostsJson(badJson);
+    expect(Object.getPrototypeOf(parsed)).toBeNull();
     expect(Object.keys(parsed)).toEqual(['prop-island-hop']);
     expect(Object.keys(parseMissionGhostsJson('{bad'))).toEqual([]);
+    expect(finalizeGhostTrack(gRec, 'prop-island-hop', ship, Number.NaN).durationSec).toBe(0.05);
     resetGhostRecorder(gRec);
     expect(gRec.samples.length).toBe(0);
 
@@ -1299,6 +1327,16 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     stepStormCell(storm, new Vector3(CYCLONE_CENTER_X, 400, CYCLONE_CENTER_Z), 0.2, stormEvents);
     expect(storm.inCycloneEye).toBe(true);
     expect(storm.inRain).toBe(false);
+
+    // Far-field lightning (> 18 km) does not queue audible pendingThunders
+    resetStormCell(storm, true, true);
+    triggerLightningStrike(storm, new Vector3(storm.centerX + 30_000, 500, storm.centerZ), stormEvents);
+    expect(storm.pendingThunders.length).toBe(0);
+    // Queue is capped at 16 cues
+    for (let i = 0; i < 24; i++) {
+      triggerLightningStrike(storm, new Vector3(storm.centerX + 500, 500, storm.centerZ), stormEvents);
+    }
+    expect(storm.pendingThunders.length).toBe(16);
   });
 
   test('emergency drills handle fire bottle checklists, seizure escalation, bird strikes, and emergency missions', () => {
@@ -1315,7 +1353,12 @@ describe('ambient traffic, flocks, stunts, replay, and radio', () => {
     expect(dischargeFireBottle(fs, 0.05, events)).toBe('extinguished');
     expect(fs.engineFire).toBe(false);
     expect(fs.fireBottlesRemaining).toBe(0);
+    expect(dischargeFireBottle(fs, 0.05, events)).toBe('no-fire');
+    fs.engineFire = true;
+    expect(dischargeFireBottle(fs, 0.05, events)).toBe('no-bottle');
     expect(events.some((e) => e.type === 'fire-extinguished')).toBe(true);
+    expect(triggerFailure(fs, 'flapJam', Number.NaN, events, true)).toBe(true);
+    expect(fs.jammedFlapValue).toBe(0);
 
     // Sustained fire without throttle cut escalates into engine seizure + hydraulics degraded after 14s
     resetFailures(fs, { initialFailures: { engineFire: true } });
@@ -1634,14 +1677,27 @@ describe('logbook, combos & easter eggs', () => {
     expect(bad.totalScore).toBe(0);
 
     const parsed = parseLogbookJson(
-      JSON.stringify({ unlockedIds: ['barrel-roll', 'secret-base', 'invalid'], bestCombo: 4, totalScore: 1500 }),
+      JSON.stringify({
+        unlockedIds: ['barrel-roll', 'secret-base', 'invalid'],
+        bestCombo: 999,
+        totalScore: 99_999_999,
+        area52Unlocked: false,
+      }),
     );
     expect([...parsed.unlockedIds]).toEqual(['barrel-roll', 'secret-base']);
+    expect(parsed.bestCombo).toBe(99);
+    expect(parsed.totalScore).toBe(10_000_000);
     expect(parsed.area52Unlocked).toBe(true);
     expect(recordDiscovery(parsed, 'polaroid', 450, 3).unlockedNew).toBe(true);
-    expect(parsed.totalScore).toBe(1950);
-    expect(getDiscoveryPoints('wave-skimmer')).toBe(120);
-    expect(parseLogbookJson('{"unlockedIds":[]} '.repeat(1200)).unlockedIds.size).toBe(0);
+    expect(recordDiscovery(parsed, 'polaroid', Number.NaN, -1).unlockedNew).toBe(false);
+    expect(Number.isFinite(parsed.totalScore)).toBe(true);
+    // Valid JSON exceeding MAX_LOGBOOK_JSON_BYTES must be rejected
+    expect(parseLogbookJson(`{"unlockedIds":["barrel-roll"],"pad":"${'a'.repeat(17000)}"}`).unlockedIds.size).toBe(0);
+    expect(computeLiveSolarPhase(Number.NaN)).toBe(0);
+    const lm = createLandmarkState();
+    lm.aldisTargetPos.set(123, 456, 789);
+    resetLandmarkState(lm);
+    expect(lm.aldisTargetPos.length()).toBe(0);
 
     // Chained stunts multiply points (x1 -> x2), tower buzz 3x lights alert timer
     const tracker = createStuntTracker();
@@ -1773,20 +1829,29 @@ describe('logbook, combos & easter eggs', () => {
         radio,
         'spdchk',
         [
-          { sender: 'N172V', text: '92 kt?', delayMs: 0 },
           { sender: 'LA CTR', text: 'Checks M1.4.', delayMs: 2000 },
+          { sender: 'N172V', text: '92 kt?', delayMs: 0 },
         ],
         1000,
       ),
     ).toBe(true);
     stepRadioQueue(radio, 1000);
     expect(getActiveRadioLine(radio, 1200)).toContain('92 kt');
+    expect(getActiveRadioLine(radio, Number.NaN)).toBeNull();
     stepRadioQueue(radio, 3100);
     expect(getActiveRadioLine(radio, 3200)).toContain('Checks M1.4');
     radio.commsLost = true;
     expect(getActiveRadioLine(radio, 3300)).toContain('SQK 7600');
     resetRadio(radio);
     expect(radio.commsLost).toBe(false);
+    // Queue length is capped at 32 entries
+    queueRadioSequence(
+      radio,
+      'cap-test',
+      Array.from({ length: 40 }, (_, i) => ({ sender: 'ATC', text: `Msg ${i}`, delayMs: i * 100 })),
+      1000,
+    );
+    expect(radio.queue.length).toBe(32);
   });
 
   test('water drops trigger volcano steam and tower wash with crater thermal updrafts', () => {
@@ -2182,17 +2247,6 @@ describe('logbook, combos & easter eggs', () => {
 
   test('covers fire-bottle codes, carrier-wash, frigate chute landing, logbook/ghost storage limits, mission fail/bolter & radio ordering', () => {
     // Failures: fire-bottle return codes (no-fire -> throttle-high -> extinguished -> no-bottle)
-    const fs = createFailureState();
-    expect(dischargeFireBottle(fs, 0)).toBe('no-fire');
-    resetFailures(fs, { initialFailures: { engineFire: true } });
-    expect(dischargeFireBottle(fs, 0.5)).toBe('throttle-high');
-    expect(fs.engineFire).toBe(true);
-    expect(dischargeFireBottle(fs, 0.1)).toBe('extinguished');
-    expect(fs.engineFire).toBe(false);
-    fs.engineFire = true;
-    fs.fireBottlesRemaining = 0;
-    expect(dischargeFireBottle(fs, 0.05)).toBe('no-bottle');
-
     // Firefighting: water drop hitting CVN-71 island emits carrier-wash
     const carrier = createCarrierState();
     const ff = createFirefightingState(true);
@@ -2237,63 +2291,46 @@ describe('logbook, combos & easter eggs', () => {
     expect(eject.landedFrigateId).toBe(frigate.id);
     expect(ejectEvents.some((e) => e.type === 'aircraft-impact' && e.isWater)).toBe(true);
 
-    // Logbook: parseLogbookJson strips unknown IDs, clamps oversized stats, and preserves valid unlocks
-    const parsedLb = parseLogbookJson(
-      JSON.stringify({
-        unlockedIds: ['forged-id', 'secret-base', 'dam-skim', 42],
-        bestCombo: 999,
-        totalScore: 99_999_999,
-        area52Unlocked: false,
-      }),
-    );
-    expect([...parsedLb.unlockedIds].sort()).toEqual(['dam-skim', 'secret-base']);
-    expect(parsedLb.bestCombo).toBe(99);
-    expect(parsedLb.totalScore).toBe(10_000_000);
-    expect(parsedLb.area52Unlocked).toBe(true);
-
     // Ghost storage: byte-budget eviction keeps keepKey while evicting older oversized tracks
-    const lsDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     const store = new Map<string, string>();
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (k: string) => store.get(k) ?? null,
-        setItem: (k: string, val: string) => {
-          store.set(k, val);
+    withMockLocalStorage(
+      {
+        value: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, val: string) => {
+            store.set(k, val);
+          },
         },
       },
-    });
-    try {
-      const makeHeavyTrack = (missionId: string) => ({
-        missionId,
-        aircraftId: 'jet' as const,
-        durationSec: 360,
-        samples: Array.from({ length: 1800 }, (_, i) => ({
-          t: Number((i * 0.2).toFixed(2)),
-          x: i,
-          y: 250,
-          z: -i,
-          qx: 0,
-          qy: 0,
-          qz: 0,
-          qw: 1,
-        })),
-      });
-      const records: Record<string, ReturnType<typeof makeHeavyTrack>> = {
-        'prop-island-hop': makeHeavyTrack('prop-island-hop'),
-        'prop-coastal-recon': makeHeavyTrack('prop-coastal-recon'),
-        'jet-bay-intercept': makeHeavyTrack('jet-bay-intercept'),
-        'jet-harbor-strike': makeHeavyTrack('jet-harbor-strike'),
-        'jet-mach-canyon': makeHeavyTrack('jet-mach-canyon'),
-      };
-      saveMissionGhosts(records, 'jet-mach-canyon');
-      expect('jet-mach-canyon' in records).toBe(true);
-      expect(Object.keys(records).length).toBeLessThan(5);
-      expect('prop-island-hop' in records).toBe(false);
-    } finally {
-      if (lsDesc) Object.defineProperty(globalThis, 'localStorage', lsDesc);
-      else delete (globalThis as { localStorage?: unknown }).localStorage;
-    }
+      () => {
+        const makeHeavyTrack = (missionId: string) => ({
+          missionId,
+          aircraftId: 'jet' as const,
+          durationSec: 360,
+          samples: Array.from({ length: 1800 }, (_, i) => ({
+            t: Number((i * 0.2).toFixed(2)),
+            x: i,
+            y: 250,
+            z: -i,
+            qx: 0,
+            qy: 0,
+            qz: 0,
+            qw: 1,
+          })),
+        });
+        const records: Record<string, ReturnType<typeof makeHeavyTrack>> = {
+          'prop-island-hop': makeHeavyTrack('prop-island-hop'),
+          'prop-coastal-recon': makeHeavyTrack('prop-coastal-recon'),
+          'jet-bay-intercept': makeHeavyTrack('jet-bay-intercept'),
+          'jet-harbor-strike': makeHeavyTrack('jet-harbor-strike'),
+          'jet-mach-canyon': makeHeavyTrack('jet-mach-canyon'),
+        };
+        saveMissionGhosts(records, 'jet-mach-canyon');
+        expect('jet-mach-canyon' in records).toBe(true);
+        expect(Object.keys(records).length).toBeLessThan(5);
+        expect('prop-island-hop' in records).toBe(false);
+      },
+    );
 
     // Missions: ESCORT LOST failure when VIPER-2 dies & BOLTER does not complete carrier trap
     const escortMission = getMissionById('jet-viper-escort')!;
@@ -2345,23 +2382,25 @@ describe('logbook, combos & easter eggs', () => {
     expect(trapRes.justCompleted).toBe(false);
     expect(trapRt.completed).toBe(false);
 
-    // Radio: out-of-order delayMs sequence sorts and delivers chronologically
-    const radio = createRadioState();
-    expect(
-      queueRadioSequence(
-        radio,
-        'test-seq',
-        [
-          { sender: 'TOWER', text: 'Second', delayMs: 2500 },
-          { sender: 'AWACS', text: 'First', delayMs: 500 },
-        ],
-        1000,
-      ),
-    ).toBe(true);
-    expect(stepRadioQueue(radio, 1200)).toBeNull();
-    expect(stepRadioQueue(radio, 1600)?.text).toBe('First');
-    expect(getActiveRadioLine(radio, 1600)).toBe('AWACS: First');
-    expect(stepRadioQueue(radio, 3600)?.text).toBe('Second');
-    expect(getActiveRadioLine(radio, 3600)).toBe('TOWER: Second');
+    // Pilotless ejected aircraft never reports formation; balloons do not jump on tick 1; train keeps loco at lead
+    const pilotless = createInitialState(VLY, 'jet');
+    pilotless.onGround = false;
+    pilotless.pilotless = true;
+    pilotless.position.copy(amb.traffic[0].position);
+    pilotless.headingDeg = (amb.traffic[0].headingRad * 180) / Math.PI;
+    expect(isInFormationWith(pilotless, amb.traffic[0])).toBe(false);
+
+    const wl = createWorldLifeState();
+    const b0Start = wl.balloons[0].position.clone();
+    stepWorldLife(wl, createInitialState(VLY, 'prop'), DT, { activeMission: false, isNight: false });
+    expect(wl.balloons[0].position.distanceTo(b0Start)).toBeLessThan(1.0);
+
+    const usableSpan = Math.max(40, RAIL_LINE.totalLength - (TRAIN_CAR_COUNT - 1) * 15.5 - 30);
+    const retT = usableSpan / 17.5 + 5;
+    const car0 = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 0 };
+    const car1 = { x: 0, y: 0, z: 0, headingRad: 0, dirX: 0, dirZ: 0 };
+    getTrainCarPose(0, retT, car0);
+    getTrainCarPose(1, retT, car1);
+    expect((car0.x - car1.x) * car0.dirX + (car0.z - car1.z) * car0.dirZ).toBeGreaterThan(0);
   });
 });

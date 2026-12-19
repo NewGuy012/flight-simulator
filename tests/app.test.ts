@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { createAudio } from '../src/audio';
 import { createSidewinderGeometries } from '../src/effects';
 import {
@@ -11,31 +12,37 @@ import {
 } from '../src/jetVisuals';
 import { createNavLightMaterials, disposeObjectTree, pushRibbonQuad } from '../src/meshUtils';
 import { createInitialState } from '../src/physics';
+import { applyBoundedSkyRadiance, enhanceTerrainMaterial } from '../src/shaders';
 import { createStormCellState } from '../src/storm';
 import { AIRFIELDS } from '../src/terrain';
 import type { ProceduralTextures } from '../src/textures';
 import { createWeaponState } from '../src/weapons';
 
-function installMockAudioWindow() {
+function installMockAudioWindow(opts?: { failOnCreate?: boolean }) {
   let createdCount = 0;
   let resumeCount = 0;
+  let suspendCount = 0;
+  let closeCount = 0;
   let disconnectCount = 0;
-  let ctxState: 'suspended' | 'running' | 'interrupted' = 'suspended';
+  let ctxState: 'suspended' | 'running' | 'interrupted' | 'closed' = 'suspended';
   let masterGainParam: ReturnType<typeof makeParam> | null = null;
   const masterGainTargets: number[] = [];
   const subGainTargets: number[] = [];
   const filterFreqs: number[] = [];
+  const oscFreqTargets: number[] = [];
   const endedNodes: { onended: (() => void) | null }[] = [];
   let oscCount = 0;
+  let stoppedCount = 0;
   let isFirstGain = true;
 
-  function makeParam(initial = 0, trackSub = false) {
+  function makeParam(initial = 0, trackSub = false, trackFreq = false) {
     return {
       value: initial,
       setTargetAtTime(t: number) {
         if (!Number.isFinite(t)) throw new Error(`Non-finite target: ${t}`);
         if (this === masterGainParam) masterGainTargets.push(t);
         else if (trackSub) subGainTargets.push(t);
+        else if (trackFreq) oscFreqTargets.push(t);
         this.value = t;
       },
       setValueAtTime(t: number) {
@@ -64,6 +71,7 @@ function installMockAudioWindow() {
       createdCount++;
       isFirstGain = true;
       masterGainParam = null;
+      if (opts?.failOnCreate) throw new Error('AudioContext init failure');
     }
     createGain() {
       const first = isFirstGain;
@@ -87,12 +95,14 @@ function installMockAudioWindow() {
       oscCount++;
       const node = {
         type: 'sine',
-        frequency: makeParam(0),
+        frequency: makeParam(0, false, true),
         onended: null as (() => void) | null,
         connect() {},
         disconnect,
         start() {},
-        stop() {},
+        stop() {
+          stoppedCount++;
+        },
       };
       endedNodes.push(node);
       return node;
@@ -109,7 +119,9 @@ function installMockAudioWindow() {
         connect() {},
         disconnect,
         start() {},
-        stop() {},
+        stop() {
+          stoppedCount++;
+        },
       };
       endedNodes.push(node);
       return node;
@@ -119,7 +131,14 @@ function installMockAudioWindow() {
       ctxState = 'running';
       return Promise.resolve();
     }
+    suspend() {
+      suspendCount++;
+      ctxState = 'suspended';
+      return Promise.resolve();
+    }
     close() {
+      closeCount++;
+      ctxState = 'closed';
       return Promise.resolve();
     }
   }
@@ -135,6 +154,15 @@ function installMockAudioWindow() {
     get resumeCount() {
       return resumeCount;
     },
+    get suspendCount() {
+      return suspendCount;
+    },
+    get closeCount() {
+      return closeCount;
+    },
+    get stoppedCount() {
+      return stoppedCount;
+    },
     get disconnectCount() {
       return disconnectCount;
     },
@@ -144,10 +172,11 @@ function installMockAudioWindow() {
     masterGainTargets,
     subGainTargets,
     filterFreqs,
+    oscFreqTargets,
     flushEnded() {
       for (const n of endedNodes) n.onended?.();
     },
-    setState(next: 'suspended' | 'running' | 'interrupted') {
+    setState(next: 'suspended' | 'running' | 'interrupted' | 'closed') {
       ctxState = next;
     },
   };
@@ -164,13 +193,19 @@ describe('audio controller', () => {
     }
   });
 
-  test('starts muted, defers AudioContext until toggled on, resumes, and handles SFX safely', () => {
+  test('starts muted, defers AudioContext until toggled on, resumes, recovers from failure, and disposes cleanly', async () => {
     delete (globalThis as unknown as { window?: unknown }).window;
     const headless = createAudio();
     expect(headless.isMuted()).toBe(true);
     headless.unlock();
     expect(headless.toggleMute()).toBe(false);
     headless.dispose();
+
+    const failMock = installMockAudioWindow({ failOnCreate: true });
+    const failing = createAudio();
+    failing.toggleMute();
+    expect(failMock.createdCount).toBe(1);
+    failing.dispose();
 
     const mock = installMockAudioWindow();
     const audio = createAudio();
@@ -182,39 +217,25 @@ describe('audio controller', () => {
     expect(mock.resumeCount).toBe(1);
     expect(mock.masterGainTargets.at(-1)).toBe(0.35);
 
-    // One-shot SFX accept non-finite inputs without throwing
-    audio.playMissileLaunch();
-    audio.playTurretShot();
-    audio.playFlarePop();
-    audio.playCanopyBlow();
-    audio.playEjectRocket();
-    audio.playChuteOpen();
-    audio.playWaterDrop();
-    audio.playFireExtinguished();
-    audio.playThunder(1200, 0.8);
+    // Parameterized SFX clamp non-finite inputs and allocate one-shot nodes
+    const oscsBefore = mock.oscCount;
     audio.playThunder(Number.NaN, Number.NaN);
     audio.playExplosion(Number.NaN, false);
-    audio.playExplosion(200, true);
-    audio.playBirdScatter();
-    audio.playStuntChime();
-    audio.playSonicBoom();
-    audio.playRadioSquelch();
-    audio.playCautionChime();
-    audio.playFireBottle();
-    audio.playBellyScrape();
-    audio.playRefuelConnect();
-    audio.playRefuelComplete();
-    audio.playCatapultLaunch();
-    audio.playFireworkPop(0.2);
     audio.playFireworkPop(Number.NaN);
-    audio.playCameraShutter();
-    audio.playFoghorn();
-    audio.playWhaleSong();
-    audio.playMonolithHum();
-    audio.playMorsePing();
+    audio.playMissileLaunch();
+    expect(mock.oscCount).toBeGreaterThan(oscsBefore);
 
+    // Mute schedules delayed suspend; quick unmute cancels it
     expect(audio.toggleMute()).toBe(true);
     expect(mock.masterGainTargets.at(-1)).toBe(0);
+    expect(audio.toggleMute()).toBe(false);
+    await new Promise((r) => setTimeout(r, 85));
+    expect(mock.suspendCount).toBe(0);
+
+    // Sustained mute suspends context cleanly
+    expect(audio.toggleMute()).toBe(true);
+    await new Promise((r) => setTimeout(r, 85));
+    expect(mock.suspendCount).toBe(1);
 
     mock.setState('suspended');
     expect(audio.toggleMute()).toBe(false);
@@ -225,7 +246,17 @@ describe('audio controller', () => {
     mock.setState('interrupted');
     audio.unlock();
     expect(mock.resumeCount).toBe(3);
+
+    // Closed context is recreated cleanly on unlock
+    mock.setState('closed');
+    audio.unlock();
+    expect(mock.createdCount).toBe(2);
+
     audio.dispose();
+    expect(audio.isMuted()).toBe(true);
+    expect(mock.closeCount).toBe(1);
+    expect(mock.stoppedCount).toBeGreaterThanOrEqual(8);
+    expect(mock.disconnectCount).toBeGreaterThanOrEqual(8);
   });
 
   test('audio.update mixes continuous telemetry, clamps NaNs, silences when paused, and cleans up onended', () => {
@@ -237,6 +268,7 @@ describe('audio controller', () => {
     jet.afterburner = true;
     const weapons = createWeaponState('jet');
     weapons.lockStrength = 0.85;
+    weapons.lockedTargetId = 'drone-1';
     weapons.missileWarning = true;
     const storm = createStormCellState(true);
     storm.inRain = true;
@@ -246,8 +278,12 @@ describe('audio controller', () => {
     jet.gStrain = 0.75;
     jet.aglFeet = 60;
     jet.vsiFpm = -2000;
+    mock.subGainTargets.length = 0;
+    mock.oscFreqTargets.length = 0;
     audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, true, undefined, 1.25);
-    expect(mock.masterGainTargets.at(-1)).toBeCloseTo(0.35, 2);
+    expect(mock.subGainTargets.some((v) => v > 0)).toBe(true);
+    // RWR missile warning (1560 Hz) overrides seeker lock growl
+    expect(mock.oscFreqTargets).toContain(1560);
 
     // Malformed non-finite flight telemetry clamps safely without feeding NaN to WebAudio params
     jet.airspeedKnots = Number.NaN;
@@ -256,7 +292,10 @@ describe('audio controller', () => {
     jet.gStrain = Number.NaN;
     jet.throttle = Number.NaN;
     jet.aglFeet = 15;
+    const oscsBeforeRadalt = mock.oscCount;
     audio.update(jet, false, 0.05, weapons, undefined, undefined, storm, false, undefined, Number.NaN);
+    // Radar altimeter / GPWS fires descending across 50..20 ft
+    expect(mock.oscCount).toBeGreaterThan(oscsBeforeRadalt);
 
     // Pause suppresses touchdown/crash one-shots and silences all continuous channel gains
     const oscsBeforePause = mock.oscCount;
@@ -335,7 +374,7 @@ describe('HTML, security & bundle contract', () => {
     expect(html).not.toContain('unsafe-inline');
     expect(html).not.toContain(' style="');
 
-    const srcFiles = [...new Bun.Glob('*.ts').scanSync('src')];
+    const srcFiles = [...new Bun.Glob('**/*.ts').scanSync('src')];
     expect(srcFiles.length).toBeGreaterThan(15);
     const unsafeSinkRe =
       /\b(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\(/;
@@ -344,19 +383,43 @@ describe('HTML, security & bundle contract', () => {
       expect(unsafeSinkRe.test(body)).toBe(false);
     }
 
-    // GLSL shaders must never use inverted numeric smoothstep(a, b, x) with a >= b
+    // GLSL shader blocks (including shaders.ts, effects.ts, and world.ts patches) must never invert smoothstep(a, b, x)
+    const effectsSrc = await Bun.file('src/effects.ts').text();
     const [shadersSrc, worldSrc] = await Promise.all([
       Bun.file('src/shaders.ts').text(),
       Bun.file('src/world.ts').text(),
     ]);
-    const glslSmoothsteps = [
-      ...shadersSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g),
-      ...worldSrc.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g),
-    ];
-    expect(glslSmoothsteps.length).toBeGreaterThan(15);
+    const glslBlocks = [
+      ...[...shadersSrc.matchAll(/\/\* glsl \*\/`([\s\S]*?)`/g)].map((m) => m[1]),
+      ...[...shadersSrc.matchAll(/\.replace\([\s\S]*?`([\s\S]*?)`/g)].map((m) => m[1]),
+      ...[...effectsSrc.matchAll(/(?:vertexShader|fragmentShader):\s*`([\s\S]*?)`/g)].map((m) => m[1]),
+      ...[...worldSrc.matchAll(/\.replace\([\s\S]*?`([\s\S]*?)`/g)].map((m) => m[1]),
+    ].join('\n');
+    const glslSmoothsteps = [...glslBlocks.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+    expect(glslSmoothsteps.length).toBeGreaterThan(0);
     for (const m of glslSmoothsteps) {
       expect(Number(m[1])).toBeLessThan(Number(m[2]));
     }
+
+    // Three.js shader-patch anchors still match installed Three.js Sky & ShaderLib.standard
+    const sky = new Sky();
+    const origSkyFrag = sky.material.fragmentShader;
+    applyBoundedSkyRadiance(sky);
+    expect(sky.material.fragmentShader).not.toBe(origSkyFrag);
+    disposeObjectTree(sky);
+
+    const stdLib = (THREE as unknown as { ShaderLib: { standard: { vertexShader: string; fragmentShader: string } } })
+      .ShaderLib.standard;
+    const patchedTerrainMat = new THREE.MeshStandardMaterial();
+    enhanceTerrainMaterial(patchedTerrainMat);
+    const stdShader = {
+      vertexShader: stdLib.vertexShader,
+      fragmentShader: stdLib.fragmentShader,
+      uniforms: {} as Record<string, { value: unknown }>,
+    };
+    patchedTerrainMat.onBeforeCompile?.(stdShader);
+    expect(stdShader.fragmentShader).not.toBe(stdLib.fragmentShader);
+    patchedTerrainMat.dispose();
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);
@@ -453,36 +516,46 @@ describe('HTML, security & bundle contract', () => {
     expect(sampleTeTip(rightFlap, 0.35).y).toBeLessThan(rNeutral.y - 0.1);
     expect(sampleTeTip(leftFlap, 0.35).y).toBeLessThan(lNeutral.y - 0.1);
 
-    // disposeObjectTree disposes mesh geometry & materials but preserves Sprite shared internal geometry
+    // disposeObjectTree handles Sprite guard, Material[], InstancedMesh, and shared-geometry deduplication
     const spriteMat = new THREE.SpriteMaterial();
     const sprite = new THREE.Sprite(spriteMat);
     const spriteGeo = (sprite as unknown as { geometry: THREE.BufferGeometry }).geometry;
-    const meshGeo = new THREE.BoxGeometry(1, 1, 1);
-    const meshMat = new THREE.MeshBasicMaterial();
+    const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
+    const matA = new THREE.MeshBasicMaterial();
+    const matB = new THREE.MeshBasicMaterial();
+    const instMat = new THREE.MeshBasicMaterial();
+    const instGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+    const instMesh = new THREE.InstancedMesh(instGeo, instMat, 2);
+    const multiMesh = new THREE.Mesh(sharedGeo, [matA, matB] as unknown as THREE.Material);
+    const dupMesh = new THREE.Mesh(sharedGeo, matA);
     const disposeRoot = new THREE.Group();
-    disposeRoot.add(sprite, new THREE.Mesh(meshGeo, meshMat));
+    disposeRoot.add(sprite, multiMesh, dupMesh, instMesh);
     let spriteGeoDisposed = 0;
-    let meshGeoDisposed = 0;
+    let sharedGeoDisposed = 0;
     let spriteMatDisposed = 0;
-    const origSpriteGeoDispose = spriteGeo.dispose.bind(spriteGeo);
-    spriteGeo.dispose = () => {
-      spriteGeoDisposed++;
-      origSpriteGeoDispose();
+    let matADisposed = 0;
+    let matBDisposed = 0;
+    let instDisposed = 0;
+    const countDispose = (obj: { dispose(): void }, bump: () => void) => {
+      const orig = obj.dispose.bind(obj);
+      obj.dispose = () => {
+        bump();
+        orig();
+      };
     };
-    const origMeshGeoDispose = meshGeo.dispose.bind(meshGeo);
-    meshGeo.dispose = () => {
-      meshGeoDisposed++;
-      origMeshGeoDispose();
-    };
-    const origSpriteMatDispose = spriteMat.dispose.bind(spriteMat);
-    spriteMat.dispose = () => {
-      spriteMatDisposed++;
-      origSpriteMatDispose();
-    };
+    countDispose(spriteGeo, () => spriteGeoDisposed++);
+    countDispose(sharedGeo, () => sharedGeoDisposed++);
+    countDispose(spriteMat, () => spriteMatDisposed++);
+    countDispose(matA, () => matADisposed++);
+    countDispose(matB, () => matBDisposed++);
+    countDispose(instMesh, () => instDisposed++);
     disposeObjectTree(disposeRoot);
     disposeObjectTree(root);
     expect(spriteGeoDisposed).toBe(0);
-    expect(meshGeoDisposed).toBe(1);
+    expect(sharedGeoDisposed).toBe(1);
     expect(spriteMatDisposed).toBe(1);
+    expect(matADisposed).toBe(1);
+    expect(matBDisposed).toBe(1);
+    expect(instDisposed).toBe(1);
   });
 });

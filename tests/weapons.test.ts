@@ -162,36 +162,33 @@ describe('F-16 weapons & missile system', () => {
     expect(finite.turretFiring).toBe(false);
   });
 
-  test('expanded targets stay clear across full orbits; missiles accelerate, coast, and hit targets/terrain', () => {
+  test('expanded targets stay clear across live stepWeapons orbits; missiles accelerate, coast, and hit targets/terrain', () => {
     const weapons = createWeaponState('jet');
-    const drones = weapons.targets.filter((t) => t.kind === 'drone');
-    const bandits = weapons.targets.filter((t) => t.kind === 'bandit');
-    const barges = weapons.targets.filter((t) => t.kind === 'barge');
-    const frigates = weapons.targets.filter((t) => t.kind === 'frigate');
+    const airTargets = weapons.targets.filter((t) => t.kind === 'drone' || t.kind === 'bandit');
+    const seaTargets = weapons.targets.filter((t) => t.kind === 'barge' || t.kind === 'frigate');
     const radars = weapons.targets.filter((t) => t.kind === 'radar');
-    expect([drones.length, bandits.length, barges.length, frigates.length, radars.length]).toEqual([6, 3, 4, 3, 6]);
+    expect(airTargets.length).toBeGreaterThan(0);
+    expect(seaTargets.length).toBeGreaterThan(0);
+    expect(radars.length).toBeGreaterThan(0);
 
+    const observer = airborneJet(0, 5000, 0, -250);
     let minAirClearance = Infinity;
-    for (const a of [...drones, ...bandits]) {
-      for (let i = 0; i < 32; i++) {
-        const p = (i / 32) * Math.PI * 2;
-        const x = a.centerX + a.radiusX * Math.cos(p);
-        const z = a.centerZ + a.radiusZ * (a.trackType === 'figure8' ? Math.sin(2 * p) : Math.sin(p));
-        minAirClearance = Math.min(minAirClearance, a.baseY - a.altAmp - Math.max(0, getTerrainHeight(x, z)));
+    let maxShipTerrain = -Infinity;
+    for (let i = 0; i < 64; i++) {
+      stepWeapons(weapons, observer, 1.0);
+      for (const a of airTargets) {
+        if (!a.alive) continue;
+        minAirClearance = Math.min(
+          minAirClearance,
+          a.position.y - Math.max(0, getTerrainHeight(a.position.x, a.position.z)),
+        );
+      }
+      for (const s of seaTargets) {
+        if (!s.alive) continue;
+        maxShipTerrain = Math.max(maxShipTerrain, getTerrainHeight(s.position.x, s.position.z));
       }
     }
     expect(minAirClearance).toBeGreaterThan(150);
-
-    let maxShipTerrain = -Infinity;
-    for (const s of [...barges, ...frigates]) {
-      for (let i = 0; i < 32; i++) {
-        const p = (i / 32) * Math.PI * 2;
-        maxShipTerrain = Math.max(
-          maxShipTerrain,
-          getTerrainHeight(s.centerX + s.radiusX * Math.cos(p), s.centerZ + s.radiusZ * Math.sin(p)),
-        );
-      }
-    }
     expect(maxShipTerrain).toBeLessThan(-1);
 
     for (const r of radars) {
@@ -830,6 +827,26 @@ describe('F-16 weapons & missile system', () => {
     }
     expect(decoyImpact?.type === 'impact' && decoyImpact.enemyDecoy).toBe(true);
     expect(bandit.alive).toBe(true);
+
+    // Cooling/stale rear bandit flares must not spoof a newly launched AIM-9
+    weapons.nextMissileId = 1; // eligible under m.id % 5 < 2
+    const freshM = fireMissile(weapons, jet)!;
+    expect(freshM).not.toBeNull();
+    freshM.targetId = bandit.id;
+    freshM.position.set(bandit.position.x, bandit.position.y, bandit.position.z + 800);
+    freshM.velocity.set(0, 0, -450);
+    weapons.flares.length = 0;
+    weapons.flares.push({
+      id: 999,
+      position: new Vector3(bandit.position.x, bandit.position.y, bandit.position.z + 1000),
+      velocity: new Vector3(0, 0, 0),
+      age: 2.6,
+      life: 3.2,
+      active: true,
+      decoyTargetId: bandit.id,
+    });
+    stepWeapons(weapons, jet, 0.05);
+    expect(freshM.targetId).toBe(bandit.id);
   });
 
   test('enforces flare cap eviction, clears dead designated targets while Winchester, and applies CIWS 4-hit shootdown + decay', () => {

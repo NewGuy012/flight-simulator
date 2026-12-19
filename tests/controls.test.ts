@@ -147,6 +147,11 @@ describe('flight controller', () => {
     expect(ctrl.cycleNozzlePreset(90)).toBe(45);
     expect(ctrl.cycleNozzlePreset(90)).toBe(90);
     expect(ctrl.cycleNozzlePreset(90)).toBe(0);
+    // Partial maxDeg (< 68) wraps cleanly back to 0 instead of sticking
+    expect(ctrl.cycleNozzlePreset(45)).toBe(45);
+    expect(ctrl.cycleNozzlePreset(45)).toBe(0);
+    expect(ctrl.cycleNozzlePreset(Number.NaN)).toBe(0);
+    expect(ctrl.cycleNozzlePreset(0)).toBe(0);
 
     // Continuous Semicolon (down toward 90°) / Quote (aft toward 0°) slew clamped to [0, 90]
     ctrl.step(vtol, new Set(['Semicolon']), 0.5);

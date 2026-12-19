@@ -634,6 +634,13 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     }
     expect(deckWreck.position.distanceTo(posBeforeMove)).toBeGreaterThan(0.5);
     damageCarrier(carrier, 3);
+    const nonDeckWreck = createInitialState(carrierToAirfieldDef(carrier), jetDef);
+    nonDeckWreck.position.y = CARRIER_DECK_Y + 40;
+    nonDeckWreck.crashed = true;
+    nonDeckWreck.onCarrier = false;
+    const nonDeckStart = nonDeckWreck.position.clone();
+    stepSeconds(nonDeckWreck, 0.5, () => neutralInput(), { carrier });
+    expect(nonDeckWreck.position.distanceTo(nonDeckStart)).toBeLessThan(1e-6);
     stepSeconds(deckWreck, 4.0, () => neutralInput(), { carrier });
     expect(deckWreck.onCarrier).toBe(false);
     expect(deckWreck.position.y).toBeLessThan(CARRIER_DECK_Y - 1);
@@ -1387,11 +1394,27 @@ describe('weather thermals & CVN-71 carrier ops', () => {
       expect(craft.lastTouchdown?.airfieldId).toBe(pad.id);
       expect(craft.lastTouchdown?.onRunway).toBe(true);
 
+      // Western perimeter touchdown must clear adjacent structures (e.g. Offshore Rig derrick) across subsequent frames
+      const west = airborne(pad.y + vtolDef.gearHeight + 0.1, 0, pad.x - 11.5, pad.z, 'vtol');
+      west.velocity.set(0, -1.2, 0);
+      west.nozzleDeg = 90;
+      stepSeconds(west, 0.5, () => neutralInput({ throttle: 0.1, brake: true, nozzleTargetDeg: 90 }));
+      expect(west.onGround).toBe(true);
+      expect(west.crashed).toBe(false);
+
       // Rolling off the pad perimeter smoothly transitions back to airborne
       craft.position.x = pad.x + pad.radiusM + 1.5;
       stepPhysics(craft, neutralInput({ throttle: 0, nozzleTargetDeg: 90 }), DT);
       expect(craft.onGround).toBe(false);
     }
+    expect(getTerrainHeight(Number.NaN, Number.NaN)).toBe(-12);
+    // Gentle gear-up landing off-runway still crashes (unlike paved belly landing)
+    const offRwy = airborne(getTerrainHeight(400, 400) + 1.8, 45, 400, 400, 'prop');
+    offRwy.velocity.set(0, -1.5, -25);
+    stepSeconds(offRwy, 2.0, () => neutralInput({ throttle: 0 }), {
+      failures: { ...createFailureState(false), gearJam: true },
+    });
+    expect(offRwy.crashed).toBe(true);
   });
 
   test('wake turbulence trails behind TEXACO-1 outside AAR envelope and imparts roll torque', () => {
@@ -1506,24 +1529,5 @@ describe('weather thermals & CVN-71 carrier ops', () => {
     expect(trap.crashed).toBe(false);
     expect(trap.onCarrier).toBe(true);
     expect(trap.lastTouchdown?.grade?.startsWith('WIRE ')).toBe(true);
-
-    // Only wrecks resting on CVN-71 (onCarrier === true) advect with carrier motion
-    const deckWreck = createInitialState(shipAf, 'hornet');
-    deckWreck.crashed = true;
-    deckWreck.onCarrier = true;
-    const deckStartX = deckWreck.position.x;
-    const deckStartZ = deckWreck.position.z;
-    const nonDeckWreck = createInitialState(shipAf, 'hornet');
-    nonDeckWreck.position.y = CARRIER_DECK_Y + 40;
-    nonDeckWreck.crashed = true;
-    nonDeckWreck.onCarrier = false;
-    const nonDeckStartX = nonDeckWreck.position.x;
-    const nonDeckStartZ = nonDeckWreck.position.z;
-    stepSeconds(deckWreck, 1.0, () => neutralInput(), { carrier });
-    stepSeconds(nonDeckWreck, 1.0, () => neutralInput(), { carrier });
-    expect(Math.hypot(deckWreck.position.x - deckStartX, deckWreck.position.z - deckStartZ)).toBeGreaterThan(5);
-    expect(Math.hypot(nonDeckWreck.position.x - nonDeckStartX, nonDeckWreck.position.z - nonDeckStartZ)).toBeLessThan(
-      1e-6,
-    );
   });
 });

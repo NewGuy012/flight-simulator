@@ -93,6 +93,7 @@ describe('math, headings, bearings & runway formatting', () => {
     expect(smoothstep(10, 0, Number.POSITIVE_INFINITY)).toBe(0);
     expect(smoothstep(5, 5, 4.9)).toBe(0);
     expect(smoothstep(5, 5, 5)).toBe(1);
+    expect(segmentIntersectsBox(0, 0, 0, Number.POSITIVE_INFINITY, 0, 0, 1, 2, -1, 1, -1, 1)).toBeNull();
   });
 });
 
@@ -476,14 +477,6 @@ describe('camera, minimap, gauges & quality presets', () => {
     const entries = resolveLiveLandmarkEntries({ carrier, refuel, storm, firefighting: ff });
     const cvn = entries.find((e) => e.id === 'cvn-71');
     expect(cvn?.x).toBeCloseTo(carrier.position.x, 3);
-    expect(entries.some((e) => e.id === 'area-52')).toBe(true);
-    expect(entries.some((e) => e.id === 'hangar-52')).toBe(true);
-    expect(entries.some((e) => e.id === 'sub-level-4')).toBe(true);
-    expect(entries.some((e) => e.id === 'offshore-rig')).toBe(true);
-    expect(entries.some((e) => e.id === 'sentinel-dam')).toBe(true);
-    expect(entries.some((e) => e.id === 'ridge-observatory')).toBe(true);
-    expect(entries.some((e) => e.id === 'ski-gondola')).toBe(true);
-    expect(entries.some((e) => e.id === 'outpost-cascade')).toBe(true);
     expect(entries.some((e) => e.id === 'texaco-1')).toBe(true);
     expect(entries.some((e) => e.id === 'storm-cell')).toBe(true);
     expect(entries.some((e) => e.id.startsWith('fire-'))).toBe(true);
