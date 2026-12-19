@@ -422,7 +422,7 @@ function syncTargetKinematics(t: TargetEntity): void {
   t.headingRad = Math.atan2(vx, -vz);
 }
 
-export function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEntity[] {
+function createInitialTargets(aircraftId: AircraftId = 'jet'): TargetEntity[] {
   const armed = isArmedAircraft(aircraftId);
   return TARGET_SPECS.filter((spec) => armed || spec.kind === 'radar').map((spec) => {
     const baseY = spec.kind === 'radar' ? getTerrainHeight(spec.centerX, spec.centerZ) + 4.0 : spec.baseY;
@@ -716,7 +716,7 @@ export function cycleTarget(weapons: WeaponSystemState, state: FlightState): Tar
 }
 
 /** Returns true when segment from origin to targetPos clears terrain and sea level. */
-export function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boolean {
+function hasTargetLineOfSight(origin: Vector3, targetPos: Vector3): boolean {
   // Global heightmap peak (Mt. Pyre crater rim) stays below 435 m MSL
   if (Math.min(origin.y, targetPos.y) > 435) return true;
   for (let i = 1; i <= LOS_SAMPLE_STEPS; i++) {

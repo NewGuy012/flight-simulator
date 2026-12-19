@@ -68,7 +68,7 @@ interface FinStation {
 }
 
 /** Smoothly lofts elliptical/chined fuselage cross-sections with welded seam normals and arc-length UVs. */
-export function createLoftedFuselage(
+function createLoftedFuselage(
   stations: readonly FuselageStation[],
   radialSegs = 22,
   capAft = false,
@@ -163,7 +163,7 @@ const AIRFOIL_HALF_THICK = AIRFOIL_T.map((t) =>
 );
 
 /** Lofts a NACA-profiled tapered airfoil wing (mirrored left + right by default) with world-scale UVs. */
-export function createTaperedAirfoilWing(stations: readonly WingStation[], mirror = true): THREE.BufferGeometry {
+function createTaperedAirfoilWing(stations: readonly WingStation[], mirror = true): THREE.BufferGeometry {
   const ring = AIRFOIL_T.length;
   const rows = stations.length;
   const sides: readonly (1 | -1)[] = mirror ? [1, -1] : [1];

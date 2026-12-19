@@ -51,7 +51,7 @@ const LOW_ALT_STEP = { major: 100, minor: 50, pxPerFt: 0.34 } as const;
 const FUEL_TICK_FRACS = [0.25, 0.5, 0.75] as const;
 const VSI_TICK_FRACS = [-1, -0.5, 0, 0.5, 1] as const;
 
-export function getAirspeedTapeStep(isJet: boolean): {
+function getAirspeedTapeStep(isJet: boolean): {
   readonly major: number;
   readonly minor: number;
   readonly pxPerKt: number;
@@ -59,7 +59,7 @@ export function getAirspeedTapeStep(isJet: boolean): {
   return isJet ? JET_SPEED_STEP : PROP_SPEED_STEP;
 }
 
-export function getAltitudeTapeStep(
+function getAltitudeTapeStep(
   isJet: boolean,
   altFt: number,
 ): { readonly major: number; readonly minor: number; readonly pxPerFt: number } {

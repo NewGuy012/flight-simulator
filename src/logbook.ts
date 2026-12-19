@@ -271,6 +271,8 @@ export function createLogbookState(): LogbookState {
   };
 }
 
+const AREA52_UNLOCK_IDS = new Set(['secret-base', 'monolith-contact', 'hangar-52', 'sub-level-4']);
+
 export function recordDiscovery(
   logbook: LogbookState,
   id: string,
@@ -287,7 +289,7 @@ export function recordDiscovery(
 
   const unlockedNew = !logbook.unlockedIds.has(id);
   logbook.unlockedIds.add(id);
-  if (id === 'secret-base' || id === 'monolith-contact' || id === 'hangar-52' || id === 'sub-level-4') {
+  if (AREA52_UNLOCK_IDS.has(id)) {
     logbook.area52Unlocked = true;
   }
   return { unlockedNew };
@@ -316,41 +318,32 @@ export function parseLogbookJson(raw: string | null): LogbookState {
     if (typeof obj.totalScore === 'number' && Number.isFinite(obj.totalScore) && obj.totalScore >= 0) {
       out.totalScore = Math.min(10_000_000, Math.round(obj.totalScore));
     }
-    out.area52Unlocked =
-      obj.area52Unlocked === true ||
-      out.unlockedIds.has('secret-base') ||
-      out.unlockedIds.has('monolith-contact') ||
-      out.unlockedIds.has('hangar-52') ||
-      out.unlockedIds.has('sub-level-4');
+    out.area52Unlocked = obj.area52Unlocked === true;
+    if (!out.area52Unlocked) {
+      for (const id of AREA52_UNLOCK_IDS) {
+        if (out.unlockedIds.has(id)) {
+          out.area52Unlocked = true;
+          break;
+        }
+      }
+    }
   } catch {
     return createLogbookState();
   }
   return out;
 }
 
-function resolveDefaultStorage(): Storage | null {
+export function loadLogbook(): LogbookState {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-export function loadLogbook(storage?: Storage | null): LogbookState {
-  const target = storage === undefined ? resolveDefaultStorage() : storage;
-  if (!target) return createLogbookState();
-  try {
-    return parseLogbookJson(target.getItem(LOGBOOK_STORAGE_KEY));
+    return parseLogbookJson(localStorage.getItem(LOGBOOK_STORAGE_KEY));
   } catch {
     return createLogbookState();
   }
 }
 
-export function saveLogbook(logbook: LogbookState, storage?: Storage | null): void {
-  const target = storage === undefined ? resolveDefaultStorage() : storage;
-  if (!target) return;
+export function saveLogbook(logbook: LogbookState): void {
   try {
-    target.setItem(
+    localStorage.setItem(
       LOGBOOK_STORAGE_KEY,
       JSON.stringify({
         unlockedIds: [...logbook.unlockedIds],

@@ -73,7 +73,7 @@ import {
   TOWER_LOCAL_Z,
   VLY_HANGARS,
 } from '../src/terrain';
-import { createInitialTargets } from '../src/weapons';
+import { createWeaponState } from '../src/weapons';
 import {
   createStormCellState,
   CYCLONE_CENTER_X,
@@ -472,7 +472,7 @@ describe('weather thermals & CVN-71 carrier ops', () => {
 
   test('CVN-71 cruises deep water, catches wires/bolters, advects/catapults, and guides meatball', () => {
     const carrier = createCarrierState();
-    const ships = createInitialTargets().filter((t) => t.kind === 'barge' || t.kind === 'frigate');
+    const ships = createWeaponState('jet').targets.filter((t) => t.kind === 'barge' || t.kind === 'frigate');
     let maxTerrainH = -Infinity;
     let minShipSep = Infinity;
     for (let i = 0; i < 360; i++) {

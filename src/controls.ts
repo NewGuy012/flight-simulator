@@ -47,7 +47,7 @@ function hasAnyKey(keys: ReadonlySet<string>, codes: readonly string[]): boolean
 }
 
 // Progressive curve: fine adjustments on short taps, full authority on sustained holds
-export function shapeKeyboardAxis(v: number): number {
+function shapeKeyboardAxis(v: number): number {
   return Math.sign(v) * (0.45 * Math.abs(v) + 0.55 * v * v);
 }
 

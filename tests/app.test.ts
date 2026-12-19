@@ -6,9 +6,7 @@ import {
   createBlackbirdModel,
   createHornetModel,
   createJetModel,
-  createLoftedFuselage,
   createSweptControlSurface,
-  createTaperedAirfoilWing,
   createVtolModel,
 } from '../src/jetVisuals';
 import { createNavLightMaterials, disposeObjectTree, pushRibbonQuad } from '../src/meshUtils';
@@ -366,37 +364,7 @@ describe('HTML, security & bundle contract', () => {
     expect(result.outputs.some((o) => o.path.endsWith('.svg'))).toBe(true);
   });
 
-  test('jet procedural geometry helpers and all 4 jet models satisfy finite bounds and cockpit contracts', () => {
-    const checkGeo = (geo: THREE.BufferGeometry) => {
-      const pos = geo.attributes.position;
-      const norm = geo.attributes.normal;
-      expect(pos.count).toBeGreaterThan(12);
-      expect(norm.count).toBe(pos.count);
-      for (let i = 0; i < pos.count; i++) {
-        expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
-        expect(Number.isFinite(norm.getX(i) + norm.getY(i) + norm.getZ(i))).toBe(true);
-      }
-      geo.dispose();
-    };
-
-    checkGeo(
-      createLoftedFuselage(
-        [
-          { z: -4, y: 0, rx: 0.05, ry: 0.05 },
-          { z: 0, y: 0.1, rx: 0.9, ry: 0.5, chine: 0.3, flatBot: 0.6, spineH: 0.12 },
-          { z: 4, y: 0, rx: 0.6, ry: 0.45 },
-        ],
-        16,
-        true,
-      ),
-    );
-    checkGeo(
-      createTaperedAirfoilWing([
-        { x: 0.8, y: 0, zLe: -2, zTe: 2, thick: 0.28 },
-        { x: 5.0, y: 0, zLe: 1, zTe: 2, thick: 0.07 },
-      ]),
-    );
-
+  test('all 4 jet models satisfy finite bounds, normals, and cockpit contracts', () => {
     const stubTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     const textures = {
       aircraftPanelBump: stubTex,

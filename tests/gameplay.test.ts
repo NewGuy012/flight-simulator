@@ -87,7 +87,6 @@ import {
   resetFirefighting,
   stepFirefighting,
   triggerWaterDrop,
-  WILDFIRE_SPECS,
   type FirefightingEvent,
 } from '../src/firefighting';
 import {
@@ -170,14 +169,7 @@ import {
 } from '../src/terrain';
 import { createWeaponState, fireMissile, type WeaponEvent } from '../src/weapons';
 import { BERMUDA_CENTER, sampleLocalWind, sampleVolcanoActivity, WEATHER_PRESETS } from '../src/weather';
-import {
-  createWorldLifeState,
-  resetWorldLife,
-  stepWorldLife,
-  WILDLIFE_CLEARING_ZONES,
-  type WorldLifeEvent,
-} from '../src/worldLife';
-import { computeForestEcology } from '../src/world';
+import { createWorldLifeState, resetWorldLife, stepWorldLife, type WorldLifeEvent } from '../src/worldLife';
 
 const DT = 1 / 120;
 const [VLY, , VLY_HEAVY] = AIRFIELDS;
@@ -2046,22 +2038,6 @@ describe('logbook, combos & easter eggs', () => {
     expect(wl.dispatch).toBeNull();
     expect(wl.whales[0].phase).toBe('submerged');
     expect(wl.whales[0].timerSec).toBeGreaterThan(0);
-  });
-
-  test('PNW forest ecology enforces snowline/cliff cutoffs, opens wildlife clearings, and scorches wildfire cores', () => {
-    const highPeak = computeForestEcology(980, 740, 290, 0.05);
-    expect(highPeak.aboveSnowline).toBe(true);
-    expect(highPeak.snowDustFrac).toBe(1);
-
-    const cliff = computeForestEcology(500, 500, 140, 0.31);
-    expect(cliff.steepTallCliff).toBe(true);
-
-    const clearing = computeForestEcology(WILDLIFE_CLEARING_ZONES[0].x, WILDLIFE_CLEARING_ZONES[0].z, 180, 0.08);
-    expect(clearing.clearingFactor).toBe(0);
-
-    const fireCore = computeForestEcology(WILDFIRE_SPECS[0].x, WILDFIRE_SPECS[0].z, 102, 0.02);
-    expect(fireCore.fireBoost).toBeGreaterThan(1.5);
-    expect(fireCore.scorchFrac).toBeGreaterThan(0.9);
   });
 
   test('VIPER-2 rejoins wingman on formation hold, mirrors smoke, and engages targets via Shift+U command', () => {

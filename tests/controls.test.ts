@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applySoftLimit, createFlightController, deadzone, shapeKeyboardAxis } from '../src/controls';
+import { applySoftLimit, createFlightController, deadzone } from '../src/controls';
 import { createInitialState, stepPhysics } from '../src/physics';
 import { AIRFIELDS } from '../src/terrain';
 
@@ -28,10 +28,17 @@ function stepFlight(
 
 describe('flight controller', () => {
   test('shapes keyboard axis progressively and enforces roll/pitch/AoA assist limits', () => {
-    expect(shapeKeyboardAxis(0)).toBe(0);
-    expect(shapeKeyboardAxis(1)).toBeCloseTo(1, 6);
-    expect(shapeKeyboardAxis(0.25)).toBeLessThan(0.16);
-    expect(shapeKeyboardAxis(-0.25)).toBeCloseTo(-shapeKeyboardAxis(0.25), 6);
+    // Gentle keyboard tap yields progressive response below linear proportionality
+    const tapCtrl = createFlightController();
+    const tapState = airborneState();
+    tapCtrl.step(tapState, new Set(['KeyW']), 0.05);
+    const tapVal = tapCtrl.input.pitch;
+    expect(Math.abs(tapVal)).toBeGreaterThan(0);
+    expect(Math.abs(tapVal)).toBeLessThan(0.16);
+    tapCtrl.reset();
+    const negTapState = airborneState();
+    tapCtrl.step(negTapState, new Set(['KeyS']), 0.05);
+    expect(tapCtrl.input.pitch).toBeCloseTo(-tapVal, 6);
 
     const ctrl = createFlightController();
     const state = airborneState();

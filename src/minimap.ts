@@ -70,6 +70,37 @@ interface MinimapController {
   update(state: FlightState, view: MinimapViewState): void;
 }
 
+function projectMinimapPoint(
+  wx: number,
+  wz: number,
+  acX: number,
+  acZ: number,
+  headingUp: boolean,
+  cosH: number,
+  sinH: number,
+  cx: number,
+  cy: number,
+  pxPerMeter: number,
+  clampRadiusPx: number,
+  out: MinimapPoint,
+): MinimapPoint {
+  const dx = wx - acX;
+  const dz = wz - acZ;
+  const relX = headingUp ? dx * cosH + dz * sinH : dx;
+  const relY = headingUp ? -dx * sinH + dz * cosH : dz;
+  const sx = relX * pxPerMeter;
+  const sy = relY * pxPerMeter;
+  const distPx = Math.hypot(sx, sy);
+  const clampScale = distPx > 1e-4 ? Math.min(1, clampRadiusPx / distPx) : 0;
+  out.x = cx + sx;
+  out.y = cy + sy;
+  out.inRange = distPx <= clampRadiusPx;
+  out.clampedX = cx + sx * clampScale;
+  out.clampedY = cy + sy * clampScale;
+  out.bearingRad = Math.atan2(sx, -sy);
+  return out;
+}
+
 /** Projects world (wx, wz) relative to aircraft into 2D minimap pixels (0 bearing = top). */
 export function worldToMinimap(
   wx: number,
@@ -85,42 +116,23 @@ export function worldToMinimap(
   clampRadiusPx = radiusPx,
   out?: MinimapPoint,
 ): MinimapPoint {
-  const dx = wx - acX;
-  const dz = wz - acZ;
-
-  let relX = dx;
-  let relY = dz;
-  if (orient === 'heading') {
-    const h = headingDeg * DEG2RAD;
-    const cosH = Math.cos(h);
-    const sinH = Math.sin(h);
-    relX = dx * cosH + dz * sinH;
-    relY = -dx * sinH + dz * cosH;
-  }
-
-  const scale = radiusPx / Math.max(1, rangeMeters);
-  const sx = relX * scale;
-  const sy = relY * scale;
-  const distPx = Math.hypot(sx, sy);
-  const clampScale = distPx > 1e-4 ? Math.min(1, clampRadiusPx / distPx) : 0;
-
-  if (out) {
-    out.x = cx + sx;
-    out.y = cy + sy;
-    out.inRange = distPx <= clampRadiusPx;
-    out.clampedX = cx + sx * clampScale;
-    out.clampedY = cy + sy * clampScale;
-    out.bearingRad = Math.atan2(sx, -sy);
-    return out;
-  }
-  return {
-    x: cx + sx,
-    y: cy + sy,
-    inRange: distPx <= clampRadiusPx,
-    clampedX: cx + sx * clampScale,
-    clampedY: cy + sy * clampScale,
-    bearingRad: Math.atan2(sx, -sy),
-  };
+  const headingUp = orient === 'heading';
+  const h = headingDeg * DEG2RAD;
+  const target: MinimapPoint = out ?? { x: 0, y: 0, inRange: false, clampedX: 0, clampedY: 0, bearingRad: 0 };
+  return projectMinimapPoint(
+    wx,
+    wz,
+    acX,
+    acZ,
+    headingUp,
+    headingUp ? Math.cos(h) : 1,
+    headingUp ? Math.sin(h) : 0,
+    cx,
+    cy,
+    radiusPx / Math.max(1, rangeMeters),
+    clampRadiusPx,
+    target,
+  );
 }
 
 function writeTerrainPixel(out: Uint8ClampedArray, idx: number, heightM: number): void {
@@ -372,24 +384,8 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const pxPerMeter = radiusPx / rangeMeters;
       const visLimitM = rangeMeters * 1.15;
 
-      const project = (wx: number, wz: number, pad = 3, out = projA): MinimapPoint => {
-        const dx = wx - acX;
-        const dz = wz - acZ;
-        const relX = headingUp ? dx * cosH + dz * sinH : dx;
-        const relY = headingUp ? -dx * sinH + dz * cosH : dz;
-        const sx = relX * pxPerMeter;
-        const sy = relY * pxPerMeter;
-        const distPx = Math.hypot(sx, sy);
-        const clampR = radiusPx - pad;
-        const clampScale = distPx > 1e-4 ? Math.min(1, clampR / distPx) : 0;
-        out.x = cx + sx;
-        out.y = cy + sy;
-        out.inRange = distPx <= clampR;
-        out.clampedX = cx + sx * clampScale;
-        out.clampedY = cy + sy * clampScale;
-        out.bearingRad = Math.atan2(sx, -sy);
-        return out;
-      };
+      const project = (wx: number, wz: number, pad = 3, out = projA): MinimapPoint =>
+        projectMinimapPoint(wx, wz, acX, acZ, headingUp, cosH, sinH, cx, cy, pxPerMeter, radiusPx - pad, out);
 
       const drawDotGroup = (
         items: readonly { readonly active: boolean; readonly position: { readonly x: number; readonly z: number } }[],

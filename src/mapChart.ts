@@ -806,16 +806,6 @@ export function renderChartTerrainRows(
   }
 }
 
-/** Renders the static topographic terrain & bathymetry relief bitmap into RGBA output. */
-export function renderChartTerrainBitmap(
-  out: Uint8ClampedArray,
-  size: number,
-  halfWorldSpanM = MAP_CHART_HALF_SPAN_M,
-): void {
-  const heights = new Float32Array(size * size);
-  renderChartTerrainRows(out, heights, size, halfWorldSpanM, 0, size);
-}
-
 function formatElevLabel(elevationM: number): string {
   if (elevationM <= 0) return 'SEA LEVEL';
   return `${Math.round(elevationM * M_TO_FEET)} FT (${Math.round(elevationM)} m)`;
@@ -1678,6 +1668,7 @@ export function createWorldMap(
   }
 
   function buildDrawSignature(state: FlightState, live: MapLiveData, w: number, h: number): string {
+    const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
     const wp = live.customWaypoint;
     const car = live.carrier;
     const obj = live.missionObjective;
@@ -1712,6 +1703,7 @@ export function createWorldMap(
     return [
       w,
       h,
+      dprKey,
       Math.round(vp.centerX),
       Math.round(vp.centerZ),
       Math.round(vp.halfSpanM),
@@ -1740,14 +1732,10 @@ export function createWorldMap(
 
   function redraw(force = true): void {
     if (!isOpen || !lastState || !lastLive) return;
-    if (!force) {
-      const { w, h } = getCanvasMetrics();
-      const sig = buildDrawSignature(lastState, lastLive, w, h);
-      if (sig === lastDrawSignature) return;
-      lastDrawSignature = sig;
-    } else {
-      lastDrawSignature = '';
-    }
+    const { w, h } = getCanvasMetrics();
+    const sig = buildDrawSignature(lastState, lastLive, w, h);
+    if (!force && sig === lastDrawSignature) return;
+    lastDrawSignature = sig;
     updateSidebarDom(lastState, lastLive);
     drawChart(lastState, lastLive);
     updateCursorReadout();
@@ -2030,6 +2018,10 @@ export function createWorldMap(
       if (state) lastState = state;
       if (live) lastLive = live;
       if (!open) {
+        if (uiRafId) {
+          cancelAnimationFrame(uiRafId);
+          uiRafId = 0;
+        }
         dragging = false;
         activePointerId = null;
         pendingHoverClientX = null;

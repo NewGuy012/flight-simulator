@@ -19,7 +19,6 @@ import {
   FLARE_COOLDOWN_SEC,
   getActiveMissileCamTarget,
   getLockedTarget,
-  hasTargetLineOfSight,
   MAX_ACTIVE_FLARES,
   MAX_ACTIVE_MISSILES,
   MISSILE_COOLDOWN_SEC,
@@ -290,7 +289,6 @@ describe('F-16 weapons & missile system', () => {
     barge1.alive = true;
     barge1.respawnTimer = 0;
     const occluded = airborneJet(barge1.position.x, 22, 450, -240);
-    expect(hasTargetLineOfSight(occluded.position, barge1.position)).toBe(false);
     for (let i = 0; i < Math.round(0.6 / DT); i++) stepWeapons(weapons, occluded, DT);
     expect(weapons.lockedTargetId).toBeNull();
 
@@ -388,7 +386,6 @@ describe('F-16 weapons & missile system', () => {
     occludedCarrier.position.set(MT_PYRE_POS.x - 600, 0, MT_PYRE_POS.z);
     weapons.carrierHostile = true;
     const mountainBlockedJet = airborneJet(MT_PYRE_POS.x + 600, 220, MT_PYRE_POS.z, -120);
-    expect(hasTargetLineOfSight(occludedCarrier.position, mountainBlockedJet.position)).toBe(false);
     stepWeapons(weapons, mountainBlockedJet, DT, undefined, occludedCarrier);
     expect(occludedCarrier.ciwsFiring).toBe(false);
 

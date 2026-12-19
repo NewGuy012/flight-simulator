@@ -387,8 +387,6 @@ export function createAmbientVisuals(
         strobeBulbGeo,
         landingBulbGeo,
         strobeHaloMat,
-        ufoHaloMat,
-        ufoGeo,
       ]) {
         r.dispose();
       }

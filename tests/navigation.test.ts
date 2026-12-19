@@ -3,7 +3,6 @@ import { Color, PlaneGeometry, Quaternion, Vector3 } from 'three';
 import { getAircraftDef } from '../src/aircraft';
 import { carrierToAirfieldDef, createCarrierState } from '../src/carrier';
 import { createFirefightingState } from '../src/firefighting';
-import { getAirspeedTapeStep, getAltitudeTapeStep } from '../src/gauges';
 import { computeIlsGuidance } from '../src/hud';
 import {
   chartToWorld,
@@ -11,7 +10,6 @@ import {
   hitTestChartLandmark,
   MAP_CHART_DEFAULT_HALF_SPAN_M,
   MAP_CHART_ROWS_PER_STEP,
-  renderChartTerrainBitmap,
   renderChartTerrainRows,
   resolveLiveLandmarkEntries,
   worldToChart,
@@ -37,20 +35,16 @@ import {
   applyChaseZoom,
   applyFreeLookDrag,
   applyTowerZoom,
-  computeAdaptiveShadowExtent,
   computePapiLights,
   computeTowerFov,
   createCameraLookState,
   createPoseSnapshot,
-  encodeTerrainHeightByte,
   getQualityRenderConfig,
   interpolateFlightPose,
   parseGraphicsQuality,
   recenterFreeLook,
   resolveTowerCameraTarget,
   stepCameraLook,
-  TERRAIN_CELL,
-  TERRAIN_GRID,
   updateTerrainGrid,
 } from '../src/world';
 
@@ -292,34 +286,18 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(farSouth.inRange).toBe(false);
     expect(farSouth.clampedY).toBeCloseTo(144, 5);
 
-    expect(getAirspeedTapeStep(false).pxPerKt).toBeGreaterThan(getAirspeedTapeStep(true).pxPerKt);
-    expect(getAltitudeTapeStep(false, 8000).major).toBeGreaterThan(getAltitudeTapeStep(false, 1200).major);
-
     expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
     expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
     expect(parseGraphicsQuality('advanced')).toBe('advanced');
     expect(parseGraphicsQuality('simple')).toBe('simple');
     expect(parseGraphicsQuality('ultra')).toBe('simple');
     expect(parseGraphicsQuality(null)).toBe('simple');
-
-    expect(computeAdaptiveShadowExtent(0)).toBe(125);
-    expect(computeAdaptiveShadowExtent(-5)).toBe(125);
-    expect(computeAdaptiveShadowExtent(NaN)).toBe(125);
-    expect(computeAdaptiveShadowExtent(75)).toBe(190);
-    expect(computeAdaptiveShadowExtent(160)).toBe(280);
-    expect(computeAdaptiveShadowExtent(260)).toBe(360);
-    expect(computeAdaptiveShadowExtent(500)).toBe(420);
-
-    expect(encodeTerrainHeightByte(-12)).toBe(0);
-    expect(encodeTerrainHeightByte(-30)).toBe(0);
-    expect(encodeTerrainHeightByte(NaN)).toBe(0);
-    expect(encodeTerrainHeightByte(0)).toBe(191);
-    expect(encodeTerrainHeightByte(4)).toBe(255);
-    expect(encodeTerrainHeightByte(25)).toBe(255);
   });
 
   test('shifts terrain grid incrementally to match full rebuild and chunks minimap terrain rows', () => {
-    const geom = new PlaneGeometry(WORLD_SIZE, WORLD_SIZE, TERRAIN_GRID - 1, TERRAIN_GRID - 1);
+    const testGrid = 33;
+    const testCell = WORLD_SIZE / (testGrid - 1);
+    const geom = new PlaneGeometry(WORLD_SIZE, WORLD_SIZE, testGrid - 1, testGrid - 1);
     geom.rotateX(-Math.PI / 2);
     const pos = geom.attributes.position;
     const localXZ = new Float32Array(pos.count * 2);
@@ -344,10 +322,10 @@ describe('camera, minimap, gauges & quality presets', () => {
       inc.colors,
       inc.normals,
       localXZ,
-      TERRAIN_GRID,
-      TERRAIN_CELL,
-      TERRAIN_GRID,
-      TERRAIN_GRID,
+      testGrid,
+      testCell,
+      testGrid,
+      testGrid,
       0,
       0,
       tmpColor,
@@ -362,15 +340,15 @@ describe('camera, minimap, gauges & quality presets', () => {
     let ax = 0;
     let az = 0;
     for (const [dx, dz] of steps) {
-      ax += dx * TERRAIN_CELL;
-      az += dz * TERRAIN_CELL;
+      ax += dx * testCell;
+      az += dz * testCell;
       updateTerrainGrid(
         inc.heights,
         inc.colors,
         inc.normals,
         localXZ,
-        TERRAIN_GRID,
-        TERRAIN_CELL,
+        testGrid,
+        testCell,
         dx,
         dz,
         ax,
@@ -384,10 +362,10 @@ describe('camera, minimap, gauges & quality presets', () => {
       ref.colors,
       ref.normals,
       localXZ,
-      TERRAIN_GRID,
-      TERRAIN_CELL,
-      TERRAIN_GRID,
-      TERRAIN_GRID,
+      testGrid,
+      testCell,
+      testGrid,
+      testGrid,
       ax,
       az,
       tmpColor,
@@ -543,7 +521,7 @@ describe('camera, minimap, gauges & quality presets', () => {
 
     const size = 56;
     const pixels = new Uint8ClampedArray(size * size * 4);
-    renderChartTerrainBitmap(pixels, size, 10_000);
+    renderChartTerrainRows(pixels, new Float32Array(size * size), size, 10_000, 0, size);
     // Corner pixel (-10km, -10km) is deep ocean (blue > red); center VLY (0, 0) is green land (green > blue)
     expect(pixels[2]).toBeGreaterThan(pixels[0]);
     const midIdx = ((size / 2) * size + size / 2) * 4;

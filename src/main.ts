@@ -666,6 +666,8 @@ function main(): void {
       activeMission = null;
       hangar.open = false;
       hangar.initialLaunch = false;
+      wasHangarOpenInHud = false;
+      hud.setHangarView({ open: false });
       resetFirefighting(firefighting, { active: false });
       resetFailures(failures);
       paused = false;
@@ -1543,8 +1545,6 @@ function main(): void {
           case 'Escape':
             if (replay.active) {
               exitReplay(true);
-            } else if (getOpenModal() !== null) {
-              setActiveModal(null);
             } else if (squawkPanelOpen) {
               squawkPanelOpen = false;
             } else if (emergPanelOpen) {
@@ -2584,7 +2584,6 @@ function main(): void {
       });
       pendingWeaponEvents.length = 0;
       pendingWorldAmbientEvents.length = 0;
-      pendingWorldLifeEvents.length = 0;
       pendingEffectWorldLifeEvents.length = 0;
       pendingFireEvents.length = 0;
       snapNextCamera = false;

@@ -120,7 +120,7 @@ type StaticTimeOfDay = 'day' | 'sunset' | 'night';
 export type TimeOfDay = StaticTimeOfDay | 'live';
 export type GraphicsQuality = 'simple' | 'advanced';
 
-export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
+const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = 'simple';
 
 export function parseGraphicsQuality(raw: string | null): GraphicsQuality {
   return raw === 'advanced' ? 'advanced' : DEFAULT_GRAPHICS_QUALITY;
@@ -300,17 +300,17 @@ export function interpolateFlightPose(prev: PoseSnapshot, curr: FlightState, alp
 }
 
 const TERRAIN_SEGS = 220;
-export const TERRAIN_GRID = TERRAIN_SEGS + 1;
-export const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
+const TERRAIN_GRID = TERRAIN_SEGS + 1;
+const TERRAIN_CELL = WORLD_SIZE / TERRAIN_SEGS;
 const SHADOW_EXTENT_TIERS = [125, 190, 280, 360, 420] as const;
 const SHADOW_MAP_SIZE = 2048;
 
-export function encodeTerrainHeightByte(heightM: number): number {
+function encodeTerrainHeightByte(heightM: number): number {
   if (!Number.isFinite(heightM)) return 0;
   return clamp(Math.round(((heightM + 12) / 16) * 255), 0, 255);
 }
 
-export function computeAdaptiveShadowExtent(aglMeters: number): number {
+function computeAdaptiveShadowExtent(aglMeters: number): number {
   if (!Number.isFinite(aglMeters) || aglMeters <= 35) return SHADOW_EXTENT_TIERS[0];
   if (aglMeters <= 95) return SHADOW_EXTENT_TIERS[1];
   if (aglMeters <= 185) return SHADOW_EXTENT_TIERS[2];
@@ -1070,7 +1070,7 @@ function estimateTerrainSlope(x: number, z: number): number {
 }
 
 /** Deterministic Pacific Northwest forest zoning, wildlife clearings, timberline, and wildfire scorch. */
-export function computeForestEcology(
+function computeForestEcology(
   x: number,
   z: number,
   y: number,
@@ -3785,7 +3785,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       lastSkyQuant =
         Math.max(0, lastSolarBucketQuant) * 100000 + (bucket === 'day' ? 0 : bucket === 'sunset' ? 10000 : 20000);
       simpleOceanMat.color.setHex(simpleSpec.ocean);
-      if (adv) adv.sky.visible = false;
       scene.environment = null;
       scene.environmentIntensity = 0;
     } else {
