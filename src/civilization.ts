@@ -36,14 +36,15 @@ export function compileTerrainPolyline(
     segLengths.push(len);
     totalLength += len;
   }
-  const sampleCount = Math.max(2, Math.ceil(totalLength / sampleStepM) + 1);
+  const sampleCount = Math.max(2, Math.ceil(totalLength / Math.max(1, sampleStepM)) + 1);
+  const step = totalLength > 0 ? totalLength / (sampleCount - 1) : Math.max(1, sampleStepM);
   const heights = new Float32Array(sampleCount);
   for (let s = 0; s < sampleCount; s++) {
-    const dist = Math.min(totalLength, s * sampleStepM);
+    const dist = totalLength > 0 ? Math.min(totalLength, s * step) : 0;
     evalPolylineXZ(points, segLengths, dist, _polyXZOut);
     heights[s] = Math.max(0.5, getTerrainHeight(_polyXZOut.x, _polyXZOut.z));
   }
-  return { id, widthM, points, segLengths, totalLength, sampleStepM, heights };
+  return { id, widthM, points, segLengths, totalLength, sampleStepM: step, heights };
 }
 
 const _polyXZOut = { x: 0, z: 0, segDx: 0, segDz: 1 };
@@ -54,12 +55,19 @@ function evalPolylineXZ(
   distAlong: number,
   out: typeof _polyXZOut,
 ): void {
-  let rem = clamp(distAlong, 0, Infinity);
-  let ax = points[0][0];
-  let az = points[0][1];
-  let bx = points[1][0];
-  let bz = points[1][1];
-  let segLen = Math.max(1, segLengths[0]);
+  if (points.length < 2 || segLengths.length === 0) {
+    out.x = points[0]?.[0] ?? 0;
+    out.z = points[0]?.[1] ?? 0;
+    out.segDx = 0;
+    out.segDz = 1;
+    return;
+  }
+  let rem = Number.isFinite(distAlong) ? clamp(distAlong, 0, Infinity) : 0;
+  let ax = 0;
+  let az = 0;
+  let bx = 0;
+  let bz = 0;
+  let segLen = 1;
   for (let i = 0; i < segLengths.length; i++) {
     const sl = segLengths[i];
     if (rem <= sl || i === segLengths.length - 1) {
@@ -87,7 +95,7 @@ export function sampleTerrainPolyline(
   latOffsetM: number,
   out: PolylineSampleOut,
 ): void {
-  const clampedDist = clamp(distAlong, 0, poly.totalLength);
+  const clampedDist = Number.isFinite(distAlong) ? clamp(distAlong, 0, poly.totalLength) : 0;
   evalPolylineXZ(poly.points, poly.segLengths, clampedDist, _polyXZOut);
   const fwdX = _polyXZOut.segDx * dirSign;
   const fwdZ = _polyXZOut.segDz * dirSign;
@@ -400,15 +408,19 @@ const TRAIN_SPEED_MPS = 17.5;
 
 /** Evaluates a single car pose along the ping-pong coastal railroad without allocating. */
 export function getTrainCarPose(carIndex: number, elapsedSec: number, out: PolylineSampleOut): void {
+  const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
   const usableSpan = Math.max(40, RAIL_LINE.totalLength - (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M - 30);
   const halfCycleSec = usableSpan / TRAIN_SPEED_MPS;
   const fullCycleSec = halfCycleSec * 2;
-  const tCycle = ((elapsedSec % fullCycleSec) + fullCycleSec) % fullCycleSec;
+  const tCycle = ((safeElapsed % fullCycleSec) + fullCycleSec) % fullCycleSec;
   const forward = tCycle < halfCycleSec;
   const travelDist = (forward ? tCycle : fullCycleSec - tCycle) * TRAIN_SPEED_MPS;
-  const leadDist = 15 + (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M + travelDist;
+  const spanLen = (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M;
   const dirSign: 1 | -1 = forward ? 1 : -1;
-  const carDist = leadDist - carIndex * TRAIN_CAR_SPACING_M;
+  // Keep locomotive (carIndex 0) at the leading end on both legs
+  const carDist = forward
+    ? 15 + spanLen + travelDist - carIndex * TRAIN_CAR_SPACING_M
+    : 15 + travelDist + carIndex * TRAIN_CAR_SPACING_M;
   sampleTerrainPolyline(RAIL_LINE, carDist, dirSign, 0, out);
   out.y += 1.25;
 }
@@ -548,7 +560,7 @@ export const OFFSHORE_RIG_SPEC = {
   deckD: 38,
   deckY: 22,
   derrickTopY: 58,
-  helipadX: -2026,
+  helipadX: -2024,
   helipadY: 26,
   helipadZ: 650,
   helipadRadiusM: 15,
@@ -902,12 +914,12 @@ const CIV_REGIONS: readonly CivRegion[] = (() => {
     },
     {
       reason: 'CRASHED INTO RIG DERRICK',
-      minX: OFFSHORE_RIG_SPEC.cx - 2,
-      maxX: OFFSHORE_RIG_SPEC.cx + 12,
+      minX: OFFSHORE_RIG_SPEC.cx + 1,
+      maxX: OFFSHORE_RIG_SPEC.cx + 9,
       minY: OFFSHORE_RIG_SPEC.deckY,
       maxY: OFFSHORE_RIG_SPEC.derrickTopY,
-      minZ: OFFSHORE_RIG_SPEC.cz - 7,
-      maxZ: OFFSHORE_RIG_SPEC.cz + 7,
+      minZ: OFFSHORE_RIG_SPEC.cz - 4.2,
+      maxZ: OFFSHORE_RIG_SPEC.cz + 4.2,
     },
   ];
 

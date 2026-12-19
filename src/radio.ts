@@ -100,7 +100,7 @@ export function stepRadioQueue(radio: RadioState, nowMs: number): RadioMessage |
 }
 
 export function getActiveRadioLine(radio: RadioState, nowMs: number): string | null {
-  if (!radio.current || nowMs >= radio.current.untilMs) {
+  if (!radio.current || !Number.isFinite(nowMs) || nowMs >= radio.current.untilMs) {
     return radio.commsLost ? 'NORDO: *kssshhh* (SQK 7600 — watch VLY Tower Aldis lamp)' : null;
   }
   if (radio.commsLost && radio.current.sender !== 'SQUAWK' && radio.current.sender !== 'WARN') {

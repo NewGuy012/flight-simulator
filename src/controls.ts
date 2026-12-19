@@ -216,9 +216,9 @@ export function createFlightController(): FlightController {
     cycleNozzlePreset(maxDeg = 90): number {
       if (!Number.isFinite(maxDeg) || maxDeg <= 0) {
         nozzleTargetDeg = 0;
-      } else if (nozzleTargetDeg < 22) {
+      } else if (nozzleTargetDeg < maxDeg * 0.25) {
         nozzleTargetDeg = Math.min(45, maxDeg);
-      } else if (nozzleTargetDeg < 68) {
+      } else if (nozzleTargetDeg < maxDeg * 0.75) {
         nozzleTargetDeg = maxDeg;
       } else {
         nozzleTargetDeg = 0;

@@ -100,7 +100,7 @@ export const TARGET_COLORS: Record<TargetKind, string> = {
   carrier: '#f87171',
 };
 
-const TARGET_RESPAWN_SEC: Record<Exclude<TargetKind, 'carrier'>, number> = {
+export const TARGET_RESPAWN_SEC: Record<Exclude<TargetKind, 'carrier'>, number> = {
   drone: 10,
   bandit: 12,
   barge: 14,
@@ -2114,12 +2114,25 @@ export function stepWeapons(
             }
           }
         } else {
-          const spoofFlare =
-            target.kind === 'bandit' && m.id % 5 < 2
-              ? weapons.flares.find(
-                  (f) => f.active && f.decoyTargetId === target.id && m.position.distanceTo(target.position) > 220,
-                )
-              : undefined;
+          let spoofFlare: FlareEntity | null = null;
+          if (target.kind === 'bandit' && m.id % 5 < 2 && m.position.distanceTo(target.position) > 220) {
+            const mSpd = m.velocity.length();
+            if (mSpd >= 10) {
+              _velDir.copy(m.velocity).divideScalar(mSpd);
+              let bestDist = Infinity;
+              for (const f of weapons.flares) {
+                if (!f.active || f.decoyTargetId !== target.id || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) {
+                  continue;
+                }
+                _toTarget.copy(f.position).sub(m.position);
+                const dist = _toTarget.length();
+                if (dist < 1 || dist >= bestDist || _toTarget.dot(_velDir) / dist < MISSILE_GIMBAL_COS) continue;
+                if (!hasTargetLineOfSight(m.position, f.position)) continue;
+                bestDist = dist;
+                spoofFlare = f;
+              }
+            }
+          }
           if (spoofFlare) {
             m.targetId = `${FLARE_TARGET_PREFIX}${spoofFlare.id}`;
             decoyFlare = spoofFlare;

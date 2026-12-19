@@ -134,6 +134,7 @@ export function segmentIntersectsBox(
   minZ: number,
   maxZ: number,
 ): number | null {
+  if (!Number.isFinite(ax + ay + az + bx + by + bz)) return null;
   let tMin = 0;
   let tMax = 1;
   for (let axis = 0; axis < 3; axis++) {

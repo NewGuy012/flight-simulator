@@ -822,6 +822,8 @@ describe('F-16 weapons & missile system', () => {
     expect(bandit.evadeTimerSec).toBeGreaterThan(4.0);
     expect(weapons.flares.length).toBe(3);
     stepWeapons(weapons, jet, 0.05);
+    expect(m.targetId).toBe(bandit.id);
+    stepWeapons(weapons, jet, 0.05);
     expect(m.targetId?.startsWith('flare:')).toBe(true);
 
     // Spoofed AIM-9 tracks decoy flare to proximity burst and spares bandit

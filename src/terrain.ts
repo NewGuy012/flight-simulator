@@ -1449,6 +1449,7 @@ export function getArea52DesertMask(x: number, z: number): number {
 // Deterministic infinite heightmap shared by terrain mesh and ground physics (<= 0 is ocean)
 export function getTerrainHeight(x: number, z: number): number {
   const oceanDepth = -12;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return oceanDepth;
 
   const vlyRadius = Math.hypot(x, z);
   const vlyMask = 1 - smoothstep(1450, 1950, vlyRadius);

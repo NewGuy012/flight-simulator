@@ -103,7 +103,7 @@ export function finalizeGhostTrack(
   state: FlightState,
   durationSec: number,
 ): GhostTrack {
-  const finalT = Math.max(0.05, durationSec);
+  const finalT = clampFinite(durationSec, 0.05, 86400, 0.05);
   const samples = rec.samples.slice();
   if (samples.length === 0 || finalT - samples[samples.length - 1].t > 0.04) {
     samples.push(buildSample(finalT, state));
@@ -188,6 +188,7 @@ function isValidSample(s: unknown, minT: number): s is GhostSample {
   if (
     !isFiniteNum(r.t) ||
     r.t < minT ||
+    r.t > 86400 ||
     !isFiniteNum(r.x) ||
     Math.abs(r.x) > 1e6 ||
     !isFiniteNum(r.y) ||
@@ -201,7 +202,8 @@ function isValidSample(s: unknown, minT: number): s is GhostSample {
   ) {
     return false;
   }
-  return r.qx * r.qx + r.qy * r.qy + r.qz * r.qz + r.qw * r.qw > 1e-6;
+  const qLenSq = r.qx * r.qx + r.qy * r.qy + r.qz * r.qz + r.qw * r.qw;
+  return Number.isFinite(qLenSq) && qLenSq > 1e-6 && qLenSq <= 4;
 }
 
 export function parseMissionGhostsJson(raw: string | null): Record<string, GhostTrack> {

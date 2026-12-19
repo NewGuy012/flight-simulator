@@ -16,7 +16,7 @@ import {
 } from './math';
 import type { FlightState } from './physics';
 import type { RefuelState } from './refuel';
-import type { TargetEntity } from './weapons';
+import { TARGET_RESPAWN_SEC, type TargetEntity } from './weapons';
 import {
   AIRFIELDS,
   getLocalRunwayCoords,
@@ -1681,7 +1681,7 @@ function computeClockPosition(acHeadingDeg: number, bearingDeg: number): number 
 }
 
 export function isInFormationWith(state: FlightState, traffic: TrafficAircraftBase): boolean {
-  if (state.onGround || state.crashed || !traffic.alive) return false;
+  if (state.onGround || state.crashed || state.pilotless || !traffic.alive) return false;
   const distanceM = traffic.position.distanceTo(state.position);
   if (distanceM > TRAFFIC_FORMATION_DIST_M) return false;
   const relAltFt = (traffic.position.y - state.position.y) * M_TO_FEET;
@@ -1955,7 +1955,8 @@ export function stepAmbient(
             tgt.alive = false;
             tgt.hp = 0;
             tgt.bulletHits = 0;
-            tgt.respawnTimer = tgt.kind === 'bandit' ? 12 : 10;
+            tgt.evadeTimerSec = 0;
+            if (tgt.kind !== 'carrier') tgt.respawnTimer = TARGET_RESPAWN_SEC[tgt.kind];
             ambient.viperMode = 'wingman';
             ambient.viperTargetId = null;
             if (tgt.kind === 'drone' || tgt.kind === 'bandit') {

@@ -451,7 +451,7 @@ function resolveSurfaceTouchdown(
       fpm,
       isVtolLanding,
       bellySafe,
-      Boolean(aircraft.canWaterLand && getTerrainHeight(state.position.x, state.position.z) < 0),
+      Boolean(aircraft.canWaterLand && onWater),
     );
   }
 }
@@ -1118,35 +1118,35 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number,
         state.velocity.multiplyScalar(0.25);
         crashAircraft(state, shipHit.hitY, 'CRASHED INTO CVN-71', true);
       } else {
-        const helipad = sampleElevatedHelipadAt(state.position.x, state.position.z, prevY, aircraft.gearHeight);
-        if (helipad && prevWheelY >= helipad.y - 0.45 && state.position.y <= helipad.y + aircraft.gearHeight) {
-          resolveSurfaceTouchdown(
-            state,
-            aircraft,
-            helipad.y + aircraft.gearHeight,
-            failures,
-            true,
-            false,
-            aircraft.maxSafeDescentMps + 1.5,
-            failures?.gearJam ? 'GEAR-UP CRASH ON HELIPAD' : helipad.crashReason,
-            undefined,
-            false,
-            helipad,
-          );
+        const worldHit = findWorldObstacleOrTrafficHit(
+          prevX,
+          prevY,
+          prevZ,
+          state,
+          1.35,
+          0.35,
+          aircraft.gearHeight,
+          env?.ambient,
+          true,
+        );
+        if (worldHit) {
+          crashAircraft(state, worldHit.hitY, worldHit.reason);
         } else {
-          const worldHit = findWorldObstacleOrTrafficHit(
-            prevX,
-            prevY,
-            prevZ,
-            state,
-            1.35,
-            0.35,
-            aircraft.gearHeight,
-            env?.ambient,
-            true,
-          );
-          if (worldHit) {
-            crashAircraft(state, worldHit.hitY, worldHit.reason);
+          const helipad = sampleElevatedHelipadAt(state.position.x, state.position.z, prevY, aircraft.gearHeight);
+          if (helipad && prevWheelY >= helipad.y - 0.45 && state.position.y <= helipad.y + aircraft.gearHeight) {
+            resolveSurfaceTouchdown(
+              state,
+              aircraft,
+              helipad.y + aircraft.gearHeight,
+              failures,
+              true,
+              false,
+              aircraft.maxSafeDescentMps + 1.5,
+              failures?.gearJam ? 'GEAR-UP CRASH ON HELIPAD' : helipad.crashReason,
+              undefined,
+              false,
+              helipad,
+            );
           } else {
             const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
             sampledTerrainY = nextTerrainY;

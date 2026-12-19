@@ -7,7 +7,7 @@ import {
   sampleTerrainPolyline,
   type TerrainPolyline,
 } from './civilization';
-import { clamp, segmentIntersectsBox } from './math';
+import { clampFinite, segmentIntersectsBox } from './math';
 import type { FlightState } from './physics';
 import { awardCustomStunt, type StuntEvent, type StuntTracker } from './stunts';
 import { AIRFIELDS, BRIDGE_ANCHOR_SPEC, getTerrainHeight, getTowerPosition, sampleAlpineWater } from './terrain';
@@ -356,6 +356,7 @@ export function resetLandmarkState(lm: LandmarkState): void {
   lm.lighthouseAzimuthRad = 0;
   lm.foghornCooldownSec = 0;
   lm.aldisColor = 'none';
+  lm.aldisTargetPos.set(0, 0, 0);
   lm.ghostAngleRad = 0;
   lm.inBermuda = false;
 }
@@ -800,5 +801,5 @@ export function getScenicRoadCarPosition(
 
 export function computeLiveSolarPhase(simSec: number, offsetPhase = 0): number {
   const CYCLE_SEC = 480;
-  return clamp((((simSec / CYCLE_SEC + offsetPhase) % 1) + 1) % 1, 0, 1);
+  return clampFinite((((simSec / CYCLE_SEC + offsetPhase) % 1) + 1) % 1, 0, 1, 0);
 }

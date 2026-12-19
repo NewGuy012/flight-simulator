@@ -413,6 +413,15 @@ function syncVesselPose(v: VesselState): void {
   v.headingRad = wrapAngleRad(Math.atan2(vx, -vz));
 }
 
+function syncBalloonPose(b: BalloonState, sampleGround: boolean): void {
+  const x = b.cx + Math.sin(b.phase * 0.6) * 110;
+  const z = b.cz + Math.cos(b.phase * 0.45) * 90;
+  const bob = Math.sin(b.phase * 1.4) * 18;
+  if (sampleGround) b.groundY = Math.max(0, getTerrainHeight(x, z));
+  b.position.set(x, Math.max(b.groundY + 70, b.baseAltM + bob), z);
+  b.burnerActive = Math.cos(b.phase * 1.4) > 0.2;
+}
+
 const _sarDelta = new Vector3();
 
 export function createWorldLifeState(): WorldLifeState {
@@ -434,19 +443,20 @@ export function createWorldLifeState(): WorldLifeState {
 
   const balloons: BalloonState[] = BALLOON_SPECS.map(([cx, cz, baseAltM, colorHex, festivalOnly], i) => {
     const groundY = Math.max(0, getTerrainHeight(cx, cz));
-    const y = Math.max(groundY + 85, baseAltM);
-    return {
+    const b: BalloonState = {
       cx,
       cz,
-      baseAltM: y,
+      baseAltM: Math.max(groundY + 85, baseAltM),
       colorHex,
       festivalOnly,
       phase: i * 1.15,
-      position: new Vector3(cx, y, cz),
+      position: new Vector3(),
       groundY,
-      burnerActive: i % 2 === 0,
+      burnerActive: false,
       active: !festivalOnly,
     };
+    syncBalloonPose(b, true);
+    return b;
   });
 
   const eagles: EagleState[] = EAGLE_SPECS.map(([cx, cz, radiusM, clearanceM, angularSpeed, phase, isBald]) => {
@@ -642,10 +652,8 @@ export function resetWorldLife(wl: WorldLifeState): void {
   for (let i = 0; i < wl.balloons.length; i++) {
     const b = wl.balloons[i];
     b.phase = i * 1.15;
-    b.burnerActive = i % 2 === 0;
     b.active = !b.festivalOnly;
-    b.groundY = Math.max(0, getTerrainHeight(b.cx, b.cz));
-    b.position.set(b.cx, b.baseAltM, b.cz);
+    syncBalloonPose(b, true);
   }
   for (let i = 0; i < wl.whales.length; i++) {
     const w = wl.whales[i];
@@ -753,12 +761,7 @@ export function stepWorldLife(
     b.active = !b.festivalOnly || wl.balloonFestivalTimerSec > 0;
     if (!b.active) continue;
     b.phase += dt * 0.25;
-    const x = b.cx + Math.sin(b.phase * 0.6) * 110;
-    const z = b.cz + Math.cos(b.phase * 0.45) * 90;
-    const bob = Math.sin(b.phase * 1.4) * 18;
-    if (sampleAirGround) b.groundY = Math.max(0, getTerrainHeight(x, z));
-    b.position.set(x, Math.max(b.groundY + 70, b.baseAltM + bob), z);
-    b.burnerActive = Math.cos(b.phase * 1.4) > 0.2;
+    syncBalloonPose(b, sampleAirGround);
   }
 
   // 3. Breaching Humpback Whales

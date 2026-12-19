@@ -1,6 +1,6 @@
 import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
-import { clamp } from './math';
+import { clampFinite } from './math';
 import type { FlightState } from './physics';
 
 export type FailureKind = 'engineOut' | 'engineFire' | 'flapJam' | 'gearJam' | 'hydraulicsDegraded';
@@ -64,7 +64,7 @@ export function resetFailures(
   fs.fireBurnSec = 0;
   fs.fireBottlesRemaining = 1;
   fs.flapJam = Boolean(init?.flapJam);
-  fs.jammedFlapValue = fs.flapJam ? clamp(opts?.currentFlaps ?? 0, 0, 1) : 0;
+  fs.jammedFlapValue = fs.flapJam ? clampFinite(opts?.currentFlaps ?? 0, 0, 1, 0) : 0;
   fs.gearJam = Boolean(init?.gearJam);
   fs.hydraulicsDegraded = Boolean(init?.hydraulicsDegraded);
   fs.birdStrikeCooldownSec = 0;
@@ -115,7 +115,7 @@ export function triggerFailure(
   if (kind === 'engineFire') {
     fs.fireBurnSec = 0;
   } else if (kind === 'flapJam') {
-    fs.jammedFlapValue = next ? clamp(currentFlaps, 0, 1) : 0;
+    fs.jammedFlapValue = next ? clampFinite(currentFlaps, 0, 1, 0) : 0;
   }
 
   outEvents?.push({

@@ -152,12 +152,14 @@ export function triggerLightningStrike(
   const distM = playerPos.distanceTo(storm.boltPos);
   const intensity = clamp(1 - distM / 4500, 0.2, 1.0);
   const strikePos = storm.boltPos.clone();
-  storm.pendingThunders.push({
-    remainingSec: distM / SPEED_OF_SOUND_MPS,
-    distanceM: distM,
-    intensity,
-    position: strikePos,
-  });
+  if (distM <= 18_000 && storm.pendingThunders.length < 16) {
+    storm.pendingThunders.push({
+      remainingSec: distM / SPEED_OF_SOUND_MPS,
+      distanceM: distM,
+      intensity,
+      position: strikePos,
+    });
+  }
   outEvents?.push({
     type: 'lightning',
     position: strikePos.clone(),
