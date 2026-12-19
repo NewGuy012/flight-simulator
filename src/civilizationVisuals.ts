@@ -1166,6 +1166,7 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
         if (!showTrain) {
           trainHeadMesh.visible = false;
         } else {
+          trainHeadMesh.visible = nightGlow > 0.12;
           const distRail = Math.hypot(focusPos.x - 80, focusPos.z - 1000);
           if (
             distRail < 1200 ||

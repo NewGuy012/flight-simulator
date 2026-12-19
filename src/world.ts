@@ -1599,7 +1599,7 @@ function createGroundScatter(): {
         const dist = creek.widthM * (0.72 + rand() * 2.2);
         const rx = lerp(ax, bx, t) + side * dist * 0.75 + (rand() - 0.5) * 6;
         const rz = lerp(az, bz, t) - side * dist * 0.65 + (rand() - 0.5) * 6;
-        if (k < 6 && sampleAlpineWater(rx, rz) === null) {
+        if (k < 6 && isClearGroundSpot(rx, rz)) {
           const ry = getTerrainHeight(rx, rz);
           if (ry >= 1.2) {
             boulders.push({
@@ -3206,6 +3206,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     }
     adv.composer.dispose();
     adv.bloomPass.dispose();
+    // Three.js 0.187.0 UnrealBloomPass.dispose() omits materialHighPassFilter
+    (adv.bloomPass as { materialHighPassFilter?: THREE.Material }).materialHighPassFilter?.dispose();
     adv.atmosphericPass.dispose();
     adv = null;
   }
@@ -4536,7 +4538,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
       if (inAircraftCockpit) {
         const cockpitAf = updateOpts?.targetAirfield ?? getNearestAirfield(state.position.x, state.position.z);
-        const refreshPanels = dt > 0 || snapCamera || aircraftSwitched || !wasInAircraftCockpit;
+        const forceRefresh = snapCamera || aircraftSwitched || !wasInAircraftCockpit;
+        const refreshPanels = dt > 0 || forceRefresh;
         activeCockpit.update(
           state,
           input,
@@ -4548,6 +4551,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           updateOpts?.carrier,
           updateOpts?.refuel,
           refreshPanels,
+          forceRefresh,
         );
       }
       wasInAircraftCockpit = inAircraftCockpit;
@@ -4786,11 +4790,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       camera.updateMatrixWorld();
 
       if (!isSimple && adv) {
-        sunWorldPosVec.copy(camera.position).addScaledVector(lightDirVec, 3200);
+        const skySunDir = adv.sky.material.uniforms.sunPosition.value as THREE.Vector3;
+        sunWorldPosVec.copy(camera.position).addScaledVector(skySunDir, 3200);
         sunWorldPosVec.project(camera);
         camFwdVec.set(0, 0, -1).applyQuaternion(camera.quaternion);
-        const lookDot = Math.max(0, camFwdVec.dot(lightDirVec));
-        const elevGate = smoothstep(-0.06, 0.18, lightDirVec.y) * (activeSolarBucket === 'night' ? 0 : 1);
+        const lookDot = Math.max(0, camFwdVec.dot(skySunDir));
+        const elevGate = smoothstep(-0.06, 0.18, skySunDir.y) * (activeSolarBucket === 'night' ? 0 : 1);
         const glare =
           Math.pow(lookDot, 14.0) *
           elevGate *

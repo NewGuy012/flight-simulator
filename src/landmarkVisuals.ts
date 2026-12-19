@@ -904,6 +904,7 @@ export function createLandmarkVisuals(scene: THREE.Scene, glowTexture: THREE.Can
     setSimpleMode(simple: boolean): void {
       activeRoadCarCount = simple ? Math.min(16, SCENIC_ROAD_CAR_COUNT) : SCENIC_ROAD_CAR_COUNT;
       applyRoadCarCap();
+      lastTrafficUpdateSec = -1;
     },
 
     setTerrainAnchor: syncAnchor,

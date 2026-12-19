@@ -45,6 +45,7 @@ export interface CockpitInterior {
     carrier?: CarrierState,
     refuel?: RefuelState,
     refreshPanels?: boolean,
+    forceRefresh?: boolean,
   ): void;
   dispose(): void;
 }
@@ -523,6 +524,7 @@ export function createPropCockpit(): CockpitInterior {
       carrier,
       refuel,
       refreshPanels = true,
+      forceRefresh = false,
     ): void {
       if (!group.visible) return;
 
@@ -536,7 +538,12 @@ export function createPropCockpit(): CockpitInterior {
       flapsLever.rotation.x = -0.35 + state.flaps * 0.85;
       if (!refreshPanels) return;
       updateCockpitCharmMotion(dashDuck, state, input, nowMs, false);
-      if (state.aircraftId === lastPropAircraftId && nowMs - lastPropPanelMs < 33 && nowMs >= lastPropPanelMs) {
+      if (
+        !forceRefresh &&
+        state.aircraftId === lastPropAircraftId &&
+        nowMs - lastPropPanelMs < 33 &&
+        nowMs >= lastPropPanelMs
+      ) {
         return;
       }
       lastPropPanelMs = nowMs;
@@ -850,6 +857,7 @@ export function createJetCockpit(): CockpitInterior {
       carrier,
       refuel,
       refreshPanels = true,
+      forceRefresh = false,
     ): void {
       if (!group.visible) return;
 
@@ -950,7 +958,12 @@ export function createJetCockpit(): CockpitInterior {
       }
 
       // Throttle auxiliary ICP + Left/Right MFD texture uploads to ~18 Hz while HUD stays 60 Hz
-      if (state.aircraftId === lastJetMfdAircraftId && nowMs - lastJetMfdMs < 55 && nowMs >= lastJetMfdMs) {
+      if (
+        !forceRefresh &&
+        state.aircraftId === lastJetMfdAircraftId &&
+        nowMs - lastJetMfdMs < 55 &&
+        nowMs >= lastJetMfdMs
+      ) {
         return;
       }
       lastJetMfdMs = nowMs;
@@ -1171,6 +1184,7 @@ export function createVtolCockpit(): CockpitInterior {
   addPart(group, new THREE.PlaneGeometry(0.28, 0.21), hudMat, 0, 0.78, -3.255, -0.18, 0, 0);
   const vtolCharm = buildCanopyCharm(group, titaniumMat, 0.155, 0.89, -3.18, 0x38bdf8);
   let lastPcdMs = -Infinity;
+  let lastPcdAircraftId = '';
 
   return {
     group,
@@ -1185,6 +1199,7 @@ export function createVtolCockpit(): CockpitInterior {
       carrier,
       refuel,
       refreshPanels = true,
+      forceRefresh = false,
     ): void {
       if (!group.visible) return;
       vtolStickPivot.rotation.x = (input?.pitch ?? 0) * 0.22;
@@ -1270,10 +1285,11 @@ export function createVtolCockpit(): CockpitInterior {
       }
 
       // Throttle Panoramic Cockpit Display (PCD) uploads to ~18 Hz while HMD stays 60 Hz
-      if (nowMs - lastPcdMs < 55 && nowMs >= lastPcdMs) {
+      if (!forceRefresh && state.aircraftId === lastPcdAircraftId && nowMs - lastPcdMs < 55 && nowMs >= lastPcdMs) {
         return;
       }
       lastPcdMs = nowMs;
+      lastPcdAircraftId = state.aircraftId;
 
       // 2. Panoramic Cockpit Display (PCD): Left STOVL/Engine, Center SMS, Right Radar
       const pCtx = pcdCanvas.ctx;
