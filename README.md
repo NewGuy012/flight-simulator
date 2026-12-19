@@ -46,7 +46,7 @@ Press `H` in-game for the full interactive key reference.
 | **Turret / Flares / Target**     | `/` or `4` (turret) · `5` or `.` (flares) · `Tab` (`Shift+Tab` clear)                   |
 | **Refuel & Rearm / Eject**       | `Backspace` (when landed) · `0` × 2 (eject; `Space` chute)                              |
 | **Camera & Free-Look**           | `C` or `1`–`3` (`6` missile cam) · `Drag` look · `Scroll` zoom · `Right-Click` recenter |
-| **Missions / Map / Logbook**     | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook & Transponder)                            |
+| **Missions / Map / Logbook**     | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook)                                          |
 
 - **Aircraft & World**: `J` aircraft · `N` departure / `CVN-71` · `T` time (`Shift+T` live) · `V` weather · `U` traffic (`Shift+U` `VIPER-2`)
 - **Sim & Display**: `L` FBW assist · `K` graphics (`Simple`/`Advanced`) · `M` sound · `I` 15s replay · `7` ghost · `Y` smoke · `` ` `` drills · `F1` clean HUD · `P`/`Esc` pause · `R` reset
