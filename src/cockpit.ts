@@ -484,8 +484,8 @@ export function createPropCockpit(): CockpitInterior {
 
   const mats = createCockpitMatTracker();
   // Classic warm 1970s Skyhawk 172 general aviation palette (Lambert in Simple, PBR in Advanced)
-  const cabinCreamMat = mats.make(0xe6decb, 0.78, 0.04, 0.72);
-  const panelTanMat = mats.make(0xc8bfa8, 0.68, 0.06, 0.78, 0x3b2a14, 0.14);
+  const cabinCreamMat = mats.make(0xe6decb, 0.78, 0.04, 0.72, 0x2c2214, 0.14);
+  const panelTanMat = mats.make(0xc8bfa8, 0.68, 0.06, 0.78, 0x453118, 0.24);
   const walnutMat = mats.make(0x6b4226, 0.36, 0.06, 0.95);
   const leatherMat = mats.make(0x261d17, 0.62, 0.04, 0.75);
   const charcoalMat = mats.make(0x1a1d22, 0.85, 0.08, 0.55);
@@ -1207,7 +1207,7 @@ export function createVtolCockpit(): CockpitInterior {
   const hmdGlassMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.055,
     depthWrite: false,
   });
 

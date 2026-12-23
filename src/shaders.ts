@@ -991,20 +991,20 @@ export function createCumulusCloudMaterial(
           vec3 g1 = shNoiseGrad(np);
           float g2 = shNoise(np * 2.35 + vec2(3.7, -1.9));
           float billow = g1.x * 0.65 + g2 * 0.35;
-          float erode = smoothstep(0.14, 0.66, tex.a + (billow - 0.52) * 0.55);
-          alpha *= mix(0.65, 1.15, erode);
+          float erode = smoothstep(0.18, 0.62, tex.a + (billow - 0.5) * 0.58);
+          alpha *= mix(0.62, 1.24, erode);
           if (alpha < 0.012) discard;
-          puffNormal = normalize(puffNormal + (vRight * g1.y + vUp * g1.z) * 0.24);
+          puffNormal = normalize(puffNormal + (vRight * g1.y + vUp * g1.z) * 0.32);
 
-          // Beer-Powder multi-scattering approximation + shadowed flat bases
+          // Beer-Powder multi-scattering approximation + crisp sunlit tops & shadowed bases
           float sunDot = dot(puffNormal, uSunDir);
-          float optical = clamp(tex.a * 1.4 + (1.0 - vLayer) * 0.55, 0.0, 2.0);
-          float beer = exp(-optical * 1.35);
-          float powder = 1.0 - exp(-optical * 2.7);
-          float scatter = clamp(mix(beer, beer * powder * 2.2, 0.55) + max(sunDot, 0.0) * 0.42, 0.0, 1.0);
-          float heightShade = clamp(vLayer * 0.58 + (vUv.y - 0.5) * 0.32 + scatter * 0.5, 0.0, 1.0);
-          vec3 cloudCol = mix(uCloudBase, uCloudMid, smoothstep(0.08, 0.56, heightShade));
-          cloudCol = mix(cloudCol, uCloudTop, smoothstep(0.52, 0.94, heightShade));
+          float optical = clamp(tex.a * 1.45 + (1.0 - vLayer) * 0.58, 0.0, 2.0);
+          float beer = exp(-optical * 1.3);
+          float powder = 1.0 - exp(-optical * 2.6);
+          float scatter = clamp(mix(beer, beer * powder * 2.35, 0.55) + max(sunDot, 0.0) * 0.48, 0.0, 1.0);
+          float heightShade = clamp(vLayer * 0.56 + (vUv.y - 0.5) * 0.34 + scatter * 0.54, 0.0, 1.0);
+          vec3 cloudCol = mix(uCloudBase, uCloudMid, smoothstep(0.08, 0.52, heightShade));
+          cloudCol = mix(cloudCol, uCloudTop * 1.08, smoothstep(0.48, 0.88, heightShade));
 
           float forwardDot = max(dot(-vToCam, uSunDir), 0.0);
           float silver = pow(forwardDot, 7.0) * (1.0 - tex.a * 0.62) * 1.05 * uSunInScatter;
@@ -1669,7 +1669,7 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
         float dust = shNoise(vDir.xz * 7.5 + vDir.y * 4.0) * 0.65 + shNoise(vDir.xy * 15.0) * 0.35;
         float lane = 0.55 + 0.45 * smoothstep(0.28, 0.78, dust);
         vec3 col = mix(vec3(0.08, 0.12, 0.24), vec3(0.22, 0.24, 0.36), dust);
-        float a = band * lane * uOpacity * 0.24;
+        float a = band * lane * uOpacity * 0.36;
         if (a < 0.002) discard;
         gl_FragColor = vec4(col, a);
       }
@@ -1756,25 +1756,33 @@ export function createNightSkyExtras(glowTexture: THREE.Texture): NightSkyExtras
       uniform float uTime;
       uniform float uOpacity;
       varying vec2 vUv;
+      ${SHADER_NOISE_GLSL}
       void main() {
         float edgeX = sin(vUv.x * 3.14159265);
-        float vertFade = pow(clamp(vUv.y, 0.0, 1.0), 0.75) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-        float fold1 = 0.5 + 0.5 * sin(vUv.x * 26.0 + uTime * 0.6 + sin(vUv.x * 8.0) * 2.0);
-        float fold2 = 0.5 + 0.5 * cos(vUv.x * 41.0 - uTime * 0.45);
-        float ray = smoothstep(0.15, 0.92, fold1 * 0.65 + fold2 * 0.35);
-        vec3 lowCol = vec3(0.14, 0.95, 0.58);
-        vec3 highCol = vec3(0.42, 0.34, 0.96);
-        vec3 col = mix(lowCol, highCol, smoothstep(0.2, 0.88, vUv.y));
-        float alpha = edgeX * vertFade * ray * uOpacity * 0.36;
-        if (alpha < 0.005) discard;
-        gl_FragColor = vec4(col * 1.4, alpha);
+        edgeX *= edgeX;
+        float warp = shNoise(vec2(vUv.x * 12.0 + uTime * 0.04, 1.7)) * 0.14;
+        float y = clamp(vUv.y - warp, 0.0, 1.0);
+        // Delicate tall striated aurora ribbon fading softly at bottom and high into space
+        float vertFade = smoothstep(0.08, 0.28, y) * (1.0 - smoothstep(0.32, 0.96, y));
+        float fineRays = shNoise(vec2(vUv.x * 68.0 + uTime * 0.12, y * 1.6)) * 0.65
+          + shNoise(vec2(vUv.x * 145.0 - uTime * 0.09, y * 2.2)) * 0.35;
+        float waveBand = smoothstep(0.32, 0.85, shNoise(vec2(vUv.x * 9.0 + uTime * 0.05, 0.3)));
+        float ray = smoothstep(0.34, 0.88, fineRays) * (0.45 + 0.55 * waveBand);
+        vec3 lowCol = vec3(0.10, 0.88, 0.58);
+        vec3 midCol = vec3(0.16, 0.72, 0.84);
+        vec3 highCol = vec3(0.42, 0.26, 0.92);
+        vec3 col = mix(lowCol, midCol, smoothstep(0.18, 0.45, y));
+        col = mix(col, highCol, smoothstep(0.45, 0.82, y));
+        float alpha = edgeX * vertFade * ray * uOpacity * 0.26;
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col * 1.35, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
   const auroraCurtain = new THREE.Mesh(auroraGeo, auroraMat);
-  auroraCurtain.position.set(0, 1480, 0);
+  auroraCurtain.position.set(0, 1320, 0);
   auroraCurtain.frustumCulled = false;
 
   let meteorAge = -1;

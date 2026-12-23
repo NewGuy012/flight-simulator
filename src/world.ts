@@ -543,11 +543,11 @@ const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
   day: {
     skySunDir: [0.64, 0.62, 0.45],
     lightDir: [0.64, 0.62, 0.45],
-    exposure: 0.96,
-    turbidity: 1.7,
-    rayleigh: 1.35,
-    mieCoefficient: 0.0008,
-    mieDirectionalG: 0.72,
+    exposure: 0.92,
+    turbidity: 1.55,
+    rayleigh: 1.65,
+    mieCoefficient: 0.0007,
+    mieDirectionalG: 0.74,
     cloudCoverage: 0.34,
     cloudDensity: 0.38,
     showSunDisc: 1,
@@ -3148,7 +3148,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const depthFxBlurMat = createDepthFxBlurMaterial();
     (depthFxBlurMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
     const aoCompositeMat = createSceneAoCompositeMaterial();
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.22, 0.38, 1.45);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.17, 0.36, 1.55);
     bloomPass.renderToScreen = false;
     bloomPass.setSize(viewportW, viewportH);
     const atmosphericMat = createAtmosphericPostMaterial();
