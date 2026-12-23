@@ -430,9 +430,9 @@ describe('HTML, security & bundle contract', () => {
   test('all 4 jet models satisfy finite bounds, normals, and cockpit contracts', () => {
     const stubTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     const textures = {
-      aircraftPanelBump: stubTex,
+      aircraftPanelNormal: stubTex,
       aircraftPanelRoughness: stubTex,
-      stealthPanelBump: stubTex,
+      stealthPanelNormal: stubTex,
       stealthPanelRoughness: stubTex,
       jetInsignia: stubTex,
     } as unknown as ProceduralTextures;

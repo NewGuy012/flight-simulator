@@ -2620,8 +2620,8 @@ function createHighWingPropModel(
     color: spec.bodyHex,
     roughness: 0.42,
     metalness: 0.14,
-    bumpMap: textures.aircraftPanelBump,
-    bumpScale: 0.015,
+    normalMap: textures.aircraftPanelNormal,
+    normalScale: new THREE.Vector2(0.4, 0.4),
     roughnessMap: textures.aircraftPanelRoughness,
     envMapIntensity: 1.05,
   });

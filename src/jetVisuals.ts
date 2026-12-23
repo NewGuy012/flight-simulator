@@ -1129,8 +1129,8 @@ function makePanelMaterial(
     color,
     roughness,
     metalness,
-    bumpMap: stealth ? textures.stealthPanelBump : textures.aircraftPanelBump,
-    bumpScale: stealth ? 0.026 : 0.022,
+    normalMap: stealth ? textures.stealthPanelNormal : textures.aircraftPanelNormal,
+    normalScale: new THREE.Vector2(stealth ? 0.52 : 0.46, stealth ? 0.52 : 0.46),
     roughnessMap: stealth ? textures.stealthPanelRoughness : textures.aircraftPanelRoughness,
     envMapIntensity: stealth ? 1.32 : 1.18,
   });

@@ -5,10 +5,16 @@ declare module 'three' {
   export const RepeatWrapping: number;
   export const ClampToEdgeWrapping: number;
   export const LinearFilter: number;
+  export const NearestFilter: number;
   export const RedFormat: number;
+  export const RGFormat: number;
+  export const DepthFormat: number;
   export const UnsignedByteType: number;
+  export const UnsignedIntType: number;
   export const SRGBColorSpace: string;
   export const ACESFilmicToneMapping: number;
+  export const AgXToneMapping: number;
+  export const NoToneMapping: number;
   export const PCFShadowMap: number;
   export const HalfFloatType: number;
   export const DynamicDrawUsage: number;
@@ -100,6 +106,14 @@ declare module 'three' {
     constructor(canvas: HTMLCanvasElement);
   }
 
+  export class DepthTexture extends Texture {
+    constructor(width: number, height: number, type?: number, format?: number);
+  }
+
+  export class Layers {
+    set(channel: number): void;
+  }
+
   export class Object3D {
     parent: Object3D | null;
     position: Vector3;
@@ -118,6 +132,7 @@ declare module 'three' {
     receiveShadow: boolean;
     frustumCulled: boolean;
     renderOrder: number;
+    layers: Layers;
     add(...objects: Object3D[]): this;
     remove(...objects: Object3D[]): this;
     traverse(cb: (object: Object3D) => void): void;
@@ -233,7 +248,10 @@ declare module 'three' {
   }
 
   export class Material {
+    name: string;
     opacity: number;
+    transparent: boolean;
+    depthTest: boolean;
     needsUpdate: boolean;
     dispose(): void;
   }
@@ -279,7 +297,9 @@ declare module 'three' {
 
   export class MeshStandardMaterial extends Material {
     color: Color;
+    roughness: number;
     emissiveIntensity: number;
+    envMapIntensity: number;
     onBeforeCompile: (shader: ShaderCompileObject) => void;
     customProgramCacheKey: () => string;
     constructor(params?: {
@@ -291,6 +311,8 @@ declare module 'three' {
       map?: Texture;
       bumpMap?: Texture;
       bumpScale?: number;
+      normalMap?: Texture;
+      normalScale?: Vector2;
       roughnessMap?: Texture;
       vertexColors?: boolean;
       flatShading?: boolean;
@@ -313,6 +335,8 @@ declare module 'three' {
       clearcoat?: number;
       clearcoatRoughness?: number;
       reflectivity?: number;
+      ior?: number;
+      specularIntensity?: number;
       envMapIntensity?: number;
       transparent?: boolean;
       opacity?: number;
@@ -328,6 +352,7 @@ declare module 'three' {
       fragmentShader: string;
       transparent?: boolean;
       depthWrite?: boolean;
+      depthTest?: boolean;
       blending?: number;
       side?: number;
     });
@@ -483,7 +508,21 @@ declare module 'three' {
 
   export class WebGLRenderTarget {
     texture: Texture;
-    constructor(width?: number, height?: number, options?: { type?: number; samples?: number });
+    depthTexture: DepthTexture | null;
+    constructor(
+      width?: number,
+      height?: number,
+      options?: {
+        type?: number;
+        samples?: number;
+        depthBuffer?: boolean;
+        stencilBuffer?: boolean;
+        depthTexture?: DepthTexture | null;
+        resolveDepthBuffer?: boolean;
+        storeMultisampledDepthBuffer?: boolean;
+      },
+    );
+    setSize(width: number, height: number): void;
     dispose(): void;
   }
 
@@ -497,11 +536,14 @@ declare module 'three' {
     toneMapping: number;
     toneMappingExposure: number;
     outputColorSpace: string;
+    autoClear: boolean;
     shadowMap: { enabled: boolean; type: number };
     capabilities: { getMaxAnisotropy(): number };
     constructor(params?: { canvas?: HTMLCanvasElement; antialias?: boolean; powerPreference?: string });
     setPixelRatio(value: number): void;
     setSize(width: number, height: number): void;
+    setRenderTarget(target: WebGLRenderTarget | null): void;
+    clear(color?: boolean, depth?: boolean, stencil?: boolean): void;
     render(scene: Scene, camera: PerspectiveCamera): void;
     dispose(): void;
   }
@@ -512,6 +554,37 @@ declare module 'three/addons/objects/Sky.js' {
   export class Sky extends Mesh {
     material: ShaderMaterial;
     constructor();
+  }
+}
+
+declare module 'three/addons/postprocessing/Pass.js' {
+  import type { Material, WebGLRenderer } from 'three';
+  export class FullScreenQuad {
+    material: Material | null;
+    constructor(material: Material | null);
+    render(renderer: WebGLRenderer): void;
+    dispose(): void;
+  }
+}
+
+declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
+  import type { Vector2, WebGLRenderer, WebGLRenderTarget } from 'three';
+  export class UnrealBloomPass {
+    enabled: boolean;
+    strength: number;
+    radius: number;
+    threshold: number;
+    renderToScreen: boolean;
+    constructor(resolution?: Vector2, strength?: number, radius?: number, threshold?: number);
+    setSize(width: number, height: number): void;
+    render(
+      renderer: WebGLRenderer,
+      writeBuffer: WebGLRenderTarget | null,
+      readBuffer: WebGLRenderTarget,
+      deltaTime?: number,
+      maskActive?: boolean,
+    ): void;
+    dispose(): void;
   }
 }
 
@@ -534,16 +607,6 @@ declare module 'three/addons/postprocessing/RenderPass.js' {
   import type { PerspectiveCamera, Scene } from 'three';
   export class RenderPass {
     constructor(scene: Scene, camera: PerspectiveCamera);
-  }
-}
-
-declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
-  import type { Vector2 } from 'three';
-  export class UnrealBloomPass {
-    enabled: boolean;
-    constructor(resolution?: Vector2, strength?: number, radius?: number, threshold?: number);
-    setSize(width: number, height: number): void;
-    dispose(): void;
   }
 }
 
