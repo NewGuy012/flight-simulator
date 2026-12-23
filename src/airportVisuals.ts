@@ -124,6 +124,7 @@ export function createAirportVisuals(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  taxiwayMat.name = 'wet-surface';
   const apronMat = new THREE.MeshStandardMaterial({
     color: 0x454e5b,
     bumpMap: textures.runwayBump,
@@ -134,6 +135,7 @@ export function createAirportVisuals(
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
+  apronMat.name = 'wet-surface';
   const hangarFloorMat = new THREE.MeshStandardMaterial({
     color: 0x566170,
     roughness: 0.82,

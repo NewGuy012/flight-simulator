@@ -12,11 +12,19 @@ import {
 } from '../src/jetVisuals';
 import { createNavLightMaterials, disposeObjectTree, pushRibbonQuad } from '../src/meshUtils';
 import { createInitialState } from '../src/physics';
-import { applyBoundedSkyRadiance, enhanceTerrainMaterial } from '../src/shaders';
+import {
+  applyBoundedSkyRadiance,
+  applyWorldMaterialPatch,
+  createOceanRadialGeometry,
+  createWorldAtmosphereUniforms,
+  enhanceScatterMaterial,
+  enhanceTerrainMaterial,
+} from '../src/shaders';
 import { createStormCellState } from '../src/storm';
 import { AIRFIELDS } from '../src/terrain';
 import type { ProceduralTextures } from '../src/textures';
 import { createWeaponState } from '../src/weapons';
+import { encodeTerrainElevationByte } from '../src/world';
 
 function installMockAudioWindow(opts?: { failOnCreate?: boolean }) {
   let createdCount = 0;
@@ -406,20 +414,42 @@ describe('HTML, security & bundle contract', () => {
     const origSkyFrag = sky.material.fragmentShader;
     applyBoundedSkyRadiance(sky);
     expect(sky.material.fragmentShader).not.toBe(origSkyFrag);
+    expect(sky.material.fragmentShader).toContain('cirrusStretch');
     disposeObjectTree(sky);
 
     const stdLib = (THREE as unknown as { ShaderLib: { standard: { vertexShader: string; fragmentShader: string } } })
       .ShaderLib.standard;
-    const patchedTerrainMat = new THREE.MeshStandardMaterial();
-    enhanceTerrainMaterial(patchedTerrainMat);
-    const stdShader = {
-      vertexShader: stdLib.vertexShader,
-      fragmentShader: stdLib.fragmentShader,
-      uniforms: {} as Record<string, { value: unknown }>,
-    };
-    patchedTerrainMat.onBeforeCompile?.(stdShader);
-    expect(stdShader.fragmentShader).not.toBe(stdLib.fragmentShader);
-    patchedTerrainMat.dispose();
+    const atmo = createWorldAtmosphereUniforms();
+    for (const patch of [
+      (m: THREE.MeshStandardMaterial) => enhanceTerrainMaterial(m, atmo),
+      (m: THREE.MeshStandardMaterial) => enhanceScatterMaterial(m, atmo, 't-sc', { advanced: true, isFoliage: true }),
+      (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-wet', true),
+    ]) {
+      const mat = new THREE.MeshStandardMaterial();
+      patch(mat);
+      const stdShader = {
+        vertexShader: stdLib.vertexShader,
+        fragmentShader: stdLib.fragmentShader,
+        uniforms: {} as Record<string, { value: unknown }>,
+      };
+      mat.onBeforeCompile?.(stdShader);
+      expect(stdShader.fragmentShader).not.toBe(stdLib.fragmentShader);
+      mat.dispose();
+    }
+
+    // RG elevation byte encoding & radial ocean geometry winding (+Y upward)
+    expect(encodeTerrainElevationByte(Number.NaN)).toBe(0);
+    expect(encodeTerrainElevationByte(-50)).toBe(0);
+    expect(encodeTerrainElevationByte(700)).toBe(255);
+    expect(encodeTerrainElevationByte(304)).toBeGreaterThan(encodeTerrainElevationByte(100));
+    const oceanGeo = createOceanRadialGeometry(1000, 12, 4);
+    const oPos = oceanGeo.attributes.position;
+    const oIdx = (oceanGeo as unknown as { index: { array: ArrayLike<number> } }).index.array;
+    const v0 = new THREE.Vector3(oPos.getX(oIdx[0]), oPos.getY(oIdx[0]), oPos.getZ(oIdx[0]));
+    const v1 = new THREE.Vector3(oPos.getX(oIdx[1]), oPos.getY(oIdx[1]), oPos.getZ(oIdx[1]));
+    const v2 = new THREE.Vector3(oPos.getX(oIdx[2]), oPos.getY(oIdx[2]), oPos.getZ(oIdx[2]));
+    expect(new THREE.Vector3().crossVectors(v1.sub(v0), v2.sub(v0)).y).toBeGreaterThan(0);
+    oceanGeo.dispose();
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });
     expect(result.success).toBe(true);
@@ -486,9 +516,9 @@ describe('HTML, security & bundle contract', () => {
     const leftFlap = createSweptControlSurface(root, -1.2, -4.2, 0, 1.6, 2.4, 0.8, 0.5, 0.1, mat);
     const sampleTeTip = (pivot: THREE.Group, rx: number): THREE.Vector3 => {
       pivot.rotation.x = rx;
-      let childMesh: (THREE.Mesh & { geometry: THREE.BufferGeometry }) | null = null;
+      let childMesh: THREE.Mesh | null = null;
       pivot.traverse((o) => {
-        if (o instanceof THREE.Mesh) childMesh = o as THREE.Mesh & { geometry: THREE.BufferGeometry };
+        if (o instanceof THREE.Mesh) childMesh = o;
       });
       const mesh = childMesh!;
       const pos = mesh.geometry.attributes.position;

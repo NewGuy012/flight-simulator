@@ -729,6 +729,7 @@ export function buildRunwayDeckAndMarkings(
     polygonOffsetFactor: polyBase,
     polygonOffsetUnits: -1,
   });
+  rwyMat.name = 'wet-surface';
   addBox(
     parent,
     width,

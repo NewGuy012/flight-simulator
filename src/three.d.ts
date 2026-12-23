@@ -417,6 +417,7 @@ declare module 'three' {
   export class LineSegments extends Line {}
 
   export class Mesh extends Object3D {
+    geometry: BufferGeometry;
     material: Material;
     constructor(geometry?: BufferGeometry, material?: Material);
   }
@@ -584,36 +585,6 @@ declare module 'three/addons/postprocessing/UnrealBloomPass.js' {
       deltaTime?: number,
       maskActive?: boolean,
     ): void;
-    dispose(): void;
-  }
-}
-
-declare module 'three/addons/postprocessing/EffectComposer.js' {
-  import type { WebGLRenderer, WebGLRenderTarget } from 'three';
-  import type { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-  import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-  import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-  export class EffectComposer {
-    constructor(renderer: WebGLRenderer, renderTarget?: WebGLRenderTarget);
-    addPass(pass: RenderPass | UnrealBloomPass | ShaderPass): void;
-    setSize(width: number, height: number): void;
-    setPixelRatio(pixelRatio: number): void;
-    render(): void;
-    dispose(): void;
-  }
-}
-
-declare module 'three/addons/postprocessing/RenderPass.js' {
-  import type { PerspectiveCamera, Scene } from 'three';
-  export class RenderPass {
-    constructor(scene: Scene, camera: PerspectiveCamera);
-  }
-}
-
-declare module 'three/addons/postprocessing/ShaderPass.js' {
-  export class ShaderPass {
-    uniforms: Record<string, { value: unknown }>;
-    constructor(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string });
     dispose(): void;
   }
 }

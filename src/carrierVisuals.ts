@@ -37,6 +37,7 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  deckTopMat.name = 'wet-surface';
   const stripeMat = new THREE.MeshBasicMaterial({
     color: 0xe2e8f0,
     polygonOffset: true,

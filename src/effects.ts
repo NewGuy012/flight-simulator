@@ -10,6 +10,7 @@ import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import { CONTAINER_PORT_SPEC, HYDRO_DAM_SPEC, OFFSHORE_RIG_SPEC } from './civilization';
+import { AERIAL_HAZE_GLSL, DEPTH_SOFT_GLSL, FALLBACK_DEPTH_TEX } from './shaders';
 import type { ProceduralTextures } from './textures';
 import { sampleVolcanoActivity } from './weather';
 import type { WorldLifeEvent } from './worldLife';
@@ -193,6 +194,8 @@ interface EffectsEnvParams {
   tintHex: number;
   fogColorHex: number;
   fogDensity: number;
+  horizonColorHex?: number;
+  sunInScatter?: number;
   sunDir?: THREE.Vector3;
   sunColorHex?: number;
   simpleGraphics?: boolean;
@@ -205,6 +208,14 @@ interface EffectsEnvParams {
 
 interface EffectsManager {
   setVisible(visible: boolean): void;
+  setSoftDepth(
+    depthTex: THREE.Texture | null,
+    near: number,
+    far: number,
+    bufW: number,
+    bufH: number,
+    enabled: boolean,
+  ): void;
   handleEvents(events: readonly WeaponEvent[]): void;
   handleFireEvents(events: readonly FirefightingEvent[]): void;
   handleAmbientEvents(events: readonly AmbientEvent[]): void;
@@ -443,7 +454,14 @@ export function createEffectsManager(
       uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
       uSunColor: { value: new THREE.Color(0xfff5e4) },
       uFogColor: { value: new THREE.Color(0x9ac8e4) },
+      uHorizonColor: { value: new THREE.Color(0x9ac6e4) },
       uFogDensity: { value: 0.00024 },
+      uSunInScatter: { value: 0.14 },
+      uDepthTex: { value: FALLBACK_DEPTH_TEX },
+      uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+      uNear: { value: 0.85 },
+      uFar: { value: 6200 },
+      uSoftDepthEnabled: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
@@ -456,6 +474,9 @@ export function createEffectsManager(
       varying vec4 vColorAlpha;
       varying vec2 vRot;
       varying vec3 vSunView;
+      varying vec3 vWorldPos;
+      varying float vViewZ;
+      varying float vSoftRange;
       varying float vEmissiveBoost;
       varying float vFogFactor;
       void main() {
@@ -474,6 +495,9 @@ export function createEffectsManager(
         float sa = sin(aAngle);
         vRot = vec2(ca, sa);
         vSunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vWorldPos = (modelMatrix * wp).xyz;
+        vViewZ = viewDist;
+        vSoftRange = clamp(s * 0.85, 1.4, 24.0);
         vEmissiveBoost = clamp(max(max(aColorAlpha.r, aColorAlpha.g), aColorAlpha.b) - 1.0, 0.0, 1.0);
         vFogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * viewDist * viewDist), 0.0, 1.0);
         mvCenter.xy += vec2(position.x * ca - position.y * sa, position.x * sa + position.y * ca) * s;
@@ -482,26 +506,61 @@ export function createEffectsManager(
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
+      uniform sampler2D uDepthTex;
+      uniform vec2 uInvRes;
+      uniform float uNear;
+      uniform float uFar;
+      uniform float uSoftDepthEnabled;
       uniform vec3 uTint;
+      uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec3 uFogColor;
+      uniform vec3 uHorizonColor;
+      uniform float uFogDensity;
+      uniform float uSunInScatter;
       varying vec2 vUv;
       varying vec4 vColorAlpha;
       varying vec2 vRot;
       varying vec3 vSunView;
+      varying vec3 vWorldPos;
+      varying float vViewZ;
+      varying float vSoftRange;
       varying float vEmissiveBoost;
       varying float vFogFactor;
+      ${DEPTH_SOFT_GLSL}
+      ${AERIAL_HAZE_GLSL}
       void main() {
         vec4 tex = texture2D(uMap, vUv);
         float alpha = tex.a * vColorAlpha.a;
         if (alpha < 0.01) discard;
+        if (uSoftDepthEnabled > 0.5) {
+          float sceneRaw = texture2D(uDepthTex, gl_FragCoord.xy * uInvRes).r;
+          float sceneZ = sceneRaw >= 0.9999 ? 1e6 : linearizeDepth(sceneRaw, uNear, uFar);
+          float depthFade = clamp((sceneZ - vViewZ) / vSoftRange, 0.0, 1.0);
+          alpha *= depthFade;
+          if (alpha < 0.008) discard;
+        }
         vec2 p = vUv * 2.0 - 1.0;
         vec2 pr = vec2(p.x * vRot.x - p.y * vRot.y, p.x * vRot.y + p.y * vRot.x);
         vec3 nView = normalize(vec3(pr.x, pr.y, sqrt(max(0.08, 1.0 - clamp(dot(pr, pr), 0.0, 1.0) * 0.7))));
         float sunLit = clamp(dot(nView, vSunView) * 0.5 + 0.55, 0.0, 1.0);
         vec3 litTint = mix(uTint * 0.72, uTint + uSunColor * 0.30, sunLit);
         vec3 col = tex.rgb * vColorAlpha.rgb * mix(litTint, vec3(1.0), vEmissiveBoost);
-        col = mix(col, uFogColor, vFogFactor);
+        if (uSoftDepthEnabled > 0.5) {
+          col = applyAerialPerspective(
+            col,
+            vWorldPos,
+            cameraPosition,
+            uSunDir,
+            uFogColor,
+            uHorizonColor,
+            uSunColor,
+            uFogDensity,
+            uSunInScatter
+          );
+        } else {
+          col = mix(col, uFogColor, vFogFactor);
+        }
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1423,6 +1482,10 @@ export function createEffectsManager(
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
         (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
         (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
+        if (env.horizonColorHex !== undefined) {
+          (puffMat.uniforms.uHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
+        }
+        if (env.sunInScatter !== undefined) (puffMat.uniforms.uSunInScatter.value as number) = env.sunInScatter;
         if (env.sunDir) (puffMat.uniforms.uSunDir.value as THREE.Vector3).copy(env.sunDir).normalize();
         if (env.sunColorHex !== undefined) (puffMat.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColorHex);
       }
@@ -2477,6 +2540,15 @@ export function createEffectsManager(
       }
     },
 
+    setSoftDepth(depthTex, near, far, bufW, bufH, enabled): void {
+      puffMat.uniforms.uDepthTex.value = depthTex ?? FALLBACK_DEPTH_TEX;
+      (puffMat.uniforms.uNear.value as number) = near;
+      (puffMat.uniforms.uFar.value as number) = far;
+      (puffMat.uniforms.uInvRes.value as THREE.Vector2).set(1 / Math.max(1, bufW), 1 / Math.max(1, bufH));
+      (puffMat.uniforms.uSoftDepthEnabled.value as number) = enabled ? 1 : 0;
+      puffMat.depthTest = !enabled;
+      puffsMesh.layers.set(enabled ? 1 : 0);
+    },
     reset(): void {
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
       puffs.length = 0;

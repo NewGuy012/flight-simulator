@@ -28,6 +28,7 @@ export interface AircraftVisual {
   cockpitKind: 'prop' | 'jet' | 'vtol';
   cockpitOffset: readonly [number, number, number];
   burnerLightOffset?: readonly [number, number, number];
+  heatNozzles?: readonly (readonly [number, number, number])[];
   landingLight: LandingLightAssembly;
   resetState?: () => void;
   updateVisuals(
@@ -1140,14 +1141,16 @@ function makeCanopyMaterial(color: number, emissive: number, opacity: number): T
   return new THREE.MeshPhysicalMaterial({
     color,
     emissive,
-    roughness: 0.05,
-    metalness: 0.16,
+    roughness: 0.04,
+    metalness: 0.14,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    reflectivity: 0.96,
-    envMapIntensity: 1.5,
+    clearcoatRoughness: 0.02,
+    reflectivity: 1.0,
+    ior: 1.52,
+    specularIntensity: 1.0,
+    envMapIntensity: 2.05,
     transparent: true,
-    opacity,
+    opacity: clamp(opacity * 0.84, 0.44, 0.64),
   });
 }
 
@@ -1402,6 +1405,10 @@ export function createBlackbirdModel(
     cockpitKind: 'jet',
     cockpitOffset: [0, 0.16, -0.77],
     burnerLightOffset: [0, 0.1, 6.8],
+    heatNozzles: [
+      [-2.65, 0.04, 5.52],
+      [2.65, 0.04, 5.52],
+    ],
     landingLight,
     updateVisuals(state, input, dt, elapsed, _weapons, inCockpit = false, failures): number {
       const pitchDefl = -(input?.pitch ?? 0) * 0.34;
@@ -1674,6 +1681,7 @@ export function createJetModel(
     cockpitKind: 'jet',
     cockpitOffset: [0, 0, 0],
     burnerLightOffset: [0, 0.1, 7.2],
+    heatNozzles: [[0, -0.02, 5.56]],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(
@@ -2015,6 +2023,10 @@ export function createHornetModel(
     // Align F-16 cockpit eye [0, 0.76, -2.68] to F/A-18E eye [0, 0.84, -3.1]
     cockpitOffset: [0, 0.08, -0.42],
     burnerLightOffset: [0, 0.08, 6.4],
+    heatNozzles: [
+      [-0.5, -0.01, 5.26],
+      [0.5, -0.01, 5.26],
+    ],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(
@@ -2398,6 +2410,7 @@ export function createVtolModel(
     cockpitKind: 'vtol',
     cockpitOffset: [0, 0, 0],
     burnerLightOffset: [0, -0.2, 6.4],
+    heatNozzles: [[0, -0.02, 5.2]],
     landingLight,
     updateVisuals(state, input, dt, elapsed, weapons, inCockpit = false, failures): number {
       applyControlSurfaces(
