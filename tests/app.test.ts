@@ -16,8 +16,15 @@ import {
   applyAircraftMaterialPatch,
   applyBoundedSkyRadiance,
   applyWorldMaterialPatch,
+  createAtmosphericPostMaterial,
+  createCumulusCloudMaterial,
+  createDepthFxBlurMaterial,
+  createDepthFxShaderMaterial,
+  createMountainWaterMaterial,
   createOceanRadialGeometry,
+  createOceanShader,
   createRainVirgaMaterial,
+  createSceneAoCompositeMaterial,
   createShipWakeMaterial,
   createStormCloudMaterial,
   createWorldAtmosphereUniforms,
@@ -397,74 +404,128 @@ describe('HTML, security & bundle contract', () => {
 
     // GLSL shader blocks (including shaders.ts, effects.ts, and world.ts patches) must never invert smoothstep(a, b, x)
     const effectsSrc = await Bun.file('src/effects.ts').text();
-    const [shadersSrc, worldSrc] = await Promise.all([
-      Bun.file('src/shaders.ts').text(),
-      Bun.file('src/world.ts').text(),
-    ]);
+    const shadersSrc = await Bun.file('src/shaders.ts').text();
     const glslBlocks = [
-      ...[...shadersSrc.matchAll(/\/\* glsl \*\/`([\s\S]*?)`/g)].map((m) => m[1]),
-      ...[...shadersSrc.matchAll(/\.replace\([\s\S]*?`([\s\S]*?)`/g)].map((m) => m[1]),
-      ...[...effectsSrc.matchAll(/(?:vertexShader|fragmentShader):\s*`([\s\S]*?)`/g)].map((m) => m[1]),
-      ...[...worldSrc.matchAll(/\.replace\([\s\S]*?`([\s\S]*?)`/g)].map((m) => m[1]),
+      ...[...shadersSrc.matchAll(/`([\s\S]*?)`/g)].map((m) => m[1]),
+      ...[...effectsSrc.matchAll(/(?:vertexShader|fragmentShader):\s*(?:\/\* glsl \*\/\s*)?`([\s\S]*?)`/g)].map(
+        (m) => m[1],
+      ),
     ].join('\n');
     const glslSmoothsteps = [...glslBlocks.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
-    expect(glslSmoothsteps.length).toBeGreaterThan(0);
+    expect(glslSmoothsteps.length).toBeGreaterThanOrEqual(120);
     for (const m of glslSmoothsteps) {
       expect(Number(m[1])).toBeLessThan(Number(m[2]));
     }
 
-    // Three.js shader-patch anchors still match installed Three.js Sky & ShaderLib.standard
+    // Three.js shader-patch anchors still match installed Three.js Sky, ShaderLib.standard & ShaderLib.lambert
     const sky = new Sky();
     const origSkyFrag = sky.material.fragmentShader;
     applyBoundedSkyRadiance(sky);
     expect(sky.material.fragmentShader).not.toBe(origSkyFrag);
     expect(sky.material.fragmentShader).toContain('cirrusStretch');
+    expect(sky.material.fragmentShader).toContain('capLimit');
     disposeObjectTree(sky);
 
-    const stdLib = (THREE as unknown as { ShaderLib: { standard: { vertexShader: string; fragmentShader: string } } })
-      .ShaderLib.standard;
+    const shaderLib = (
+      THREE as unknown as {
+        ShaderLib: {
+          standard: { vertexShader: string; fragmentShader: string };
+          lambert: { vertexShader: string; fragmentShader: string };
+        };
+      }
+    ).ShaderLib;
     const atmo = createWorldAtmosphereUniforms();
-    for (const patch of [
-      (m: THREE.MeshStandardMaterial) => enhanceTerrainMaterial(m, atmo),
-      (m: THREE.MeshStandardMaterial) => enhanceScatterMaterial(m, atmo, 't-sc', { advanced: true, isFoliage: true }),
-      (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-wet', true),
-      (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-bld', 'building'),
-      (m: THREE.MeshStandardMaterial) => applyAircraftMaterialPatch(m, atmo, 't-ac'),
+    for (const spec of [
+      {
+        lib: shaderLib.standard,
+        patch: (m: THREE.MeshStandardMaterial) => enhanceTerrainMaterial(m, atmo),
+        markers: ['sampleVergeMask', 'tPerturbView', 'tCloudShadow', 'applyAerialPerspective'],
+      },
+      {
+        lib: shaderLib.standard,
+        patch: (m: THREE.MeshStandardMaterial) =>
+          enhanceScatterMaterial(m, atmo, 't-sc', { advanced: true, isFoliage: true }),
+        markers: ['applyAerialPerspective'],
+      },
+      {
+        lib: shaderLib.lambert,
+        patch: (m: THREE.MeshStandardMaterial) =>
+          enhanceScatterMaterial(m, atmo, 't-sc-s', { advanced: false, isFoliage: true }),
+        markers: ['scEdge'],
+        vertexOnly: true,
+      },
+      {
+        lib: shaderLib.standard,
+        patch: (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-wet', 'wet'),
+        markers: ['wPuddle', 'uRainIntensity', 'mat3(viewMatrix)'],
+      },
+      {
+        lib: shaderLib.standard,
+        patch: (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-bld', 'building'),
+        markers: ['metalnessFactor = mix(', 'roughnessFactor = mix('],
+      },
+      {
+        lib: shaderLib.standard,
+        patch: (m: THREE.MeshStandardMaterial) => applyAircraftMaterialPatch(m, atmo, 't-ac'),
+        markers: ['applyAerialPerspective'],
+      },
     ]) {
       const mat = new THREE.MeshStandardMaterial();
-      patch(mat);
-      const stdShader = {
-        vertexShader: stdLib.vertexShader,
-        fragmentShader: stdLib.fragmentShader,
+      spec.patch(mat);
+      const shader = {
+        vertexShader: spec.lib.vertexShader,
+        fragmentShader: spec.lib.fragmentShader,
         uniforms: {} as Record<string, { value: unknown }>,
       };
-      mat.onBeforeCompile?.(stdShader);
-      expect(stdShader.fragmentShader).not.toBe(stdLib.fragmentShader);
-      const roughIdx = stdShader.fragmentShader.indexOf('#include <roughnessmap_fragment>');
-      const metalIdx = stdShader.fragmentShader.indexOf('#include <metalnessmap_fragment>');
-      const metalAssignIdx = stdShader.fragmentShader.indexOf('metalnessFactor = mix(');
-      if (metalAssignIdx >= 0) {
+      mat.onBeforeCompile?.(shader);
+      expect(shader.vertexShader).not.toBe(spec.lib.vertexShader);
+      if (!spec.vertexOnly) expect(shader.fragmentShader).not.toBe(spec.lib.fragmentShader);
+      for (const marker of spec.markers) {
+        expect(shader.fragmentShader + shader.vertexShader).toContain(marker);
+      }
+      if (spec.markers.includes('metalnessFactor = mix(')) {
+        const roughIdx = shader.fragmentShader.indexOf('#include <roughnessmap_fragment>');
+        const metalIdx = shader.fragmentShader.indexOf('#include <metalnessmap_fragment>');
+        const metalAssignIdx = shader.fragmentShader.indexOf('metalnessFactor = mix(');
         expect(metalAssignIdx).toBeGreaterThan(metalIdx);
         expect(metalIdx).toBeGreaterThan(roughIdx);
       }
       mat.dispose();
     }
 
-    // New storm, rain virga & ship Kelvin wake shaders instantiate cleanly
+    // World & post-FX shaders instantiate cleanly and avoid pow(negative) in ship wake
     const stubPuff = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const oceanMat = createOceanShader(atmo).material;
+    const wakeMat = createShipWakeMaterial(atmo);
+    expect(wakeMat.fragmentShader).not.toContain('pow((absLat');
     for (const sm of [
+      oceanMat,
+      createCumulusCloudMaterial(stubPuff, atmo),
+      createMountainWaterMaterial(atmo),
       createStormCloudMaterial(stubPuff, atmo),
       createRainVirgaMaterial(atmo),
-      createShipWakeMaterial(atmo),
+      wakeMat,
     ]) {
       expect(sm.fragmentShader).toContain('applyAerialPerspective');
       sm.dispose();
     }
+    for (const pm of [
+      createDepthFxShaderMaterial(),
+      createDepthFxBlurMaterial(),
+      createSceneAoCompositeMaterial(),
+      createAtmosphericPostMaterial(),
+    ]) {
+      expect(pm.fragmentShader.length).toBeGreaterThan(100);
+      pm.dispose();
+    }
+    expect(createAtmosphericPostMaterial().uniforms.uRainPhase).toBeDefined();
     stubPuff.dispose();
 
     // RGBA elevation/cavity encoding, paved verge mask & radial ocean geometry winding (+Y upward)
     expect(encodeTerrainElevationByte(Number.NaN)).toBe(0);
     expect(encodeTerrainElevationByte(-50)).toBe(0);
+    expect(encodeTerrainElevationByte(-16)).toBe(0);
+    expect(encodeTerrainElevationByte(624)).toBe(255);
     expect(encodeTerrainElevationByte(700)).toBe(255);
     expect(encodeTerrainElevationByte(304)).toBeGreaterThan(encodeTerrainElevationByte(100));
     expect(encodeTerrainCavityByte(Number.NaN, 10)).toBe(204);
@@ -478,10 +539,17 @@ describe('HTML, security & bundle contract', () => {
     const oceanGeo = createOceanRadialGeometry(1000, 12, 4);
     const oPos = oceanGeo.attributes.position;
     const oIdx = (oceanGeo as unknown as { index: { array: ArrayLike<number> } }).index.array;
-    const v0 = new THREE.Vector3(oPos.getX(oIdx[0]), oPos.getY(oIdx[0]), oPos.getZ(oIdx[0]));
-    const v1 = new THREE.Vector3(oPos.getX(oIdx[1]), oPos.getY(oIdx[1]), oPos.getZ(oIdx[1]));
-    const v2 = new THREE.Vector3(oPos.getX(oIdx[2]), oPos.getY(oIdx[2]), oPos.getZ(oIdx[2]));
-    expect(new THREE.Vector3().crossVectors(v1.sub(v0), v2.sub(v0)).y).toBeGreaterThan(0);
+    const v0 = new THREE.Vector3();
+    const v1 = new THREE.Vector3();
+    const v2 = new THREE.Vector3();
+    const cross = new THREE.Vector3();
+    expect(oIdx.length).toBeGreaterThan(0);
+    for (let i = 0; i < oIdx.length; i += 3) {
+      v0.set(oPos.getX(oIdx[i]), oPos.getY(oIdx[i]), oPos.getZ(oIdx[i]));
+      v1.set(oPos.getX(oIdx[i + 1]), oPos.getY(oIdx[i + 1]), oPos.getZ(oIdx[i + 1]));
+      v2.set(oPos.getX(oIdx[i + 2]), oPos.getY(oIdx[i + 2]), oPos.getZ(oIdx[i + 2]));
+      expect(cross.crossVectors(v1.sub(v0), v2.sub(v0)).y).toBeGreaterThan(0);
+    }
     oceanGeo.dispose();
 
     const result = await Bun.build({ entrypoints: ['index.html'], minify: true });

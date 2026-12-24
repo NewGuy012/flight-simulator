@@ -287,8 +287,20 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(farSouth.inRange).toBe(false);
     expect(farSouth.clampedY).toBeCloseTo(144, 5);
 
-    expect(getQualityRenderConfig('simple', 2).pixelRatio).toBe(1);
-    expect(getQualityRenderConfig('advanced', 3).pixelRatio).toBe(2);
+    const simpleCfg = getQualityRenderConfig('simple', 2);
+    const advCfg = getQualityRenderConfig('advanced', 3);
+    expect(simpleCfg.pixelRatio).toBe(1);
+    expect(simpleCfg.shadows).toBe(false);
+    expect(simpleCfg.bloom).toBe(false);
+    expect(simpleCfg.useOceanShader).toBe(false);
+    expect(simpleCfg.denseClouds).toBe(false);
+    expect(advCfg.pixelRatio).toBe(2);
+    expect(advCfg.shadows).toBe(true);
+    expect(advCfg.bloom).toBe(true);
+    expect(advCfg.useOceanShader).toBe(true);
+    expect(advCfg.denseClouds).toBe(true);
+    expect(getQualityRenderConfig('advanced', Number.NaN).pixelRatio).toBe(1);
+    expect(getQualityRenderConfig('advanced', -2).pixelRatio).toBe(1);
     expect(parseGraphicsQuality('advanced')).toBe('advanced');
     expect(parseGraphicsQuality('simple')).toBe('simple');
     expect(parseGraphicsQuality('ultra')).toBe('simple');

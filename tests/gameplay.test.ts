@@ -2198,12 +2198,13 @@ describe('logbook, combos & easter eggs', () => {
     expect(Math.abs(gondUp.headingRad - gondDown.headingRad)).toBeGreaterThan(2.5);
 
     const wl = createWorldLifeState();
+    const dummyProp = createInitialState(VLY, 'prop');
     expect(wl.vessels.length).toBe(8);
     for (let step = 0; step < 36; step++) {
       for (const v of wl.vessels) {
         expect(getTerrainHeight(v.position.x, v.position.z)).toBeLessThan(-1);
       }
-      stepWorldLife(wl, createInitialState(VLY, 'prop'), 10, { activeMission: false, isNight: false });
+      stepWorldLife(wl, dummyProp, 10, { activeMission: false, isNight: false });
     }
     for (const outpost of OUTER_OUTPOSTS) {
       expect(outpost.elevationM).toBeGreaterThan(0);
@@ -2245,8 +2246,7 @@ describe('logbook, combos & easter eggs', () => {
     }
   });
 
-  test('covers fire-bottle codes, carrier-wash, frigate chute landing, logbook/ghost storage limits, mission fail/bolter & radio ordering', () => {
-    // Failures: fire-bottle return codes (no-fire -> throttle-high -> extinguished -> no-bottle)
+  test('covers carrier-wash, frigate chute landing, logbook/ghost storage limits, mission fail/bolter & radio ordering', () => {
     // Firefighting: water drop hitting CVN-71 island emits carrier-wash
     const carrier = createCarrierState();
     const ff = createFirefightingState(true);

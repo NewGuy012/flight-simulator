@@ -36,32 +36,33 @@ bun run dev
 
 Press `H` in-game for the full interactive key reference.
 
-| Action                           | Keys                                                                                    |
-| :------------------------------- | :-------------------------------------------------------------------------------------- |
-| **Pitch / Roll / Yaw**           | `W` `S` / `A` `D` (or Arrow keys) / `Q` `E`                                             |
-| **Throttle**                     | `X` / `Z` (also `Shift` / `Ctrl`, `=` / `-`, `PgUp` / `PgDn`) — afterburner `>80%`      |
-| **Flaps / Brakes & Airbrake**    | `F` / `B` _(CVN catapult: hold `B` + full throttle, release)_                           |
-| **Trim / VTOL Nozzle** (`F-35B`) | `[` `]` (`\` reset) · `;` `'` (`9` presets)                                             |
-| **Fire AIM-9 / Water Drop**      | `Space` or `Enter` (`8` toggles water bomber on `C172`/`Beaver`)                        |
-| **Turret / Flares / Target**     | `/` or `4` (turret) · `5` or `.` (flares) · `Tab` (`Shift+Tab` clear)                   |
-| **Refuel & Rearm / Eject**       | `Backspace` (when landed) · `0` × 2 (eject; `Space` chute)                              |
-| **Camera & Free-Look**           | `C` or `1`–`3` (`6` missile cam) · `Drag` look · `Scroll` zoom · `Right-Click` recenter |
-| **Missions / Map / Logbook**     | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook)                                          |
+| Action                           | Keys                                                                                   |
+| :------------------------------- | :------------------------------------------------------------------------------------- |
+| **Pitch / Roll / Yaw**           | `W` `S` / `A` `D` (or Arrow keys) / `Q` `E`                                            |
+| **Throttle**                     | `X` / `Z` (also `Shift` / `Ctrl`, `=` / `-`, `PgUp` / `PgDn`) — afterburner `>80%`     |
+| **Flaps / Brakes & Airbrake**    | `F` / `B` _(CVN catapult: hold `B` + full throttle, release)_                          |
+| **Trim / VTOL Nozzle** (`F-35B`) | `[` `]` (`\` reset) · `;` `'` (`9` presets)                                            |
+| **Fire AIM-9 / Water Drop**      | `Space` or `Enter` (`8` toggle/drop water bomber on `C172`/`Beaver`)                   |
+| **Turret / Flares / Target**     | `/` or `4` (turret) · `5` or `.` (flares) · `Tab` (`Shift+Tab` clear)                  |
+| **Refuel & Rearm / Eject**       | `Backspace` (when landed) · `0` × 2 (eject; `Space`/`Enter` chute)                     |
+| **Camera & Free-Look**           | `C` or `1`–`3` (`6` missile cam) · `Drag` look · `Scroll` zoom · `Dbl/Right/Mid-Click` |
+| **Missions / Map / Logbook**     | `O` / `G` (`Shift+G` minimap) / `F2` (Logbook)                                         |
 
 - **Aircraft & World**: `J` aircraft · `N` departure / `CVN-71` · `T` time (`Shift+T` live) · `V` weather · `U` traffic (`Shift+U` `VIPER-2`)
-- **Sim & Display**: `L` FBW assist · `K` graphics (`Simple`/`Advanced`) · `M` sound · `I` 15s replay · `7` ghost · `Y` smoke · `` ` `` drills · `F1` clean HUD · `P`/`Esc` pause · `R` reset
+- **Sim & Display**: `L` FBW assist · `K` graphics (`Simple`/`Advanced`) · `M` sound · `I` 15s replay · `7` ghost · `Y` smoke (`Shift+Y` color) · `` ` `` drills · `F1` clean HUD · `P`/`Esc` pause · `R` reset
 - **Gamepad**: `Left Stick` pitch/roll · `Right Stick X` yaw · `RT`/`LT` throttle · `A` brake · `B` flaps · `LB` flares · `RB` missile · `X` aircraft · `Y` camera
 
 ## Scripts
 
 ```bash
-bun run dev      # Start local HMR dev server
-bun test         # Run headless unit & contract tests
-bun check        # Strict TypeScript type check
-bun run lint     # Type-aware lint (zero warnings)
-bun run build    # Build production bundle to dist/
-bun run preview  # Preview dist/ locally with Wrangler
-bun run deploy   # Build and deploy to Cloudflare Workers
+bun run dev                  # Start local HMR dev server
+bun fmt --no-script --check  # Verify code formatting
+bun check --no-script        # Strict TypeScript type check
+bun run lint                 # Type-aware lint (zero warnings)
+bun test                     # Run headless unit & contract tests
+bun run build                # Build production bundle to dist/ (+ _headers)
+bun run preview              # Preview dist/ locally with Wrangler
+bun run deploy               # Build and deploy to Cloudflare Workers
 ```
 
 ## Architecture

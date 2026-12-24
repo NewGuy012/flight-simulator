@@ -73,8 +73,8 @@ describe('F-16 weapons & missile system', () => {
     prop.onGround = false;
     const propWeapons = createWeaponState('prop');
     expect(propWeapons.maxAmmo).toBe(0);
+    expect(propWeapons.targets.length).toBeGreaterThan(0);
     expect(propWeapons.targets.every((t) => t.kind === 'radar')).toBe(true);
-    expect(propWeapons.targets.some((t) => t.kind === 'radar')).toBe(true);
     expect(fireMissile(propWeapons, prop)).toBeNull();
     expect(deployFlares(propWeapons, prop)).toBe(false);
     expect(cycleTarget(propWeapons, prop)).toBeNull();
