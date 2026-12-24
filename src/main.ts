@@ -250,7 +250,13 @@ function main(): void {
     disposeRuntime?.();
   }
 
-  window.addEventListener('pagehide', cleanup, { signal: ac.signal });
+  window.addEventListener(
+    'pagehide',
+    (e) => {
+      if (!e.persisted) cleanup();
+    },
+    { signal: ac.signal },
+  );
   if (import.meta.hot) {
     import.meta.hot.dispose(cleanup);
   }
@@ -258,6 +264,7 @@ function main(): void {
   function initSim(): void {
     if (disposed) return;
     const world = createWorld(canvas);
+    disposeRuntime = () => world.dispose();
     const audio = createAudio();
     disposeRuntime = () => {
       world.dispose();
@@ -627,6 +634,7 @@ function main(): void {
       const foundTod = TIME_MODES.indexOf(m.timeOfDay);
       timeIdx = foundTod >= 0 ? foundTod : 0;
       windIdx = clamp(m.windIndex, 0, WEATHER_PRESETS.length - 1);
+      preStormWindIdx = windIdx === STORM_PRESET_IDX ? 0 : windIdx;
 
       resetCarrier(carrier);
       const spawned = spawnMissionFlightState(m, carrier);
@@ -664,6 +672,7 @@ function main(): void {
 
     function exitToFreeFlight(): void {
       activeMission = null;
+      customWaypoint = null;
       hangar.open = false;
       hangar.initialLaunch = false;
       wasHangarOpenInHud = false;
@@ -786,6 +795,7 @@ function main(): void {
       windIdx = hangar.windIdx;
       preStormWindIdx = windIdx === STORM_PRESET_IDX ? 0 : windIdx;
       activeMission = null;
+      customWaypoint = null;
       hangar.open = false;
       hangar.initialLaunch = false;
       resetFirefighting(firefighting, { active: false });
@@ -889,7 +899,7 @@ function main(): void {
     }
 
     function triggerEject(): void {
-      if (paused || replay.active || state.crashed || state.pilotless || hud.isMissionModalOpen()) return;
+      if (paused || replay.active || state.crashed || state.pilotless) return;
       const res = armOrTriggerEject(eject, state, performance.now(), false, pendingEjectionEvents);
       if (res === 'ejected') {
         world.resetCameraLook(true);
@@ -904,6 +914,7 @@ function main(): void {
         'click',
         (e) => {
           el.blur();
+          audio.unlock();
           onClick(e);
         },
         { signal: ac.signal },
@@ -912,7 +923,6 @@ function main(): void {
 
     const STORM_PRESET_IDX = WEATHER_PRESETS.findIndex((p) => Boolean(p.hasStormCell));
     function toggleStormMode(): void {
-      audio.unlock();
       if (STORM_PRESET_IDX < 0) return;
       if (windIdx === STORM_PRESET_IDX) {
         windIdx = preStormWindIdx === STORM_PRESET_IDX ? 0 : preStormWindIdx;
@@ -925,12 +935,10 @@ function main(): void {
     }
 
     function toggleDrillFailure(kind: FailureKind): void {
-      audio.unlock();
       triggerFailure(failures, kind, state.flaps, pendingFailureEvents);
     }
 
     function toggleSquawkPanel(): void {
-      audio.unlock();
       squawkPanelOpen = !squawkPanelOpen;
       if (squawkPanelOpen) {
         squawkEntry = '';
@@ -939,7 +947,6 @@ function main(): void {
     }
 
     function toggleEmergPanel(): void {
-      audio.unlock();
       emergPanelOpen = !emergPanelOpen;
       if (emergPanelOpen) squawkPanelOpen = false;
     }
@@ -1005,38 +1012,18 @@ function main(): void {
     }
 
     for (const [id, onClick] of [
-      [
-        'hud-aircraft',
-        () => {
-          audio.unlock();
-          openHangar(false);
-        },
-      ],
-      [
-        'hud-hangar-airfield',
-        () => {
-          audio.unlock();
-          cycleHangarDeparture();
-        },
-      ],
+      ['hud-aircraft', () => openHangar(false)],
+      ['hud-hangar-airfield', cycleHangarDeparture],
       [
         'hud-hangar-tod',
         (e: MouseEvent) => {
-          audio.unlock();
           hangar.timeIdx = computeNextTimeIdx(hangar.timeIdx, e.shiftKey);
         },
       ],
-      [
-        'hud-hangar-weather',
-        () => {
-          audio.unlock();
-          cycleHangarWeather();
-        },
-      ],
+      ['hud-hangar-weather', cycleHangarWeather],
       [
         'hud-hangar-orbit',
         () => {
-          audio.unlock();
           hangar.autoRotate = !hangar.autoRotate;
         },
       ],
@@ -1046,27 +1033,9 @@ function main(): void {
           audio.toggleMute();
         },
       ],
-      [
-        'hud-hangar-missions',
-        () => {
-          audio.unlock();
-          setActiveModal('mission');
-        },
-      ],
-      [
-        'hud-hangar-resume',
-        () => {
-          audio.unlock();
-          resumeFromHangar();
-        },
-      ],
-      [
-        'hud-hangar-start',
-        () => {
-          audio.unlock();
-          launchFromHangar();
-        },
-      ],
+      ['hud-hangar-missions', () => setActiveModal('mission')],
+      ['hud-hangar-resume', resumeFromHangar],
+      ['hud-hangar-start', launchFromHangar],
       ['hud-mission', () => setActiveModal(hud.isMissionModalOpen() ? null : 'mission')],
       ['hud-logbook', () => setActiveModal(hud.isLogbookModalOpen() ? null : 'logbook')],
       ['hud-logbook-close', () => setActiveModal(null)],
@@ -1100,13 +1069,7 @@ function main(): void {
         },
       ],
       ['hud-smoke', (e: MouseEvent) => toggleOrCycleSmoke(e.shiftKey)],
-      [
-        'hud-water',
-        () => {
-          audio.unlock();
-          toggleOrTriggerWaterOps();
-        },
-      ],
+      ['hud-water', toggleOrTriggerWaterOps],
       ['hud-nozzle', cycleNozzleInput],
       [
         'hud-ghost',
@@ -1120,13 +1083,7 @@ function main(): void {
           missileCamEnabled = !missileCamEnabled;
         },
       ],
-      [
-        'hud-eject',
-        () => {
-          audio.unlock();
-          triggerEject();
-        },
-      ],
+      ['hud-eject', triggerEject],
       ['hud-emerg', toggleEmergPanel],
       [
         'hud-emerg-close',
@@ -1138,7 +1095,6 @@ function main(): void {
         'hud-fire-bottle',
         () => {
           if (paused || replay.active || state.crashed || state.pilotless) return;
-          audio.unlock();
           const res = dischargeFireBottle(failures, state.throttle, pendingFailureEvents);
           if (res === 'extinguished') audio.playFireBottle();
         },
@@ -1146,7 +1102,6 @@ function main(): void {
       [
         'hud-fail-birds',
         () => {
-          audio.unlock();
           failures.randomEnabled = !failures.randomEnabled;
           if (failures.randomEnabled) ambient.enabled = true;
         },
@@ -1177,13 +1132,7 @@ function main(): void {
       ],
       ['hud-pause', togglePause],
       ['hud-help-btn', () => hud.toggleHelp()],
-      [
-        'hud-flares',
-        () => {
-          audio.unlock();
-          triggerDeployFlares();
-        },
-      ],
+      ['hud-flares', triggerDeployFlares],
       [
         'hud-target-mode',
         (e: MouseEvent) => {
@@ -1397,13 +1346,11 @@ function main(): void {
         let handled = true;
         switch (e.code) {
           case 'Space':
+          case 'Enter':
             if (eject.phase === 'rocket') {
               deployChuteEarly(eject, pendingEjectionEvents);
               break;
             }
-            triggerFireMissile();
-            break;
-          case 'Enter':
             triggerFireMissile();
             break;
           case 'Digit0':
@@ -2642,15 +2589,17 @@ function main(): void {
         timeOfDay,
         quality,
         targetAirfield,
-        windLabel: storm.inCore
-          ? `${weatherPreset.label} ⚡`
-          : storm.inCycloneEye
-            ? 'CYCLONE EYE'
-            : storm.squallFactor > 0.2
-              ? `${weatherPreset.label} ~`
-              : lastThermalStrength > 0.25
-                ? `${weatherPreset.label} ▲`
-                : weatherPreset.label,
+        windLabel: replay.active
+          ? weatherPreset.label
+          : storm.inCore
+            ? `${weatherPreset.label} ⚡`
+            : storm.inCycloneEye
+              ? 'CYCLONE EYE'
+              : storm.squallFactor > 0.2
+                ? `${weatherPreset.label} ~`
+                : lastThermalStrength > 0.25
+                  ? `${weatherPreset.label} ▲`
+                  : weatherPreset.label,
         muted: audio.isMuted(),
         paused,
         brake: controller.input.brake,
@@ -2731,6 +2680,7 @@ function main(): void {
     try {
       initSim();
     } catch (err) {
+      cleanup();
       console.error('Flight Simulator failed to initialize:', err);
       if (loadingStatusEl) {
         loadingStatusEl.textContent = 'WEBGL INITIALIZATION FAILED — ENABLE HARDWARE ACCELERATION & RELOAD';

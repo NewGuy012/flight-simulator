@@ -661,6 +661,7 @@ export function createAudio(): AudioController {
           setParamTarget(master.gain, masterTarget, now, 0.04, 0.001);
         }
         rwrTimer = 0;
+        seekerTimer = 0;
         stallTimer = 0;
         fireBellTimer = 0;
         strainTimer = 0;

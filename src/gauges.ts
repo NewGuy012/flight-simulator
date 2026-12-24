@@ -390,11 +390,13 @@ export function createMsfsGauges(
   let lastRightSig = '';
 
   function drawCompass(state: FlightState, waypoint: CompassWaypoint, compassJitterDeg: number, dprKey: number): void {
-    const hdgDeg = normalizeDeg(state.headingDeg + compassJitterDeg);
+    const rawHdg = Number.isFinite(state.headingDeg) ? state.headingDeg : 0;
+    const rawJitter = Number.isFinite(compassJitterDeg) ? compassJitterDeg : 0;
+    const hdgDeg = normalizeDeg(rawHdg + rawJitter);
     const brg = Number.isFinite(waypoint.bearingDeg) ? waypoint.bearingDeg : 0;
     const distNm = Number.isFinite(waypoint.distNm) ? waypoint.distNm : 0;
     const isJet = isJetClass(state.aircraftId);
-    const glitching = Math.abs(compassJitterDeg) > 1;
+    const glitching = Math.abs(rawJitter) > 1;
     const sig = `${dprKey}|${Math.round(hdgDeg * 5)}|${Math.round(brg * 2)}|${Math.round(distNm * 10)}|${waypoint.label}|${isJet ? 1 : 0}|${glitching ? 1 : 0}`;
     if (sig === lastCompassSig) return;
     lastCompassSig = sig;

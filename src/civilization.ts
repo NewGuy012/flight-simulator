@@ -821,24 +821,30 @@ interface CivRegion {
 }
 
 const CIV_REGIONS: readonly CivRegion[] = (() => {
-  const southBayBoxes: CivBox[] = [];
-  for (const b of CITY_BUILDINGS) {
-    if (!b.collidable || b.cluster === 'east-cove') continue;
+  const buildingToCivBox = (b: (typeof CITY_BUILDINGS)[number], reason: string): CivBox => {
     const cosR = Math.abs(Math.cos(b.rotY));
     const sinR = Math.abs(Math.sin(b.rotY));
     const hw = (b.width * cosR + b.depth * sinR) * 0.5;
     const hd = (b.depth * cosR + b.width * sinR) * 0.5;
     // Cap Bayview Tower collision below its landable rooftop pad so clean roof landings succeed
     const topY = b.isHelipadTower ? b.y + b.height - 0.45 : b.y + b.height;
-    southBayBoxes.push({
-      reason: b.isHelipadTower ? 'CRASHED INTO BAYVIEW TOWER' : 'CRASHED INTO DOWNTOWN BUILDING',
+    return {
+      reason,
       minX: b.x - hw,
       maxX: b.x + hw,
       minY: b.y - 2,
       maxY: topY,
       minZ: b.z - hd,
       maxZ: b.z + hd,
-    });
+    };
+  };
+
+  const southBayBoxes: CivBox[] = [];
+  for (const b of CITY_BUILDINGS) {
+    if (!b.collidable || b.cluster === 'east-cove') continue;
+    southBayBoxes.push(
+      buildingToCivBox(b, b.isHelipadTower ? 'CRASHED INTO BAYVIEW TOWER' : 'CRASHED INTO DOWNTOWN BUILDING'),
+    );
   }
   for (const c of PORT_CRANES) {
     southBayBoxes.push({
@@ -861,15 +867,9 @@ const CIV_REGIONS: readonly CivRegion[] = (() => {
     maxZ: CONTAINER_PORT_SPEC.stackZ + 3,
   });
 
-  const eastCoveBoxes: CivBox[] = CITY_BUILDINGS.filter((b) => b.collidable && b.cluster === 'east-cove').map((b) => ({
-    reason: 'CRASHED INTO HARBOR INN',
-    minX: b.x - b.width * 0.5,
-    maxX: b.x + b.width * 0.5,
-    minY: b.y - 2,
-    maxY: b.y + b.height,
-    minZ: b.z - b.depth * 0.5,
-    maxZ: b.z + b.depth * 0.5,
-  }));
+  const eastCoveBoxes: CivBox[] = CITY_BUILDINGS.filter((b) => b.collidable && b.cluster === 'east-cove').map((b) =>
+    buildingToCivBox(b, 'CRASHED INTO HARBOR INN'),
+  );
 
   const obsBoxes: CivBox[] = [
     {

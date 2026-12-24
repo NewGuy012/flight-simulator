@@ -3,7 +3,7 @@ import { getAircraftDef, isWaterBomberCapable } from './aircraft';
 import { CARRIER_DECK_Y, carrierLocalToWorld, type CarrierState } from './carrier';
 import { clamp, compactActive, GRAVITY } from './math';
 import type { FlightState } from './physics';
-import { AIRFIELDS, getTerrainHeight, getTowerPosition, MT_PYRE_POS } from './terrain';
+import { AIRFIELDS, getTerrainHeight, getTowerPosition, MT_PYRE_POS, sampleAlpineWater } from './terrain';
 
 export const WATER_TANK_CAPACITY_KG = 350;
 const SCOOP_MAX_AGL_M = 4.6;
@@ -193,10 +193,12 @@ export function stepFirefighting(
     Math.abs(state.pitchDeg) <= SCOOP_MAX_PITCH_DEG
   ) {
     const terrainY = getTerrainHeight(state.position.x, state.position.z);
-    const aglMeters = state.position.y - acDef.gearHeight - Math.max(0, terrainY);
-    const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && terrainY < 0;
-    canScoop =
-      (!state.onGround || onWaterSurface) && terrainY <= 0 && aglMeters >= -0.25 && aglMeters <= SCOOP_MAX_AGL_M;
+    const alpineY = sampleAlpineWater(state.position.x, state.position.z);
+    const isOverWater = terrainY <= 0 || (alpineY !== null && alpineY >= terrainY);
+    const waterSurfaceY = alpineY !== null ? Math.max(0, alpineY, terrainY) : Math.max(0, terrainY);
+    const aglMeters = state.position.y - acDef.gearHeight - waterSurfaceY;
+    const onWaterSurface = state.onGround && Boolean(acDef.canWaterLand) && isOverWater;
+    canScoop = (!state.onGround || onWaterSurface) && isOverWater && aglMeters >= -0.25 && aglMeters <= SCOOP_MAX_AGL_M;
   }
 
   if (canScoop) {

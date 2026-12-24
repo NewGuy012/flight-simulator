@@ -847,6 +847,7 @@ export function createWorldMap(
   let lastLive: MapLiveData | null = null;
   let lastSidebarSignature = '';
   let lastListSignature = '';
+  let lastCatSignature = '';
   let lastSidebarDistSignature = '';
   let sidebarRows: {
     readonly btn: HTMLButtonElement;
@@ -1063,7 +1064,7 @@ export function createWorldMap(
       customSpot && selectedId === null
         ? `c:${customSpot.x.toFixed(0)}:${customSpot.z.toFixed(0)}`
         : (selectedId ?? '');
-    const listSig = `${activeCategory}|${unlockedCount}|${filtered.length}`;
+    const listSig = `${activeCategory}|${unlockedCount}|${filtered.map((e) => `${e.id}:${e.name}`).join(',')}`;
     const sig = `${listSig}|${selSig}|${pinSig}|${live.targetAirfield.id}`;
     const distSig = `${Math.round(state.position.x / 50)}:${Math.round(state.position.z / 50)}`;
     const structChanged = sig !== lastSidebarSignature;
@@ -1075,7 +1076,10 @@ export function createWorldMap(
       const targetAirportId = getAirfieldAirportId(live.targetAirfield);
       if (listSig !== lastListSignature) {
         lastListSignature = listSig;
-        buildCategoryButtons();
+        if (activeCategory !== lastCatSignature) {
+          lastCatSignature = activeCategory;
+          buildCategoryButtons();
+        }
 
         const listFrag = document.createDocumentFragment();
         sidebarRows = [];
@@ -2021,6 +2025,10 @@ export function createWorldMap(
         if (uiRafId) {
           cancelAnimationFrame(uiRafId);
           uiRafId = 0;
+        }
+        if (bitmapRafId) {
+          cancelAnimationFrame(bitmapRafId);
+          bitmapRafId = 0;
         }
         dragging = false;
         activePointerId = null;

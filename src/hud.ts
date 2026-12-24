@@ -661,7 +661,7 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
       const isArmed = isArmedAircraft(state.aircraftId);
       const pilotOut = Boolean(eject && eject.phase !== 'none');
       const anyModalOpen = !missionModalEl.hidden || !logbookModalEl.hidden || !mapModalEl.hidden;
-      const isPaused = replayInfo ? replayInfo.paused : paused && !anyModalOpen;
+      const isPaused = replayInfo ? replayInfo.paused : paused;
       document.body.classList.toggle('gfx-advanced', quality === 'advanced');
 
       if (!cleanView) {

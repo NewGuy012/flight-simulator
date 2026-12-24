@@ -38,6 +38,7 @@ import {
   getLocalRunwayCoords,
   getTerrainHeight,
   isOnPavedSurface,
+  sampleAlpineWater,
   type AirfieldDef,
 } from './terrain';
 
@@ -469,7 +470,9 @@ export function getSurfaceHeight(
     carrier !== undefined && !carrier.sunk && isOnCarrierDeck(x, z, carrier) && (onCarrier || y >= CARRIER_DECK_Y - 2);
   if (onDeck) return CARRIER_DECK_Y;
   const pad = sampleElevatedHelipadAt(x, z, y, gearHeight);
-  const terrainY = Math.max(0, knownTerrainY !== undefined ? knownTerrainY : getTerrainHeight(x, z));
+  const rawTerrainY = knownTerrainY !== undefined ? knownTerrainY : getTerrainHeight(x, z);
+  const alpineY = sampleAlpineWater(x, z);
+  const terrainY = alpineY !== null ? Math.max(0, rawTerrainY, alpineY) : Math.max(0, rawTerrainY);
   return pad ? Math.max(terrainY, pad.y) : terrainY;
 }
 
@@ -1146,11 +1149,14 @@ export function stepPhysics(state: FlightState, input: ControlInput, dt: number,
             );
           } else {
             const nextTerrainY = getTerrainHeight(state.position.x, state.position.z);
+            const nextAlpineWaterY = sampleAlpineWater(state.position.x, state.position.z);
             sampledTerrainY = nextTerrainY;
-            const nextMinY = Math.max(0, nextTerrainY) + aircraft.gearHeight;
+            const nextGroundY =
+              nextAlpineWaterY !== null ? Math.max(0, nextTerrainY, nextAlpineWaterY) : Math.max(0, nextTerrainY);
+            const nextMinY = nextGroundY + aircraft.gearHeight;
 
             if (state.position.y <= nextMinY) {
-              const onWaterTouch = nextTerrainY < 0;
+              const onWaterTouch = nextTerrainY < 0 || (nextAlpineWaterY !== null && nextAlpineWaterY >= nextTerrainY);
               const canFloatWater = onWaterTouch && Boolean(aircraft.canWaterLand);
               const onPavedRunway = !onWaterTouch && isOnPavedSurface(state.position.x, state.position.z);
               resolveSurfaceTouchdown(

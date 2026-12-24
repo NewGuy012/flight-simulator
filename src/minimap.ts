@@ -360,7 +360,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
         const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
         const wp = view.customWaypoint;
         const mObj = view.missionObjective;
-        const pSig = `${cssSize}|${dprKey}|${view.rangeNm}|${view.orient}|${Math.round(acX)}|${Math.round(acZ)}|${Math.round(state.headingDeg * 2)}|${state.aircraftId}|${view.targetAirfield.id}|${wp ? `${Math.round(wp.x)}:${Math.round(wp.z)}` : ''}|${mObj ? `${Math.round(mObj.x)}:${Math.round(mObj.z)}` : ''}|${view.storm?.active ? 1 : 0}|${view.ambient?.enabled ? 1 : 0}`;
+        const pSig = `${cssSize}|${dprKey}|${view.rangeNm}|${view.orient}|${Math.round(acX)}|${Math.round(acZ)}|${Math.round(state.headingDeg * 2)}|${state.aircraftId}|${view.targetAirfield.id}|${wp ? `${Math.round(wp.x)}:${Math.round(wp.z)}` : ''}|${mObj ? `${Math.round(mObj.x)}:${Math.round(mObj.z)}` : ''}|${view.storm?.active ? 1 : 0}|${view.ambient?.enabled ? 1 : 0}|${view.ghost?.active ? 1 : 0}|${view.ghost?.track ? 1 : 0}`;
         if (pSig === lastPausedSig) return;
         lastPausedSig = pSig;
       } else {
