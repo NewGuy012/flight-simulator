@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "dev": "bun --hot index.html",
-    "build": "rm -rf dist && bun build index.html --outdir dist --production",
+    "build": "rm -rf dist && bun build index.html --outdir dist --production && cp _headers dist/_headers",
     "preview": "wrangler dev",
     "deploy": "wrangler deploy",
     "lint": "bun lint --no-script --type-aware --max-warnings=0"
@@ -24,6 +24,6 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.177.0"
   }
 }
