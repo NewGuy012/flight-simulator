@@ -10,7 +10,13 @@ import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
 import { CONTAINER_PORT_SPEC, HYDRO_DAM_SPEC, OFFSHORE_RIG_SPEC } from './civilization';
-import { AERIAL_HAZE_GLSL, DEPTH_SOFT_GLSL, FALLBACK_DEPTH_TEX } from './shaders';
+import {
+  AERIAL_HAZE_GLSL,
+  createShipWakeMaterial,
+  DEPTH_SOFT_GLSL,
+  FALLBACK_DEPTH_TEX,
+  type WorldAtmosphereUniforms,
+} from './shaders';
 import type { ProceduralTextures } from './textures';
 import { sampleVolcanoActivity } from './weather';
 import type { WorldLifeEvent } from './worldLife';
@@ -305,6 +311,7 @@ export function createEffectsManager(
   scene: THREE.Scene,
   textures: ProceduralTextures,
   sidewinderGeos: SidewinderGeometries,
+  atmo?: WorldAtmosphereUniforms,
 ): EffectsManager {
   const root = new THREE.Group();
   scene.add(root);
@@ -759,6 +766,8 @@ export function createEffectsManager(
     opacity: 0.38,
     depthWrite: false,
   });
+  const frigateWakeAdvMat = atmo ? createShipWakeMaterial(atmo) : null;
+  const frigateWakeMeshes: THREE.Mesh[] = [];
 
   const radarPadMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.9, metalness: 0.08 });
   const radarDishMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4, metalness: 0.55 });
@@ -959,6 +968,7 @@ export function createEffectsManager(
 
       const wake = new THREE.Mesh(frigateWakeGeo, frigateWakeMat);
       wake.position.set(0, 0.16, 40);
+      frigateWakeMeshes.push(wake);
 
       for (const [bx, bz] of [
         [-4.0, -20],
@@ -1488,6 +1498,11 @@ export function createEffectsManager(
         (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
         if (env.horizonColorHex !== undefined) {
           (puffMat.uniforms.uHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
+        }
+        if (env.antiSunHorizonColorHex !== undefined) {
+          (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.antiSunHorizonColorHex);
+        } else if (env.horizonColorHex !== undefined) {
+          (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
         }
         if (env.sunInScatter !== undefined) (puffMat.uniforms.uSunInScatter.value as number) = env.sunInScatter;
         if (env.sunDir) (puffMat.uniforms.uSunDir.value as THREE.Vector3).copy(env.sunDir).normalize();
@@ -2552,6 +2567,13 @@ export function createEffectsManager(
       (puffMat.uniforms.uSoftDepthEnabled.value as number) = enabled ? 1 : 0;
       puffMat.depthTest = !enabled;
       puffsMesh.layers.set(enabled ? 1 : 0);
+      const useAdvWake = enabled && frigateWakeAdvMat !== null;
+      for (let i = 0; i < frigateWakeMeshes.length; i++) {
+        const wm = frigateWakeMeshes[i];
+        wm.material = useAdvWake ? frigateWakeAdvMat : frigateWakeMat;
+        wm.scale.set(useAdvWake ? 1.85 : 1, 1, useAdvWake ? 1.65 : 1);
+        wm.position.z = useAdvWake ? 50 : 40;
+      }
     },
     reset(): void {
       for (let i = 0; i < puffs.length; i++) puffPool.push(puffs[i]);
@@ -2649,6 +2671,7 @@ export function createEffectsManager(
       ]) {
         r.dispose();
       }
+      frigateWakeAdvMat?.dispose();
     },
   };
 }

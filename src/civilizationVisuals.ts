@@ -130,6 +130,7 @@ function buildRailBallastAndTrackGeometries(): {
 export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE.CanvasTexture): CivilizationVisuals {
   const root = new THREE.Group();
   const tieredEntries: TieredMeshEntry[] = [];
+  const advHiddenMeshes: THREE.Object3D[] = [];
   const tieredCache = new Map<string, { simple: THREE.MeshLambertMaterial; adv: THREE.MeshStandardMaterial }>();
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
@@ -232,6 +233,7 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
     const crownGeo = new THREE.BoxGeometry(0.84, 1, 0.84);
     const winGeo = new THREE.BoxGeometry(1.015, 0.72, 1.015);
     const bodyMat = getTieredMat(0xffffff, 0.72, 0.16);
+    bodyMat.adv.name = 'city-building';
     const crownMat = getTieredMat(0xffffff, 0.65, 0.25);
 
     const bodyMesh = registerTiered(
@@ -247,6 +249,7 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
       false,
     );
     const winMesh = new THREE.InstancedMesh(winGeo, warmWindowMat, items.length);
+    advHiddenMeshes.push(winMesh);
 
     for (let i = 0; i < items.length; i++) {
       const b = items[i];
@@ -291,10 +294,14 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
   const bayview = CITY_BUILDINGS[0];
   const bvGroup = new THREE.Group();
   bvGroup.position.set(bayview.x, bayview.y, bayview.z);
-  registerTiered(addBox(bvGroup, 28, 36, 28, darkSteelMat.simple, 0, 17, 0), darkSteelMat, true, true);
-  registerTiered(addBox(bvGroup, 24, 15, 24, glassMat.simple, 0, 42.5, 0), glassMat, true, true);
-  addBox(bvGroup, 28.4, 30, 28.4, coolWindowMat, 0, 19, 0);
-  addBox(bvGroup, 24.4, 11, 24.4, coolWindowMat, 0, 42.5, 0);
+  const bvBodyMat = getTieredMat(0x334155, 0.56, 0.36);
+  bvBodyMat.adv.name = 'city-building';
+  const bvUpperMat = getTieredMat(0x284364, 0.36, 0.44);
+  bvUpperMat.adv.name = 'city-building';
+  registerTiered(addBox(bvGroup, 28, 36, 28, bvBodyMat.simple, 0, 17, 0), bvBodyMat, true, true);
+  registerTiered(addBox(bvGroup, 24, 15, 24, bvUpperMat.simple, 0, 42.5, 0), bvUpperMat, true, true);
+  advHiddenMeshes.push(addBox(bvGroup, 28.4, 30, 28.4, coolWindowMat, 0, 19, 0));
+  advHiddenMeshes.push(addBox(bvGroup, 24.4, 11, 24.4, coolWindowMat, 0, 42.5, 0));
   registerTiered(
     addHelipadVisual(
       southBayRoot,
@@ -1118,6 +1125,9 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
         entry.mesh.material = simple ? entry.simpleMat : entry.advMat;
         entry.mesh.castShadow = !simple && entry.castAdv;
         entry.mesh.receiveShadow = !simple && entry.receiveAdv;
+      }
+      for (let i = 0; i < advHiddenMeshes.length; i++) {
+        advHiddenMeshes[i].visible = simple;
       }
       sbStreetlightGroup.visible = !simple;
     },

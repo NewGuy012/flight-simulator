@@ -71,6 +71,7 @@ import { isNearCivilizationStructure } from './civilization';
 import { createCivilizationVisuals } from './civilizationVisuals';
 import { createLandmarkVisuals } from './landmarkVisuals';
 import {
+  applyAircraftMaterialPatch,
   applyBoundedSkyRadiance,
   applyWorldMaterialPatch,
   createAtmosphericPostMaterial,
@@ -81,7 +82,9 @@ import {
   createNightSkyExtras,
   createOceanRadialGeometry,
   createOceanShader,
+  createRainVirgaMaterial,
   createSceneAoCompositeMaterial,
+  createStormCloudMaterial,
   createWorldAtmosphereUniforms,
   enhanceScatterMaterial,
   enhanceTerrainMaterial,
@@ -104,6 +107,7 @@ import {
   isOnPavedSurface,
   MT_PYRE_POS,
   sampleAlpineWater,
+  samplePavedVergeMask,
   TOWER_LOCAL_X,
   TOWER_LOCAL_Z,
   WORLD_SIZE,
@@ -321,10 +325,17 @@ function encodeTerrainHeightByte(heightM: number): number {
   return clamp(Math.round(((heightM + 12) / 16) * 255), 0, 255);
 }
 
-/** Encodes full terrain elevation [-16, +624] m for GPU mountain self-shadowing and cavity AO. */
+/** Encodes full terrain elevation [-16, +624] m for GPU mountain self-shadowing. */
 export function encodeTerrainElevationByte(heightM: number): number {
   if (!Number.isFinite(heightM)) return 0;
   return clamp(Math.round(((heightM + 16) / 640) * 255), 0, 255);
+}
+
+/** Encodes Laplacian terrain cavity/ridge AO [0.68, 1.08] into RGBA heightfield .b channel. */
+export function encodeTerrainCavityByte(heightM: number, avgNeighborM: number): number {
+  if (!Number.isFinite(heightM) || !Number.isFinite(avgNeighborM)) return 204;
+  const ao = clamp(1.0 - (avgNeighborM - heightM) * 0.055, 0.68, 1.08);
+  return clamp(Math.round(((ao - 0.68) / 0.4) * 255), 0, 255);
 }
 
 function computeAdaptiveShadowExtent(aglMeters: number): number {
@@ -528,6 +539,7 @@ interface TimePreset {
   oceanShallow: number;
   oceanSky: number;
   oceanHorizon: number;
+  antiSunHorizon: number;
   oceanGlitter: number;
   cloudTop: number;
   cloudMid: number;
@@ -543,31 +555,32 @@ const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
   day: {
     skySunDir: [0.64, 0.62, 0.45],
     lightDir: [0.64, 0.62, 0.45],
-    exposure: 0.92,
+    exposure: 0.9,
     turbidity: 1.55,
-    rayleigh: 1.65,
+    rayleigh: 1.72,
     mieCoefficient: 0.0007,
     mieDirectionalG: 0.74,
-    cloudCoverage: 0.34,
-    cloudDensity: 0.38,
+    cloudCoverage: 0.36,
+    cloudDensity: 0.4,
     showSunDisc: 1,
-    fog: 0x7fb4dc,
-    fogDensity: 0.000135,
+    fog: 0x8bb8d8,
+    fogDensity: 0.000125,
     hemiSky: 0xc2e2fa,
-    hemiGround: 0x35472c,
-    hemiIntensity: 0.58,
+    hemiGround: 0x3b4432,
+    hemiIntensity: 0.56,
     sunColor: 0xfff5e4,
-    sunIntensity: 2.2,
-    envIntensity: 0.62,
-    oceanDeep: 0x072e4c,
-    oceanShallow: 0x115c80,
-    oceanSky: 0x3b84c2,
-    oceanHorizon: 0x9ac6e4,
-    oceanGlitter: 0.78,
-    cloudTop: 0xf8fafc,
-    cloudMid: 0xd8e6f3,
-    cloudBase: 0x9cb4cc,
-    cloudOpacity: 0.74,
+    sunIntensity: 2.35,
+    envIntensity: 0.64,
+    oceanDeep: 0x072b45,
+    oceanShallow: 0x115776,
+    oceanSky: 0x3b80bc,
+    oceanHorizon: 0xa6cbe3,
+    antiSunHorizon: 0x7aa4ca,
+    oceanGlitter: 0.82,
+    cloudTop: 0xf4f6f9,
+    cloudMid: 0xd5dfe8,
+    cloudBase: 0x879cb0,
+    cloudOpacity: 0.78,
     landingLight: 0,
     windowGlow: 0.05,
     runwayGlowBoost: 0.0,
@@ -576,31 +589,32 @@ const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
   sunset: {
     skySunDir: [-0.86, 0.095, -0.35],
     lightDir: [-0.86, 0.16, -0.35],
-    exposure: 1.04,
-    turbidity: 6.5,
-    rayleigh: 2.35,
-    mieCoefficient: 0.0065,
+    exposure: 1.02,
+    turbidity: 6.2,
+    rayleigh: 2.4,
+    mieCoefficient: 0.0062,
     mieDirectionalG: 0.84,
-    cloudCoverage: 0.4,
+    cloudCoverage: 0.42,
     cloudDensity: 0.44,
     showSunDisc: 1,
-    fog: 0xc2704a,
-    fogDensity: 0.0003,
+    fog: 0xb87658,
+    fogDensity: 0.00028,
     hemiSky: 0xffb380,
     hemiGround: 0x2d2326,
-    hemiIntensity: 0.6,
+    hemiIntensity: 0.58,
     sunColor: 0xff8a3c,
-    sunIntensity: 2.1,
+    sunIntensity: 2.2,
     envIntensity: 0.74,
-    oceanDeep: 0x0f273c,
-    oceanShallow: 0x26536b,
-    oceanSky: 0x624d6e,
-    oceanHorizon: 0xdf8252,
+    oceanDeep: 0x0e2438,
+    oceanShallow: 0x244e64,
+    oceanSky: 0x5c4d6e,
+    oceanHorizon: 0xe28a58,
+    antiSunHorizon: 0x465278,
     oceanGlitter: 1.4,
-    cloudTop: 0xffc08c,
-    cloudMid: 0xd67c6a,
-    cloudBase: 0x5f4d68,
-    cloudOpacity: 0.72,
+    cloudTop: 0xffc694,
+    cloudMid: 0xcc7b68,
+    cloudBase: 0x4c4866,
+    cloudOpacity: 0.76,
     landingLight: 1.4,
     windowGlow: 1.8,
     runwayGlowBoost: 1.8,
@@ -618,7 +632,7 @@ const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
     cloudDensity: 0.28,
     showSunDisc: 0,
     fog: 0x070d1a,
-    fogDensity: 0.00038,
+    fogDensity: 0.00036,
     hemiSky: 0x1e2d48,
     hemiGround: 0x090f1d,
     hemiIntensity: 0.52,
@@ -628,7 +642,8 @@ const TIME_PRESETS: Record<StaticTimeOfDay, TimePreset> = {
     oceanDeep: 0x040d18,
     oceanShallow: 0x0a2138,
     oceanSky: 0x0b162a,
-    oceanHorizon: 0x13223b,
+    oceanHorizon: 0x111f38,
+    antiSunHorizon: 0x081020,
     oceanGlitter: 0.45,
     cloudTop: 0x475569,
     cloudMid: 0x273549,
@@ -932,7 +947,7 @@ function createTerrainUpdater(
   const localXZ = new Float32Array(pos.count * 2);
   const heights = new Float32Array(pos.count);
   const heightBytes = new Uint8Array(pos.count);
-  const heightRgBytes = new Uint8Array(pos.count * 2);
+  const heightRgbaBytes = new Uint8Array(pos.count * 4);
   const colors = new Float32Array(pos.count * 3);
   const normals = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
@@ -945,10 +960,10 @@ function createTerrainUpdater(
   geom.setAttribute('normal', normAttr);
 
   const heightTexture = new THREE.DataTexture(
-    heightRgBytes,
+    heightRgbaBytes,
     TERRAIN_GRID,
     TERRAIN_GRID,
-    THREE.RGFormat,
+    THREE.RGBAFormat,
     THREE.UnsignedByteType,
   );
   heightTexture.minFilter = THREE.LinearFilter;
@@ -998,10 +1013,26 @@ function createTerrainUpdater(
     colorsDirty = false;
   }
 
-  function packHeightRg(): void {
-    for (let i = 0; i < heights.length; i++) {
-      heightRgBytes[i * 2] = encodeTerrainHeightByte(heights[i]);
-      heightRgBytes[i * 2 + 1] = encodeTerrainElevationByte(heights[i]);
+  function packHeightRgba(): void {
+    const maxIdx = TERRAIN_GRID - 1;
+    for (let iy = 0; iy < TERRAIN_GRID; iy++) {
+      const row = iy * TERRAIN_GRID;
+      const rowU = Math.max(0, iy - 1) * TERRAIN_GRID;
+      const rowD = Math.min(maxIdx, iy + 1) * TERRAIN_GRID;
+      for (let ix = 0; ix < TERRAIN_GRID; ix++) {
+        const i = row + ix;
+        const h = heights[i];
+        const hAvg = 0.25 * (heights[row + Math.max(0, ix - 1)] + heights[row + Math.min(maxIdx, ix + 1)] + heights[rowU + ix] + heights[rowD + ix]);
+        const o = i * 4;
+        heightRgbaBytes[o] = encodeTerrainHeightByte(h);
+        heightRgbaBytes[o + 1] = encodeTerrainElevationByte(h);
+        heightRgbaBytes[o + 2] = encodeTerrainCavityByte(h, hAvg);
+        heightRgbaBytes[o + 3] = clamp(
+          Math.round(samplePavedVergeMask(anchorX + localXZ[i * 2], anchorZ + localXZ[i * 2 + 1]) * 255),
+          0,
+          255,
+        );
+      }
     }
     heightTexture.needsUpdate = true;
     heightTexDirty = false;
@@ -1040,7 +1071,7 @@ function createTerrainUpdater(
       heightTexDirty = true;
     } else {
       colorsDirty = true;
-      packHeightRg();
+      packHeightRgba();
     }
   }
 
@@ -1069,7 +1100,7 @@ function createTerrainUpdater(
       mesh.material = simple ? simpleMat : advancedMat;
       mesh.receiveShadow = !simple;
       if (simple && colorsDirty) syncColorsFull();
-      if (!simple && heightTexDirty) packHeightRg();
+      if (!simple && heightTexDirty) packHeightRgba();
     },
     dispose(): void {
       geom.dispose();
@@ -1201,35 +1232,6 @@ interface MeshAccumulator {
   idx: number[];
 }
 
-function appendConeLayer(
-  acc: MeshAccumulator,
-  yBase: number,
-  radius: number,
-  height: number,
-  segs: number,
-  ox: number,
-  oz: number,
-  colBase: number,
-  colTip: number,
-): void {
-  const baseIdx = acc.pos.length / 3;
-  const tipIdx = baseIdx + segs;
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const jitter = 0.88 + 0.22 * (((i * 37 + Math.round(yBase * 10)) % 7) / 6);
-    const px = ox + Math.cos(a) * radius * jitter;
-    const pz = oz + Math.sin(a) * radius * jitter;
-    acc.pos.push(px, yBase, pz);
-    acc.col.push(colBase, colBase, colBase);
-  }
-  acc.pos.push(ox, yBase + height, oz);
-  acc.col.push(colTip, colTip, colTip);
-  for (let i = 0; i < segs; i++) {
-    const next = (i + 1) % segs;
-    acc.idx.push(baseIdx + next, baseIdx + i, tipIdx);
-  }
-}
-
 function appendBlobCluster(
   acc: MeshAccumulator,
   blobs: readonly (readonly [number, number, number, number, number, number, number])[],
@@ -1277,21 +1279,57 @@ function finalizeCustomGeo(acc: MeshAccumulator): THREE.BufferGeometry {
   return geo;
 }
 
+/** Appends an irregular drooping star-fluted conifer bough tier with natural inner-to-tip AO. */
+function appendFlutedBoughLayer(
+  acc: MeshAccumulator,
+  yBase: number,
+  radius: number,
+  height: number,
+  points: number,
+  ox: number,
+  oz: number,
+  twistRad: number,
+  droop: number,
+  colInner: number,
+  colOuter: number,
+  colTip: number,
+): void {
+  const segs = points * 2;
+  const baseIdx = acc.pos.length / 3;
+  const tipIdx = baseIdx + segs;
+  for (let i = 0; i < segs; i++) {
+    const a = twistRad + (i / segs) * Math.PI * 2;
+    const isOuter = i % 2 === 0;
+    const jitter = 0.86 + 0.24 * (((i * 37 + Math.round(yBase * 10)) % 7) / 6);
+    const r = radius * (isOuter ? 1.08 : 0.62) * jitter;
+    const yOff = isOuter ? -droop * jitter : droop * 0.28;
+    acc.pos.push(ox + Math.cos(a) * r, yBase + yOff, oz + Math.sin(a) * r);
+    const c = isOuter ? colOuter : colInner;
+    acc.col.push(c, c, c);
+  }
+  acc.pos.push(ox, yBase + height, oz);
+  acc.col.push(colTip, colTip, colTip);
+  for (let i = 0; i < segs; i++) {
+    const next = (i + 1) % segs;
+    acc.idx.push(baseIdx + next, baseIdx + i, tipIdx);
+  }
+}
+
 function createDouglasFirCrownGeo(): THREE.BufferGeometry {
   const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
-  appendConeLayer(acc, 0.0, 3.25, 3.9, 7, 0.0, 0.0, 0.54, 0.82);
-  appendConeLayer(acc, 2.3, 2.65, 3.8, 7, 0.08, -0.06, 0.64, 0.92);
-  appendConeLayer(acc, 4.6, 1.95, 3.7, 7, -0.06, 0.06, 0.74, 1.0);
-  appendConeLayer(acc, 6.8, 1.22, 3.6, 6, 0.03, 0.02, 0.84, 1.08);
+  appendFlutedBoughLayer(acc, 0.25, 3.3, 4.0, 5, 0.0, 0.0, 0.0, 0.68, 0.34, 0.56, 0.84);
+  appendFlutedBoughLayer(acc, 2.55, 2.7, 3.85, 5, 0.08, -0.06, 0.62, 0.58, 0.42, 0.66, 0.94);
+  appendFlutedBoughLayer(acc, 4.85, 1.98, 3.7, 5, -0.06, 0.06, 1.24, 0.46, 0.5, 0.76, 1.02);
+  appendFlutedBoughLayer(acc, 7.0, 1.25, 3.55, 4, 0.03, 0.02, 0.4, 0.34, 0.6, 0.86, 1.1);
   return finalizeCustomGeo(acc);
 }
 
 function createAlpineSpruceCrownGeo(): THREE.BufferGeometry {
   const acc: MeshAccumulator = { pos: [], col: [], idx: [] };
-  appendConeLayer(acc, 0.0, 2.35, 4.1, 7, 0.0, 0.0, 0.52, 0.8);
-  appendConeLayer(acc, 2.6, 1.9, 4.0, 7, 0.05, -0.04, 0.62, 0.9);
-  appendConeLayer(acc, 5.1, 1.38, 3.8, 6, -0.04, 0.04, 0.74, 0.98);
-  appendConeLayer(acc, 7.5, 0.85, 3.7, 6, 0.02, -0.02, 0.86, 1.1);
+  appendFlutedBoughLayer(acc, 0.2, 2.4, 4.15, 5, 0.0, 0.0, 0.2, 0.72, 0.32, 0.54, 0.82);
+  appendFlutedBoughLayer(acc, 2.75, 1.95, 4.0, 5, 0.05, -0.04, 0.85, 0.6, 0.4, 0.64, 0.92);
+  appendFlutedBoughLayer(acc, 5.25, 1.42, 3.8, 5, -0.04, 0.04, 1.48, 0.48, 0.5, 0.76, 1.0);
+  appendFlutedBoughLayer(acc, 7.65, 0.88, 3.65, 4, 0.02, -0.02, 0.55, 0.32, 0.62, 0.88, 1.12);
   return finalizeCustomGeo(acc);
 }
 
@@ -1669,12 +1707,12 @@ function createGroundScatter(atmo: WorldAtmosphereUniforms): {
     metalness: 0.04,
   });
 
-  enhanceScatterMaterial(trunkSimpleMat, atmo, 'scatter-trunk-simple-v2', { advanced: false });
-  enhanceScatterMaterial(trunkAdvMat, atmo, 'scatter-trunk-adv-v2', { advanced: true });
-  enhanceScatterMaterial(foliageSimpleMat, atmo, 'scatter-foliage-simple-v2', { advanced: false, isFoliage: true });
-  enhanceScatterMaterial(foliageAdvMat, atmo, 'scatter-foliage-adv-v2', { advanced: true, isFoliage: true });
-  enhanceScatterMaterial(rockSimpleMat, atmo, 'scatter-rock-simple-v2', { advanced: false });
-  enhanceScatterMaterial(rockAdvMat, atmo, 'scatter-rock-adv-v2', { advanced: true });
+  enhanceScatterMaterial(trunkSimpleMat, atmo, 'scatter-trunk-simple-v3', { advanced: false });
+  enhanceScatterMaterial(trunkAdvMat, atmo, 'scatter-trunk-adv-v3', { advanced: true });
+  enhanceScatterMaterial(foliageSimpleMat, atmo, 'scatter-foliage-simple-v3', { advanced: false, isFoliage: true });
+  enhanceScatterMaterial(foliageAdvMat, atmo, 'scatter-foliage-adv-v3', { advanced: true, isFoliage: true });
+  enhanceScatterMaterial(rockSimpleMat, atmo, 'scatter-rock-simple-v3', { advanced: false });
+  enhanceScatterMaterial(rockAdvMat, atmo, 'scatter-rock-adv-v3', { advanced: true });
 
   // Partition scatter into a 6x6 spatial tile grid so frustum culling skips off-screen tiles
   // and Advanced shadow passes only rasterize the 1-2 tiles overlapping the shadow frustum.
@@ -1724,13 +1762,14 @@ function createGroundScatter(atmo: WorldAtmosphereUniforms): {
   for (const item of bushes) buckets[tileKey(item.x, item.z)].bushes.push(item);
   for (const item of boulders) buckets[tileKey(item.x, item.z)].boulders.push(item);
 
-  const firPalette = [0x14331d, 0x1b4224, 0x224c28, 0x102b17, 0x29562e];
-  const sprucePalette = [0x163928, 0x1c4530, 0x244f35, 0x122f21, 0x29573b];
-  const krummPalette = [0x24482a, 0x2f5330, 0x3b5c34];
-  const broadPalette = [0x36692d, 0x457834, 0x2e5b27, 0x568032, 0x6c7c2c];
-  const bushPalette = [0x2c5a27, 0x3e6d32, 0x4c7636, 0x254b22];
-  const heatherPalette = [0x596234, 0x6d693c, 0x465a2e];
-  const rockPalette = [0x596270, 0x6c6761, 0x4f4c48, 0x7e8794];
+  // Desaturated natural Pacific Northwest conifer, alder, heather & granite palettes
+  const firPalette = [0x1c3121, 0x243b26, 0x2a422b, 0x182b1c, 0x314a30];
+  const sprucePalette = [0x1d3428, 0x243f31, 0x2b4837, 0x182d23, 0x304d3c];
+  const krummPalette = [0x2c422c, 0x374c33, 0x415337];
+  const broadPalette = [0x3f5e32, 0x4c6b37, 0x36522b, 0x5c7238, 0x6c6e35];
+  const bushPalette = [0x344e2b, 0x445d33, 0x516639, 0x2c4324];
+  const heatherPalette = [0x5d5e3b, 0x6d6643, 0x4b5535];
+  const rockPalette = [0x5d636c, 0x6d6862, 0x53504c, 0x7b8088];
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
   const frostColor = new THREE.Color(0xdbe6ef);
@@ -2375,7 +2414,7 @@ function createClouds(
     bufH: number,
     enabled: boolean,
   ): void;
-  update(focusX: number, focusZ: number): void;
+  update(focusX: number, focusZ: number, camX?: number, camY?: number, camZ?: number): void;
   dispose(): void;
 } {
   const group = new THREE.Group();
@@ -2395,12 +2434,13 @@ function createClouds(
   mesh.renderOrder = 1;
 
   interface PuffLocal {
-    idx: number;
     dx: number;
     dy: number;
     dz: number;
     sx: number;
     sy: number;
+    rot: number;
+    layer: number;
   }
   interface CloudCluster {
     x: number;
@@ -2413,38 +2453,44 @@ function createClouds(
   const rand = createRng(42);
   const dummy = new THREE.Object3D();
 
+  // Sculpted flat-condensation-base, towering-dome cumulus clusters across two altitude layers
   for (let c = 0; c < CLUSTER_COUNT; c++) {
-    clusters.push({
+    const isTower = c % 4 === 0;
+    const baseAlt = c % 3 === 0 ? 520 + rand() * 140 : 680 + rand() * 260;
+    const cl: CloudCluster = {
       x: (rand() - 0.5) * WRAP_SPAN,
-      y: 460 + rand() * 380,
+      y: baseAlt,
       z: (rand() - 0.5) * WRAP_SPAN,
       puffs: [],
-    });
-  }
-
-  for (let p = 0; p < PUFFS_PER_CLUSTER; p++) {
-    for (let c = 0; c < CLUSTER_COUNT; c++) {
-      const idx = p * CLUSTER_COUNT + c;
-      const cl = clusters[c];
-      const yOff = p === 0 ? 0 : (rand() - 0.35) * 28;
-      const dx = p === 0 ? 0 : (rand() - 0.5) * 96;
-      const dz = p === 0 ? 0 : (rand() - 0.5) * 76;
-      const sx = (68 + rand() * 74) * 0.5;
-      const sy = (32 + rand() * 28) * 0.5;
-      cl.puffs.push({ idx, dx, dy: yOff, dz, sx, sy });
-
-      const o = idx * 2;
-      puffData[o] = (rand() - 0.5) * 0.6;
-      puffData[o + 1] = clamp((yOff + 14) / 30, 0, 1);
-
-      dummy.position.set(cl.x + dx, cl.y + yOff, cl.z + dz);
-      dummy.scale.set(sx, sy, 1);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(idx, dummy.matrix);
+    };
+    const sizeScale = isTower ? 1.32 : 1.0 + rand() * 0.25;
+    for (let p = 0; p < PUFFS_PER_CLUSTER; p++) {
+      const isBase = p < 4;
+      const angle = ((p % 4) / 4) * Math.PI * 2 + rand() * 0.9;
+      const rad = isBase ? (p === 0 ? 0 : 38 + rand() * 44) : 10 + rand() * 34;
+      const dx = Math.cos(angle) * rad * sizeScale;
+      const dz = Math.sin(angle) * rad * 0.85 * sizeScale;
+      const dy = isBase
+        ? (rand() - 0.45) * 14
+        : 18 + (p - 4) * (isTower ? 22 : 11) + rand() * (isTower ? 18 : 10);
+      const sx = (isBase ? 92 + rand() * 44 : 62 + rand() * 46) * 0.5 * sizeScale;
+      const sy = (isBase ? 34 + rand() * 18 : 38 + rand() * 30) * 0.5 * sizeScale;
+      const layerMax = isTower ? 96 : 62;
+      cl.puffs.push({
+        dx,
+        dy,
+        dz,
+        sx,
+        sy,
+        rot: (rand() - 0.5) * 0.65,
+        layer: clamp((dy + 8) / layerMax, 0, 1),
+      });
     }
+    clusters.push(cl);
   }
-  mesh.instanceMatrix.needsUpdate = true;
 
+  const clusterOrder = Array.from({ length: CLUSTER_COUNT }, (_, i) => i);
+  const clusterDistSq = new Float32Array(CLUSTER_COUNT);
   const SIMPLE_PUFFS = 40;
   let isSimpleMode = true;
   let dirtyAll = true;
@@ -2452,15 +2498,25 @@ function createClouds(
   (material.uniforms.uSimple.value as number) = 1;
   group.add(mesh);
 
-  const syncCluster = (cl: CloudCluster, limitPuffs: number): void => {
+  const writeClusterSlots = (cl: CloudCluster, slotStart: number, limitPuffs: number): void => {
     for (let p = 0; p < limitPuffs; p++) {
       const pf = cl.puffs[p];
+      const slot = slotStart + p;
       dummy.position.set(cl.x + pf.dx, cl.y + pf.dy, cl.z + pf.dz);
       dummy.scale.set(pf.sx, pf.sy, 1);
       dummy.updateMatrix();
-      mesh.setMatrixAt(pf.idx, dummy.matrix);
+      mesh.setMatrixAt(slot, dummy.matrix);
+      const o = slot * 2;
+      puffData[o] = pf.rot;
+      puffData[o + 1] = pf.layer;
     }
   };
+
+  for (let c = 0; c < CLUSTER_COUNT; c++) {
+    writeClusterSlots(clusters[c], c, 1);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  puffAttr.needsUpdate = true;
 
   return {
     group,
@@ -2481,26 +2537,53 @@ function createClouds(
       material.depthTest = !enabled;
       mesh.layers.set(enabled ? 1 : 0);
     },
-    update(focusX: number, focusZ: number): void {
-      let dirty = dirtyAll;
-      const limitPuffs = isSimpleMode ? 1 : PUFFS_PER_CLUSTER;
-      const countLimit = isSimpleMode ? SIMPLE_PUFFS : CLUSTER_COUNT;
+    update(focusX: number, focusZ: number, camX = focusX, camY = 120, camZ = focusZ): void {
+      let wrapped = false;
       for (let c = 0; c < CLUSTER_COUNT; c++) {
         const cl = clusters[c];
         const nx = wrapCoord(cl.x, focusX, WRAP_SPAN);
         const nz = wrapCoord(cl.z, focusZ, WRAP_SPAN);
-        if (dirtyAll || nx !== cl.x || nz !== cl.z) {
+        if (nx !== cl.x || nz !== cl.z) {
           cl.x = nx;
           cl.z = nz;
-          if (c < countLimit) {
-            syncCluster(cl, limitPuffs);
-            dirty = true;
-          }
+          wrapped = true;
+        }
+        if (!isSimpleMode) {
+          const dx = cl.x - camX;
+          const dy = cl.y + group.position.y - camY;
+          const dz = cl.z - camZ;
+          clusterDistSq[c] = dx * dx + dy * dy + dz * dz;
         }
       }
-      dirtyAll = false;
-      if (dirty) {
+      if (isSimpleMode) {
+        if (dirtyAll || wrapped) {
+          for (let c = 0; c < SIMPLE_PUFFS; c++) writeClusterSlots(clusters[c], c, 1);
+          mesh.instanceMatrix.needsUpdate = true;
+          puffAttr.needsUpdate = true;
+          dirtyAll = false;
+        }
+        return;
+      }
+      // Zero-allocation insertion sort back-to-front (farthest first) for artifact-free alpha blending
+      let orderChanged = false;
+      for (let i = 1; i < CLUSTER_COUNT; i++) {
+        const key = clusterOrder[i];
+        const keyDist = clusterDistSq[key];
+        let j = i - 1;
+        while (j >= 0 && clusterDistSq[clusterOrder[j]] < keyDist) {
+          clusterOrder[j + 1] = clusterOrder[j];
+          j--;
+          orderChanged = true;
+        }
+        clusterOrder[j + 1] = key;
+      }
+      if (dirtyAll || wrapped || orderChanged) {
+        for (let i = 0; i < CLUSTER_COUNT; i++) {
+          writeClusterSlots(clusters[clusterOrder[i]], i * PUFFS_PER_CLUSTER, PUFFS_PER_CLUSTER);
+        }
         mesh.instanceMatrix.needsUpdate = true;
+        puffAttr.needsUpdate = true;
+        dirtyAll = false;
       }
     },
     dispose(): void {
@@ -3016,6 +3099,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   // Shared atmosphere/heightfield/wetness uniform bundle driving terrain, ocean, clouds, forests & world haze
   const atmo = createWorldAtmosphereUniforms();
   const patchedWorldMats = new WeakSet<THREE.Material>();
+  const patchedAircraftMats = new WeakSet<THREE.Material>();
 
   // Direct WebGL2 depth-resolved Advanced pipeline (no duplicate 4x MSAA EffectComposer buffer).
   interface AdvancedPipeline {
@@ -3084,6 +3168,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     }
     pipeline.aoShaftsTarget.setSize(halfW, halfH);
     pipeline.aoShaftsBlurTarget.setSize(halfW, halfH);
+    (pipeline.depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
     (pipeline.depthFxBlurMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
     pipeline.bloomPass.setSize(viewportW, viewportH);
   }
@@ -3109,8 +3194,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         for (const m of list) {
           if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !patchedWorldMats.has(m)) {
             patchedWorldMats.add(m);
-            const wet = m.name === 'wet-surface';
-            applyWorldMaterialPatch(m, atmo, wet ? 'world-wet-v1' : 'world-adv-fog-v1', wet);
+            const patchMode = m.name === 'city-building' ? 'building' : m.name === 'wet-surface' ? 'wet' : 'default';
+            const cacheKey =
+              patchMode === 'building'
+                ? 'world-building-v2'
+                : patchMode === 'wet'
+                  ? 'world-wet-v2'
+                  : 'world-adv-v2';
+            applyWorldMaterialPatch(m, atmo, cacheKey, patchMode);
             m.needsUpdate = true;
           }
         }
@@ -3121,6 +3212,27 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       }
     };
     walk(scene);
+    const cockpitSet = new Set<THREE.Object3D>(cockpitValues.map((c) => c.group));
+    const walkAircraft = (obj: THREE.Object3D): void => {
+      if (cockpitSet.has(obj)) return;
+      const mesh = obj as { material?: THREE.Material | THREE.Material[] };
+      const rawMat = mesh.material;
+      if (rawMat) {
+        const list = Array.isArray(rawMat) ? rawMat : [rawMat];
+        for (const m of list) {
+          if (m instanceof THREE.MeshStandardMaterial && !m.transparent && !patchedAircraftMats.has(m)) {
+            patchedAircraftMats.add(m);
+            applyAircraftMaterialPatch(m, atmo, 'aircraft-adv-v1');
+            m.needsUpdate = true;
+          }
+        }
+      }
+      const children = (obj as unknown as { children?: THREE.Object3D[] }).children;
+      if (children) {
+        for (let i = 0; i < children.length; i++) walkAircraft(children[i]);
+      }
+    };
+    for (const ac of aircraftModelValues) walkAircraft(ac.root);
   }
 
   function ensureAdvancedPipeline(): AdvancedPipeline {
@@ -3145,10 +3257,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     aoShaftsBlurTarget.texture.magFilter = THREE.LinearFilter;
 
     const depthFxMat = createDepthFxShaderMaterial();
+    (depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
     const depthFxBlurMat = createDepthFxBlurMaterial();
     (depthFxBlurMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
     const aoCompositeMat = createSceneAoCompositeMaterial();
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.17, 0.36, 1.55);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.15, 0.34, 1.65);
     bloomPass.renderToScreen = false;
     bloomPass.setSize(viewportW, viewportH);
     const atmosphericMat = createAtmosphericPostMaterial();
@@ -3408,9 +3521,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(landingSpotLight, landingSpotTarget);
   const landingLightTmp = new THREE.Vector3();
 
-  const effects = createEffectsManager(scene, textures, sidewinderGeos);
+  const effects = createEffectsManager(scene, textures, sidewinderGeos, atmo);
   const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos);
-  const carrierVisuals = createCarrierVisuals(scene, textures);
+  const carrierVisuals = createCarrierVisuals(scene, textures, atmo);
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
   const landmarkVisuals = createLandmarkVisuals(scene, textures.glowHalo);
@@ -3506,18 +3619,41 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     depthWrite: false,
     fog: true,
   });
+  const advStormCloudMat = createStormCloudMaterial(textures.cloudPuff, atmo);
+  const advStormPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  const stormSimpleGroup = new THREE.Group();
+  const stormAdvGroup = new THREE.Group();
+  stormAdvGroup.visible = false;
   for (let i = 0; i < 14; i++) {
     const ang = (i / 14) * Math.PI * 2;
     const rad = i < 8 ? 240 : 420;
+    const px = Math.cos(ang) * rad;
+    const py = i >= 8 ? 165 : 40 + (i % 3) * 35;
+    const pz = Math.sin(ang) * rad;
+    const sx = i >= 8 ? 640 : 480;
+    const sy = i >= 8 ? 220 : 180;
     const sp = new THREE.Sprite(i >= 8 ? stormAnvilMat : stormCloudMat);
-    sp.position.set(Math.cos(ang) * rad, i >= 8 ? 165 : 40 + (i % 3) * 35, Math.sin(ang) * rad);
-    sp.scale.set(i >= 8 ? 640 : 480, i >= 8 ? 220 : 180, 1);
-    stormGroup.add(sp);
+    sp.position.set(px, py, pz);
+    sp.scale.set(sx, sy, 1);
+    stormSimpleGroup.add(sp);
+    const ap = new THREE.Mesh(advStormPlaneGeo, advStormCloudMat);
+    ap.position.set(px, py, pz);
+    ap.scale.set(sx * 1.15, sy * 1.15, 1);
+    ap.layers.set(1);
+    ap.renderOrder = 2;
+    stormAdvGroup.add(ap);
   }
   const coreCloud = new THREE.Sprite(stormCloudMat);
   coreCloud.position.set(0, 70, 0);
   coreCloud.scale.set(620, 260, 1);
-  stormGroup.add(coreCloud);
+  stormSimpleGroup.add(coreCloud);
+  const advCoreCloud = new THREE.Mesh(advStormPlaneGeo, advStormCloudMat);
+  advCoreCloud.position.set(0, 70, 0);
+  advCoreCloud.scale.set(700, 300, 1);
+  advCoreCloud.layers.set(1);
+  advCoreCloud.renderOrder = 2;
+  stormAdvGroup.add(advCoreCloud);
+  stormGroup.add(stormSimpleGroup, stormAdvGroup);
 
   const rainShaftMat = new THREE.MeshBasicMaterial({
     color: 0x475569,
@@ -3526,6 +3662,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const advRainVirgaMat = createRainVirgaMaterial(atmo);
   const rainShaftGeo = new THREE.CylinderGeometry(340, 560, 320, 18, 1, true);
   const rainShaft = new THREE.Mesh(rainShaftGeo, rainShaftMat);
   rainShaft.position.set(0, -135, 0);
@@ -3781,6 +3918,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     activeSolarPreset.oceanShallow = blendColorHex(pa.oceanShallow, pb.oceanShallow, t);
     activeSolarPreset.oceanSky = blendColorHex(pa.oceanSky, pb.oceanSky, t);
     activeSolarPreset.oceanHorizon = blendColorHex(pa.oceanHorizon, pb.oceanHorizon, t);
+    activeSolarPreset.antiSunHorizon = blendColorHex(pa.antiSunHorizon, pb.antiSunHorizon, t);
     activeSolarPreset.oceanGlitter = lerp(pa.oceanGlitter, pb.oceanGlitter, t);
     activeSolarPreset.cloudTop = blendColorHex(pa.cloudTop, pb.cloudTop, t);
     activeSolarPreset.cloudMid = blendColorHex(pa.cloudMid, pb.cloudMid, t);
@@ -3856,8 +3994,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     atmo.uSunColor.value.setHex(p.sunColor);
     atmo.uSkyColor.value.setHex(p.oceanSky);
     atmo.uHorizonColor.value.setHex(p.oceanHorizon);
+    atmo.uAntiSunHorizonColor.value.setHex(p.antiSunHorizon);
     atmo.uFogColor.value.setHex(p.fog);
     atmo.uFogDensity.value = p.fogDensity;
+    atmo.uNightFrac.value = activeDuskNightFrac;
     atmo.uAdvEnabled.value = isSimple ? 0 : 1;
 
     fog.color.setHex(p.fog);
@@ -3899,6 +4039,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     alpineWater.setSimpleMode(isSimple);
     landmarkVisuals.setSimpleMode(isSimple);
     civilizationVisuals.setSimpleMode(isSimple);
+    carrierVisuals.setSimpleMode(isSimple);
+    stormSimpleGroup.visible = isSimple;
+    stormAdvGroup.visible = !isSimple;
+    rainShaft.material = isSimple ? rainShaftMat : advRainVirgaMat;
+    rainShaft.layers.set(isSimple ? 0 : 1);
+    rainShaft.renderOrder = isSimple ? 0 : 2;
     for (const c of cockpitValues) {
       c.setSimpleMode(isSimple);
       for (const hm of c.hudOverlayMeshes) {
@@ -4076,6 +4222,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     fogColorHex: 0x9ac8e4,
     fogDensity: 0.00024,
     horizonColorHex: 0x9ac6e4,
+    antiSunHorizonColorHex: 0x7aa4ca,
     sunInScatter: 0.14,
     sunDir: lightDirVec,
     sunColorHex: 0xfff5e4,
@@ -4299,19 +4446,22 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       atmo.uSunColor.value.setHex(todPreset.sunColor);
       atmo.uSkyColor.value.setHex(todPreset.oceanSky);
       atmo.uHorizonColor.value.setHex(todPreset.oceanHorizon);
+      atmo.uAntiSunHorizonColor.value.setHex(todPreset.antiSunHorizon);
       atmo.uFogColor.value.copy(fog.color);
       atmo.uFogDensity.value = effectiveFogDensity;
       atmo.uSunInScatter.value = sunInScatter;
       atmo.uCloudDrift.value.set(cloudDriftX, cloudDriftZ);
       atmo.uCloudCoverage.value = cloudCoverage;
       atmo.uCloudShadowStrength.value = cloudShadowStrength;
+      atmo.uCloudHeightM.value = Math.max(180, 620 - (updateOpts?.cloudDropM ?? 0));
       atmo.uWetness.value = isSimple ? 0 : surfaceWetness;
       atmo.uRainIntensity.value = isSimple ? 0 : storm?.inRain ? clamp(0.35 + storm.intensityAtPlayer * 0.65, 0, 1) : 0;
       atmo.uWindVec.value.set(windVec?.x ?? 1.8, windVec?.z ?? 0.6);
       atmo.uLightningFlash.value = flash;
       atmo.uVolcanoPulse.value = volcanoAct.intensity;
+      atmo.uNightFrac.value = activeDuskNightFrac;
 
-      clouds.update(focusPos.x, focusPos.z);
+      clouds.update(focusPos.x, focusPos.z, camera.position.x, camera.position.y, camera.position.z);
 
       if (!isSimple) {
         (oceanCtrl.material.uniforms.uWaveScale.value as number) = clamp(
@@ -4507,6 +4657,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         effectsEnvOpts.fogColorHex = fog.color.getHex();
         effectsEnvOpts.fogDensity = effectiveFogDensity;
         effectsEnvOpts.horizonColorHex = todPreset.oceanHorizon;
+        effectsEnvOpts.antiSunHorizonColorHex = todPreset.antiSunHorizon;
         effectsEnvOpts.sunInScatter = sunInScatter;
         effectsEnvOpts.sunColorHex = todPreset.sunColor;
         effectsEnvOpts.simpleGraphics = isSimple;
@@ -4876,6 +5027,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (!isSimple && adv) {
         clouds.setSoftDepth(adv.depthTexture, camera.near, 6200, adv.bufW, adv.bufH, true);
         effects.setSoftDepth(adv.depthTexture, camera.near, 6200, adv.bufW, adv.bufH, true);
+        for (const sm of [advStormCloudMat, advRainVirgaMat]) {
+          sm.uniforms.uDepthTex.value = adv.depthTexture;
+          (sm.uniforms.uNear.value as number) = camera.near;
+          (sm.uniforms.uFar.value as number) = 6200;
+          (sm.uniforms.uInvRes.value as THREE.Vector2).set(1 / Math.max(1, adv.bufW), 1 / Math.max(1, adv.bufH));
+          (sm.uniforms.uSoftDepthEnabled.value as number) = 1;
+          sm.depthTest = false;
+        }
 
         const skySunDir = adv.sky.material.uniforms.sunPosition.value as THREE.Vector3;
         sunWorldPosVec.copy(camera.position).addScaledVector(skySunDir, 3200);
@@ -4915,10 +5074,18 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         const atmU = adv.atmosphericMat.uniforms;
         (atmU.uSunScreenPos.value as THREE.Vector2).set(sunSx, sunSy);
         (atmU.uSunColor.value as THREE.Color).setHex(todPreset.sunColor);
+        (atmU.uSkyColor.value as THREE.Color).setHex(todPreset.oceanSky);
+        (atmU.uHorizonColor.value as THREE.Color).setHex(todPreset.oceanHorizon);
         (atmU.uSunGlare.value as number) = glare;
         (atmU.uAspect.value as number) = aspect;
         (atmU.uVignette.value as number) = inAircraftCockpit ? 0.08 : 0.14;
         (atmU.uTime.value as number) = shaderTime;
+        (atmU.uNear.value as number) = camera.near;
+        (atmU.uFar.value as number) = 6200;
+        (atmU.uCockpitView.value as number) = inAircraftCockpit ? 1 : 0;
+        (atmU.uCockpitRain.value as number) =
+          inAircraftCockpit && storm?.inRain ? clamp(0.35 + storm.intensityAtPlayer * 0.65, 0, 1) : 0;
+        (atmU.uAirspeedNorm.value as number) = clamp(state.airspeedKnots / 320, 0, 1);
 
         // Project active afterburner nozzle plume capsule for depth-gated screen-space heat shimmer
         const nozzles = activeVisual.heatNozzles;
@@ -5080,6 +5247,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       alpineWater.dispose();
       clouds.dispose();
       nightSky.dispose();
+      advStormCloudMat.dispose();
+      advStormPlaneGeo.dispose();
+      advRainVirgaMat.dispose();
       textures.dispose();
       renderer.dispose();
     },

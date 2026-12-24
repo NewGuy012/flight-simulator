@@ -13,14 +13,20 @@ import {
 } from './carrier';
 import { createExtrudedShape, disposeObjectTree } from './meshUtils';
 import type { FlightState } from './physics';
+import { createShipWakeMaterial, type WorldAtmosphereUniforms } from './shaders';
 import type { ProceduralTextures } from './textures';
 
 interface CarrierVisuals {
+  setSimpleMode(simple: boolean): void;
   update(carrier: CarrierState, state: FlightState, hideIsland?: boolean, renderLagSec?: number, dt?: number): void;
   dispose(): void;
 }
 
-export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTextures): CarrierVisuals {
+export function createCarrierVisuals(
+  scene: THREE.Scene,
+  textures: ProceduralTextures,
+  atmo?: WorldAtmosphereUniforms,
+): CarrierVisuals {
   const root = new THREE.Group();
   scene.add(root);
 
@@ -38,14 +44,18 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     polygonOffsetUnits: -1,
   });
   deckTopMat.name = 'wet-surface';
-  const stripeMat = new THREE.MeshBasicMaterial({
-    color: 0xe2e8f0,
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xd4dce6,
+    roughness: 0.8,
+    metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const foulMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
+  const foulMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.78,
+    metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -75,15 +85,8 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const wakeFoamMat = new THREE.MeshBasicMaterial({
-    color: 0xf0f9ff,
-    transparent: true,
-    opacity: 0.48,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+  const wakeAdvMat = atmo ? createShipWakeMaterial(atmo) : null;
+  let isSimpleMode = true;
   const datumMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   datumMat.color.setRGB(0.3, 2.8, 0.7);
   const ballMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
@@ -170,6 +173,7 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   for (let z = -CARRIER_LENGTH / 2 + 18; z <= CARRIER_LENGTH / 2 - 18; z += 24) {
     const dash = new THREE.Mesh(dashGeo, stripeMat);
     dash.position.set(0, CARRIER_DECK_Y + 0.05, z);
+    dash.receiveShadow = true;
     root.add(dash);
   }
   const wireGeo = new THREE.BoxGeometry(32, 0.14, 0.35);
@@ -282,9 +286,20 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
 
   const wakeGeo = new THREE.PlaneGeometry(34, 155);
   wakeGeo.rotateX(-Math.PI / 2);
+  const wakeAdvGeo = new THREE.PlaneGeometry(78, 260);
+  wakeAdvGeo.rotateX(-Math.PI / 2);
   const wake = new THREE.Mesh(wakeGeo, wakeMat);
   wake.position.set(0, 0.12, CARRIER_LENGTH / 2 + 75);
 
+  const wakeFoamMat = new THREE.MeshBasicMaterial({
+    color: 0xf0f9ff,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const sternStreamGeo = new THREE.PlaneGeometry(5.8, 128);
   sternStreamGeo.rotateX(-Math.PI / 2);
   const sternFoamLeft = new THREE.Mesh(sternStreamGeo, wakeFoamMat);
@@ -518,6 +533,19 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
   let curJbdAngle = 0;
 
   return {
+    setSimpleMode(simple: boolean): void {
+      isSimpleMode = simple;
+      if (!simple && wakeAdvMat) {
+        wake.geometry = wakeAdvGeo;
+        wake.material = wakeAdvMat;
+        wake.position.set(0, 0.14, CARRIER_LENGTH / 2 + 124);
+      } else {
+        wake.geometry = wakeGeo;
+        wake.material = wakeMat;
+        wake.position.set(0, 0.12, CARRIER_LENGTH / 2 + 75);
+      }
+    },
+
     update(carrier: CarrierState, state: FlightState, hideIsland = false, renderLagSec = 0, dt = 0): void {
       const sink = carrier.sunk ? carrier.sinkProgress : 0;
       root.visible = !carrier.sunk || sink < 0.99;
@@ -535,12 +563,13 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
       beaconMat.color.setRGB(Math.sin(carrier.radarAngle * 4) > 0 ? 3.2 : 0.6, 0.25, 0.2);
 
       const showWake = !carrier.sunk;
+      const showSimpleStrips = showWake && (isSimpleMode || !wakeAdvMat);
       const foamPulse = 0.92 + 0.08 * Math.sin(carrier.radarAngle * 6);
       wake.visible = showWake;
-      sternFoamLeft.visible = showWake;
-      sternFoamRight.visible = showWake;
-      bowWaveLeft.visible = showWake;
-      bowWaveRight.visible = showWake;
+      sternFoamLeft.visible = showSimpleStrips;
+      sternFoamRight.visible = showSimpleStrips;
+      bowWaveLeft.visible = showSimpleStrips;
+      bowWaveRight.visible = showSimpleStrips;
       sternFoamLeft.scale.z = foamPulse;
       sternFoamRight.scale.z = foamPulse;
 
@@ -579,6 +608,10 @@ export function createCarrierVisuals(scene: THREE.Scene, textures: ProceduralTex
     dispose(): void {
       scene.remove(root);
       disposeObjectTree(root);
+      wakeGeo.dispose();
+      wakeAdvGeo.dispose();
+      wakeMat.dispose();
+      wakeAdvMat?.dispose();
     },
   };
 }
