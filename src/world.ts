@@ -2711,10 +2711,11 @@ function createHighWingPropModel(
     color: spec.bodyHex,
     roughness: 0.42,
     metalness: 0.14,
+    map: textures.aircraftPanelAlbedo,
     normalMap: textures.aircraftPanelNormal,
-    normalScale: new THREE.Vector2(0.4, 0.4),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: textures.aircraftPanelRoughness,
-    envMapIntensity: 1.05,
+    envMapIntensity: 1.08,
   });
   const accent = new THREE.MeshStandardMaterial({ color: spec.accentHex, roughness: 0.42, metalness: 0.14 });
   const surfaceMat = new THREE.MeshStandardMaterial({ color: spec.ctrlHex, roughness: 0.4, metalness: spec.ctrlMetal });
@@ -3470,9 +3471,9 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   const navMats = createNavLightMaterials(3.5);
   const sidewinderGeos = createSidewinderGeometries();
   const cockpits: Record<AircraftVisual['cockpitKind'], CockpitInterior> = {
-    prop: createPropCockpit(),
-    jet: createJetCockpit(),
-    vtol: createVtolCockpit(),
+    prop: createPropCockpit(textures.aircraftPanelNormal),
+    jet: createJetCockpit(textures.aircraftPanelNormal),
+    vtol: createVtolCockpit(textures.aircraftPanelNormal),
   };
   for (const c of Object.values(cockpits)) c.group.visible = false;
   const cockpitValues = Object.values(cockpits);

@@ -53,8 +53,12 @@ export interface CockpitInterior {
   dispose(): void;
 }
 
-function createCockpitMatTracker() {
-  const entries: { simple: THREE.MeshLambertMaterial; adv: THREE.MeshStandardMaterial; meshes: THREE.Mesh[] }[] = [];
+function createCockpitMatTracker(panelNormal?: THREE.Texture) {
+  const entries: {
+    simple: THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+    adv: THREE.MeshStandardMaterial;
+    meshes: THREE.Mesh[];
+  }[] = [];
   const glowMats: { mat: THREE.MeshStandardMaterial; base: number }[] = [];
   const make = (
     color: number,
@@ -63,6 +67,7 @@ function createCockpitMatTracker() {
     envMapIntensity = 0.9,
     emissive = 0,
     emissiveBase = 0,
+    normalStrength = 0,
   ): THREE.MeshLambertMaterial => {
     const simple = new THREE.MeshLambertMaterial({ color });
     const adv = new THREE.MeshStandardMaterial({
@@ -72,22 +77,41 @@ function createCockpitMatTracker() {
       envMapIntensity,
       emissive,
       emissiveIntensity: 0,
+      ...(panelNormal && normalStrength > 0
+        ? { normalMap: panelNormal, normalScale: new THREE.Vector2(normalStrength, normalStrength) }
+        : {}),
     });
     entries.push({ simple, adv, meshes: [] });
     if (emissiveBase > 0) glowMats.push({ mat: adv, base: emissiveBase });
+    return simple;
+  };
+  const makeDisplay = (map: THREE.Texture): THREE.MeshBasicMaterial => {
+    const simple = new THREE.MeshBasicMaterial({ map });
+    // Glazed instrument glass reflects sky/cockpit subtly while keeping emissive symbology crisp
+    const adv = new THREE.MeshStandardMaterial({
+      color: 0x060a10,
+      emissive: 0xffffff,
+      emissiveMap: map,
+      emissiveIntensity: 1.0,
+      roughness: 0.14,
+      metalness: 0.06,
+      envMapIntensity: 0.55,
+    });
+    entries.push({ simple, adv, meshes: [] });
     return simple;
   };
   const bind = (group: THREE.Group): void => {
     const bySimple = new Map(entries.map((e) => [e.simple, e]));
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        const entry = bySimple.get(obj.material as THREE.MeshLambertMaterial);
+        const entry = bySimple.get(obj.material as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial);
         if (entry) entry.meshes.push(obj);
       }
     });
   };
   return {
     make,
+    makeDisplay,
     bind,
     setSimpleMode: (simple: boolean): void => {
       for (const e of entries) {
@@ -478,16 +502,16 @@ function drawMiniRadar(
   ctx.restore();
 }
 
-export function createPropCockpit(): CockpitInterior {
+export function createPropCockpit(panelNormal?: THREE.Texture): CockpitInterior {
   const group = new THREE.Group();
   group.visible = false;
 
-  const mats = createCockpitMatTracker();
+  const mats = createCockpitMatTracker(panelNormal);
   // Classic warm 1970s Skyhawk 172 general aviation palette (Lambert in Simple, PBR in Advanced)
   const cabinCreamMat = mats.make(0xe6decb, 0.78, 0.04, 0.72, 0x2c2214, 0.14);
-  const panelTanMat = mats.make(0xc8bfa8, 0.68, 0.06, 0.78, 0x453118, 0.24);
+  const panelTanMat = mats.make(0xc8bfa8, 0.68, 0.06, 0.78, 0x453118, 0.24, 0.08);
   const walnutMat = mats.make(0x6b4226, 0.36, 0.06, 0.95);
-  const leatherMat = mats.make(0x261d17, 0.62, 0.04, 0.75);
+  const leatherMat = mats.make(0x261d17, 0.62, 0.04, 0.75, 0, 0, 0.08);
   const charcoalMat = mats.make(0x1a1d22, 0.85, 0.08, 0.55);
   const chromeMat = mats.make(0xd1d5db, 0.18, 0.88, 1.35);
   const throttleKnobMat = mats.make(0xdc2626, 0.38, 0.12, 0.95);
@@ -519,7 +543,7 @@ export function createPropCockpit(): CockpitInterior {
 
   // Wide single analog six-pack + retro radio stack canvas
   const panelCanvas = makePanelCanvas(512, 168);
-  const panelMat = new THREE.MeshBasicMaterial({ map: panelCanvas.texture });
+  const panelMat = mats.makeDisplay(panelCanvas.texture);
   addPart(group, new THREE.PlaneGeometry(0.92, 0.245), panelMat, 0, 0.165, -1.008);
 
   // Visible switch toggles along lower sub-panel edge
@@ -810,15 +834,15 @@ function addMfdWithBezel(
   mfd.add(btnMesh);
 }
 
-export function createJetCockpit(): CockpitInterior {
+export function createJetCockpit(panelNormal?: THREE.Texture): CockpitInterior {
   const group = new THREE.Group();
   group.visible = false;
 
-  const mats = createCockpitMatTracker();
+  const mats = createCockpitMatTracker(panelNormal);
   // Modern F-16 stealth composite + titanium canopy optics + tactical alert colors
-  const compositeMat = mats.make(0x0c1118, 0.88, 0.12, 0.55);
-  const consoleMat = mats.make(0x161f2c, 0.72, 0.18, 0.65, 0x0f3b2a, 0.22);
-  const titaniumMat = mats.make(0x3b495e, 0.34, 0.72, 1.25);
+  const compositeMat = mats.make(0x0c1118, 0.88, 0.12, 0.55, 0, 0, 0.08);
+  const consoleMat = mats.make(0x161f2c, 0.72, 0.18, 0.65, 0x0f3b2a, 0.22, 0.06);
+  const titaniumMat = mats.make(0x3b495e, 0.34, 0.72, 1.25, 0, 0, 0.09);
   const osbButtonMat = mats.make(0x2b394d, 0.55, 0.35, 0.8, 0x14532d, 0.32);
   const gripMat = mats.make(0x090c11, 0.78, 0.08, 0.55);
   const ejectYellowMat = mats.make(0xfacc15, 0.44, 0.14, 0.9);
@@ -898,9 +922,9 @@ export function createJetCockpit(): CockpitInterior {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const icpMat = new THREE.MeshBasicMaterial({ map: icpCanvas.texture });
-  const leftMfdMat = new THREE.MeshBasicMaterial({ map: leftMfdCanvas.texture });
-  const rightMfdMat = new THREE.MeshBasicMaterial({ map: rightMfdCanvas.texture });
+  const icpMat = mats.makeDisplay(icpCanvas.texture);
+  const leftMfdMat = mats.makeDisplay(leftMfdCanvas.texture);
+  const rightMfdMat = mats.makeDisplay(rightMfdCanvas.texture);
 
   const jetHudGlass = addPart(group, new THREE.PlaneGeometry(0.32, 0.27), hudGlassMat, 0, 0.79, -3.31, -0.28, 0, 0);
   addPart(group, new THREE.PlaneGeometry(0.145, 0.095), icpMat, 0, 0.575, -3.298, -0.14, 0, 0);
@@ -1194,14 +1218,14 @@ export function createJetCockpit(): CockpitInterior {
   };
 }
 
-export function createVtolCockpit(): CockpitInterior {
+export function createVtolCockpit(panelNormal?: THREE.Texture): CockpitInterior {
   const group = new THREE.Group();
   group.visible = false;
 
-  const mats = createCockpitMatTracker();
-  const compositeMat = mats.make(0x0b1017, 0.88, 0.14, 0.55);
-  const consoleMat = mats.make(0x151e2b, 0.68, 0.22, 0.7, 0x0c344c, 0.24);
-  const titaniumMat = mats.make(0x3b495e, 0.32, 0.74, 1.28);
+  const mats = createCockpitMatTracker(panelNormal);
+  const compositeMat = mats.make(0x0b1017, 0.88, 0.14, 0.55, 0, 0, 0.08);
+  const consoleMat = mats.make(0x151e2b, 0.68, 0.22, 0.7, 0x0c344c, 0.24, 0.06);
+  const titaniumMat = mats.make(0x3b495e, 0.32, 0.74, 1.28, 0, 0, 0.09);
   const gripMat = mats.make(0x090c11, 0.78, 0.08, 0.55);
   const ejectYellowMat = mats.make(0xfacc15, 0.44, 0.14, 0.9);
   const hmdGlassMat = new THREE.MeshBasicMaterial({
@@ -1239,7 +1263,7 @@ export function createVtolCockpit(): CockpitInterior {
 
   // Panoramic F-35 Glass Display (PCD) + Helmet HMD HUD
   const pcdCanvas = makePanelCanvas(512, 224);
-  const pcdMat = new THREE.MeshBasicMaterial({ map: pcdCanvas.texture });
+  const pcdMat = mats.makeDisplay(pcdCanvas.texture);
   addPart(group, new THREE.BoxGeometry(0.68, 0.29, 0.02), consoleMat, 0, 0.47, -3.24, -0.22, 0, 0);
   addPart(group, new THREE.PlaneGeometry(0.64, 0.25), pcdMat, 0, 0.47, -3.225, -0.22, 0, 0);
 

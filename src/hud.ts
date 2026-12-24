@@ -1096,7 +1096,9 @@ export function createHud(callbacks: HudCallbacks, signal?: AbortSignal): HudCon
         });
       }
 
-      const showRainOverlay = Boolean(cameraMode === 'cockpit' && !pilotOut && storm?.inRain);
+      const showRainOverlay = Boolean(
+        cameraMode === 'cockpit' && !pilotOut && storm?.inRain && quality !== 'advanced',
+      );
       setHidden(rainCanvasEl, !showRainOverlay);
       if (showRainOverlay && storm) {
         const rw = Math.max(320, Math.round(cachedVw));

@@ -947,12 +947,12 @@ function createAfterburnerAssembly(
   const abInnerMat = new THREE.MeshBasicMaterial({
     color: 0xbae6fd,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.48,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  abInnerMat.color.setRGB(4.6, 6.4, 8.6);
+  abInnerMat.color.setRGB(1.8, 2.7, 4.2);
 
   const group = new THREE.Group();
   group.position.set(cfg.abPos[0], cfg.abPos[1], cfg.abPos[2]);
@@ -1130,10 +1130,11 @@ function makePanelMaterial(
     color,
     roughness,
     metalness,
+    map: stealth ? textures.stealthPanelAlbedo : textures.aircraftPanelAlbedo,
     normalMap: stealth ? textures.stealthPanelNormal : textures.aircraftPanelNormal,
-    normalScale: new THREE.Vector2(stealth ? 0.52 : 0.46, stealth ? 0.52 : 0.46),
+    normalScale: new THREE.Vector2(stealth ? 0.56 : 0.48, stealth ? 0.56 : 0.48),
     roughnessMap: stealth ? textures.stealthPanelRoughness : textures.aircraftPanelRoughness,
-    envMapIntensity: stealth ? 1.32 : 1.18,
+    envMapIntensity: stealth ? 1.36 : 1.22,
   });
 }
 
@@ -1141,16 +1142,16 @@ function makeCanopyMaterial(color: number, emissive: number, opacity: number): T
   return new THREE.MeshPhysicalMaterial({
     color,
     emissive,
-    roughness: 0.04,
-    metalness: 0.14,
+    roughness: 0.035,
+    metalness: 0.16,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
+    clearcoatRoughness: 0.015,
     reflectivity: 1.0,
     ior: 1.52,
     specularIntensity: 1.0,
-    envMapIntensity: 2.05,
+    envMapIntensity: 2.25,
     transparent: true,
-    opacity: clamp(opacity * 0.84, 0.44, 0.64),
+    opacity: clamp(opacity * 0.78, 0.4, 0.6),
   });
 }
 
