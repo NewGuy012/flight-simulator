@@ -1006,6 +1006,71 @@ export function isOnPavedSurface(x: number, z: number): boolean {
   return false;
 }
 
+const VERGE_MARGIN_M = 20;
+
+/** Returns 0..1 proximity to runways/aprons/taxiways for GPU gravel-shoulder & verge blending. */
+export function samplePavedVergeMask(x: number, z: number): number {
+  let mask = 0;
+  for (let i = 0; i < AIRFIELD_BASES.length; i++) {
+    const ab = AIRFIELD_BASES[i];
+    if (
+      x < ab.minX - VERGE_MARGIN_M ||
+      x > ab.maxX + VERGE_MARGIN_M ||
+      z < ab.minZ - VERGE_MARGIN_M ||
+      z > ab.maxZ + VERGE_MARGIN_M
+    ) {
+      continue;
+    }
+    projectHeadingCoords(x, z, ab.af.cx, ab.af.cz, ab.sinH, ab.cosH, _zoneProj);
+    const dLat = Math.max(0, Math.abs(_zoneProj.lateral) - ab.halfW);
+    const dAlong = Math.max(0, Math.abs(_zoneProj.along) - ab.halfL);
+    const dist = Math.hypot(dLat, dAlong);
+    if (dist < VERGE_MARGIN_M) {
+      const m = 1 - smoothstep(0, VERGE_MARGIN_M, dist);
+      if (m > mask) mask = m;
+    }
+  }
+  const a52Dx = Math.max(0, Math.abs(x - AREA_52_POS.x) - AREA_52_POS.width * 0.5);
+  const a52Dz = Math.max(0, Math.abs(z - AREA_52_POS.z) - AREA_52_POS.length * 0.5);
+  const a52Dist = Math.hypot(a52Dx, a52Dz);
+  if (a52Dist < VERGE_MARGIN_M) {
+    const m = 1 - smoothstep(0, VERGE_MARGIN_M, a52Dist);
+    if (m > mask) mask = m;
+  }
+  if (mask >= 0.999) return 1;
+  for (let g = 0; g < PAVED_ZONE_GROUPS.length; g++) {
+    const grp = PAVED_ZONE_GROUPS[g];
+    if (
+      x < grp.minX - VERGE_MARGIN_M ||
+      x > grp.maxX + VERGE_MARGIN_M ||
+      z < grp.minZ - VERGE_MARGIN_M ||
+      z > grp.maxZ + VERGE_MARGIN_M
+    ) {
+      continue;
+    }
+    for (let i = 0; i < grp.zones.length; i++) {
+      const pz = grp.zones[i];
+      if (
+        x < pz.minX - VERGE_MARGIN_M ||
+        x > pz.maxX + VERGE_MARGIN_M ||
+        z < pz.minZ - VERGE_MARGIN_M ||
+        z > pz.maxZ + VERGE_MARGIN_M
+      ) {
+        continue;
+      }
+      projectHeadingCoords(x, z, pz.zone.cx, pz.zone.cz, pz.sinH, pz.cosH, _zoneProj);
+      const dLat = Math.max(0, Math.abs(_zoneProj.lateral) - pz.halfW);
+      const dAlong = Math.max(0, Math.abs(_zoneProj.along) - pz.halfL);
+      const dist = Math.hypot(dLat, dAlong);
+      if (dist < VERGE_MARGIN_M) {
+        const m = 1 - smoothstep(0, VERGE_MARGIN_M, dist);
+        if (m > mask) mask = m;
+      }
+    }
+  }
+  return mask;
+}
+
 export function findServicePadAt(x: number, z: number, area52Cleared = false): string | null {
   const rw = findRunwayAt(x, z);
   if (rw) return getAirfieldAirportId(rw);

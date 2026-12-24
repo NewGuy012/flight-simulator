@@ -704,7 +704,8 @@ export function buildRunwayDeckAndMarkings(
   reciprocalLabel: string,
   textures: {
     readonly runwayAlbedo: THREE.Texture;
-    readonly runwayBump: THREE.Texture;
+    readonly runwayNormal: THREE.Texture;
+    readonly runwayRoughness: THREE.Texture;
     readonly runwaySkid: THREE.Texture;
     getRunwayNumberTexture(label: string): THREE.Texture;
   },
@@ -721,9 +722,10 @@ export function buildRunwayDeckAndMarkings(
   const polyBase = opts?.polyOffsetBase ?? -1;
   const rwyMat = new THREE.MeshStandardMaterial({
     map: textures.runwayAlbedo,
-    bumpMap: textures.runwayBump,
-    bumpScale: 0.06,
-    roughness: opts?.deckRoughness ?? 0.88,
+    normalMap: textures.runwayNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.runwayRoughness,
+    roughness: opts?.deckRoughness ?? 1.0,
     metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: polyBase,
@@ -767,8 +769,8 @@ export function buildRunwayDeckAndMarkings(
   addMesh(parent, skidGeo, skidMat, 0, skidY, -aimOffset).rotation.y = Math.PI;
 
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: opts?.stripeColor ?? 0xdbe3ec,
-    roughness: 0.85,
+    color: opts?.stripeColor ?? 0xd4dce6,
+    roughness: 0.82,
     metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: polyBase - 2,

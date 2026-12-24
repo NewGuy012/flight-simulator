@@ -8,6 +8,7 @@ declare module 'three' {
   export const NearestFilter: number;
   export const RedFormat: number;
   export const RGFormat: number;
+  export const RGBAFormat: number;
   export const DepthFormat: number;
   export const UnsignedByteType: number;
   export const UnsignedIntType: number;
@@ -305,6 +306,7 @@ declare module 'three' {
     constructor(params?: {
       color?: number;
       emissive?: number;
+      emissiveMap?: Texture;
       emissiveIntensity?: number;
       roughness?: number;
       metalness?: number;

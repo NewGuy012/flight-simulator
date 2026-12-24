@@ -3,11 +3,14 @@ import { clamp, createRng } from './math';
 
 export interface ProceduralTextures {
   runwayAlbedo: THREE.CanvasTexture;
-  runwayBump: THREE.CanvasTexture;
+  runwayNormal: THREE.CanvasTexture;
+  runwayRoughness: THREE.CanvasTexture;
   runwaySkid: THREE.CanvasTexture;
   terrainDetail: THREE.CanvasTexture;
+  aircraftPanelAlbedo: THREE.CanvasTexture;
   aircraftPanelNormal: THREE.CanvasTexture;
   aircraftPanelRoughness: THREE.CanvasTexture;
+  stealthPanelAlbedo: THREE.CanvasTexture;
   stealthPanelNormal: THREE.CanvasTexture;
   stealthPanelRoughness: THREE.CanvasTexture;
   jetInsignia: THREE.CanvasTexture;
@@ -148,77 +151,133 @@ function bleedTransparentRgb(
 
 function createRunwayTextures(anisotropy: number): {
   albedo: THREE.CanvasTexture;
-  bump: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
   skid: THREE.CanvasTexture;
 } {
   const size = 512;
   const { canvas: albedoC, ctx: albedoCtx } = makeCanvas(size, size);
-  const { canvas: bumpC, ctx: bumpCtx } = makeCanvas(size, size);
+  const { ctx: bumpCtx } = makeCanvas(size, size);
+  const { canvas: roughC, ctx: roughCtx } = makeCanvas(size, size);
   const rand = createRng(9012);
 
   const albedoImg = albedoCtx.createImageData(size, size);
   const bumpImg = bumpCtx.createImageData(size, size);
-  fillSolidImage(albedoImg.data, 37, 41, 48);
+  const roughImg = roughCtx.createImageData(size, size);
+  // Sun-bleached weathered charcoal asphalt (reads realistically under AgX instead of crushing black)
+  fillSolidImage(albedoImg.data, 68, 73, 81);
   fillSolidImage(bumpImg.data, 128, 128, 128);
+  fillSolidImage(roughImg.data, 222, 222, 222);
+
+  // Subtle broad pavement patchiness from repaving & moisture aging
+  for (let i = 0; i < 64; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rw = 24 + rand() * 88;
+    const rh = 36 + rand() * 140;
+    const dv = (56 + rand() * 30) | 0;
+    const dr = (196 + rand() * 44) | 0;
+    blendRectPixels(albedoImg.data, size, size, x, y, rw, rh, dv, dv + 3, dv + 7, 0.22, true);
+    blendRectPixels(roughImg.data, size, size, x, y, rw, rh, dr, dr, dr, 0.24, true);
+  }
 
   // Mineral aggregate speckle & tar surface variation via direct pixel writes
-  for (let i = 0; i < 18000; i++) {
+  for (let i = 0; i < 20000; i++) {
     const x = rand() * size;
     const y = rand() * size;
     const w = 1 + rand() * 2.2;
-    const v = (26 + rand() * 34) | 0;
+    const v = (52 + rand() * 42) | 0;
     fillRectPixels(albedoImg.data, size, size, x, y, w, w, v, v + 2, v + 5);
 
-    const b = (105 + rand() * 55) | 0;
+    const b = (102 + rand() * 58) | 0;
     fillRectPixels(bumpImg.data, size, size, x, y, w, w, b, b, b);
+    const rv = (205 + rand() * 44) | 0;
+    fillRectPixels(roughImg.data, size, size, x, y, w, w, rv, rv, rv);
   }
   albedoCtx.putImageData(albedoImg, 0, 0);
   bumpCtx.putImageData(bumpImg, 0, 0);
+  roughCtx.putImageData(roughImg, 0, 0);
 
-  // Subtle longitudinal pavement wear & centerline oil track
+  // Sun-faded longitudinal wheel paths & slightly darker oil-track centerline
   const trackGrad = albedoCtx.createLinearGradient(0, 0, size, 0);
-  trackGrad.addColorStop(0, 'rgba(18,20,24,0.22)');
-  trackGrad.addColorStop(0.25, 'rgba(42,47,55,0.08)');
-  trackGrad.addColorStop(0.5, 'rgba(15,17,22,0.24)');
-  trackGrad.addColorStop(0.75, 'rgba(42,47,55,0.08)');
-  trackGrad.addColorStop(1, 'rgba(18,20,24,0.22)');
+  trackGrad.addColorStop(0, 'rgba(38,42,49,0.22)');
+  trackGrad.addColorStop(0.26, 'rgba(104,110,120,0.14)');
+  trackGrad.addColorStop(0.5, 'rgba(30,34,40,0.26)');
+  trackGrad.addColorStop(0.74, 'rgba(104,110,120,0.14)');
+  trackGrad.addColorStop(1, 'rgba(38,42,49,0.22)');
   albedoCtx.fillStyle = trackGrad;
   albedoCtx.fillRect(0, 0, size, size);
 
-  // Transverse expansion seams
+  const roughTrackGrad = roughCtx.createLinearGradient(0, 0, size, 0);
+  roughTrackGrad.addColorStop(0, 'rgba(235,235,235,0.2)');
+  roughTrackGrad.addColorStop(0.26, 'rgba(150,150,150,0.28)');
+  roughTrackGrad.addColorStop(0.5, 'rgba(156,156,156,0.32)');
+  roughTrackGrad.addColorStop(0.74, 'rgba(150,150,150,0.28)');
+  roughTrackGrad.addColorStop(1, 'rgba(235,235,235,0.2)');
+  roughCtx.fillStyle = roughTrackGrad;
+  roughCtx.fillRect(0, 0, size, size);
+
+  // Transverse expansion seams & subtle longitudinal tarred cracks
   for (let y = 32; y < size; y += 128) {
-    albedoCtx.fillStyle = 'rgba(12, 14, 18, 0.35)';
-    albedoCtx.fillRect(0, y, size, 2);
-    bumpCtx.fillStyle = 'rgb(60, 60, 60)';
-    bumpCtx.fillRect(0, y, size, 2);
+    albedoCtx.fillStyle = 'rgba(26, 29, 35, 0.36)';
+    albedoCtx.fillRect(0, y, size, 2.2);
+    bumpCtx.fillStyle = 'rgb(54, 54, 54)';
+    bumpCtx.fillRect(0, y, size, 2.2);
+    roughCtx.fillStyle = 'rgb(140, 140, 140)';
+    roughCtx.fillRect(0, y, size, 3);
+  }
+  for (let c = 0; c < 10; c++) {
+    let cx = 24 + rand() * (size - 48);
+    albedoCtx.strokeStyle = 'rgba(24, 27, 32, 0.42)';
+    albedoCtx.lineWidth = 1.6;
+    bumpCtx.strokeStyle = 'rgb(64, 64, 64)';
+    bumpCtx.lineWidth = 1.8;
+    roughCtx.strokeStyle = 'rgb(142, 142, 142)';
+    roughCtx.lineWidth = 2.6;
+    albedoCtx.beginPath();
+    bumpCtx.beginPath();
+    roughCtx.beginPath();
+    albedoCtx.moveTo(cx, 0);
+    bumpCtx.moveTo(cx, 0);
+    roughCtx.moveTo(cx, 0);
+    for (let y = 32; y <= size; y += 32) {
+      cx = clamp(cx + (rand() - 0.5) * 14, 20, size - 20);
+      albedoCtx.lineTo(cx, y);
+      bumpCtx.lineTo(cx, y);
+      roughCtx.lineTo(cx, y);
+    }
+    albedoCtx.stroke();
+    bumpCtx.stroke();
+    roughCtx.stroke();
   }
 
-  // Crisp weathered white shoulder border strips
-  albedoCtx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+  // Weathered white shoulder border strips
+  albedoCtx.fillStyle = 'rgba(214, 220, 228, 0.68)';
   albedoCtx.fillRect(10, 0, 8, size);
   albedoCtx.fillRect(size - 18, 0, 8, size);
 
-  // Touchdown rubber skid overlay
+  // Tapered touchdown rubber skid overlay
   const { canvas: skidC, ctx: skidCtx } = makeCanvas(256, 256);
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 56; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const x = 128 + side * (16 + rand() * 34);
-    const y = 16 + rand() * 90;
-    const len = 55 + rand() * 115;
-    const w = 2.5 + rand() * 3.5;
+    const x = 128 + side * (12 + rand() * 38);
+    const y = 12 + rand() * 96;
+    const len = 58 + rand() * 124;
+    const w = 1.8 + rand() * 3.8;
     const grad = skidCtx.createLinearGradient(0, y, 0, y + len);
-    const alpha = 0.14 + rand() * 0.22;
-    grad.addColorStop(0, 'rgba(10, 12, 15, 0)');
-    grad.addColorStop(0.18, `rgba(10, 12, 15, ${alpha})`);
-    grad.addColorStop(0.82, `rgba(12, 14, 18, ${alpha * 0.65})`);
-    grad.addColorStop(1, 'rgba(12, 14, 18, 0)');
+    const alpha = 0.08 + rand() * 0.18;
+    grad.addColorStop(0, 'rgba(18, 20, 24, 0)');
+    grad.addColorStop(0.16, `rgba(18, 20, 24, ${alpha})`);
+    grad.addColorStop(0.78, `rgba(22, 24, 28, ${alpha * 0.6})`);
+    grad.addColorStop(1, 'rgba(22, 24, 28, 0)');
     skidCtx.fillStyle = grad;
     skidCtx.fillRect(x, y, w, len);
   }
 
   return {
     albedo: configureTexture(albedoC, true, true, anisotropy),
-    bump: configureTexture(bumpC, true, false, anisotropy),
+    normal: configureTexture(heightCanvasToNormalCanvas(bumpCtx, size, 1.9), true, false, anisotropy),
+    roughness: configureTexture(roughC, true, false, anisotropy),
     skid: configureTexture(skidC, false, true, anisotropy),
   };
 }
@@ -256,10 +315,12 @@ function heightCanvasToNormalCanvas(
 }
 
 function createAircraftPanelMaps(anisotropy: number): {
+  albedo: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
 } {
   const size = 512;
+  const { canvas: albedoC, ctx: albedoCtx } = makeCanvas(size, size);
   const { ctx: bumpCtx } = makeCanvas(size, size);
   const { canvas: roughC, ctx: roughCtx } = makeCanvas(size, size);
   const rand = createRng(4421);
@@ -267,14 +328,18 @@ function createAircraftPanelMaps(anisotropy: number): {
   bumpCtx.fillStyle = '#888888';
   bumpCtx.fillRect(0, 0, size, size);
 
-  // Per-panel aluminum sheen variation, brushed grain & subtle airflow oil streaks
+  // Neutral-white-centered albedo weathering + per-panel sheen variation & airflow oil streaks
+  const albedoImg = albedoCtx.createImageData(size, size);
   const roughImg = roughCtx.createImageData(size, size);
+  fillSolidImage(albedoImg.data, 246, 246, 247);
   fillSolidImage(roughImg.data, 122, 122, 122);
   const step = 128;
   for (let py = 0; py < size; py += step) {
     for (let px = 0; px < size; px += step) {
       const panelTone = (108 + rand() * 32) | 0;
+      const albTone = (232 + rand() * 21) | 0;
       fillRectPixels(roughImg.data, size, size, px, py, step, step, panelTone, panelTone, panelTone);
+      fillRectPixels(albedoImg.data, size, size, px, py, step, step, albTone, albTone, albTone + 2);
     }
   }
   for (let i = 0; i < 3200; i++) {
@@ -282,7 +347,9 @@ function createAircraftPanelMaps(anisotropy: number): {
     const y = rand() * size;
     const len = 14 + rand() * 48;
     const v = (106 + rand() * 36) | 0;
+    const av = (228 + rand() * 24) | 0;
     blendRectPixels(roughImg.data, size, size, x, y, len, 1.5, v, v, v, 0.35, true);
+    blendRectPixels(albedoImg.data, size, size, x, y, len, 1.5, av, av, av, 0.16, true);
   }
   for (let i = 0; i < 90; i++) {
     const x = rand() * size;
@@ -290,12 +357,16 @@ function createAircraftPanelMaps(anisotropy: number): {
     const w = 2 + rand() * 5;
     const h = 24 + rand() * 64;
     blendRectPixels(roughImg.data, size, size, x, y, w, h, 168, 168, 168, 0.16, true);
+    blendRectPixels(albedoImg.data, size, size, x, y, w, h, 198, 194, 186, 0.16, true);
   }
+  albedoCtx.putImageData(albedoImg, 0, 0);
   roughCtx.putImageData(roughImg, 0, 0);
 
   // Beveled panel grid seams, secondary access hatches & crisp fastener rivet rows
   bumpCtx.strokeStyle = 'rgb(158, 158, 158)';
   bumpCtx.lineWidth = 4;
+  albedoCtx.strokeStyle = 'rgba(130, 136, 146, 0.36)';
+  albedoCtx.lineWidth = 3.2;
   for (let p = 0; p <= size; p += step) {
     bumpCtx.beginPath();
     bumpCtx.moveTo(p, 0);
@@ -303,11 +374,20 @@ function createAircraftPanelMaps(anisotropy: number): {
     bumpCtx.moveTo(0, p);
     bumpCtx.lineTo(size, p);
     bumpCtx.stroke();
+
+    albedoCtx.beginPath();
+    albedoCtx.moveTo(p, 0);
+    albedoCtx.lineTo(p, size);
+    albedoCtx.moveTo(0, p);
+    albedoCtx.lineTo(size, p);
+    albedoCtx.stroke();
   }
   bumpCtx.strokeStyle = 'rgb(34, 34, 34)';
   bumpCtx.lineWidth = 2.4;
   roughCtx.strokeStyle = 'rgb(186, 186, 186)';
   roughCtx.lineWidth = 2.4;
+  albedoCtx.strokeStyle = 'rgba(92, 98, 108, 0.42)';
+  albedoCtx.lineWidth = 1.6;
   for (let p = 0; p <= size; p += step) {
     bumpCtx.beginPath();
     bumpCtx.moveTo(p, 0);
@@ -322,40 +402,57 @@ function createAircraftPanelMaps(anisotropy: number): {
     roughCtx.moveTo(0, p);
     roughCtx.lineTo(size, p);
     roughCtx.stroke();
+
+    albedoCtx.beginPath();
+    albedoCtx.moveTo(p, 0);
+    albedoCtx.lineTo(p, size);
+    albedoCtx.moveTo(0, p);
+    albedoCtx.lineTo(size, p);
+    albedoCtx.stroke();
   }
 
   bumpCtx.strokeStyle = 'rgb(56, 56, 56)';
   bumpCtx.lineWidth = 1.6;
   roughCtx.strokeStyle = 'rgb(164, 164, 164)';
   roughCtx.lineWidth = 2.0;
+  albedoCtx.strokeStyle = 'rgba(116, 122, 132, 0.34)';
+  albedoCtx.lineWidth = 1.4;
   for (let p = step / 2; p < size; p += step) {
     bumpCtx.strokeRect(p - 28, 28, 56, 44);
     bumpCtx.strokeRect(24, p - 20, 48, 40);
     roughCtx.strokeRect(p - 28, 28, 56, 44);
     roughCtx.strokeRect(24, p - 20, 48, 40);
+    albedoCtx.strokeRect(p - 28, 28, 56, 44);
+    albedoCtx.strokeRect(24, p - 20, 48, 40);
   }
 
   bumpCtx.fillStyle = 'rgb(206, 206, 206)';
+  albedoCtx.fillStyle = 'rgba(105, 110, 120, 0.25)';
   for (let gx = 0; gx < size; gx += step) {
     for (let gy = 0; gy < size; gy += step) {
       for (let d = 10; d < step; d += 14) {
         bumpCtx.fillRect(gx + d, gy + 5, 2.2, 2.2);
         bumpCtx.fillRect(gx + 5, gy + d, 2.2, 2.2);
+        albedoCtx.fillRect(gx + d, gy + 5, 1.8, 1.8);
+        albedoCtx.fillRect(gx + 5, gy + d, 1.8, 1.8);
       }
     }
   }
 
   return {
+    albedo: configureTexture(albedoC, true, true, anisotropy),
     normal: configureTexture(heightCanvasToNormalCanvas(bumpCtx, size, 2.4), true, false, anisotropy),
     roughness: configureTexture(roughC, true, false, anisotropy),
   };
 }
 
 function createStealthPanelMaps(anisotropy: number): {
+  albedo: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
 } {
   const size = 512;
+  const { canvas: albedoC, ctx: albedoCtx } = makeCanvas(size, size);
   const { ctx: bumpCtx } = makeCanvas(size, size);
   const { canvas: roughC, ctx: roughCtx } = makeCanvas(size, size);
   const rand = createRng(5535);
@@ -363,7 +460,9 @@ function createStealthPanelMaps(anisotropy: number): {
   // Satin Have Glass V radar-absorbent base + composite sheen patches
   bumpCtx.fillStyle = '#848484';
   bumpCtx.fillRect(0, 0, size, size);
+  const albedoImg = albedoCtx.createImageData(size, size);
   const roughImg = roughCtx.createImageData(size, size);
+  fillSolidImage(albedoImg.data, 240, 242, 246);
   fillSolidImage(roughImg.data, 102, 102, 102);
   for (let i = 0; i < 1600; i++) {
     const x = rand() * size;
@@ -371,8 +470,11 @@ function createStealthPanelMaps(anisotropy: number): {
     const w = 10 + rand() * 32;
     const h = 8 + rand() * 22;
     const v = (88 + rand() * 30) | 0;
+    const av = (224 + rand() * 24) | 0;
     blendRectPixels(roughImg.data, size, size, x, y, w, h, v, v, v, 0.42, true);
+    blendRectPixels(albedoImg.data, size, size, x, y, w, h, av, av + 1, av + 3, 0.24, true);
   }
+  albedoCtx.putImageData(albedoImg, 0, 0);
   roughCtx.putImageData(roughImg, 0, 0);
 
   const drawSawtoothSeam = (ctx: CanvasRenderingContext2D, yBase: number, stroke: string, lineW: number): void => {
@@ -388,6 +490,8 @@ function createStealthPanelMaps(anisotropy: number): {
   };
 
   for (const y of [88, 256, 424]) {
+    drawSawtoothSeam(albedoCtx, y, 'rgba(255,255,255,0.42)', 10.0);
+    drawSawtoothSeam(albedoCtx, y, 'rgba(135,144,158,0.42)', 2.0);
     drawSawtoothSeam(bumpCtx, y, 'rgb(162,162,162)', 6.5);
     drawSawtoothSeam(bumpCtx, y, 'rgb(38,38,38)', 2.4);
     drawSawtoothSeam(roughCtx, y, 'rgb(156,156,156)', 12.0);
@@ -397,6 +501,8 @@ function createStealthPanelMaps(anisotropy: number): {
   roughCtx.lineWidth = 9.0;
   bumpCtx.strokeStyle = 'rgb(154,154,154)';
   bumpCtx.lineWidth = 5.0;
+  albedoCtx.strokeStyle = 'rgba(255,255,255,0.34)';
+  albedoCtx.lineWidth = 8.0;
   for (const x of [128, 384]) {
     bumpCtx.beginPath();
     bumpCtx.moveTo(x, 0);
@@ -406,14 +512,24 @@ function createStealthPanelMaps(anisotropy: number): {
     roughCtx.moveTo(x, 0);
     roughCtx.lineTo(x, size);
     roughCtx.stroke();
+    albedoCtx.beginPath();
+    albedoCtx.moveTo(x, 0);
+    albedoCtx.lineTo(x, size);
+    albedoCtx.stroke();
   }
   bumpCtx.strokeStyle = 'rgb(44,44,44)';
   bumpCtx.lineWidth = 2.0;
+  albedoCtx.strokeStyle = 'rgba(130,138,150,0.4)';
+  albedoCtx.lineWidth = 1.6;
   for (const x of [128, 384]) {
     bumpCtx.beginPath();
     bumpCtx.moveTo(x, 0);
     bumpCtx.lineTo(x, size);
     bumpCtx.stroke();
+    albedoCtx.beginPath();
+    albedoCtx.moveTo(x, 0);
+    albedoCtx.lineTo(x, size);
+    albedoCtx.stroke();
   }
   for (const [cx, cy] of [
     [64, 172],
@@ -424,6 +540,8 @@ function createStealthPanelMaps(anisotropy: number): {
     for (const [ctx, stroke, lw] of [
       [bumpCtx, 'rgb(46,46,46)', 2.2],
       [roughCtx, 'rgb(146,146,146)', 6.4],
+      [albedoCtx, 'rgba(255,255,255,0.32)', 5.6],
+      [albedoCtx, 'rgba(130,138,152,0.4)', 1.5],
     ] as const) {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = lw;
@@ -438,6 +556,7 @@ function createStealthPanelMaps(anisotropy: number): {
   }
 
   return {
+    albedo: configureTexture(albedoC, true, true, anisotropy),
     normal: configureTexture(heightCanvasToNormalCanvas(bumpCtx, size, 2.2), true, false, anisotropy),
     roughness: configureTexture(roughC, true, false, anisotropy),
   };
@@ -619,11 +738,11 @@ function createCarrierDeckTexture(anisotropy: number): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(w, h);
   const rand = createRng(7171);
 
-  // Non-skid slate flight deck base + tonal grit via direct pixel buffer
+  // Non-skid maritime slate flight deck base + tonal grit via direct pixel buffer
   const deckImg = ctx.createImageData(w, h);
-  fillSolidImage(deckImg.data, 37, 44, 56);
+  fillSolidImage(deckImg.data, 54, 62, 74);
   for (let i = 0; i < 4800; i++) {
-    const shade = 28 + ((rand() * 26) | 0);
+    const shade = 40 + ((rand() * 30) | 0);
     fillRectPixels(
       deckImg.data,
       w,
@@ -634,7 +753,7 @@ function createCarrierDeckTexture(anisotropy: number): THREE.CanvasTexture {
       2 + rand() * 9,
       shade,
       shade + 5,
-      shade + 14,
+      shade + 13,
     );
   }
   ctx.putImageData(deckImg, 0, 0);
@@ -777,11 +896,14 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
 
   const all = [
     runway.albedo,
-    runway.bump,
+    runway.normal,
+    runway.roughness,
     runway.skid,
     terrainDetail,
+    panel.albedo,
     panel.normal,
     panel.roughness,
+    stealthPanel.albedo,
     stealthPanel.normal,
     stealthPanel.roughness,
     jetInsignia,
@@ -796,11 +918,14 @@ export function createProceduralTextures(maxAnisotropy = 4): ProceduralTextures 
 
   return {
     runwayAlbedo: runway.albedo,
-    runwayBump: runway.bump,
+    runwayNormal: runway.normal,
+    runwayRoughness: runway.roughness,
     runwaySkid: runway.skid,
     terrainDetail,
+    aircraftPanelAlbedo: panel.albedo,
     aircraftPanelNormal: panel.normal,
     aircraftPanelRoughness: panel.roughness,
+    stealthPanelAlbedo: stealthPanel.albedo,
     stealthPanelNormal: stealthPanel.normal,
     stealthPanelRoughness: stealthPanel.roughness,
     jetInsignia,

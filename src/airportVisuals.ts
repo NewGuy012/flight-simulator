@@ -115,10 +115,11 @@ export function createAirportVisuals(
   scene.add(root);
 
   const taxiwayMat = new THREE.MeshStandardMaterial({
-    color: 0x2a3038,
-    bumpMap: textures.runwayBump,
-    bumpScale: 0.04,
-    roughness: 0.9,
+    color: 0x454b54,
+    normalMap: textures.runwayNormal,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: textures.runwayRoughness,
+    roughness: 1.0,
     metalness: 0.03,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -126,10 +127,11 @@ export function createAirportVisuals(
   });
   taxiwayMat.name = 'wet-surface';
   const apronMat = new THREE.MeshStandardMaterial({
-    color: 0x454e5b,
-    bumpMap: textures.runwayBump,
-    bumpScale: 0.03,
-    roughness: 0.88,
+    color: 0x626a76,
+    normalMap: textures.runwayNormal,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughnessMap: textures.runwayRoughness,
+    roughness: 1.0,
     metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: 1,
@@ -137,18 +139,22 @@ export function createAirportVisuals(
   });
   apronMat.name = 'wet-surface';
   const hangarFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x566170,
+    color: 0x5c6674,
     roughness: 0.82,
     metalness: 0.08,
   });
-  const yellowLineMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
+  const yellowLineMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.78,
+    metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const holdBlackMat = new THREE.MeshBasicMaterial({
-    color: 0x0f172a,
+  const holdBlackMat = new THREE.MeshStandardMaterial({
+    color: 0x171d26,
+    roughness: 0.82,
+    metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -206,6 +212,7 @@ export function createAirportVisuals(
     const m = new THREE.Mesh(geo, mat);
     m.position.set(cx, y, cz);
     m.rotation.y = -headingDeg * DEG2RAD;
+    m.receiveShadow = true;
     parent.add(m);
   };
 
