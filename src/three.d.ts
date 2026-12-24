@@ -357,6 +357,9 @@ declare module 'three' {
       depthTest?: boolean;
       blending?: number;
       side?: number;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     });
   }
 

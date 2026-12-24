@@ -195,6 +195,7 @@ interface EffectsEnvParams {
   fogColorHex: number;
   fogDensity: number;
   horizonColorHex?: number;
+  antiSunHorizonColorHex?: number;
   sunInScatter?: number;
   sunDir?: THREE.Vector3;
   sunColorHex?: number;
@@ -455,6 +456,7 @@ export function createEffectsManager(
       uSunColor: { value: new THREE.Color(0xfff5e4) },
       uFogColor: { value: new THREE.Color(0x9ac8e4) },
       uHorizonColor: { value: new THREE.Color(0x9ac6e4) },
+      uAntiSunHorizonColor: { value: new THREE.Color(0x6e9ec8) },
       uFogDensity: { value: 0.00024 },
       uSunInScatter: { value: 0.14 },
       uDepthTex: { value: FALLBACK_DEPTH_TEX },
@@ -516,6 +518,7 @@ export function createEffectsManager(
       uniform vec3 uSunColor;
       uniform vec3 uFogColor;
       uniform vec3 uHorizonColor;
+      uniform vec3 uAntiSunHorizonColor;
       uniform float uFogDensity;
       uniform float uSunInScatter;
       varying vec2 vUv;
@@ -554,6 +557,7 @@ export function createEffectsManager(
             uSunDir,
             uFogColor,
             uHorizonColor,
+            uAntiSunHorizonColor,
             uSunColor,
             uFogDensity,
             uSunInScatter
