@@ -1038,7 +1038,7 @@ if (uAdvEnabled > 0.5 && uRainIntensity > 0.05 && wPuddle > 0.15) {
   float rd = length(rf);
   float rr = sin((rd - rph * 0.45) * 42.0) * exp(-abs(rd - rph * 0.45) * 18.0) * (1.0 - rph);
   vec2 rg = (rf / max(rd, 0.02)) * rr * 0.06 * uRainIntensity * wPuddle;
-  normal = normalize(normal + vec3(rg.x, 0.0, rg.y));
+  normal = normalize(normal + mat3(viewMatrix) * vec3(rg.x, 0.0, rg.y));
 }`,
         );
     } else {
@@ -1616,10 +1616,14 @@ export function createStormCloudMaterial(
       uNear: { value: 0.85 },
       uFar: { value: 6200 },
       uSoftDepthEnabled: { value: 0 },
+      uStormBaseY: { value: 310 },
+      uStormSpanY: { value: 140 },
     },
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
+      uniform float uStormBaseY;
+      uniform float uStormSpanY;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying float vViewZ;
@@ -1635,7 +1639,7 @@ export function createStormCloudMaterial(
         vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
         vWorldPos = worldPos;
         vViewZ = -mvPos.z;
-        vTopBias = clamp((wpCenter.y - 420.0) / 220.0, 0.0, 1.0);
+        vTopBias = clamp((wpCenter.y - uStormBaseY) / max(uStormSpanY, 1.0), 0.0, 1.0);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -1856,9 +1860,11 @@ export function createShipWakeMaterial(atmo: WorldAtmosphereUniforms): THREE.Sha
         float froth = n1 * 0.6 + n2 * 0.4;
         // Diverging Kelvin V-wake arms + churning aerated center prop wash
         float armPos = mix(0.24, 0.86, aft);
-        float kelvinArm = exp(-pow((absLat - armPos) / (0.08 + aft * 0.08), 2.0)) * (0.45 + 0.55 * froth);
+        float armD = (absLat - armPos) / (0.08 + aft * 0.08);
+        float kelvinArm = exp(-armD * armD) * (0.45 + 0.55 * froth);
         float ripple = (0.5 + 0.5 * sin(aft * 46.0 - absLat * 14.0 - uTime * 4.8)) * smoothstep(0.05, 0.35, absLat);
-        float propWash = exp(-pow(absLat / mix(0.22, 0.34, aft), 2.0)) * (0.55 + 0.45 * froth);
+        float washD = absLat / mix(0.22, 0.34, aft);
+        float propWash = exp(-washD * washD) * (0.55 + 0.45 * froth);
         float axialFade = smoothstep(0.0, 0.06, aft) * (1.0 - smoothstep(0.35, 1.0, aft));
         float sideFade = 1.0 - smoothstep(0.84, 1.0, absLat);
         float mask = clamp((kelvinArm * (0.72 + 0.38 * ripple) + propWash * 0.82) * axialFade * sideFade, 0.0, 0.88);
@@ -2112,6 +2118,7 @@ export function createAtmosphericPostMaterial(): THREE.ShaderMaterial {
       uFar: { value: 6200 },
       uCockpitView: { value: 0 },
       uCockpitRain: { value: 0 },
+      uRainPhase: { value: 0 },
       uAirspeedNorm: { value: 0 },
       uHeatStart: { value: new THREE.Vector2(0.5, 0.5) },
       uHeatEnd: { value: new THREE.Vector2(0.5, 0.5) },
@@ -2138,6 +2145,7 @@ export function createAtmosphericPostMaterial(): THREE.ShaderMaterial {
       uniform float uFar;
       uniform float uCockpitView;
       uniform float uCockpitRain;
+      uniform float uRainPhase;
       uniform float uAirspeedNorm;
       uniform vec2 uHeatStart;
       uniform vec2 uHeatEnd;
@@ -2162,8 +2170,7 @@ export function createAtmosphericPostMaterial(): THREE.ShaderMaterial {
             vec2 aspR = vec2(radial.x * uAspect, radial.y);
             float radLen = max(length(aspR), 0.08);
             vec2 flowDir = aspR / radLen;
-            float speed = mix(0.28, 1.55, uAirspeedNorm);
-            vec2 rUv = vec2(vUv.x * 16.0 * uAspect, vUv.y * 12.0) - flowDir * (uTime * speed * 4.5);
+            vec2 rUv = vec2(vUv.x * 16.0 * uAspect, vUv.y * 12.0) - flowDir * uRainPhase;
             vec2 cell = floor(rUv);
             vec2 f = fract(rUv) - 0.5;
             float h = shHash(cell);

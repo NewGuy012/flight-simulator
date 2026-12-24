@@ -312,6 +312,7 @@ export function createEffectsManager(
   textures: ProceduralTextures,
   sidewinderGeos: SidewinderGeometries,
   atmo?: WorldAtmosphereUniforms,
+  onSlotCreated?: (root: THREE.Object3D) => void,
 ): EffectsManager {
   const root = new THREE.Group();
   scene.add(root);
@@ -1611,6 +1612,7 @@ export function createEffectsManager(
         if (!slot) {
           slot = buildTargetSlot(t);
           targetVisuals.set(t.id, slot);
+          onSlotCreated?.(slot.root);
         }
         slot.root.visible = t.alive;
         if (!t.alive) {
@@ -2612,9 +2614,8 @@ export function createEffectsManager(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root, undefined, new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos)));
-      // Dispose shared target template resources in case slots were never lazily instantiated
-      for (const r of [
+      const templateGeos = new Set<THREE.BufferGeometry>([
+        ...(Object.values(sidewinderGeos) as THREE.BufferGeometry[]),
         droneFuseGeo,
         droneNoseGeo,
         droneWingGeo,
@@ -2651,6 +2652,8 @@ export function createEffectsManager(
         radarTowerGeo,
         radarDishGeo,
         radarBeaconGeo,
+      ]);
+      const templateMats = new Set<THREE.Material>([
         droneBodyMat,
         droneStripeMat,
         droneDarkMat,
@@ -2668,10 +2671,11 @@ export function createEffectsManager(
         radarPadMat,
         radarDishMat,
         radarBeaconMat,
-      ]) {
-        r.dispose();
-      }
-      frigateWakeAdvMat?.dispose();
+        ...(frigateWakeAdvMat ? [frigateWakeAdvMat] : []),
+      ]);
+      disposeObjectTree(root, templateMats, templateGeos);
+      for (const g of templateGeos) g.dispose();
+      for (const m of templateMats) m.dispose();
     },
   };
 }

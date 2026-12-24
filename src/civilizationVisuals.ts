@@ -298,8 +298,18 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
   bvBodyMat.adv.name = 'city-building';
   const bvUpperMat = getTieredMat(0x284364, 0.36, 0.44);
   bvUpperMat.adv.name = 'city-building';
-  registerTiered(addBox(bvGroup, 28, 36, 28, bvBodyMat.simple, 0, 17, 0), bvBodyMat, true, true);
-  registerTiered(addBox(bvGroup, 24, 15, 24, bvUpperMat.simple, 0, 42.5, 0), bvUpperMat, true, true);
+  // Unit boxes scaled so building shader baseAO matches [-0.5, 0.5] local Y
+  const bvUnitGeo = new THREE.BoxGeometry(1, 1, 1);
+  const bvBodyMesh = new THREE.Mesh(bvUnitGeo, bvBodyMat.simple);
+  bvBodyMesh.position.set(0, 17, 0);
+  bvBodyMesh.scale.set(28, 36, 28);
+  bvGroup.add(bvBodyMesh);
+  registerTiered(bvBodyMesh, bvBodyMat, true, true);
+  const bvUpperMesh = new THREE.Mesh(bvUnitGeo, bvUpperMat.simple);
+  bvUpperMesh.position.set(0, 42.5, 0);
+  bvUpperMesh.scale.set(24, 15, 24);
+  bvGroup.add(bvUpperMesh);
+  registerTiered(bvUpperMesh, bvUpperMat, true, true);
   advHiddenMeshes.push(addBox(bvGroup, 28.4, 30, 28.4, coolWindowMat, 0, 19, 0));
   advHiddenMeshes.push(addBox(bvGroup, 24.4, 11, 24.4, coolWindowMat, 0, 42.5, 0));
   registerTiered(
@@ -1271,11 +1281,13 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root);
+      const tieredMats = new Set<THREE.Material>();
       for (const pair of tieredCache.values()) {
-        pair.simple.dispose();
-        pair.adv.dispose();
+        tieredMats.add(pair.simple);
+        tieredMats.add(pair.adv);
       }
+      disposeObjectTree(root, tieredMats);
+      for (const m of tieredMats) m.dispose();
     },
   };
 }

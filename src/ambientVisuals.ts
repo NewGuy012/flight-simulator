@@ -40,6 +40,7 @@ export function createAmbientVisuals(
   scene: THREE.Scene,
   textures: ProceduralTextures,
   sharedGeos: ReturnType<typeof createSharedCraftGeometries>,
+  onSlotCreated?: (root: THREE.Object3D) => void,
 ): AmbientVisuals {
   const root = new THREE.Group();
   root.visible = false;
@@ -325,6 +326,7 @@ export function createAmbientVisuals(
         if (!slot) {
           slot = buildTrafficSlot(t, false);
           trafficSlots.set(t.id, slot);
+          onSlotCreated?.(slot.root);
         }
         updateAircraftSlot(t, slot, renderLagSec);
       }
@@ -334,6 +336,7 @@ export function createAmbientVisuals(
         if (!slot) {
           slot = buildTrafficSlot(apt, true);
           trafficSlots.set(apt.id, slot);
+          onSlotCreated?.(slot.root);
         }
         updateAircraftSlot(apt, slot, renderLagSec, apt);
       }
@@ -350,6 +353,7 @@ export function createAmbientVisuals(
           if (!slot) {
             slot = buildGroundVehicleSlot(gv);
             vehicleSlots.set(gv.id, slot);
+            onSlotCreated?.(slot.root);
           }
           slot.root.visible = true;
           slot.root.position.copy(gv.position).addScaledVector(gv.velocity, renderLagSec);
@@ -370,8 +374,7 @@ export function createAmbientVisuals(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root, undefined, sharedGeoSet);
-      for (const r of [
+      const excludeMats = new Set<THREE.Material>([
         darkMetalMat,
         glassMat,
         vehicleWhiteMat,
@@ -383,13 +386,12 @@ export function createAmbientVisuals(
         exhaustMat,
         landingLightMat,
         landingHaloMat,
-        navBulbGeo,
-        strobeBulbGeo,
-        landingBulbGeo,
         strobeHaloMat,
-      ]) {
-        r.dispose();
-      }
+      ]);
+      const excludeGeos = new Set<THREE.BufferGeometry>([...sharedGeoSet, navBulbGeo, strobeBulbGeo, landingBulbGeo]);
+      disposeObjectTree(root, excludeMats, excludeGeos);
+      for (const m of excludeMats) m.dispose();
+      for (const g of excludeGeos) g.dispose();
     },
   };
 }

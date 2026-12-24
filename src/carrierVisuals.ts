@@ -607,11 +607,11 @@ export function createCarrierVisuals(
 
     dispose(): void {
       scene.remove(root);
-      disposeObjectTree(root);
-      wakeGeo.dispose();
-      wakeAdvGeo.dispose();
-      wakeMat.dispose();
-      wakeAdvMat?.dispose();
+      const wakeMats = new Set<THREE.Material>([wakeMat, ...(wakeAdvMat ? [wakeAdvMat] : [])]);
+      const wakeGeos = new Set<THREE.BufferGeometry>([wakeGeo, wakeAdvGeo]);
+      disposeObjectTree(root, wakeMats, wakeGeos);
+      for (const m of wakeMats) m.dispose();
+      for (const g of wakeGeos) g.dispose();
     },
   };
 }

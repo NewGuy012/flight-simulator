@@ -59,6 +59,7 @@ function createCockpitMatTracker(panelNormal?: THREE.Texture) {
     adv: THREE.MeshStandardMaterial;
     meshes: THREE.Mesh[];
   }[] = [];
+  const allMats = new Set<THREE.Material>();
   const glowMats: { mat: THREE.MeshStandardMaterial; base: number }[] = [];
   const make = (
     color: number,
@@ -82,6 +83,8 @@ function createCockpitMatTracker(panelNormal?: THREE.Texture) {
         : {}),
     });
     entries.push({ simple, adv, meshes: [] });
+    allMats.add(simple);
+    allMats.add(adv);
     if (emissiveBase > 0) glowMats.push({ mat: adv, base: emissiveBase });
     return simple;
   };
@@ -98,6 +101,8 @@ function createCockpitMatTracker(panelNormal?: THREE.Texture) {
       envMapIntensity: 0.55,
     });
     entries.push({ simple, adv, meshes: [] });
+    allMats.add(simple);
+    allMats.add(adv);
     return simple;
   };
   const bind = (group: THREE.Group): void => {
@@ -123,11 +128,9 @@ function createCockpitMatTracker(panelNormal?: THREE.Texture) {
       const f = clamp(frac, 0, 1);
       for (const g of glowMats) g.mat.emissiveIntensity = g.base * f;
     },
+    allMats,
     dispose: (): void => {
-      for (const e of entries) {
-        e.simple.dispose();
-        e.adv.dispose();
-      }
+      for (const m of allMats) m.dispose();
     },
   };
 }
@@ -785,7 +788,7 @@ export function createPropCockpit(panelNormal?: THREE.Texture): CockpitInterior 
       panelCanvas.texture.needsUpdate = true;
     },
     dispose(): void {
-      disposeObjectTree(group);
+      disposeObjectTree(group, mats.allMats);
       mats.dispose();
       panelCanvas.texture.dispose();
     },
@@ -1208,7 +1211,7 @@ export function createJetCockpit(panelNormal?: THREE.Texture): CockpitInterior {
       }
     },
     dispose(): void {
-      disposeObjectTree(group);
+      disposeObjectTree(group, mats.allMats);
       mats.dispose();
       hudGlassCanvas.texture.dispose();
       icpCanvas.texture.dispose();
@@ -1484,7 +1487,7 @@ export function createVtolCockpit(panelNormal?: THREE.Texture): CockpitInterior 
       }
     },
     dispose(): void {
-      disposeObjectTree(group);
+      disposeObjectTree(group, mats.allMats);
       mats.dispose();
       pcdCanvas.texture.dispose();
       hudCanvas.texture.dispose();

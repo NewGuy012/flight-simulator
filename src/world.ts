@@ -3162,7 +3162,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const halfH = Math.max(1, Math.round(viewportH * 0.5));
     if (pipeline.bufW !== bufW || pipeline.bufH !== bufH) {
       pipeline.sceneTarget.dispose();
-      pipeline.depthTexture.dispose();
       const next = allocateSceneTarget(bufW, bufH);
       pipeline.depthTexture = next.depthTexture;
       pipeline.sceneTarget = next.sceneTarget;
@@ -3177,7 +3176,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     pipeline.bloomPass.setSize(viewportW, viewportH);
   }
 
-  function patchWorldMaterialsForAdvanced(): void {
+  function patchWorldMaterialsForAdvanced(root: THREE.Object3D = scene): void {
     const skip = new Set<THREE.Object3D>([
       terrain.mesh,
       scatter.group,
@@ -3211,7 +3210,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         for (let i = 0; i < children.length; i++) walk(children[i]);
       }
     };
-    walk(scene);
+    walk(root);
+    if (root !== scene) return;
     const cockpitSet = new Set<THREE.Object3D>(cockpitValues.map((c) => c.group));
     const walkAircraft = (obj: THREE.Object3D): void => {
       if (cockpitSet.has(obj)) return;
@@ -3361,7 +3361,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     adv.pmremGenerator.dispose();
     adv.dynamicEnvRT?.dispose();
     adv.sceneTarget.dispose();
-    adv.depthTexture.dispose();
     adv.compositeTarget.dispose();
     adv.aoShaftsTarget.dispose();
     adv.aoShaftsBlurTarget.dispose();
@@ -3521,8 +3520,11 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   scene.add(landingSpotLight, landingSpotTarget);
   const landingLightTmp = new THREE.Vector3();
 
-  const effects = createEffectsManager(scene, textures, sidewinderGeos, atmo);
-  const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos);
+  const onLazySlotCreated = (slotRoot: THREE.Object3D): void => {
+    if (activeQuality === 'advanced') patchWorldMaterialsForAdvanced(slotRoot);
+  };
+  const effects = createEffectsManager(scene, textures, sidewinderGeos, atmo, onLazySlotCreated);
+  const ambientVisuals = createAmbientVisuals(scene, textures, sharedCraftGeos, onLazySlotCreated);
   const carrierVisuals = createCarrierVisuals(scene, textures, atmo);
   const refuelVisuals = createRefuelVisuals(scene, textures);
   const ejectionVisuals = createEjectionVisuals(scene);
@@ -3848,6 +3850,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
   let lastPointerX = 0;
   let lastPointerY = 0;
   let elapsedVisualTime = 0;
+  let cockpitRainPhase = 0;
   let cloudDriftX = 0;
   let cloudDriftZ = 0;
   let surfaceWetness = 0;
@@ -4062,6 +4065,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     if (isSimple) {
       clouds.setSoftDepth(null, camera.near, 6200, viewportW, viewportH, false);
       effects.setSoftDepth(null, camera.near, 6200, viewportW, viewportH, false);
+      setStormSoftDepth(null, camera.near, 6200, viewportW, viewportH, false);
       disposeAdvancedPipeline();
       sun.dispose();
       sun.shadow.map = null;
@@ -4072,6 +4076,27 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     }
 
     applyTimeOfDay(activeTod, true, lastSolarPhase);
+  }
+
+  function setStormSoftDepth(
+    depthTex: THREE.DepthTexture | null,
+    near: number,
+    far: number,
+    bufW: number,
+    bufH: number,
+    enabled: boolean,
+  ): void {
+    const tex = depthTex ?? FALLBACK_DEPTH_TEX;
+    const invX = 1 / Math.max(1, bufW);
+    const invY = 1 / Math.max(1, bufH);
+    for (const sm of [advStormCloudMat, advRainVirgaMat]) {
+      sm.uniforms.uDepthTex.value = tex;
+      (sm.uniforms.uNear.value as number) = near;
+      (sm.uniforms.uFar.value as number) = far;
+      (sm.uniforms.uInvRes.value as THREE.Vector2).set(invX, invY);
+      (sm.uniforms.uSoftDepthEnabled.value as number) = enabled ? 1 : 0;
+      sm.depthTest = !enabled;
+    }
   }
 
   function releaseActivePointer(): void {
@@ -4349,10 +4374,14 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           stormGroup.visible = true;
           stormGroup.position.set(storm.cycloneX, 380, storm.cycloneZ);
           stormGroup.scale.set(2.6, 1.8, 2.6);
+          (advStormCloudMat.uniforms.uStormBaseY.value as number) = 440;
+          (advStormCloudMat.uniforms.uStormSpanY.value as number) = 240;
         } else if (storm.active) {
           stormGroup.visible = true;
           stormGroup.position.set(storm.centerX, storm.baseAltM, storm.centerZ);
           stormGroup.scale.set(1, 1, 1);
+          (advStormCloudMat.uniforms.uStormBaseY.value as number) = storm.baseAltM + 30;
+          (advStormCloudMat.uniforms.uStormSpanY.value as number) = 140;
         } else {
           stormGroup.visible = false;
         }
@@ -5027,14 +5056,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       if (!isSimple && adv) {
         clouds.setSoftDepth(adv.depthTexture, camera.near, 6200, adv.bufW, adv.bufH, true);
         effects.setSoftDepth(adv.depthTexture, camera.near, 6200, adv.bufW, adv.bufH, true);
-        for (const sm of [advStormCloudMat, advRainVirgaMat]) {
-          sm.uniforms.uDepthTex.value = adv.depthTexture;
-          (sm.uniforms.uNear.value as number) = camera.near;
-          (sm.uniforms.uFar.value as number) = 6200;
-          (sm.uniforms.uInvRes.value as THREE.Vector2).set(1 / Math.max(1, adv.bufW), 1 / Math.max(1, adv.bufH));
-          (sm.uniforms.uSoftDepthEnabled.value as number) = 1;
-          sm.depthTest = false;
-        }
+        setStormSoftDepth(adv.depthTexture, camera.near, 6200, adv.bufW, adv.bufH, true);
 
         const skySunDir = adv.sky.material.uniforms.sunPosition.value as THREE.Vector3;
         sunWorldPosVec.copy(camera.position).addScaledVector(skySunDir, 3200);
@@ -5083,9 +5105,16 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         (atmU.uNear.value as number) = camera.near;
         (atmU.uFar.value as number) = 6200;
         (atmU.uCockpitView.value as number) = inAircraftCockpit ? 1 : 0;
-        (atmU.uCockpitRain.value as number) =
-          inAircraftCockpit && storm?.inRain ? clamp(0.35 + storm.intensityAtPlayer * 0.65, 0, 1) : 0;
-        (atmU.uAirspeedNorm.value as number) = clamp(state.airspeedKnots / 320, 0, 1);
+        const cockpitRain = inAircraftCockpit && storm?.inRain ? clamp(0.35 + storm.intensityAtPlayer * 0.65, 0, 1) : 0;
+        const airspeedNorm = clamp(state.airspeedKnots / 320, 0, 1);
+        if (cockpitRain > 0.01) {
+          cockpitRainPhase += dt * lerp(0.28, 1.55, airspeedNorm) * 4.5;
+        } else {
+          cockpitRainPhase = 0;
+        }
+        (atmU.uCockpitRain.value as number) = cockpitRain;
+        (atmU.uRainPhase.value as number) = cockpitRainPhase;
+        (atmU.uAirspeedNorm.value as number) = airspeedNorm;
 
         // Project active afterburner nozzle plume capsule for depth-gated screen-space heat shimmer
         const nozzles = activeVisual.heatNozzles;
@@ -5097,9 +5126,21 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           nozzles.length > 0 &&
           burnerIntensity > 0.1
         ) {
-          const n0 = nozzles[0];
-          const nx = nozzles.length > 1 ? 0 : n0[0];
-          heatNozzleStart.set(nx, n0[1], n0[2]).applyQuaternion(state.quaternion).add(state.position);
+          const firstNozzle = nozzles[0];
+          heatNozzleStart
+            .set(firstNozzle[0], firstNozzle[1], firstNozzle[2])
+            .applyQuaternion(state.quaternion)
+            .add(state.position);
+          let bestDistSq = camera.position.distanceToSquared(heatNozzleStart);
+          for (let i = 1; i < nozzles.length; i++) {
+            const ni = nozzles[i];
+            heatNozzleDir.set(ni[0], ni[1], ni[2]).applyQuaternion(state.quaternion).add(state.position);
+            const dSq = camera.position.distanceToSquared(heatNozzleDir);
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              heatNozzleStart.copy(heatNozzleDir);
+            }
+          }
           const nozAngle = state.aircraftId === 'vtol' ? clamp(state.nozzleDeg ?? 0, 0, 90) * DEG2RAD : 0;
           heatNozzleDir.set(0, -Math.sin(nozAngle), Math.cos(nozAngle)).applyQuaternion(state.quaternion);
           heatNozzleEnd.copy(heatNozzleStart).addScaledVector(heatNozzleDir, 9.5);
@@ -5235,9 +5276,12 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       disposeAdvancedPipeline();
       sun.dispose();
       scene.remove(terrain.mesh, scatter.group, alpineWater.group, clouds.group, nightSky.group, ocean);
-      const sidewinderGeoSet = new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos));
-      disposeObjectTree(scene, undefined, sidewinderGeoSet);
-      for (const g of sidewinderGeoSet) g.dispose();
+      const excludeGeos = new Set<THREE.BufferGeometry>(Object.values(sidewinderGeos));
+      excludeGeos.add(advStormPlaneGeo);
+      const excludeMats = new Set<THREE.Material>([advStormCloudMat, advRainVirgaMat, rainShaftMat]);
+      disposeObjectTree(scene, excludeMats, excludeGeos);
+      for (const g of excludeGeos) g.dispose();
+      for (const m of excludeMats) m.dispose();
       simpleOceanGeo.dispose();
       advOceanGeo.dispose();
       oceanCtrl.material.dispose();
@@ -5247,9 +5291,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       alpineWater.dispose();
       clouds.dispose();
       nightSky.dispose();
-      advStormCloudMat.dispose();
-      advStormPlaneGeo.dispose();
-      advRainVirgaMat.dispose();
       textures.dispose();
       renderer.dispose();
     },
