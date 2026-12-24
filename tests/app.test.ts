@@ -13,18 +13,22 @@ import {
 import { createNavLightMaterials, disposeObjectTree, pushRibbonQuad } from '../src/meshUtils';
 import { createInitialState } from '../src/physics';
 import {
+  applyAircraftMaterialPatch,
   applyBoundedSkyRadiance,
   applyWorldMaterialPatch,
   createOceanRadialGeometry,
+  createRainVirgaMaterial,
+  createShipWakeMaterial,
+  createStormCloudMaterial,
   createWorldAtmosphereUniforms,
   enhanceScatterMaterial,
   enhanceTerrainMaterial,
 } from '../src/shaders';
 import { createStormCellState } from '../src/storm';
-import { AIRFIELDS } from '../src/terrain';
+import { AIRFIELDS, samplePavedVergeMask } from '../src/terrain';
 import type { ProceduralTextures } from '../src/textures';
 import { createWeaponState } from '../src/weapons';
-import { encodeTerrainElevationByte } from '../src/world';
+import { encodeTerrainCavityByte, encodeTerrainElevationByte } from '../src/world';
 
 function installMockAudioWindow(opts?: { failOnCreate?: boolean }) {
   let createdCount = 0;
@@ -424,6 +428,8 @@ describe('HTML, security & bundle contract', () => {
       (m: THREE.MeshStandardMaterial) => enhanceTerrainMaterial(m, atmo),
       (m: THREE.MeshStandardMaterial) => enhanceScatterMaterial(m, atmo, 't-sc', { advanced: true, isFoliage: true }),
       (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-wet', true),
+      (m: THREE.MeshStandardMaterial) => applyWorldMaterialPatch(m, atmo, 't-bld', 'building'),
+      (m: THREE.MeshStandardMaterial) => applyAircraftMaterialPatch(m, atmo, 't-ac'),
     ]) {
       const mat = new THREE.MeshStandardMaterial();
       patch(mat);
@@ -434,14 +440,41 @@ describe('HTML, security & bundle contract', () => {
       };
       mat.onBeforeCompile?.(stdShader);
       expect(stdShader.fragmentShader).not.toBe(stdLib.fragmentShader);
+      const roughIdx = stdShader.fragmentShader.indexOf('#include <roughnessmap_fragment>');
+      const metalIdx = stdShader.fragmentShader.indexOf('#include <metalnessmap_fragment>');
+      const metalAssignIdx = stdShader.fragmentShader.indexOf('metalnessFactor = mix(');
+      if (metalAssignIdx >= 0) {
+        expect(metalAssignIdx).toBeGreaterThan(metalIdx);
+        expect(metalIdx).toBeGreaterThan(roughIdx);
+      }
       mat.dispose();
     }
 
-    // RG elevation byte encoding & radial ocean geometry winding (+Y upward)
+    // New storm, rain virga & ship Kelvin wake shaders instantiate cleanly
+    const stubPuff = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    for (const sm of [
+      createStormCloudMaterial(stubPuff, atmo),
+      createRainVirgaMaterial(atmo),
+      createShipWakeMaterial(atmo),
+    ]) {
+      expect(sm.fragmentShader).toContain('applyAerialPerspective');
+      sm.dispose();
+    }
+    stubPuff.dispose();
+
+    // RGBA elevation/cavity encoding, paved verge mask & radial ocean geometry winding (+Y upward)
     expect(encodeTerrainElevationByte(Number.NaN)).toBe(0);
     expect(encodeTerrainElevationByte(-50)).toBe(0);
     expect(encodeTerrainElevationByte(700)).toBe(255);
     expect(encodeTerrainElevationByte(304)).toBeGreaterThan(encodeTerrainElevationByte(100));
+    expect(encodeTerrainCavityByte(Number.NaN, 10)).toBe(204);
+    expect(encodeTerrainCavityByte(50, 50)).toBe(204);
+    expect(encodeTerrainCavityByte(40, 60)).toBeLessThan(encodeTerrainCavityByte(60, 40));
+    expect(samplePavedVergeMask(AIRFIELDS[0].cx, AIRFIELDS[0].cz)).toBe(1);
+    const vlyShoulder = samplePavedVergeMask(AIRFIELDS[0].cx + AIRFIELDS[0].width * 0.5 + 10, AIRFIELDS[0].cz);
+    expect(vlyShoulder).toBeGreaterThan(0);
+    expect(vlyShoulder).toBeLessThan(1);
+    expect(samplePavedVergeMask(0, -3000)).toBe(0);
     const oceanGeo = createOceanRadialGeometry(1000, 12, 4);
     const oPos = oceanGeo.attributes.position;
     const oIdx = (oceanGeo as unknown as { index: { array: ArrayLike<number> } }).index.array;
@@ -460,8 +493,10 @@ describe('HTML, security & bundle contract', () => {
   test('all 4 jet models satisfy finite bounds, normals, and cockpit contracts', () => {
     const stubTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     const textures = {
+      aircraftPanelAlbedo: stubTex,
       aircraftPanelNormal: stubTex,
       aircraftPanelRoughness: stubTex,
+      stealthPanelAlbedo: stubTex,
       stealthPanelNormal: stubTex,
       stealthPanelRoughness: stubTex,
       jetInsignia: stubTex,

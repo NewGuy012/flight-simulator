@@ -1022,7 +1022,12 @@ function createTerrainUpdater(
       for (let ix = 0; ix < TERRAIN_GRID; ix++) {
         const i = row + ix;
         const h = heights[i];
-        const hAvg = 0.25 * (heights[row + Math.max(0, ix - 1)] + heights[row + Math.min(maxIdx, ix + 1)] + heights[rowU + ix] + heights[rowD + ix]);
+        const hAvg =
+          0.25 *
+          (heights[row + Math.max(0, ix - 1)] +
+            heights[row + Math.min(maxIdx, ix + 1)] +
+            heights[rowU + ix] +
+            heights[rowD + ix]);
         const o = i * 4;
         heightRgbaBytes[o] = encodeTerrainHeightByte(h);
         heightRgbaBytes[o + 1] = encodeTerrainElevationByte(h);
@@ -2470,9 +2475,7 @@ function createClouds(
       const rad = isBase ? (p === 0 ? 0 : 38 + rand() * 44) : 10 + rand() * 34;
       const dx = Math.cos(angle) * rad * sizeScale;
       const dz = Math.sin(angle) * rad * 0.85 * sizeScale;
-      const dy = isBase
-        ? (rand() - 0.45) * 14
-        : 18 + (p - 4) * (isTower ? 22 : 11) + rand() * (isTower ? 18 : 10);
+      const dy = isBase ? (rand() - 0.45) * 14 : 18 + (p - 4) * (isTower ? 22 : 11) + rand() * (isTower ? 18 : 10);
       const sx = (isBase ? 92 + rand() * 44 : 62 + rand() * 46) * 0.5 * sizeScale;
       const sy = (isBase ? 34 + rand() * 18 : 38 + rand() * 30) * 0.5 * sizeScale;
       const layerMax = isTower ? 96 : 62;
@@ -3197,11 +3200,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
             patchedWorldMats.add(m);
             const patchMode = m.name === 'city-building' ? 'building' : m.name === 'wet-surface' ? 'wet' : 'default';
             const cacheKey =
-              patchMode === 'building'
-                ? 'world-building-v2'
-                : patchMode === 'wet'
-                  ? 'world-wet-v2'
-                  : 'world-adv-v2';
+              patchMode === 'building' ? 'world-building-v2' : patchMode === 'wet' ? 'world-wet-v2' : 'world-adv-v2';
             applyWorldMaterialPatch(m, atmo, cacheKey, patchMode);
             m.needsUpdate = true;
           }
