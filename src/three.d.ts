@@ -555,10 +555,12 @@ declare module 'three' {
 }
 
 declare module 'three/addons/objects/Sky.js' {
-  import type { Mesh, ShaderMaterial } from 'three';
+  import type { BufferGeometry, Mesh, ShaderMaterial } from 'three';
   export class Sky extends Mesh {
+    geometry: BufferGeometry;
     material: ShaderMaterial;
     constructor();
+    dispose(): void;
   }
 }
 

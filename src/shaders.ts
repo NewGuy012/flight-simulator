@@ -1406,34 +1406,12 @@ export function createWingtipVaporMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Refines Preetham Sky clouds into wispy high-altitude cirrus and bounds radiance for AgX/bloom. */
+/** Bounds Preetham Sky radiance for AgX/bloom on Three.js r188's volumetric cloud SkyShader. */
 export function applyBoundedSkyRadiance(sky: { material: THREE.ShaderMaterial }): void {
-  sky.material.fragmentShader = sky.material.fragmentShader
-    .replace(
-      'float elevation = mix( 1.0, 0.1, cloudElevation );\n\t\t\t\tvec2 cloudUV = direction.xz / ( direction.y * elevation );\n\t\t\t\tcloudUV *= cloudScale;\n\t\t\t\tcloudUV += time * cloudSpeed;\n\n\t\t\t\t// Cloud density field\n\t\t\t\tfloat evolve = time * cloudSpeed * 300.0;\n\t\t\t\tfloat cloudNoise = clamp( fbm( cloudUV * 1000.0, evolve ) * 0.7 + 0.5, 0.0, 1.0 );\n\n\t\t\t\t// Large-scale coverage variation: clear gaps next to dense banks\n\t\t\t\tfloat region = noise( cloudUV * 300.0 ) * 0.37 + 0.5;\n\t\t\t\tfloat cov = clamp( cloudCoverage + ( region - 0.5 ) * 0.6, 0.0, 1.0 );\n\n\t\t\t\t// Carve clouds where noise rises above the coverage level\n\t\t\t\tfloat threshold = 1.0 - cov;\n\t\t\t\tfloat cloudMask = smoothstep( threshold, threshold + 0.3, cloudNoise );',
-      `// Anisotropic high-altitude fibrous mare's-tail cirrus complementing 3D fly-through cumulus
-				float elevation = mix( 0.78, 0.22, cloudElevation );
-				vec2 cloudUV = direction.xz / ( max( direction.y, 0.032 ) * elevation );
-				cloudUV *= cloudScale * 0.78;
-				cloudUV += time * cloudSpeed * vec2( 1.35, 0.42 );
-				vec2 cirrusStretch = vec2( cloudUV.x * 1.1, cloudUV.y * 3.65 ) * 920.0;
-				vec2 warp = vec2(
-					fbm( cirrusStretch * 0.28, time * cloudSpeed * 90.0 ),
-					noise( cirrusStretch * 0.42 + vec2( 7.3, 2.1 ) )
-				) * 1.15;
-				float evolve = time * cloudSpeed * 150.0;
-				float streakBase = fbm( cirrusStretch + warp, evolve ) * 0.58 + 0.46;
-				float fineWisps = noise( cirrusStretch * 2.4 + warp * 1.6 ) * 0.5 + 0.5;
-				float cloudNoise = clamp( streakBase * 0.76 + fineWisps * 0.28, 0.0, 1.0 );
-				float region = noise( cloudUV * 260.0 ) * 0.44 + 0.5;
-				float cov = clamp( cloudCoverage * 0.64 + ( region - 0.5 ) * 0.42, 0.0, 0.78 );
-				float threshold = 1.0 - cov;
-				float cloudMask = smoothstep( threshold, threshold + 0.26, cloudNoise ) * smoothstep( 0.03, 0.16, direction.y );`,
-    )
-    .replace(
-      'gl_FragColor = vec4( texColor, 1.0 );',
-      `
-      float sunMask = clamp(sundisc, 0.0, 1.0);
+  sky.material.fragmentShader = sky.material.fragmentShader.replace(
+    'gl_FragColor = vec4( texColor, 1.0 );',
+    `
+      float sunMask = clamp(max(sundisc.r, max(sundisc.g, sundisc.b)), 0.0, 1.0);
       float skyLum = max(texColor.r, max(texColor.g, texColor.b));
       float shoulderStart = mix(0.88, 1.55, sunMask);
       float capLimit = mix(1.45, 2.55, sunMask);
@@ -1445,7 +1423,7 @@ export function applyBoundedSkyRadiance(sky: { material: THREE.ShaderMaterial })
       }
       gl_FragColor = vec4( texColor, 1.0 );
     `,
-    );
+  );
   sky.material.needsUpdate = true;
 }
 

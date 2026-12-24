@@ -3328,7 +3328,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const p = activeSolarPreset;
     configureSkyUniforms(pipeline.pmremSky, p, 0);
     const u = pipeline.pmremSky.material.uniforms;
-    (u.turbidity.value as number) = p.turbidity + stormMood * 6.0;
+    (u.mieCoefficient.value as number) = p.mieCoefficient * ((p.turbidity + stormMood * 6.0) / 2);
     (u.rayleigh.value as number) = p.rayleigh * (1 - stormMood * 0.45);
     (u.cloudCoverage.value as number) = clamp(p.cloudCoverage + stormMood * 0.42, 0, 0.95);
     const groundCol = _blendA.setHex(PMREM_GROUND_COLORS[bucket]).multiplyScalar(1 - stormMood * 0.35);
@@ -3348,8 +3348,13 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     scene.environment = null;
     scene.environmentIntensity = 0;
     scene.remove(adv.sky);
-    disposeObjectTree(adv.sky);
-    disposeObjectTree(adv.pmremScene);
+    adv.sky.dispose();
+    disposeObjectTree(
+      adv.pmremScene,
+      new Set<THREE.Material>([adv.pmremSky.material]),
+      new Set<THREE.BufferGeometry>([adv.pmremSky.geometry]),
+    );
+    adv.pmremSky.dispose();
     adv.pmremGenerator.dispose();
     adv.dynamicEnvRT?.dispose();
     adv.sceneTarget.dispose();
@@ -3360,8 +3365,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     adv.depthFxBlurMat.dispose();
     adv.aoCompositeMat.dispose();
     adv.bloomPass.dispose();
-    // Three.js 0.187.0 UnrealBloomPass.dispose() omits materialHighPassFilter
-    (adv.bloomPass as { materialHighPassFilter?: THREE.Material }).materialHighPassFilter?.dispose();
     adv.atmosphericMat.dispose();
     adv.fsQuad.dispose();
     adv = null;
@@ -3854,9 +3857,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   function configureSkyUniforms(targetSky: Sky, p: TimePreset, showDisc: number): void {
     const u = targetSky.material.uniforms;
-    (u.turbidity.value as number) = p.turbidity;
     (u.rayleigh.value as number) = p.rayleigh;
-    (u.mieCoefficient.value as number) = p.mieCoefficient;
+    (u.mieCoefficient.value as number) = p.mieCoefficient * (p.turbidity / 2);
     (u.mieDirectionalG.value as number) = p.mieDirectionalG;
     (u.cloudCoverage.value as number) = p.cloudCoverage;
     (u.cloudDensity.value as number) = p.cloudDensity;
@@ -4984,7 +4986,8 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         } else if (adv) {
           const u = adv.sky.material.uniforms;
           (u.rayleigh.value as number) = todPreset.rayleigh * (1 - spaceFrac * 0.88) * (1 - stormMood * 0.45);
-          (u.turbidity.value as number) = todPreset.turbidity * (1 - spaceFrac * 0.72) + stormMood * 6.5;
+          (u.mieCoefficient.value as number) =
+            todPreset.mieCoefficient * ((todPreset.turbidity * (1 - spaceFrac * 0.72) + stormMood * 6.5) / 2);
           (u.cloudCoverage.value as number) = clamp(todPreset.cloudCoverage + stormMood * 0.42, 0, 0.95);
         }
       }

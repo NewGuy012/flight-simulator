@@ -21,7 +21,7 @@
     "lint": "bun lint --no-script --type-aware --max-warnings=0"
   },
   "dependencies": {
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "wrangler": "^4.177.0"

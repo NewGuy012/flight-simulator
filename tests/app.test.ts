@@ -422,9 +422,9 @@ describe('HTML, security & bundle contract', () => {
     const origSkyFrag = sky.material.fragmentShader;
     applyBoundedSkyRadiance(sky);
     expect(sky.material.fragmentShader).not.toBe(origSkyFrag);
-    expect(sky.material.fragmentShader).toContain('cirrusStretch');
+    expect(sky.material.fragmentShader).toContain('max(sundisc.r');
     expect(sky.material.fragmentShader).toContain('capLimit');
-    disposeObjectTree(sky);
+    sky.dispose();
 
     const shaderLib = (
       THREE as unknown as {
