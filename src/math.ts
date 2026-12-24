@@ -39,9 +39,13 @@ export function moveToward(current: number, target: number, maxDelta: number): n
   return Math.abs(diff) <= maxDelta ? target : current + Math.sign(diff) * maxDelta;
 }
 
+export function wrapPositive(val: number, span: number): number {
+  if (!Number.isFinite(val) || !Number.isFinite(span) || span <= 0) return 0;
+  return ((val % span) + span) % span;
+}
+
 export function normalizeDeg(deg: number): number {
-  if (!Number.isFinite(deg)) return 0;
-  return ((deg % 360) + 360) % 360;
+  return wrapPositive(deg, 360);
 }
 
 /** Shortest signed angular delta (fromDeg -> toDeg) in [-180, 180). */

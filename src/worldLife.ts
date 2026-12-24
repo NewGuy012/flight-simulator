@@ -272,7 +272,7 @@ function syncEaglePose(e: EagleState, elapsed: number, sampleGround: boolean): v
   const vz = Math.cos(e.phase) * e.radiusM * e.angularSpeed;
   if (sampleGround) e.groundY = Math.max(0, getTerrainHeight(x, z));
   e.position.set(x, e.groundY + e.clearanceM + Math.sin(e.phase * 2) * 14, z);
-  e.headingRad = wrapAngleRad(Math.atan2(vx, -vz));
+  e.headingRad = Math.atan2(vx, -vz);
   e.bankRad = Math.sign(e.angularSpeed) * 0.34;
   // Mostly majestic thermal glide with periodic slow wingbeats
   const beatWindow = Math.sin(elapsed * 0.65 + e.phase) > 0.55 ? 1 : 0.08;
@@ -293,7 +293,7 @@ function evalGooseLeader(g: GooseState): void {
   _gooseLeader.fwdZ = vz / speed;
   _gooseLeader.rightX = -_gooseLeader.fwdZ;
   _gooseLeader.rightZ = _gooseLeader.fwdX;
-  _gooseLeader.headingRad = wrapAngleRad(Math.atan2(vx, -vz));
+  _gooseLeader.headingRad = Math.atan2(vx, -vz);
   _gooseLeader.bankRad = Math.sign(g.angularSpeed) * 0.14;
 }
 
@@ -370,7 +370,7 @@ function updateAlertAndAdvance(
   const dzAc = animal.position.z - state.position.z;
   if (!state.crashed && dxAc * dxAc + dyAc * dyAc + dzAc * dzAc < alertRadiusM * alertRadiusM) {
     animal.alertSec = alertDurSec;
-    animal.fleeHeadingRad = wrapAngleRad(Math.atan2(dxAc, -dzAc));
+    animal.fleeHeadingRad = Math.atan2(dxAc, -dzAc);
   } else if (animal.alertSec > 0) {
     animal.alertSec = Math.max(0, animal.alertSec - dt);
   }
@@ -401,7 +401,7 @@ function syncGroundedRoam(
   }
   const y = Math.max(0.5, getTerrainHeight(x, z));
   outPos.set(x, y, z);
-  return alertFrac > 0.25 ? fleeHeadingRad : wrapAngleRad(Math.atan2(dx, -dz));
+  return alertFrac > 0.25 ? fleeHeadingRad : Math.atan2(dx, -dz);
 }
 
 function syncVesselPose(v: VesselState): void {
@@ -410,7 +410,7 @@ function syncVesselPose(v: VesselState): void {
   const vx = -Math.sin(v.phase) * v.rx * v.angularSpeed;
   const vz = Math.cos(v.phase) * v.rz * v.angularSpeed;
   v.position.set(x, 0.2, z);
-  v.headingRad = wrapAngleRad(Math.atan2(vx, -vz));
+  v.headingRad = Math.atan2(vx, -vz);
 }
 
 function syncBalloonPose(b: BalloonState, sampleGround: boolean): void {
@@ -834,7 +834,7 @@ export function stepWorldLife(
       const dzAc = b.position.z - state.position.z;
       if (!state.crashed && dxAc * dxAc + dyAc * dyAc + dzAc * dzAc < 180 * 180) {
         b.alertSec = 3.2;
-        b.headingRad = wrapAngleRad(Math.atan2(-dxAc, dzAc));
+        b.headingRad = Math.atan2(-dxAc, dzAc);
       } else if (b.alertSec > 0) {
         b.alertSec = Math.max(0, b.alertSec - gDt);
       }
@@ -870,7 +870,7 @@ export function stepWorldLife(
       const dy = targetY - wl.sar.position.y;
       const dz = eject.pilotPos.z - wl.sar.position.z;
       const dist = Math.hypot(dx, dy, dz);
-      wl.sar.headingRad = wrapAngleRad(Math.atan2(dx, -dz));
+      wl.sar.headingRad = Math.atan2(dx, -dz);
       if (dist <= 8) {
         wl.sar.phase = 'hovering';
         wl.sar.hoverTimerSec = 1.4;

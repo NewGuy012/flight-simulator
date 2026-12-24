@@ -986,7 +986,7 @@ function stepAirportAircraft(
 
     // On Taxiway Bravo, hold short of crossing Runway 36/18 if 36/18 is busy
     if (spec.runwayId === 'VLY-H' && !mustHold) {
-      const local36 = getLocalRunwayCoords(t.position.x, t.position.z, AIRFIELDS[0]);
+      const local36 = getLocalRunwayCoords(t.position.x, t.position.z, AIRFIELDS[0], _rwyLocal);
       const movingToward36 = Math.sin(t.headingRad) * -local36.lateral > 0.2;
       if (
         Math.abs(local36.lateral) >= 30 &&
@@ -1053,7 +1053,7 @@ function stepAirportAircraft(
   }
 
   if (t.airportPhase === 'lineup') {
-    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     const rwyHeading = rw.headingDeg * DEG2RAD;
     let targetHdg: number;
     if (Math.abs(local.lateral) > 7.5) {
@@ -1072,7 +1072,7 @@ function stepAirportAircraft(
     t.landingLightsOn = true;
     syncAirportVelocity(t);
 
-    const alignedLocal = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const alignedLocal = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     const hdgDiff = Math.abs(wrapAngleRad(rwyHeading - t.headingRad));
     if (Math.abs(alignedLocal.lateral) <= 1.2 && hdgDiff < 0.06) {
       t.headingRad = rwyHeading;
@@ -1115,7 +1115,7 @@ function stepAirportAircraft(
     t.position.y += spec.climbRateMps * dt;
     syncAirportVelocity(t, spec.climbRateMps);
 
-    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     if (local.along >= rw.length * 0.5 + 420 && t.position.y >= AIRPORT_ELEV + 135) {
       t.airportPhase = 'pattern';
       t.phaseTimerSec = 0;
@@ -1176,7 +1176,7 @@ function stepAirportAircraft(
     t.position.y += spec.climbRateMps * dt;
     syncAirportVelocity(t, spec.climbRateMps);
 
-    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     if (t.phaseTimerSec >= 7 && t.position.y >= AIRPORT_ELEV + 155 && local.along >= rw.length * 0.5 + 250) {
       t.airportPhase = 'pattern';
       t.phaseTimerSec = 0;
@@ -1186,7 +1186,7 @@ function stepAirportAircraft(
   }
 
   if (t.airportPhase === 'approach') {
-    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     const aimAlong = -(rw.length * 0.5 - 140);
     const distToAim = aimAlong - local.along;
     const distToThreshold = -(rw.length * 0.5) - local.along;
@@ -1255,7 +1255,7 @@ function stepAirportAircraft(
     t.position.y = Math.max(groundY, t.position.y + descentRate * dt);
     syncAirportVelocity(t, descentRate);
 
-    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+    const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
     if (t.position.y <= groundY + 0.05 || local.along >= -(rw.length * 0.5 - 260)) {
       t.position.y = groundY;
       t.pitchRad = 0;
@@ -1280,7 +1280,7 @@ function stepAirportAircraft(
 
   // 'rollout'
   const rwyH = rw.headingDeg * DEG2RAD;
-  const local = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+  const local = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
   const remRolloutM = Math.max(0, spec.rolloutExitAlong - local.along);
   const rolloutTargetSpd = remRolloutM > 140 ? Math.max(spec.taxiSpeed * 2.2, 22) : spec.taxiSpeed;
   const rolloutDecel = remRolloutM > 140 ? spec.decelMps2 * 0.55 : spec.decelMps2;
@@ -1294,7 +1294,7 @@ function stepAirportAircraft(
   t.position.y = groundY;
   syncAirportVelocity(t);
 
-  const nextLocal = getLocalRunwayCoords(t.position.x, t.position.z, rw);
+  const nextLocal = getLocalRunwayCoords(t.position.x, t.position.z, rw, _rwyLocal);
   if (nextLocal.along >= spec.rolloutExitAlong && t.speedMps <= spec.taxiSpeed + 2.5) {
     t.airportPhase = 'taxi-in';
     t.phaseTimerSec = 0;
@@ -1874,7 +1874,7 @@ function flyTrafficTowardPoint(
     const minPosY = Math.max(30, Math.max(0, getTerrainHeight(t.position.x, t.position.z)) + 25);
     if (t.position.y < minPosY) t.position.y = minPosY;
   }
-  t.headingRad = wrapAngleRad(Math.atan2(t.velocity.x, -t.velocity.z));
+  t.headingRad = Math.atan2(t.velocity.x, -t.velocity.z);
   t.pitchRad = clamp(Math.asin(clamp(dirNorm.y, -1, 1)), -maxPitch, maxPitch);
   t.bankRad = bank;
   t.speedMps = speed;

@@ -312,7 +312,6 @@ describe('camera, minimap, gauges & quality presets', () => {
       heights: new Float32Array(pos.count),
       colors: new Float32Array(pos.count * 3),
       normals: new Float32Array(pos.count * 3),
-      heightBytes: new Uint8Array(pos.count),
     });
     const inc = makeBuffers();
     const ref = makeBuffers();
@@ -330,7 +329,6 @@ describe('camera, minimap, gauges & quality presets', () => {
       0,
       0,
       tmpColor,
-      inc.heightBytes,
     );
     const steps: readonly [number, number][] = [
       [1, 0],
@@ -343,20 +341,7 @@ describe('camera, minimap, gauges & quality presets', () => {
     for (const [dx, dz] of steps) {
       ax += dx * testCell;
       az += dz * testCell;
-      updateTerrainGrid(
-        inc.heights,
-        inc.colors,
-        inc.normals,
-        localXZ,
-        testGrid,
-        testCell,
-        dx,
-        dz,
-        ax,
-        az,
-        tmpColor,
-        inc.heightBytes,
-      );
+      updateTerrainGrid(inc.heights, inc.colors, inc.normals, localXZ, testGrid, testCell, dx, dz, ax, az, tmpColor);
     }
     updateTerrainGrid(
       ref.heights,
@@ -370,16 +355,13 @@ describe('camera, minimap, gauges & quality presets', () => {
       ax,
       az,
       tmpColor,
-      ref.heightBytes,
     );
 
     let maxHeightDiff = 0;
     let maxColorDiff = 0;
     let maxNormalDiff = 0;
-    let maxByteDiff = 0;
     for (let i = 0; i < pos.count; i++) {
       maxHeightDiff = Math.max(maxHeightDiff, Math.abs(inc.heights[i] - ref.heights[i]));
-      maxByteDiff = Math.max(maxByteDiff, Math.abs(inc.heightBytes[i] - ref.heightBytes[i]));
       for (let k = 0; k < 3; k++) {
         maxColorDiff = Math.max(maxColorDiff, Math.abs(inc.colors[i * 3 + k] - ref.colors[i * 3 + k]));
         maxNormalDiff = Math.max(maxNormalDiff, Math.abs(inc.normals[i * 3 + k] - ref.normals[i * 3 + k]));
@@ -388,7 +370,6 @@ describe('camera, minimap, gauges & quality presets', () => {
     expect(maxHeightDiff).toBeLessThan(2e-4);
     expect(maxColorDiff).toBeLessThan(1e-5);
     expect(maxNormalDiff).toBeLessThan(1e-5);
-    expect(maxByteDiff).toBeLessThanOrEqual(1);
 
     const fullPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);
     const chunkedPixels = new Uint8ClampedArray(CACHE_GRID * CACHE_GRID * 4);

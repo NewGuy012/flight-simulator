@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import type { AmbientState } from './ambient';
 import { sampleFireUpdraftMps, type FirefightingState } from './firefighting';
-import { clamp, smoothstep } from './math';
+import { clamp, smoothstep, wrapPositive } from './math';
 import { sampleStormWindAndFog, type StormCellState } from './storm';
 import { MT_PYRE_POS } from './terrain';
 
@@ -89,7 +89,7 @@ export function sampleVolcanoActivity(
   }
   const t = Number.isFinite(elapsedSec) ? elapsedSec : 0;
   const periodSec = 34;
-  const cycle = (((t % periodSec) + periodSec) % periodSec) / periodSec;
+  const cycle = wrapPositive(t, periodSec) / periodSec;
   const burstFrac = cycle >= 0.66 && cycle <= 0.94 ? Math.sin(((cycle - 0.66) / 0.28) * Math.PI) : 0;
   return {
     intensity: clamp(0.28 + 0.56 * burstFrac + 0.06 * Math.sin(t * 0.9), 0.2, 0.9),
@@ -108,11 +108,12 @@ export function sampleLocalWind(
   storm?: StormCellState,
   erupting = false,
 ): number {
+  const safeElapsed = Number.isFinite(elapsedSec) ? elapsedSec : 0;
   outWind.copy(preset.baseWind);
 
   if (preset.gustAmp > 0) {
-    outWind.x += Math.sin(elapsedSec * 0.43 + pos.z * 0.001) * preset.gustAmp;
-    outWind.z += Math.cos(elapsedSec * 0.31 + pos.x * 0.001) * preset.gustAmp * 0.65;
+    outWind.x += Math.sin(safeElapsed * 0.43 + pos.z * 0.001) * preset.gustAmp;
+    outWind.z += Math.cos(safeElapsed * 0.31 + pos.x * 0.001) * preset.gustAmp * 0.65;
   }
 
   let thermalStrength = 0;
@@ -142,7 +143,7 @@ export function sampleLocalWind(
   const pyreDist = Math.hypot(pos.x - MT_PYRE_POS.x, pos.z - MT_PYRE_POS.z);
   let volcanoUpdraft = 0;
   if (pyreDist < MT_PYRE_POS.craterRadius * 1.15 && pos.y >= 150 && pos.y <= 1500) {
-    const vAct = sampleVolcanoActivity(elapsedSec, erupting);
+    const vAct = sampleVolcanoActivity(safeElapsed, erupting);
     const radial = 1 - smoothstep(0, MT_PYRE_POS.craterRadius * 1.15, pyreDist);
     const altFrac = 1 - smoothstep(460, 1500, pos.y);
     volcanoUpdraft = radial * altFrac;
@@ -150,8 +151,8 @@ export function sampleLocalWind(
     outWind.y += volcanoUpdraft * (14.0 + 14.0 * burstWeight);
     if (erupting || vAct.burstFrac > 0.15) {
       const turb = erupting ? 1 : vAct.burstFrac * 0.65;
-      outWind.x += Math.sin(elapsedSec * 5.2 + pos.z * 0.03) * 4.5 * volcanoUpdraft * turb;
-      outWind.z += Math.cos(elapsedSec * 4.7 + pos.x * 0.03) * 4.5 * volcanoUpdraft * turb;
+      outWind.x += Math.sin(safeElapsed * 5.2 + pos.z * 0.03) * 4.5 * volcanoUpdraft * turb;
+      outWind.z += Math.cos(safeElapsed * 4.7 + pos.x * 0.03) * 4.5 * volcanoUpdraft * turb;
     }
   }
 
@@ -159,14 +160,14 @@ export function sampleLocalWind(
   if (pos.y > JET_STREAM_MIN_M) {
     const jetFrac = smoothstep(JET_STREAM_MIN_M, 2600, pos.y) * (1 - smoothstep(5400, 8200, pos.y));
     if (jetFrac > 0) {
-      outWind.x += 22.0 * jetFrac + Math.sin(elapsedSec * 2.6 + pos.z * 0.004) * 3.1 * jetFrac;
-      outWind.z += -9.0 * jetFrac + Math.cos(elapsedSec * 2.2 + pos.x * 0.004) * 2.7 * jetFrac;
-      outWind.y += Math.sin(elapsedSec * 3.8 + (pos.x + pos.z) * 0.005) * 2.2 * jetFrac;
+      outWind.x += 22.0 * jetFrac + Math.sin(safeElapsed * 2.6 + pos.z * 0.004) * 3.1 * jetFrac;
+      outWind.z += -9.0 * jetFrac + Math.cos(safeElapsed * 2.2 + pos.x * 0.004) * 2.7 * jetFrac;
+      outWind.y += Math.sin(safeElapsed * 3.8 + (pos.x + pos.z) * 0.005) * 2.2 * jetFrac;
     }
   }
 
   if (storm && (storm.active || storm.offshoreActive)) {
-    sampleStormWindAndFog(storm, pos, elapsedSec, outWind, _stormEnvScratch);
+    sampleStormWindAndFog(storm, pos, safeElapsed, outWind, _stormEnvScratch);
   }
 
   return Math.max(thermalStrength, fireUpdraft, volcanoUpdraft);

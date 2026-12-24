@@ -1072,16 +1072,7 @@ export function createCivilizationVisuals(scene: THREE.Scene, glowTexture: THREE
 
   const greenGeo = new THREE.BufferGeometry();
   greenGeo.setAttribute('position', new THREE.Float32BufferAttribute(greenPadPts, 3));
-  const greenPointsMat = new THREE.PointsMaterial({
-    map: glowTexture,
-    color: 0x4ade80,
-    size: 5.5,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.7,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  const greenPointsMat = makeHaloPointsMat(glowTexture, 0x4ade80, 0.7, 5.5);
   const greenPadCloud = new THREE.Points(greenGeo, greenPointsMat);
 
   root.add(

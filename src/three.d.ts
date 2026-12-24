@@ -7,7 +7,6 @@ declare module 'three' {
   export const LinearFilter: number;
   export const NearestFilter: number;
   export const RedFormat: number;
-  export const RGFormat: number;
   export const RGBAFormat: number;
   export const DepthFormat: number;
   export const UnsignedByteType: number;
@@ -15,7 +14,6 @@ declare module 'three' {
   export const SRGBColorSpace: string;
   export const ACESFilmicToneMapping: number;
   export const AgXToneMapping: number;
-  export const NoToneMapping: number;
   export const PCFShadowMap: number;
   export const HalfFloatType: number;
   export const DynamicDrawUsage: number;
@@ -117,6 +115,7 @@ declare module 'three' {
 
   export class Object3D {
     parent: Object3D | null;
+    children: Object3D[];
     position: Vector3;
     quaternion: Quaternion;
     rotation: {

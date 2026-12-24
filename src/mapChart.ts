@@ -2,7 +2,14 @@ import { isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
-import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
+import {
+  drawAnnulus,
+  drawDiamondPin,
+  drawOwnAircraftSymbol,
+  drawRotatedRect,
+  ensureCanvasSize,
+  getClampedDpr,
+} from './gauges';
 import { type GhostTrack, TRAIL_MAX_POINTS, type TrailRecorder } from './ghost';
 import {
   CONTAINER_PORT_SPEC,
@@ -493,7 +500,7 @@ const STATIC_MAP_LANDMARKS: readonly MapLandmarkEntry[] = [
     x: 0,
     z: -Math.round(5.0 * NM_TO_METERS),
     elevationM: 0,
-    summary: 'Outer ocean squall boundary surrounding the archipelago past 9,000 m (5.0 NM) from Valley Intl.',
+    summary: 'Outer ocean squall boundary surrounding the archipelago past 9,000 m (4.9 NM) from Valley Intl.',
     tip: 'Venture past 5.0 NM (9,260 m) from Valley Intl into open ocean weather for "Off the Chart" (250 pts).',
     stuntId: 'off-the-chart',
     color: '#67e8f9',
@@ -1672,7 +1679,7 @@ export function createWorldMap(
   }
 
   function buildDrawSignature(state: FlightState, live: MapLiveData, w: number, h: number): string {
-    const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
+    const dprKey = Math.round(getClampedDpr(2) * 100);
     const wp = live.customWaypoint;
     const car = live.carrier;
     const obj = live.missionObjective;

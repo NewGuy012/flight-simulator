@@ -68,6 +68,10 @@ function getAltitudeTapeStep(
 
 const canvasCtxCache = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
 
+export function getClampedDpr(maxDpr = 2): number {
+  return Math.min(maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+}
+
 export function ensureCanvasSize(
   canvas: HTMLCanvasElement,
   cssW: number,
@@ -82,7 +86,7 @@ export function ensureCanvasSize(
     canvasCtxCache.set(canvas, next);
     ctx = next;
   }
-  const dpr = Math.min(maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+  const dpr = getClampedDpr(maxDpr);
   const pw = Math.round(cssW * dpr);
   const ph = Math.round(cssH * dpr);
   if (canvas.width !== pw || canvas.height !== ph) {
@@ -861,7 +865,7 @@ export function createMsfsGauges(
       refuelMode: RefuelMode = 'none',
       compassJitterDeg = 0,
     ): void {
-      const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
+      const dprKey = Math.round(getClampedDpr(2) * 100);
       drawCompass(state, waypoint, compassJitterDeg, dprKey);
       drawLeftCluster(state, refuelMode, dprKey);
       drawRightCluster(state, ils, bestScore, dprKey);

@@ -1008,31 +1008,43 @@ function findActiveFlareById(flares: readonly FlareEntity[], id: number): FlareE
   return null;
 }
 
-function findDecoyFlareForSam(weapons: WeaponSystemState, m: MissileState, state: FlightState): FlareEntity | null {
-  if (weapons.flares.length === 0) return null;
+function findHotFlareInCone(
+  flares: readonly FlareEntity[],
+  m: MissileState,
+  gimbalCos: number,
+  maxRange: number,
+  predicate: (f: FlareEntity, dist: number) => boolean,
+): FlareEntity | null {
+  if (flares.length === 0) return null;
   const speed = m.velocity.length();
   if (speed < 10) return null;
   _velDir.copy(m.velocity).divideScalar(speed);
-
-  const maxRange = state.afterburner ? FLARE_DECOY_RANGE_AB_M : FLARE_DECOY_RANGE_DRY_M;
-  const distToPlayer = m.position.distanceTo(state.position);
   let best: FlareEntity | null = null;
   let bestDist = Infinity;
-
-  for (const f of weapons.flares) {
-    if (!f.active || f.decoyTargetId || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) continue;
+  for (const f of flares) {
+    if (!f.active || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) continue;
     _toTarget.copy(f.position).sub(m.position);
     const dist = _toTarget.length();
-    if (dist < 1 || dist > maxRange) continue;
-    if (_toTarget.dot(_velDir) / dist < SAM_GIMBAL_COS) continue;
-    if (f.position.distanceTo(state.position) > FLARE_SEPARATION_MAX_M && dist >= distToPlayer) continue;
+    if (dist < 1 || dist > maxRange || dist >= bestDist || _toTarget.dot(_velDir) / dist < gimbalCos) continue;
+    if (!predicate(f, dist)) continue;
     if (!hasTargetLineOfSight(m.position, f.position)) continue;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = f;
-    }
+    bestDist = dist;
+    best = f;
   }
   return best;
+}
+
+function findDecoyFlareForSam(weapons: WeaponSystemState, m: MissileState, state: FlightState): FlareEntity | null {
+  const maxRange = state.afterburner ? FLARE_DECOY_RANGE_AB_M : FLARE_DECOY_RANGE_DRY_M;
+  const distToPlayer = m.position.distanceTo(state.position);
+  return findHotFlareInCone(
+    weapons.flares,
+    m,
+    SAM_GIMBAL_COS,
+    maxRange,
+    (f, dist) =>
+      !f.decoyTargetId && (f.position.distanceTo(state.position) <= FLARE_SEPARATION_MAX_M || dist < distToPlayer),
+  );
 }
 
 /** Shared proportional navigation guidance for player AIM-9 and carrier Sea Sparrow SAMs. */
@@ -2114,25 +2126,16 @@ export function stepWeapons(
             }
           }
         } else {
-          let spoofFlare: FlareEntity | null = null;
-          if (target.kind === 'bandit' && m.id % 5 < 2 && m.position.distanceTo(target.position) > 220) {
-            const mSpd = m.velocity.length();
-            if (mSpd >= 10) {
-              _velDir.copy(m.velocity).divideScalar(mSpd);
-              let bestDist = Infinity;
-              for (const f of weapons.flares) {
-                if (!f.active || f.decoyTargetId !== target.id || f.age < FLARE_ARM_SEC || f.age > FLARE_HOT_SEC) {
-                  continue;
-                }
-                _toTarget.copy(f.position).sub(m.position);
-                const dist = _toTarget.length();
-                if (dist < 1 || dist >= bestDist || _toTarget.dot(_velDir) / dist < MISSILE_GIMBAL_COS) continue;
-                if (!hasTargetLineOfSight(m.position, f.position)) continue;
-                bestDist = dist;
-                spoofFlare = f;
-              }
-            }
-          }
+          const spoofFlare =
+            target.kind === 'bandit' && m.id % 5 < 2 && m.position.distanceTo(target.position) > 220
+              ? findHotFlareInCone(
+                  weapons.flares,
+                  m,
+                  MISSILE_GIMBAL_COS,
+                  Infinity,
+                  (f) => f.decoyTargetId === target.id,
+                )
+              : null;
           if (spoofFlare) {
             m.targetId = `${FLARE_TARGET_PREFIX}${spoofFlare.id}`;
             decoyFlare = spoofFlare;

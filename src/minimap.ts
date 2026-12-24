@@ -2,7 +2,14 @@ import { isArmedAircraft, isJetClass } from './aircraft';
 import type { AmbientState } from './ambient';
 import { carrierToAirfieldDef, syncCarrierAirfieldDef, type CarrierState } from './carrier';
 import type { FirefightingState } from './firefighting';
-import { drawAnnulus, drawDiamondPin, drawOwnAircraftSymbol, drawRotatedRect, ensureCanvasSize } from './gauges';
+import {
+  drawAnnulus,
+  drawDiamondPin,
+  drawOwnAircraftSymbol,
+  drawRotatedRect,
+  ensureCanvasSize,
+  getClampedDpr,
+} from './gauges';
 import type { GhostTrack } from './ghost';
 import { CONTAINER_PORT_SPEC, ELEVATED_HELIPADS, HYDRO_DAM_SPEC } from './civilization';
 import { BLIMP_HANGAR_SPEC, BRIDGE_SPEC, LIGHTHOUSE_SPEC, SCENIC_ROADS, SEA_ARCH_SPEC } from './landmarks';
@@ -357,7 +364,7 @@ export function createMinimap(canvas: HTMLCanvasElement): MinimapController {
       const acZ = state.position.z;
 
       if (view.paused && cacheReady && !rebuilding && cacheRangeM === rangeMeters) {
-        const dprKey = Math.round(Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) * 100);
+        const dprKey = Math.round(getClampedDpr(2) * 100);
         const wp = view.customWaypoint;
         const mObj = view.missionObjective;
         const pSig = `${cssSize}|${dprKey}|${view.rangeNm}|${view.orient}|${Math.round(acX)}|${Math.round(acZ)}|${Math.round(state.headingDeg * 2)}|${state.aircraftId}|${view.targetAirfield.id}|${wp ? `${Math.round(wp.x)}:${Math.round(wp.z)}` : ''}|${mObj ? `${Math.round(mObj.x)}:${Math.round(mObj.z)}` : ''}|${view.storm?.active ? 1 : 0}|${view.ambient?.enabled ? 1 : 0}|${view.ghost?.active ? 1 : 0}|${view.ghost?.track ? 1 : 0}`;

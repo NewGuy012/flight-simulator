@@ -77,7 +77,7 @@ export function createWorldAtmosphereUniforms(): WorldAtmosphereUniforms {
   };
 }
 
-export const SHADER_NOISE_GLSL = /* glsl */ `
+const SHADER_NOISE_GLSL = /* glsl */ `
 float shHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -148,12 +148,6 @@ float sampleDepthMeters(vec2 worldXZ) {
   float seabedY = texture2D(uHeightTex, uv).r * 16.0 - 12.0;
   return mix(12.0, max(0.0, -seabedY), edge);
 }
-float sampleTerrainElev(vec2 worldXZ) {
-  float edge;
-  vec2 uv = sampleHeightWindowUV(worldXZ, edge);
-  if (edge <= 0.001) return 0.0;
-  return (texture2D(uHeightTex, uv).g * 640.0 - 16.0) * edge;
-}
 float sampleTerrainCavityAO(vec2 worldXZ) {
   float edge;
   vec2 uv = sampleHeightWindowUV(worldXZ, edge);
@@ -193,6 +187,15 @@ float sampleTerrainSelfShadow(vec3 worldPos, vec3 sunDir) {
 `;
 
 export const AERIAL_HAZE_GLSL = /* glsl */ `
+vec3 computeAzimuthHorizon(vec3 dir, vec3 sunDir, vec3 horizonCol, vec3 antiSunHorizonCol) {
+  float horizSunLen = length(sunDir.xz);
+  float horizDirLen = length(dir.xz);
+  float azCos = (horizSunLen > 0.02 && horizDirLen > 0.02)
+    ? dot(dir.xz / horizDirLen, sunDir.xz / horizSunLen)
+    : 0.0;
+  float azMix = mix(0.62, azCos * 0.5 + 0.5, 1.0 - smoothstep(0.35, 0.85, sunDir.y));
+  return mix(antiSunHorizonCol, horizonCol, azMix);
+}
 vec3 applyAerialPerspective(
   vec3 col,
   vec3 worldPos,
@@ -215,15 +218,7 @@ vec3 applyAerialPerspective(
   float mistD = fogDensity * 0.94 * mistFalloff;
   float tau = (rayleighD + mistD) * dist;
   float fogFactor = clamp(1.0 - exp(-tau * tau * 0.65 - tau * 0.35), 0.0, 1.0);
-  // Azimuth-matched horizon tint (warm sunlit side vs cool anti-solar earth-shadow belt)
-  float horizSunLen = length(sunDir.xz);
-  float horizViewLen = length(viewDir.xz);
-  float azCos = (horizSunLen > 0.02 && horizViewLen > 0.02)
-    ? dot(viewDir.xz / horizViewLen, sunDir.xz / horizSunLen)
-    : 0.0;
-  float sunLowWeight = 1.0 - smoothstep(0.35, 0.85, sunDir.y);
-  float azMix = mix(0.62, azCos * 0.5 + 0.5, sunLowWeight);
-  vec3 azHorizon = mix(antiSunHorizonCol, horizonCol, azMix);
+  vec3 azHorizon = computeAzimuthHorizon(viewDir, sunDir, horizonCol, antiSunHorizonCol);
   float sunAlign = dot(viewDir, sunDir);
   float hg = (1.0 - 0.5476) / pow(max(1.5476 - 1.48 * sunAlign, 0.06), 1.5);
   float mieGlow = min(hg * 0.055, 0.42) * sunInScatter;
@@ -407,13 +402,7 @@ export function createOceanShader(atmo: WorldAtmosphereUniforms): { material: TH
         vec3 R = reflect(-V, N);
         float rY = max(R.y, 0.0);
         float skyElev = smoothstep(0.0, 0.48, rY);
-        float horizSunLen = length(uSunDir.xz);
-        float horizRLen = length(R.xz);
-        float azCos = (horizSunLen > 0.02 && horizRLen > 0.02)
-          ? dot(R.xz / horizRLen, uSunDir.xz / horizSunLen)
-          : 0.0;
-        float azMix = mix(0.62, azCos * 0.5 + 0.5, 1.0 - smoothstep(0.35, 0.85, uSunDir.y));
-        vec3 azHorizon = mix(uAntiSunHorizonColor, uHorizonColor, azMix);
+        vec3 azHorizon = computeAzimuthHorizon(R, uSunDir, uHorizonColor, uAntiSunHorizonColor);
         float sunCos = dot(normalize(vec3(R.x, max(R.y, 0.02), R.z)), uSunDir);
         float mieHg = min((1.0 - 0.5776) / pow(max(1.5776 - 1.52 * sunCos, 0.08), 1.5), 2.4);
         vec3 skyRefl = mix(azHorizon, uSkyColor, skyElev);
@@ -1134,17 +1123,8 @@ export function createCumulusCloudMaterial(
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
+      ...atmo,
       uMap: { value: cloudPuff },
-      uTime: atmo.uTime,
-      uSunDir: atmo.uSunDir,
-      uSunColor: atmo.uSunColor,
-      uSkyColor: atmo.uSkyColor,
-      uFogColor: atmo.uFogColor,
-      uHorizonColor: atmo.uHorizonColor,
-      uAntiSunHorizonColor: atmo.uAntiSunHorizonColor,
-      uFogDensity: atmo.uFogDensity,
-      uSunInScatter: atmo.uSunInScatter,
-      uLightningFlash: atmo.uLightningFlash,
       uCloudTop: { value: new THREE.Color(0xf8fafc) },
       uCloudMid: { value: new THREE.Color(0xd8e6f3) },
       uCloudBase: { value: new THREE.Color(0x9cb4cc) },
@@ -1472,22 +1452,7 @@ export function applyBoundedSkyRadiance(sky: { material: THREE.ShaderMaterial })
 export function createMountainWaterMaterial(atmo: WorldAtmosphereUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTime: atmo.uTime,
-      uSunDir: atmo.uSunDir,
-      uSunColor: atmo.uSunColor,
-      uSkyColor: atmo.uSkyColor,
-      uHorizonColor: atmo.uHorizonColor,
-      uAntiSunHorizonColor: atmo.uAntiSunHorizonColor,
-      uFogColor: atmo.uFogColor,
-      uFogDensity: atmo.uFogDensity,
-      uSunInScatter: atmo.uSunInScatter,
-      uCloudDrift: atmo.uCloudDrift,
-      uCloudCoverage: atmo.uCloudCoverage,
-      uCloudShadowStrength: atmo.uCloudShadowStrength,
-      uHeightTex: atmo.uHeightTex,
-      uTerrainAnchor: atmo.uTerrainAnchor,
-      uWorldSize: atmo.uWorldSize,
-      uHeightGrid: atmo.uHeightGrid,
+      ...atmo,
     },
     transparent: true,
     depthWrite: false,
@@ -1601,16 +1566,8 @@ export function createStormCloudMaterial(
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
+      ...atmo,
       uMap: { value: cloudPuff },
-      uTime: atmo.uTime,
-      uSunDir: atmo.uSunDir,
-      uSunColor: atmo.uSunColor,
-      uFogColor: atmo.uFogColor,
-      uHorizonColor: atmo.uHorizonColor,
-      uAntiSunHorizonColor: atmo.uAntiSunHorizonColor,
-      uFogDensity: atmo.uFogDensity,
-      uSunInScatter: atmo.uSunInScatter,
-      uLightningFlash: atmo.uLightningFlash,
       uDepthTex: { value: FALLBACK_DEPTH_TEX },
       uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       uNear: { value: 0.85 },
@@ -1709,15 +1666,7 @@ export function createStormCloudMaterial(
 export function createRainVirgaMaterial(atmo: WorldAtmosphereUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTime: atmo.uTime,
-      uSunDir: atmo.uSunDir,
-      uSunColor: atmo.uSunColor,
-      uFogColor: atmo.uFogColor,
-      uHorizonColor: atmo.uHorizonColor,
-      uAntiSunHorizonColor: atmo.uAntiSunHorizonColor,
-      uFogDensity: atmo.uFogDensity,
-      uSunInScatter: atmo.uSunInScatter,
-      uLightningFlash: atmo.uLightningFlash,
+      ...atmo,
       uDepthTex: { value: FALLBACK_DEPTH_TEX },
       uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       uNear: { value: 0.85 },
@@ -1806,17 +1755,7 @@ export function createRainVirgaMaterial(atmo: WorldAtmosphereUniforms): THREE.Sh
 export function createShipWakeMaterial(atmo: WorldAtmosphereUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uTime: atmo.uTime,
-      uSunDir: atmo.uSunDir,
-      uSunColor: atmo.uSunColor,
-      uFogColor: atmo.uFogColor,
-      uHorizonColor: atmo.uHorizonColor,
-      uAntiSunHorizonColor: atmo.uAntiSunHorizonColor,
-      uFogDensity: atmo.uFogDensity,
-      uSunInScatter: atmo.uSunInScatter,
-      uCloudDrift: atmo.uCloudDrift,
-      uCloudCoverage: atmo.uCloudCoverage,
-      uCloudShadowStrength: atmo.uCloudShadowStrength,
+      ...atmo,
     },
     transparent: true,
     depthWrite: false,

@@ -50,6 +50,7 @@ import {
   wrapAngleRad,
   wrapCoord,
   wrapDeltaDeg,
+  wrapPositive,
 } from './math';
 import {
   addBox,
@@ -670,7 +671,7 @@ function resolveSolarSpan(phase: number): {
   dominant: StaticTimeOfDay;
   duskNightFrac: number;
 } {
-  const p = ((phase % 1) + 1) % 1;
+  const p = wrapPositive(phase, 1);
   if (p < 0.34) return { a: 'day', b: 'day', t: 0, dominant: 'day', duskNightFrac: 0 };
   if (p < 0.5) {
     const t = (p - 0.34) / 0.16;
@@ -836,14 +837,11 @@ export function updateTerrainGrid(
   anchorX: number,
   anchorZ: number,
   tmpColor: THREE.Color,
-  heightBytes?: Uint8Array,
 ): void {
   const evalHeight = (idx: number): void => {
     const wx = anchorX + localXZ[idx * 2];
     const wz = anchorZ + localXZ[idx * 2 + 1];
-    const y = getTerrainHeight(wx, wz);
-    heights[idx] = y;
-    if (heightBytes) heightBytes[idx] = encodeTerrainHeightByte(y);
+    heights[idx] = getTerrainHeight(wx, wz);
   };
 
   const evalColor = (idx: number): void => {
@@ -891,7 +889,6 @@ export function updateTerrainGrid(
       const dstIdx = dstRow + ix;
       const srcIdx = srcRow + ix + dxCells;
       heights[dstIdx] = heights[srcIdx];
-      if (heightBytes) heightBytes[dstIdx] = heightBytes[srcIdx];
       const dst3 = dstIdx * 3;
       const src3 = srcIdx * 3;
       if (colors) {
@@ -946,7 +943,6 @@ function createTerrainUpdater(
   const pos = geom.attributes.position;
   const localXZ = new Float32Array(pos.count * 2);
   const heights = new Float32Array(pos.count);
-  const heightBytes = new Uint8Array(pos.count);
   const heightRgbaBytes = new Uint8Array(pos.count * 4);
   const colors = new Float32Array(pos.count * 3);
   const normals = new Float32Array(pos.count * 3);
@@ -1063,7 +1059,6 @@ function createTerrainUpdater(
       ax,
       az,
       tmpColor,
-      simpleMode ? undefined : heightBytes,
     );
     for (let i = 0; i < heights.length; i++) {
       posArr[i * 3 + 1] = heights[i];
@@ -3169,11 +3164,15 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
       pipeline.bufW = bufW;
       pipeline.bufH = bufH;
     }
-    pipeline.aoShaftsTarget.setSize(halfW, halfH);
-    pipeline.aoShaftsBlurTarget.setSize(halfW, halfH);
-    (pipeline.depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
-    (pipeline.depthFxBlurMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
-    pipeline.bloomPass.setSize(viewportW, viewportH);
+    const curHalfW = Math.round(1 / Math.max(1e-6, (pipeline.depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).x));
+    const curHalfH = Math.round(1 / Math.max(1e-6, (pipeline.depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).y));
+    if (curHalfW !== halfW || curHalfH !== halfH) {
+      pipeline.aoShaftsTarget.setSize(halfW, halfH);
+      pipeline.aoShaftsBlurTarget.setSize(halfW, halfH);
+      (pipeline.depthFxMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
+      (pipeline.depthFxBlurMat.uniforms.uTexelSize.value as THREE.Vector2).set(1 / halfW, 1 / halfH);
+      pipeline.bloomPass.setSize(viewportW, viewportH);
+    }
   }
 
   function patchWorldMaterialsForAdvanced(root: THREE.Object3D = scene): void {
@@ -3205,10 +3204,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           }
         }
       }
-      const children = (obj as unknown as { children?: THREE.Object3D[] }).children;
-      if (children) {
-        for (let i = 0; i < children.length; i++) walk(children[i]);
-      }
+      for (let i = 0; i < obj.children.length; i++) walk(obj.children[i]);
     };
     walk(root);
     if (root !== scene) return;
@@ -3227,10 +3223,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
           }
         }
       }
-      const children = (obj as unknown as { children?: THREE.Object3D[] }).children;
-      if (children) {
-        for (let i = 0; i < children.length; i++) walkAircraft(children[i]);
-      }
+      for (let i = 0; i < obj.children.length; i++) walkAircraft(obj.children[i]);
     };
     for (const ac of aircraftModelValues) walkAircraft(ac.root);
   }
@@ -3263,7 +3256,6 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
     const aoCompositeMat = createSceneAoCompositeMaterial();
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(viewportW, viewportH), 0.15, 0.34, 1.65);
     bloomPass.renderToScreen = false;
-    bloomPass.setSize(viewportW, viewportH);
     const atmosphericMat = createAtmosphericPostMaterial();
     const fsQuad = new FullScreenQuad(null);
 
@@ -3956,7 +3948,7 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
 
   function applyTimeOfDay(tod: TimeOfDay, force = false, solarPhase = 0): void {
     const bucketChanged = tod === 'live';
-    const quant = tod === 'live' ? Math.round((((solarPhase % 1) + 1) % 1) * 240) : -1;
+    const quant = tod === 'live' ? Math.round(wrapPositive(solarPhase, 1) * 240) : -1;
     if (tod === activeTod && !force && (!bucketChanged || quant === lastSolarBucketQuant)) return;
     activeTod = tod;
     lastSolarBucketQuant = quant;
@@ -4362,8 +4354,10 @@ export function createWorld(canvas: HTMLCanvasElement): WorldView {
         fog.color.setHex(todPreset.fog);
       }
 
-      stormCloudMat.color.setHex(0x2a3647).lerp(lightningFogColor, flash * 0.65);
-      stormAnvilMat.color.setHex(0x475569).lerp(lightningFogColor, flash * 0.45);
+      if (isSimple) {
+        stormCloudMat.color.setHex(0x2a3647).lerp(lightningFogColor, flash * 0.65);
+        stormAnvilMat.color.setHex(0x475569).lerp(lightningFogColor, flash * 0.45);
+      }
       if (storm && (storm.active || storm.offshoreActive)) {
         const distHome = storm.active ? Math.hypot(focusPos.x - storm.centerX, focusPos.z - storm.centerZ) : Infinity;
         const distCyclone = storm.offshoreActive

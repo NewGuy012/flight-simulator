@@ -1,4 +1,4 @@
-import { clamp, distPointToSegmentSq, lerp, segmentIntersectsBox } from './math';
+import { clamp, distPointToSegmentSq, lerp, segmentIntersectsBox, wrapPositive } from './math';
 import { getTerrainHeight } from './terrain';
 
 export interface TerrainPolyline {
@@ -412,7 +412,7 @@ export function getTrainCarPose(carIndex: number, elapsedSec: number, out: Polyl
   const usableSpan = Math.max(40, RAIL_LINE.totalLength - (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M - 30);
   const halfCycleSec = usableSpan / TRAIN_SPEED_MPS;
   const fullCycleSec = halfCycleSec * 2;
-  const tCycle = ((safeElapsed % fullCycleSec) + fullCycleSec) % fullCycleSec;
+  const tCycle = wrapPositive(safeElapsed, fullCycleSec);
   const forward = tCycle < halfCycleSec;
   const travelDist = (forward ? tCycle : fullCycleSec - tCycle) * TRAIN_SPEED_MPS;
   const spanLen = (TRAIN_CAR_COUNT - 1) * TRAIN_CAR_SPACING_M;

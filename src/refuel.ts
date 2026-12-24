@@ -10,6 +10,7 @@ import {
   setCraftOrientation,
   smoothstep,
   wrapDeltaDeg,
+  wrapPositive,
 } from './math';
 import type { FlightState } from './physics';
 import { findServicePadAt } from './terrain';
@@ -110,7 +111,7 @@ function evalRacetrackTurn(u: number, cx: number, turnCz: number, sign: -1 | 1, 
 }
 
 function syncTankerKinematics(tanker: TankerState): void {
-  const s = ((tanker.arcS % TANKER_PERIMETER) + TANKER_PERIMETER) % TANKER_PERIMETER;
+  const s = wrapPositive(tanker.arcS, TANKER_PERIMETER);
   tanker.arcS = s;
 
   const cx = TANKER_CENTER_X;

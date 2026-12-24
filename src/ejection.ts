@@ -211,7 +211,7 @@ function stepDebrisBody(
   return pos.y > surfaceY + 0.15;
 }
 
-function findAliveFrigateAt(x: number, z: number, targets?: readonly TargetEntity[]): TargetEntity | null {
+export function findAliveFrigateAt(x: number, z: number, targets?: readonly TargetEntity[]): TargetEntity | null {
   if (!targets) return null;
   for (const t of targets) {
     if (t.kind === 'frigate' && t.alive && Math.hypot(x - t.position.x, z - t.position.z) <= 26) {

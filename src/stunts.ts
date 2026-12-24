@@ -3,7 +3,7 @@ import { isWaterBomberCapable } from './aircraft';
 import type { AmbientState } from './ambient';
 import { CARRIER_DECK_Y, CARRIER_ID, getRelativeDeckSpeedKt, type CarrierState } from './carrier';
 import { sampleElevatedHelipadAt } from './civilization';
-import type { ChuteLandingSurface } from './ejection';
+import { findAliveFrigateAt, type ChuteLandingSurface } from './ejection';
 import { getDiscoveryPoints } from './logbook';
 import { DEG2RAD, NM_TO_METERS } from './math';
 import type { FlightState } from './physics';
@@ -650,17 +650,7 @@ export function recordChuteLandingStunt(
       points = 450;
     }
   }
-  if (
-    !detail &&
-    (surface === 'frigate' ||
-      (landingPos &&
-        targets?.some(
-          (t) =>
-            t.kind === 'frigate' &&
-            t.alive &&
-            Math.hypot(landingPos.x - t.position.x, landingPos.z - t.position.z) <= 26,
-        )))
-  ) {
+  if (!detail && (surface === 'frigate' || (landingPos && findAliveFrigateAt(landingPos.x, landingPos.z, targets)))) {
     detail = 'FRIGATE DECK';
     points = 450;
   } else if (!detail && landingPos) {

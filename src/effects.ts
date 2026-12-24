@@ -5,7 +5,7 @@ import { CARRIER_DECK_Y, type CarrierState } from './carrier';
 import type { EjectionState } from './ejection';
 import type { FailureState } from './failures';
 import type { FirefightingEvent, FirefightingState } from './firefighting';
-import { clamp, lerp, setCraftOrientation, wrapAngleRad } from './math';
+import { clamp, lerp, setCraftOrientation, wrapAngleRad, wrapPositive } from './math';
 import { createExtrudedShape, disposeObjectTree, makeHaloMat } from './meshUtils';
 import type { FlightState } from './physics';
 import { getTerrainHeight, MT_PYRE_POS } from './terrain';
@@ -48,7 +48,7 @@ export const SMOKE_PALETTE_LABELS: Record<SmokePalette, string> = {
 };
 
 function rainbowRgb(phase: number, out: [number, number, number], boost = 1): [number, number, number] {
-  const h = (((phase % 1) + 1) % 1) * 6;
+  const h = wrapPositive(phase, 1) * 6;
   const x = 1 - Math.abs((h % 2) - 1);
   let r = 0;
   let g = 0;
@@ -458,15 +458,17 @@ export function createEffectsManager(
 
   const puffMat = new THREE.ShaderMaterial({
     uniforms: {
+      ...(atmo ?? {
+        uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
+        uSunColor: { value: new THREE.Color(0xfff5e4) },
+        uFogColor: { value: new THREE.Color(0x9ac8e4) },
+        uHorizonColor: { value: new THREE.Color(0x9ac6e4) },
+        uAntiSunHorizonColor: { value: new THREE.Color(0x6e9ec8) },
+        uFogDensity: { value: 0.00024 },
+        uSunInScatter: { value: 0.14 },
+      }),
       uMap: { value: textures.smokePuff },
       uTint: { value: new THREE.Color(0xffffff) },
-      uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() },
-      uSunColor: { value: new THREE.Color(0xfff5e4) },
-      uFogColor: { value: new THREE.Color(0x9ac8e4) },
-      uHorizonColor: { value: new THREE.Color(0x9ac6e4) },
-      uAntiSunHorizonColor: { value: new THREE.Color(0x6e9ec8) },
-      uFogDensity: { value: 0.00024 },
-      uSunInScatter: { value: 0.14 },
       uDepthTex: { value: FALLBACK_DEPTH_TEX },
       uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       uNear: { value: 0.85 },
@@ -1495,19 +1497,21 @@ export function createEffectsManager(
     update(weapons, state, dt, elapsed, env, ambient, carrier, eject, firefighting, failures, renderLagSec = 0): void {
       if (env) {
         (puffMat.uniforms.uTint.value as THREE.Color).setHex(env.tintHex);
-        (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
-        (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
-        if (env.horizonColorHex !== undefined) {
-          (puffMat.uniforms.uHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
+        if (!atmo) {
+          (puffMat.uniforms.uFogColor.value as THREE.Color).setHex(env.fogColorHex);
+          (puffMat.uniforms.uFogDensity.value as number) = env.fogDensity;
+          if (env.horizonColorHex !== undefined) {
+            (puffMat.uniforms.uHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
+          }
+          if (env.antiSunHorizonColorHex !== undefined) {
+            (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.antiSunHorizonColorHex);
+          } else if (env.horizonColorHex !== undefined) {
+            (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
+          }
+          if (env.sunInScatter !== undefined) (puffMat.uniforms.uSunInScatter.value as number) = env.sunInScatter;
+          if (env.sunDir) (puffMat.uniforms.uSunDir.value as THREE.Vector3).copy(env.sunDir).normalize();
+          if (env.sunColorHex !== undefined) (puffMat.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColorHex);
         }
-        if (env.antiSunHorizonColorHex !== undefined) {
-          (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.antiSunHorizonColorHex);
-        } else if (env.horizonColorHex !== undefined) {
-          (puffMat.uniforms.uAntiSunHorizonColor.value as THREE.Color).setHex(env.horizonColorHex);
-        }
-        if (env.sunInScatter !== undefined) (puffMat.uniforms.uSunInScatter.value as number) = env.sunInScatter;
-        if (env.sunDir) (puffMat.uniforms.uSunDir.value as THREE.Vector3).copy(env.sunDir).normalize();
-        if (env.sunColorHex !== undefined) (puffMat.uniforms.uSunColor.value as THREE.Color).setHex(env.sunColorHex);
       }
       const simple = env?.simpleGraphics ?? false;
       const stepDt = dt > 0 ? dt : 0;
