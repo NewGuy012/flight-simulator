@@ -860,10 +860,10 @@ export function createJetCockpit(panelNormal?: THREE.Texture): CockpitInterior {
 
   // Narrow reclined fighter cockpit tub, sloping wrap-around side consoles & high sill rails
   addPart(group, new THREE.BoxGeometry(0.76, 0.08, 1.35), compositeMat, 0, 0.14, -2.95);
-  const ftrConsoleGeo = new THREE.BoxGeometry(0.19, 0.24, 1.3);
+  const ftrConsoleGeo = new THREE.BoxGeometry(0.16, 0.28, 0.8);
   const ftrSillGeo = new THREE.BoxGeometry(0.055, 0.05, 1.55);
-  addPart(group, ftrConsoleGeo, consoleMat, -0.3, 0.36, -2.95, 0, 0, 0.14);
-  addPart(group, ftrConsoleGeo, consoleMat, 0.3, 0.36, -2.95, 0, 0, -0.14);
+  addPart(group, ftrConsoleGeo, consoleMat, -0.32, 0.32, -2.72, 0, 0, 0.14);
+  addPart(group, ftrConsoleGeo, consoleMat, 0.32, 0.32, -2.72, 0, 0, -0.14);
   addPart(group, ftrSillGeo, titaniumMat, -0.39, 0.56, -2.92);
   addPart(group, ftrSillGeo, titaniumMat, 0.39, 0.56, -2.92);
 
@@ -878,12 +878,9 @@ export function createJetCockpit(panelNormal?: THREE.Texture): CockpitInterior {
   addPart(group, canopyStrutGeo, titaniumMat, 0.4, 0.76, -2.26, -0.25, 0, -0.18);
   addPart(group, new THREE.BoxGeometry(0.68, 0.04, 0.06), titaniumMat, 0, 1.0, -2.28);
 
-  // Sculpted wide-angle F-16 HUD projector cradle, glowing collimator lens & dual titanium brackets
-  addPart(group, new THREE.BoxGeometry(0.28, 0.055, 0.18), compositeMat, 0, 0.65, -3.35);
-  addPart(group, new THREE.CircleGeometry(0.08, 20), hudLensMat, 0, 0.68, -3.34, -Math.PI / 2, 0, 0);
-  const hudStrutGeo = new THREE.BoxGeometry(0.02, 0.24, 0.12);
-  addPart(group, hudStrutGeo, titaniumMat, -0.175, 0.79, -3.32, -0.28, 0, 0);
-  addPart(group, hudStrutGeo, titaniumMat, 0.175, 0.79, -3.32, -0.28, 0, 0);
+  // Sculpted wide-angle F-16 HUD projector cradle & glowing collimator lens
+  addPart(group, new THREE.BoxGeometry(0.28, 0.032, 0.14), compositeMat, 0, 0.659, -3.37);
+  addPart(group, new THREE.CircleGeometry(0.068, 20), hudLensMat, 0, 0.676, -3.37, -Math.PI / 2, 0, 0);
 
   // RWR / Master Caution angled eyebrow warning bars flanking HUD base
   const rwrEyebrowGeo = new THREE.BoxGeometry(0.11, 0.024, 0.035);
@@ -899,14 +896,14 @@ export function createJetCockpit(panelNormal?: THREE.Texture): CockpitInterior {
 
   // Visible HOTAS right-hand side stick & left-hand AB slide throttle in lower viewport corners
   const stickPivot = new THREE.Group();
-  stickPivot.position.set(0.25, 0.49, -2.97);
+  stickPivot.position.set(0.3, 0.465, -2.97);
   addPart(stickPivot, new THREE.CylinderGeometry(0.017, 0.022, 0.15, 8), gripMat, 0, 0.07, 0);
   addPart(stickPivot, new THREE.BoxGeometry(0.04, 0.055, 0.05), gripMat, 0, 0.135, 0.004);
   addPart(stickPivot, new THREE.BoxGeometry(0.016, 0.016, 0.016), accentMat, 0, 0.16, -0.016);
   group.add(stickPivot);
 
   const throttlePivot = new THREE.Group();
-  throttlePivot.position.set(-0.26, 0.515, -2.98);
+  throttlePivot.position.set(-0.3, 0.48, -2.98);
   addPart(throttlePivot, new THREE.CylinderGeometry(0.014, 0.016, 0.08, 8), titaniumMat, 0, 0.02, 0);
   addPart(throttlePivot, new THREE.BoxGeometry(0.075, 0.046, 0.085), gripMat, 0.008, 0.055, 0);
   group.add(throttlePivot);
@@ -1240,10 +1237,10 @@ export function createVtolCockpit(panelNormal?: THREE.Texture): CockpitInterior 
 
   // Cockpit tub, sloped side consoles, panoramic dash & forward nose
   addPart(group, new THREE.BoxGeometry(0.8, 0.08, 1.35), compositeMat, 0, 0.14, -2.82);
-  const vtolConsoleGeo = new THREE.BoxGeometry(0.2, 0.24, 1.3);
+  const vtolConsoleGeo = new THREE.BoxGeometry(0.16, 0.26, 0.8);
   const vtolSillGeo = new THREE.BoxGeometry(0.055, 0.05, 1.5);
-  addPart(group, vtolConsoleGeo, consoleMat, -0.32, 0.36, -2.82, 0, 0, 0.12);
-  addPart(group, vtolConsoleGeo, consoleMat, 0.32, 0.36, -2.82, 0, 0, -0.12);
+  addPart(group, vtolConsoleGeo, consoleMat, -0.36, 0.31, -2.62, 0, 0, 0.12);
+  addPart(group, vtolConsoleGeo, consoleMat, 0.36, 0.31, -2.62, 0, 0, -0.12);
   addPart(group, vtolSillGeo, titaniumMat, -0.41, 0.57, -2.82);
   addPart(group, vtolSillGeo, titaniumMat, 0.41, 0.57, -2.82);
   addPart(group, new THREE.BoxGeometry(0.82, 0.38, 0.12), compositeMat, 0, 0.44, -3.32);
@@ -1258,10 +1255,10 @@ export function createVtolCockpit(panelNormal?: THREE.Texture): CockpitInterior 
 
   // Animated right-hand side-stick & STOVL throttle
   const vtolStickPivot = new THREE.Group();
-  vtolStickPivot.position.set(0.31, 0.45, -2.92);
+  vtolStickPivot.position.set(0.34, 0.44, -2.86);
   addPart(vtolStickPivot, new THREE.BoxGeometry(0.036, 0.14, 0.04), gripMat, 0, 0.07, 0, 0.16, 0, -0.05);
   group.add(vtolStickPivot);
-  const thrBlock = addPart(group, new THREE.BoxGeometry(0.075, 0.055, 0.1), gripMat, -0.31, 0.49, -2.96);
+  const thrBlock = addPart(group, new THREE.BoxGeometry(0.075, 0.055, 0.1), gripMat, -0.34, 0.465, -2.8);
   addPart(group, new THREE.BoxGeometry(0.05, 0.04, 0.05), ejectYellowMat, 0, 0.2, -3.02);
 
   // Panoramic F-35 Glass Display (PCD) + Helmet HMD HUD
@@ -1307,7 +1304,7 @@ export function createVtolCockpit(panelNormal?: THREE.Texture): CockpitInterior 
       if (!group.visible) return;
       vtolStickPivot.rotation.x = (input?.pitch ?? 0) * 0.22;
       vtolStickPivot.rotation.z = -(input?.roll ?? 0) * 0.26;
-      thrBlock.position.z = -2.86 - state.throttle * 0.2;
+      thrBlock.position.z = -2.8 - state.throttle * 0.14;
       if (!refreshPanels) return;
       updateCockpitCharmMotion(vtolCharm, state, input, nowMs, true);
 
